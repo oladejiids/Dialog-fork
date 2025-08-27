@@ -15,6 +15,8 @@ import {
   CalendarDays,
   VideoIcon,
   Users,
+  Target,
+  Bot,
   
 } from "lucide-react"
 
@@ -82,6 +84,20 @@ const data = {
         { title: "Users", url: "/summaries/users" },
         { title: "Projects", url: "/summaries/projects" },
       ]
+    },
+    {
+      title: "Goals",
+      url: "/goals",
+      icon: Target,
+      items: [
+        { title: "Users", url: "/goals/users" },
+        { title: "Projects", url: "/goals/projects" },
+      ],
+    },
+    {
+      title: "Qi",
+      url: "/qi",
+      icon: Bot,
     },
   ],
   navSecondary: [
