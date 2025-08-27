@@ -10,6 +10,7 @@ import VideoGalleryPage from '@/components/pages/video-gallery-page';
 import ProjectsIndexPage from '@/components/pages/projects';
 import type { VideoItem } from '@/components/partials/video-gallery';
 import ComingSoon from '@/components/pages/coming-soon';
+import VideoDetailPage from '@/components/pages/video-detail';
 import NotFound from '@/components/pages/not-found';
 
 function App() {
@@ -41,6 +42,7 @@ function App() {
           <Route path="/projects" element={<ProjectsIndexPage />} />
           <Route path="/my" element={<MyVideosPage />} />
           <Route path="/projects/:slug" element={<ProjectVideosPage />} />
+          <Route path="/projects/:slug/:id" element={<VideoDetailPage />} />
           <Route path="/projects/:slug/members" element={<ProjectsIndexPage />} />
           {/* Insights routes -> Coming Soon */}
           <Route path="/activity" element={<ComingSoon />} />
@@ -63,10 +65,13 @@ export default App;
 // Simple pages using demo data from Home for now
 function MyVideosPage() {
   // For demo, reuse Home's data shape with projectName shown instead of uploader
+  const { profile } = useAuth()
+  const me = (profile?.name as string) || 'You'
+  const avatar = (profile as any)?.picture as string | undefined
   const items: VideoItem[] = [
-    { id: '1', title: 'Onboarding Walkthrough', duration: '03:21', createdAt: '2025-04-12', views: 1234, comments: 12, shares: 6, projectSlug: 'compass', projectName: 'Compass' },
-    { id: '2', title: 'Release Demo v2', duration: '07:05', createdAt: '2025-04-20', views: 892, comments: 4, shares: 3, projectSlug: 'booking', projectName: 'Booking' },
-    { id: '3', title: 'Stakeholder Update', duration: '12:42', createdAt: '2025-05-01', views: 2010, comments: 31, shares: 14, projectSlug: 'crypto', projectName: 'Crypto' },
+    { id: '1', title: 'Onboarding Walkthrough', duration: '03:21', createdAt: '2025-04-12', views: 1234, comments: 12, shares: 6, projectSlug: 'compass', projectName: 'Compass', uploadedBy: me, uploadedByAvatar: avatar },
+    { id: '2', title: 'Release Demo v2', duration: '07:05', createdAt: '2025-04-20', views: 892, comments: 4, shares: 3, projectSlug: 'booking', projectName: 'Booking', uploadedBy: me, uploadedByAvatar: avatar },
+    { id: '3', title: 'Stakeholder Update', duration: '12:42', createdAt: '2025-05-01', views: 2010, comments: 31, shares: 14, projectSlug: 'crypto', projectName: 'Crypto', uploadedBy: me, uploadedByAvatar: avatar },
   ]
   return <VideoGalleryPage title="My Videos" items={items} showProjectInsteadOfUploader />
 }

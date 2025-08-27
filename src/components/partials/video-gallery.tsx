@@ -67,9 +67,9 @@ export function VideoGallery({ title = "Your Videos", items, className, onSelect
         ) : (
           <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {limited.map((v) => {
-              const href = v.projectSlug ? `/project/${encodeURIComponent(v.projectSlug)}/video/${encodeURIComponent(v.id)}` : undefined
+              const href = v.projectSlug ? `/projects/${encodeURIComponent(v.projectSlug)}/${encodeURIComponent(v.id)}` : undefined
               const Wrapper: React.ElementType = href ? Link : 'button'
-              const wrapperProps = href ? { to: href } : { type: 'button' as const }
+              const wrapperProps = href ? { to: href, state: { videoTitle: v.title, video: v } } : { type: 'button' as const }
               return (
                 <li key={v.id}>
                   <Wrapper

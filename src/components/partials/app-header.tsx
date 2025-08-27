@@ -14,6 +14,7 @@ import { SidebarTrigger } from '@/components/ui/sidebar'
 export default function AppHeader() {
   const location = useLocation()
   const segments = location.pathname.split('/').filter(Boolean)
+  const st = (location.state || {}) as { videoTitle?: string }
   const toTitleCase = (str: string) =>
     str
       .toLowerCase()
@@ -24,7 +25,13 @@ export default function AppHeader() {
   const crumbs = [
     { label: 'Home', to: '/' },
     ...segments.map((seg, idx) => ({
-      label: toTitleCase(decodeURIComponent(seg.replace(/[-_]/g, ' '))),
+      label: (() => {
+  // On video detail route /projects/:slug/:id, replace the last seg with title
+  const isVideoDetail = segments[0] === 'projects' && segments.length === 3
+        const isLast = idx === segments.length - 1
+        if (isVideoDetail && isLast && st.videoTitle) return st.videoTitle
+        return toTitleCase(decodeURIComponent(seg.replace(/[-_]/g, ' ')))
+      })(),
       to: '/' + segments.slice(0, idx + 1).join('/'),
     })),
   ]

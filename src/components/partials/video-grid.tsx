@@ -30,9 +30,9 @@ export function VideoGrid({ items, className, onSelect, showProjectInsteadOfUplo
   return (
     <ul className={cn("grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4", className)}>
       {items.map((v) => {
-        const href = v.projectSlug ? `/project/${encodeURIComponent(v.projectSlug)}/video/${encodeURIComponent(v.id)}` : undefined
-  const Wrapper: React.ElementType = href ? Link : 'button'
-  const wrapperProps = href ? { to: href } : { type: 'button' as const }
+  const href = v.projectSlug ? `/projects/${encodeURIComponent(v.projectSlug)}/${encodeURIComponent(v.id)}` : undefined
+        const Wrapper: React.ElementType = href ? Link : 'button'
+        const wrapperProps = href ? { to: href, state: { videoTitle: v.title, video: v } } : { type: 'button' as const }
         return (
           <li key={v.id}>
             <Wrapper
