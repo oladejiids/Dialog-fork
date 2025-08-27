@@ -1,6 +1,8 @@
 import { VideoGallery } from "@/components/partials/video-gallery"
 
 export default function Home() {
+  const myLimit = Number(import.meta.env.VITE_HOME_MY_VIDEOS_LIMIT) || 8
+  const projectLimit = Number(import.meta.env.VITE_HOME_PROJECT_VIDEOS_LIMIT) || 8
   const myVideos = [
     { id: '1', title: 'Onboarding Walkthrough', duration: '03:21', uploadedBy: 'You', uploadedByAvatar: 'https://i.pravatar.cc/48?u=me1', createdAt: '2025-04-12', views: 1234, comments: 12, shares: 6, projectSlug: 'compass', projectName: 'Compass' },
     { id: '2', title: 'Release Demo v2', duration: '07:05', uploadedBy: 'You', uploadedByAvatar: 'https://i.pravatar.cc/48?u=me2', createdAt: '2025-04-20', views: 892, comments: 4, shares: 3, projectSlug: 'booking', projectName: 'Booking' },
@@ -35,10 +37,10 @@ export default function Home() {
   return (
     <>
       <div className="flex flex-1 flex-col gap-4 p-4 pt-0">
-  <VideoGallery title="My Videos" items={myVideos} maxItems={8} seeMoreHref="/my" showProjectInsteadOfUploader />
-        <VideoGallery title="Compass" items={compassVideos} maxItems={8} seeMoreHref="/projects/compass" />
-        <VideoGallery title="Crypto" items={cryptoVideos} maxItems={8} seeMoreHref="/projects/crypto" />
-        <VideoGallery title="Booking" items={bookingVideos} maxItems={8} seeMoreHref="/projects/booking" />
+  <VideoGallery title="My Videos" items={myVideos} maxItems={myLimit} seeMoreHref="/my" showProjectInsteadOfUploader />
+  <VideoGallery title="Compass" items={compassVideos} maxItems={projectLimit} seeMoreHref="/projects/compass" />
+  <VideoGallery title="Crypto" items={cryptoVideos} maxItems={projectLimit} seeMoreHref="/projects/crypto" />
+  <VideoGallery title="Booking" items={bookingVideos} maxItems={projectLimit} seeMoreHref="/projects/booking" />
       </div>
     </>
   )
