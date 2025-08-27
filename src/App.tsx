@@ -10,6 +10,7 @@ import VideoGalleryPage from '@/components/pages/video-gallery-page';
 import ProjectsIndexPage from '@/components/pages/projects';
 import type { VideoItem } from '@/components/partials/video-gallery';
 import ComingSoon from '@/components/pages/coming-soon';
+import NotFound from '@/components/pages/not-found';
 
 function App() {
   const { isAuthenticated } = useAuth();
@@ -21,6 +22,8 @@ function App() {
         <Routes>
           <Route path="/" element={<HomeAnon />} />
           <Route path="/login" element={<LoginPage />} />
+          {/* Catch-all for signed-out */}
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
     );
@@ -47,6 +50,8 @@ function App() {
           <Route path="/goals" element={<ComingSoon />} />
           <Route path="/goals/*" element={<ComingSoon />} />
           <Route path="/qi" element={<ComingSoon />} />
+          {/* Catch-all for signed-in */}
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </SidebarInset>
     </SidebarProvider>
