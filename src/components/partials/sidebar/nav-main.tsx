@@ -35,8 +35,8 @@ export function NavMain({
   }[]
 }) {
   const { pathname } = useLocation()
-  const homeItems = items.filter((i) => i.title === 'Home' || i.url === '/' || i.title === 'My Videos' || i.url === '/my' || i.title === 'Team Members' || i.url === '/team-members')
-  const insightItems = items.filter((i) => !(i.title === 'Home' || i.url === '/' || i.title === 'My Videos' || i.url === '/my' || i.title === 'Team Members' || i.url === '/team-members'))
+  const homeItems = items.filter((i) => i.title === 'Home' || i.url === '/' || i.title === 'My Videos' || i.url === '/my' || i.title === 'Teams' || i.url === '/teams')
+  const insightItems = items.filter((i) => !(i.title === 'Home' || i.url === '/' || i.title === 'My Videos' || i.url === '/my' || i.title === 'Teams' || i.url === '/teams'))
 
   const renderItems = (list: typeof items) => (
     list.map((item) => {

@@ -61,8 +61,8 @@ const data = {
       icon: VideoIcon,
     },
     {
-      title: "Team Members",
-      url: "/team-members",
+      title: "Teams",
+      url: "/teams",
       icon: Users,
     },
     {

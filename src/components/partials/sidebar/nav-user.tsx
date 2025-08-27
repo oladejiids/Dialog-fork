@@ -133,12 +133,12 @@ export function NavUser({
                                        Account
                                    </Link>
                                </DropdownMenuItem>
-                               <DropdownMenuItem asChild>
+                               {/* <DropdownMenuItem asChild>
                                    <Link to="/teams">
                                        <Users />
                                        Teams
                                    </Link>
-                               </DropdownMenuItem>
+                               </DropdownMenuItem> */}
                                <DropdownMenuItem asChild>
                                    <Link to="/billing">
                                        <CreditCard />
