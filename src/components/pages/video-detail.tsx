@@ -316,6 +316,22 @@ export default function VideoDetailPage() {
               <textarea
                 value={newComment}
                 onChange={(e) => setNewComment(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault()
+                    const txt = newComment.trim()
+                    if (!txt) return
+                    setComments(prev => ([
+                      ...prev,
+                      { id: `cm${prev.length+1}`,
+                        author: 'You',
+                        avatar: 'https://i.pravatar.cc/48?u=me',
+                        text: txt,
+                        createdAt: new Date().toISOString().slice(0,10) }
+                    ]))
+                    setNewComment("")
+                  }
+                }}
                 placeholder="Add a comment"
                 className="min-h-16 w-full rounded-md border bg-background px-2 py-1.5 text-sm"
               />

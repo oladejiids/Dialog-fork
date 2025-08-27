@@ -1,9 +1,13 @@
 "use client"
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import VideoGrid from "@/components/partials/video-grid"
 import type { VideoItem } from "@/components/partials/video-gallery"
 import { Button } from "@/components/ui/button"
 import { useSearchParams } from "react-router-dom"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import Progress from "@/components/ui/progress"
+import { Upload, RotateCcw } from "lucide-react"
 
 type SortKey = "date" | "views" | "comments" | "shares" | "title"
 
@@ -13,9 +17,10 @@ export type VideoGalleryPageProps = {
   defaultSort?: SortKey
   showProjectInsteadOfUploader?: boolean
   description?: string
+  currentProjectSlug?: string
 }
 
-export default function VideoGalleryPage({ title = "Videos", items, defaultSort = "date", showProjectInsteadOfUploader, description }: VideoGalleryPageProps) {
+export default function VideoGalleryPage({ title = "Videos", items, defaultSort = "date", showProjectInsteadOfUploader, description, currentProjectSlug }: VideoGalleryPageProps) {
   const [searchParams, setSearchParams] = useSearchParams()
   const initialSort = (() => {
     const s = (searchParams.get("sort") || defaultSort) as SortKey
@@ -25,6 +30,52 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
   const [sort, setSort] = useState<SortKey>(initialSort)
   const [startDate, setStartDate] = useState<string>(searchParams.get("from") ?? "")
   const [endDate, setEndDate] = useState<string>(searchParams.get("to") ?? "")
+  const [uploadOpen, setUploadOpen] = useState(false)
+  const [uploadTitle, setUploadTitle] = useState("")
+  const [uploadProject, setUploadProject] = useState(currentProjectSlug || "")
+  const [uploadFile, setUploadFile] = useState<File | null>(null)
+  const [dragActive, setDragActive] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const [progress, setProgress] = useState(0)
+  const uploadTimerRef = useRef<number | null>(null)
+  const canUpload = Boolean(uploadTitle.trim() && uploadProject && uploadFile)
+
+  const startUpload = () => {
+    if (!canUpload || uploading) return
+    setUploading(true)
+    setProgress(0)
+    uploadTimerRef.current = window.setInterval(() => {
+      setProgress((p) => {
+        const next = p + 7
+        if (next >= 100) {
+          if (uploadTimerRef.current) {
+            window.clearInterval(uploadTimerRef.current)
+            uploadTimerRef.current = null
+          }
+          // Simulate small delay then close
+          setTimeout(() => setUploadOpen(false), 400)
+          return 100
+        }
+        return next
+      })
+    }, 200)
+  }
+
+  // Reset and default project when opening modal
+  useEffect(() => {
+    if (uploadOpen) {
+      setUploadProject(currentProjectSlug || "")
+      setUploadTitle("")
+      setUploadFile(null)
+      setUploading(false)
+      setProgress(0)
+    } else {
+      if (uploadTimerRef.current) {
+        window.clearInterval(uploadTimerRef.current)
+        uploadTimerRef.current = null
+      }
+    }
+  }, [uploadOpen, currentProjectSlug])
 
   // Sync state changes to URL
   useEffect(() => {
@@ -40,10 +91,23 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
   }, [query, sort, startDate, endDate, defaultSort, searchParams, setSearchParams])
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    let base = q
-      ? items.filter(i => i.title.toLowerCase().includes(q) || i.uploadedBy?.toLowerCase().includes(q) || i.projectName?.toLowerCase().includes(q))
-      : items
+    const raw = query.trim()
+    // Extract @mentions (e.g. @alex) to filter by uploader, remaining text for generic search
+    const mentionMatches = Array.from(raw.matchAll(/(^|\s)@(\S+)/g))
+    const userTerms = mentionMatches.map(m => m[2].toLowerCase())
+    const textQ = raw.replace(/(^|\s)@\S+/g, ' ').trim().toLowerCase()
+
+    let base = items
+    if (userTerms.length > 0) {
+      base = base.filter(i => userTerms.some(t => i.uploadedBy?.toLowerCase().includes(t)))
+    }
+    if (textQ) {
+      base = base.filter(i =>
+        i.title.toLowerCase().includes(textQ) ||
+        i.projectName?.toLowerCase().includes(textQ) ||
+        i.uploadedBy?.toLowerCase().includes(textQ)
+      )
+    }
     // Date range filter (inclusive)
     if (startDate || endDate) {
       const startMs = startDate ? new Date(startDate).getTime() : Number.NEGATIVE_INFINITY
@@ -79,7 +143,7 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
           <div className="text-base font-medium">{title} <span className="text-muted-foreground">({filtered.length})</span></div>
           <div className="flex items-center gap-2">
           <input
-            placeholder="Search videos…"
+            placeholder="Search videos… Use @user to filter by uploader"
             value={query}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => setQuery(e.target.value)}
             className="h-8 w-[220px] rounded-md border bg-background px-2 text-sm"
@@ -113,7 +177,9 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
           </select>
           <Button
             variant="outline"
-            size="sm"
+            size="icon"
+            title="Reset filters"
+            aria-label="Reset filters"
             onClick={() => {
               setQuery("")
               setStartDate("")
@@ -121,7 +187,10 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
               setSort(defaultSort)
             }}
           >
-            Reset
+            <RotateCcw className="size-4" />
+          </Button>
+          <Button className="ml-2" onClick={() => setUploadOpen(true)}>
+            <Upload className="mr-2 size-4" /> Upload Video
           </Button>
           </div>
         </div>
@@ -131,6 +200,106 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
       </div>
 
       <VideoGrid items={filtered} showProjectInsteadOfUploader={showProjectInsteadOfUploader} />
+
+      {uploadOpen && (
+        <div className="fixed inset-0 z-50">
+          <div className="absolute inset-0 bg-black/50" />
+          <div className="absolute left-1/2 top-1/2 w-full max-w-2xl -translate-x-1/2 -translate-y-1/2 rounded-lg border bg-background p-4 shadow-lg">
+            <div className="text-base font-medium">Upload Video</div>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              {/* Large top dropzone */}
+              <div className="sm:col-span-2">
+                <div
+                  className={`rounded-md border border-dashed p-8 sm:p-10 text-center min-h-48 sm:min-h-56 flex flex-col items-center justify-center ${dragActive ? 'bg-muted/40' : ''}`}
+                  onDragOver={(e) => {
+                    e.preventDefault()
+                    setDragActive(true)
+                  }}
+                  onDragLeave={(e) => {
+                    e.preventDefault()
+                    setDragActive(false)
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault()
+                    setDragActive(false)
+                    const file = e.dataTransfer.files?.[0]
+                    if (file) setUploadFile(file)
+                  }}
+                >
+                  <input
+                    type="file"
+                    accept="video/*"
+                    onChange={(e) => setUploadFile(e.target.files?.[0] || null)}
+                    className="hidden"
+                    id="file-input"
+                  />
+                  <label htmlFor="file-input" className="block cursor-pointer text-sm">
+                    {uploadFile ? (
+                      <span className="font-medium">{uploadFile.name}</span>
+                    ) : (
+                      <>
+                        <span className="font-medium">Drag & drop</span> a video file here, or <span className="underline">browse</span>
+                      </>
+                    )}
+                  </label>
+                  {uploading && (
+                    <div className="mt-4 w-full">
+                      <Progress value={progress} />
+                      <div className="mt-1 text-xs text-muted-foreground">Uploading… {Math.round(progress)}%</div>
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="title">Title</Label>
+                <Input
+                  id="title"
+                  value={uploadTitle}
+                  onChange={(e) => setUploadTitle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      startUpload()
+                    }
+                  }}
+                  placeholder="Enter a title"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="project">Project</Label>
+                <select
+                  id="project"
+                  className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                  value={uploadProject}
+                  onChange={(e) => setUploadProject(e.target.value)}
+                >
+                  {/* Demo projects; in real app, populate from API */}
+                  <option value="">Select a project</option>
+                  <option value="compass">Compass</option>
+                  <option value="crypto">Crypto</option>
+                  <option value="booking">Booking</option>
+                  <option value="daily-updates">Daily Updates</option>
+                </select>
+              </div>
+              
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <Button variant="outline" onClick={() => {
+                if (uploadTimerRef.current) {
+                  window.clearInterval(uploadTimerRef.current)
+                  uploadTimerRef.current = null
+                }
+                setUploading(false)
+                setProgress(0)
+                setUploadOpen(false)
+              }}>Cancel</Button>
+              <Button onClick={startUpload} disabled={!canUpload}>
+                {uploading ? 'Uploading…' : 'Upload'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

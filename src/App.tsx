@@ -101,5 +101,5 @@ function ProjectVideosPage() {
     booking: 'End-to-end booking flow, payments, and partner onboarding.',
     'daily-updates': 'Short standups and daily progress snapshots across teams.',
   }
-  return <VideoGalleryPage title={projectName} items={items} description={descriptions[slug || ''] || ''} />
+  return <VideoGalleryPage title={projectName} items={items} description={descriptions[slug || ''] || ''} currentProjectSlug={slug || ''} />
 }
