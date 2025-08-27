@@ -19,6 +19,7 @@ import { NavMain } from "@/components/partials/sidebar/nav-main"
 import { NavProjects } from "@/components/partials/sidebar/nav-projects"
 import { NavSecondary } from "@/components/partials/sidebar/nav-secondary"
 import { NavUser } from "@/components/partials/sidebar/nav-user"
+import { NavQuota } from "@/components/partials/sidebar/nav-quota"
 import { TeamSwitcher } from "@/components/partials/sidebar/team-switcher"
 import {
   Sidebar,
@@ -113,6 +114,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         <NavSecondary items={data.navSecondary} className="mt-auto" />
       </SidebarContent>
       <SidebarFooter>
+  <NavQuota />
         <NavUser />
       </SidebarFooter>
     </Sidebar>
