@@ -71,14 +71,13 @@ export function VideoGallery({ title = "Your Videos", items, className, onSelect
               return (
                 <li key={v.id}>
                   <Wrapper
-                    {...(wrapperProps as any)}
+                    {...(wrapperProps as Record<string, unknown>)}
                     onClick={() => onSelect?.(v)}
                     className="group w-full text-left"
                   >
                     <div className="relative overflow-hidden rounded-lg border bg-muted/40">
                       <div className="aspect-video w-full bg-muted">
                         {v.thumbnailUrl ? (
-                          // eslint-disable-next-line @next/next/no-img-element
                           <img
                             src={v.thumbnailUrl}
                             alt={v.title}

@@ -5,7 +5,6 @@ import {
     ChevronsUpDown,
     CreditCard,
     LogOut,
-    Users,
     Sparkles,
     Settings2
 } from "lucide-react"
@@ -52,9 +51,11 @@ export function NavUser({
     const { isMobile } = useSidebar()
     const { profile, isAuthenticated, signOut } = useAuth()
 
-    const name = (profile && (profile as any).name) || user?.name || 'User'
-    const email = (profile && (profile as any).email) || user?.email || ''
-    const avatar = (profile && (profile as any).picture) || user?.avatar || ''
+    type MinimalProfile = { name?: string; email?: string; picture?: string } | null
+    const p = (profile ?? null) as unknown as MinimalProfile
+    const name = p?.name || user?.name || 'User'
+    const email = p?.email || user?.email || ''
+    const avatar = p?.picture || user?.avatar || ''
 
     // If not signed in, show a login button styled like the sidebar items
     if (!isAuthenticated || !profile) {

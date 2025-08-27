@@ -1,19 +1,17 @@
 "use client"
 
 import {
-  Folder,
   MoreHorizontal,
   Share,
-  Trash2,
+  Users,
   type LucideIcon,
 } from "lucide-react"
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
@@ -37,6 +35,7 @@ export function NavProjects({
 }) {
   const { isMobile } = useSidebar()
   const { pathname } = useLocation()
+  const navigate = useNavigate()
 
   return (
     <SidebarGroup className="group-data-[collapsible=icon]:hidden">
@@ -64,31 +63,19 @@ export function NavProjects({
                 side={isMobile ? "bottom" : "right"}
                 align={isMobile ? "end" : "start"}
               >
-                <DropdownMenuItem>
-                  <Folder className="text-muted-foreground" />
-                  <span>View Project</span>
+                <DropdownMenuItem onClick={() => navigate(item.url + '/members')}>
+                  <Users className="text-muted-foreground" />
+                  <span>Members</span>
                 </DropdownMenuItem>
                 <DropdownMenuItem>
                   <Share className="text-muted-foreground" />
-                  <span>Share Project</span>
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem>
-                  <Trash2 className="text-muted-foreground" />
-                  <span>Delete Project</span>
+                  <span>Share project</span>
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </SidebarMenuItem>
         )})}
-        <SidebarMenuItem>
-          <SidebarMenuButton asChild>
-            <Link to="/projects">
-              <MoreHorizontal />
-              <span>More</span>
-            </Link>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
+  {/* Removed 'More' item by request */}
       </SidebarMenu>
     </SidebarGroup>
   )

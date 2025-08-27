@@ -1,4 +1,4 @@
-import { Routes, Route } from 'react-router-dom';
+import { Routes, Route, useParams } from 'react-router-dom';
 import LoginPage from './login/page'; // Adjust path to your Login component
 import { AppSidebar } from '@/components/partials/sidebar/app-sidebar';
 import HomeAnon from '@/components/pages/home-anon';
@@ -6,6 +6,9 @@ import Home from '@/components/pages/home';
 import { useAuth } from '@/context/AuthContext';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import AppHeader from '@/components/partials/app-header';
+import VideoGalleryPage from '@/components/pages/video-gallery-page';
+import ProjectsIndexPage from '@/components/pages/projects';
+import type { VideoItem } from '@/components/partials/video-gallery';
 
 function App() {
   const { isAuthenticated } = useAuth();
@@ -31,6 +34,10 @@ function App() {
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/projects" element={<ProjectsIndexPage />} />
+          <Route path="/my" element={<MyVideosPage />} />
+          <Route path="/projects/:slug" element={<ProjectVideosPage />} />
+          <Route path="/projects/:slug/members" element={<ProjectsIndexPage />} />
         </Routes>
       </SidebarInset>
     </SidebarProvider>
@@ -38,3 +45,42 @@ function App() {
 }
 
 export default App;
+
+// Simple pages using demo data from Home for now
+function MyVideosPage() {
+  // For demo, reuse Home's data shape with projectName shown instead of uploader
+  const items: VideoItem[] = [
+    { id: '1', title: 'Onboarding Walkthrough', duration: '03:21', createdAt: '2025-04-12', views: 1234, comments: 12, shares: 6, projectSlug: 'compass', projectName: 'Compass' },
+    { id: '2', title: 'Release Demo v2', duration: '07:05', createdAt: '2025-04-20', views: 892, comments: 4, shares: 3, projectSlug: 'booking', projectName: 'Booking' },
+    { id: '3', title: 'Stakeholder Update', duration: '12:42', createdAt: '2025-05-01', views: 2010, comments: 31, shares: 14, projectSlug: 'crypto', projectName: 'Crypto' },
+  ]
+  return <VideoGalleryPage title="My Videos" items={items} showProjectInsteadOfUploader />
+}
+
+function ProjectVideosPage() {
+  const { slug } = useParams()
+  const projectName = (slug || '').charAt(0).toUpperCase() + (slug || '').slice(1)
+  // Demo items per project
+  const itemsByProject: Record<string, VideoItem[]> = {
+    compass: [
+      { id: 'c1', title: 'Compass Sprint Demo', duration: '06:40', uploadedBy: 'Alex Chen', createdAt: '2025-05-02', views: 1500, comments: 23, shares: 12, projectSlug: 'compass' },
+      { id: 'c2', title: 'Compass Feature Tour', duration: '09:17', uploadedBy: 'Priya Singh', createdAt: '2025-05-06', views: 876, comments: 11, shares: 6, projectSlug: 'compass' },
+    ],
+    crypto: [
+      { id: 'x1', title: 'Crypto Trading Bot Overview', duration: '05:33', uploadedBy: 'Ravi Kumar', createdAt: '2025-05-03', views: 1987, comments: 45, shares: 20, projectSlug: 'crypto' },
+      { id: 'x2', title: 'Crypto Risk Controls', duration: '10:44', uploadedBy: 'Nina Petrova', createdAt: '2025-05-07', views: 742, comments: 8, shares: 5, projectSlug: 'crypto' },
+    ],
+    booking: [
+      { id: 'b1', title: 'Booking Flow v3', duration: '04:22', uploadedBy: 'Aisha Bello', createdAt: '2025-05-04', views: 902, comments: 12, shares: 4, projectSlug: 'booking' },
+      { id: 'b2', title: 'Booking Calendar UX', duration: '07:38', uploadedBy: 'Morgan Lee', createdAt: '2025-05-08', views: 1440, comments: 29, shares: 11, projectSlug: 'booking' },
+    ],
+  }
+  const items = itemsByProject[slug || ''] || []
+  const descriptions: Record<string, string> = {
+    compass: 'Internal product direction and roadmap discussions.',
+    crypto: 'Explorations of blockchain features, wallets, and integrations.',
+    booking: 'End-to-end booking flow, payments, and partner onboarding.',
+    'daily-updates': 'Short standups and daily progress snapshots across teams.',
+  }
+  return <VideoGalleryPage title={projectName} items={items} description={descriptions[slug || ''] || ''} />
+}

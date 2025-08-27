@@ -14,10 +14,10 @@ import {
   Coins,
   CalendarDays,
   VideoIcon,
-  Users,
+  Folder,
   Target,
   Bot,
-  
+  CalendarCheck,
 } from "lucide-react"
 
 import { NavMain } from "@/components/partials/sidebar/nav-main"
@@ -63,9 +63,9 @@ const data = {
       icon: VideoIcon,
     },
     {
-      title: "Teams",
-      url: "/teams",
-      icon: Users,
+      title: "Projects",
+      url: "/projects",
+      icon: Folder,
     },
     {
       title: "Activity",
@@ -114,6 +114,11 @@ const data = {
   ],
   projects: [
     {
+      name: "Daily Updates",
+      url: "/projects/daily-updates",
+      icon: CalendarCheck,
+    },
+    {
       name: "Compass",
       url: "/projects/compass",
       icon: Compass,
@@ -138,8 +143,12 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         <TeamSwitcher teams={data.teams} />
       </SidebarHeader>
       <SidebarContent>
-        <NavMain items={data.navMain} />
+        {/* Ungrouped: Home, My Videos, Projects (button) */}
+        <NavMain items={data.navMain} mode="home-only" />
+        {/* Projects group */}
         <NavProjects projects={data.projects} />
+        {/* Insights below */}
+        <NavMain items={data.navMain} mode="insights-only" />
         <NavSecondary items={data.navSecondary} className="mt-auto" />
       </SidebarContent>
       <SidebarFooter>

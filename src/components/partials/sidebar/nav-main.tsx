@@ -22,6 +22,7 @@ import {
 
 export function NavMain({
   items,
+  mode,
 }: {
   items: {
     title: string
@@ -33,16 +34,20 @@ export function NavMain({
       url: string
     }[]
   }[]
+  mode?: 'both' | 'home-only' | 'insights-only'
 }) {
   const { pathname } = useLocation()
-  const homeItems = items.filter((i) => i.title === 'Home' || i.url === '/' || i.title === 'My Videos' || i.url === '/my' || i.title === 'Teams' || i.url === '/teams')
-  const insightItems = items.filter((i) => !(i.title === 'Home' || i.url === '/' || i.title === 'My Videos' || i.url === '/my' || i.title === 'Teams' || i.url === '/teams'))
+  const homeItems = items.filter((i) => i.title === 'Home' || i.url === '/' || i.title === 'My Videos' || i.url === '/my' || i.title === 'Projects' || i.url === '/projects')
+  const insightItems = items.filter((i) => !(i.title === 'Home' || i.url === '/' || i.title === 'My Videos' || i.url === '/my' || i.title === 'Projects' || i.url === '/projects'))
 
   const renderItems = (list: typeof items) => (
     list.map((item) => {
       const hasChildren = !!item.items?.length
       const childMatch = item.items?.some((s) => pathname === s.url || pathname.startsWith(s.url + '/'))
-      const selfMatch = pathname === item.url || pathname.startsWith(item.url + '/')
+      // For Projects, only highlight on exact /projects, not subpaths
+      const selfMatch = item.url === '/projects'
+        ? pathname === item.url
+        : (pathname === item.url || pathname.startsWith(item.url + '/'))
       const isOpen = item.isActive || childMatch || (selfMatch && hasChildren)
       const isActiveTop = selfMatch && !hasChildren // highlight only non-group self exact/section
       return (
@@ -86,17 +91,20 @@ export function NavMain({
     })
   )
 
-  return (
-    <>
-      {homeItems.length > 0 && (
-        <SidebarGroup>
-          <SidebarMenu>{renderItems(homeItems)}</SidebarMenu>
-        </SidebarGroup>
-      )}
-      <SidebarGroup>
-        <SidebarGroupLabel>Insights</SidebarGroupLabel>
-        <SidebarMenu>{renderItems(insightItems)}</SidebarMenu>
-      </SidebarGroup>
-    </>
+  const renderHome = homeItems.length > 0 ? (
+    <SidebarGroup>
+      <SidebarMenu>{renderItems(homeItems)}</SidebarMenu>
+    </SidebarGroup>
+  ) : null
+
+  const renderInsights = (
+    <SidebarGroup>
+      <SidebarGroupLabel>Insights</SidebarGroupLabel>
+      <SidebarMenu>{renderItems(insightItems)}</SidebarMenu>
+    </SidebarGroup>
   )
+
+  if (mode === 'home-only') return renderHome
+  if (mode === 'insights-only') return renderInsights
+  return (<>{renderHome}{renderInsights}</>)
 }

@@ -60,7 +60,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         },
         onError: (err) => {
             setError('Google sign-in failed');
-            // eslint-disable-next-line no-console
             console.error('Google OAuth Error:', err);
         },
         // flow: 'implicit' // default returns access_token suitable for calling Google APIs
@@ -85,14 +84,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 setProfile(data as GoogleProfile);
             } catch (e) {
                 setError('Failed to load Google profile');
-                // eslint-disable-next-line no-console
                 console.error(e);
             } finally {
                 setLoading(false);
             }
         };
         fetchProfile();
-    }, [token?.access_token]);
+    }, [token?.access_token, profile]);
 
     // Persist token/profile to localStorage
     useEffect(() => {
