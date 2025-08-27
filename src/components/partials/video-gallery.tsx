@@ -1,9 +1,8 @@
 "use client"
-import { Card, CardContent, CardHeader, CardTitle, CardAction } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { cn } from "@/lib/utils"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Eye, MessageSquare, Share2 } from "lucide-react"
-import { Button } from "@/components/ui/button"
 import { Link } from "react-router-dom"
 
 export type VideoItem = {
@@ -50,14 +49,17 @@ export function VideoGallery({ title = "Your Videos", items, className, onSelect
   return (
     <Card className={cn(className)}>
       <CardHeader>
-        <CardTitle className="text-base">{title} <span className="text-muted-foreground">({items.length})</span></CardTitle>
-        {seeMoreHref && (
-          <CardAction>
-            <Button asChild variant="outline" size="sm">
-              <Link to={seeMoreHref}>See more</Link>
-            </Button>
-          </CardAction>
-        )}
+        <CardTitle className="text-base">
+          {seeMoreHref ? (
+            <Link to={seeMoreHref} className="hover:underline">
+              {title} <span className="text-muted-foreground">({items.length})</span>
+            </Link>
+          ) : (
+            <>
+              {title} <span className="text-muted-foreground">({items.length})</span>
+            </>
+          )}
+        </CardTitle>
       </CardHeader>
       <CardContent>
         {limited.length === 0 ? (

@@ -9,6 +9,7 @@ import AppHeader from '@/components/partials/app-header';
 import VideoGalleryPage from '@/components/pages/video-gallery-page';
 import ProjectsIndexPage from '@/components/pages/projects';
 import type { VideoItem } from '@/components/partials/video-gallery';
+import ComingSoon from '@/components/pages/coming-soon';
 
 function App() {
   const { isAuthenticated } = useAuth();
@@ -38,6 +39,14 @@ function App() {
           <Route path="/my" element={<MyVideosPage />} />
           <Route path="/projects/:slug" element={<ProjectVideosPage />} />
           <Route path="/projects/:slug/members" element={<ProjectsIndexPage />} />
+          {/* Insights routes -> Coming Soon */}
+          <Route path="/activity" element={<ComingSoon />} />
+          <Route path="/activity/*" element={<ComingSoon />} />
+          <Route path="/summaries" element={<ComingSoon />} />
+          <Route path="/summaries/*" element={<ComingSoon />} />
+          <Route path="/goals" element={<ComingSoon />} />
+          <Route path="/goals/*" element={<ComingSoon />} />
+          <Route path="/qi" element={<ComingSoon />} />
         </Routes>
       </SidebarInset>
     </SidebarProvider>
