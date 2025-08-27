@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import Progress from "@/components/ui/progress"
 import { Upload, RotateCcw } from "lucide-react"
+import { useAuth } from "@/context/AuthContext"
 
 type SortKey = "date" | "views" | "comments" | "shares" | "title"
 
@@ -21,6 +22,7 @@ export type VideoGalleryPageProps = {
 }
 
 export default function VideoGalleryPage({ title = "Videos", items, defaultSort = "date", showProjectInsteadOfUploader, description, currentProjectSlug }: VideoGalleryPageProps) {
+  const { profile } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
   const initialSort = (() => {
     const s = (searchParams.get("sort") || defaultSort) as SortKey
@@ -52,6 +54,30 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
             window.clearInterval(uploadTimerRef.current)
             uploadTimerRef.current = null
           }
+          // Insert a processing item into the listing
+          const id = `new-${Date.now()}`
+          const nameFromSlug = (slug: string) => slug
+            .replace(/[-_]/g, ' ')
+            .split(' ')
+            .filter(Boolean)
+            .map(w => w[0]?.toUpperCase() + w.slice(1))
+            .join(' ')
+          setPendingItems(prev => ([
+            {
+              id,
+              title: uploadTitle.trim(),
+              createdAt: new Date().toISOString(),
+              projectSlug: uploadProject,
+              projectName: nameFromSlug(uploadProject),
+              uploadedBy: (profile?.name as string) || 'You',
+              uploadedByAvatar: (profile as any)?.picture as string | undefined,
+              processing: true,
+              views: 0,
+              comments: 0,
+              shares: 0,
+            },
+            ...prev,
+          ]))
           // Simulate small delay then close
           setTimeout(() => setUploadOpen(false), 400)
           return 100
@@ -90,6 +116,9 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
     if (curr !== nxt) setSearchParams(next, { replace: true })
   }, [query, sort, startDate, endDate, defaultSort, searchParams, setSearchParams])
 
+  // Local staging for newly uploaded items in processing
+  const [pendingItems, setPendingItems] = useState<VideoItem[]>([])
+
   const filtered = useMemo(() => {
     const raw = query.trim()
     // Extract @mentions (e.g. @alex) to filter by uploader, remaining text for generic search
@@ -97,7 +126,17 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
     const userTerms = mentionMatches.map(m => m[2].toLowerCase())
     const textQ = raw.replace(/(^|\s)@\S+/g, ' ').trim().toLowerCase()
 
-    let base = items
+    const localPending = currentProjectSlug
+      ? pendingItems.filter(p => p.projectSlug === currentProjectSlug)
+      : []
+    // Merge and deduplicate by id to avoid doubles
+    const merged = [...localPending, ...items]
+    const seen = new Set<string>()
+    let base = merged.filter(i => {
+      if (seen.has(i.id)) return false
+      seen.add(i.id)
+      return true
+    })
     if (userTerms.length > 0) {
       base = base.filter(i => userTerms.some(t => i.uploadedBy?.toLowerCase().includes(t)))
     }
@@ -134,7 +173,7 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
       }
     })
     return sorted
-  }, [items, query, sort, startDate, endDate])
+  }, [items, pendingItems, currentProjectSlug, query, sort, startDate, endDate])
 
   return (
     <div className="flex flex-1 flex-col gap-4 p-4 pt-0">
@@ -189,9 +228,11 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
           >
             <RotateCcw className="size-4" />
           </Button>
+          {currentProjectSlug && (
           <Button className="ml-2" onClick={() => setUploadOpen(true)}>
             <Upload className="mr-2 size-4" /> Upload Video
           </Button>
+          )}
           </div>
         </div>
         {description ? (

@@ -18,6 +18,7 @@ export type VideoItem = {
   shares?: number
   projectSlug?: string
   projectName?: string
+  processing?: boolean
 }
 
 export type VideoGalleryProps = {
@@ -68,16 +69,18 @@ export function VideoGallery({ title = "Your Videos", items, className, onSelect
           <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {limited.map((v) => {
               const href = v.projectSlug ? `/projects/${encodeURIComponent(v.projectSlug)}/${encodeURIComponent(v.id)}` : undefined
-              const Wrapper: React.ElementType = href ? Link : 'button'
-              const wrapperProps = href ? { to: href, state: { videoTitle: v.title, video: v } } : { type: 'button' as const }
+              const isDisabled = Boolean(v.processing)
+              const Wrapper: React.ElementType = href && !isDisabled ? Link : 'div'
+              const wrapperProps = href && !isDisabled ? { to: href, state: { videoTitle: v.title, video: v } } : {}
               return (
                 <li key={v.id}>
                   <Wrapper
                     {...(wrapperProps as Record<string, unknown>)}
-                    onClick={() => onSelect?.(v)}
-                    className="group w-full text-left"
+                    onClick={() => !isDisabled && onSelect?.(v)}
+                    className={cn("group w-full text-left", isDisabled && "pointer-events-none")}
+                    aria-disabled={isDisabled}
                   >
-                    <div className="relative overflow-hidden rounded-lg border bg-muted/40">
+                    <div className={cn("relative overflow-hidden rounded-lg border bg-muted/40", isDisabled && "opacity-60") }>
                       <div className="aspect-video w-full bg-muted">
                         {v.thumbnailUrl ? (
                           <img
@@ -93,6 +96,12 @@ export function VideoGallery({ title = "Your Videos", items, className, onSelect
                           {v.duration}
                         </span>
                       ) : null}
+                      {isDisabled && (
+                        <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/30">
+                          <div className="h-6 w-6 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+                          <div className="mt-2 text-[10px] font-medium text-white/90">Processing…</div>
+                        </div>
+                      )}
                     </div>
                     <div className="mt-2 space-y-1">
                       <div className="line-clamp-1 text-sm font-medium group-hover:underline">{v.title}</div>
