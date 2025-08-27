@@ -13,6 +13,9 @@ import {
   Compass,
   Coins,
   CalendarDays,
+  VideoIcon,
+  Users,
+  
 } from "lucide-react"
 
 import { NavMain } from "@/components/partials/sidebar/nav-main"
@@ -51,6 +54,16 @@ const data = {
       title: "Home",
       url: "/",
       icon: HomeIcon,
+    },
+    {
+      title: "My Videos",
+      url: "/my",
+      icon: VideoIcon,
+    },
+    {
+      title: "Team Members",
+      url: "/team-members",
+      icon: Users,
     },
     {
       title: "Activity",

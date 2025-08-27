@@ -7,7 +7,7 @@ import {
   Trash2,
   type LucideIcon,
 } from "lucide-react"
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 
 import {
   DropdownMenu,
@@ -36,14 +36,17 @@ export function NavProjects({
   }[]
 }) {
   const { isMobile } = useSidebar()
+  const { pathname } = useLocation()
 
   return (
     <SidebarGroup className="group-data-[collapsible=icon]:hidden">
       <SidebarGroupLabel>Projects</SidebarGroupLabel>
       <SidebarMenu>
-        {projects.map((item) => (
+        {projects.map((item) => {
+          const active = pathname === item.url || pathname.startsWith(item.url + '/')
+          return (
           <SidebarMenuItem key={item.name}>
-            <SidebarMenuButton asChild>
+            <SidebarMenuButton asChild isActive={active}>
               <Link to={item.url}>
                 <item.icon />
                 <span>{item.name}</span>
@@ -77,7 +80,7 @@ export function NavProjects({
               </DropdownMenuContent>
             </DropdownMenu>
           </SidebarMenuItem>
-        ))}
+        )})}
         <SidebarMenuItem>
           <SidebarMenuButton asChild>
             <Link to="/projects">

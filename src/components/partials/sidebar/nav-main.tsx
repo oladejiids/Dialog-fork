@@ -35,54 +35,55 @@ export function NavMain({
   }[]
 }) {
   const { pathname } = useLocation()
-  const homeItems = items.filter((i) => i.title === 'Home' || i.url === '/')
-  const insightItems = items.filter((i) => !(i.title === 'Home' || i.url === '/'))
+  const homeItems = items.filter((i) => i.title === 'Home' || i.url === '/' || i.title === 'My Videos' || i.url === '/my' || i.title === 'Team Members' || i.url === '/team-members')
+  const insightItems = items.filter((i) => !(i.title === 'Home' || i.url === '/' || i.title === 'My Videos' || i.url === '/my' || i.title === 'Team Members' || i.url === '/team-members'))
 
   const renderItems = (list: typeof items) => (
     list.map((item) => {
-          const hasChildren = !!item.items?.length
-          const childMatch = item.items?.some((s) => pathname === s.url || pathname.startsWith(s.url + '/'))
-          const selfMatch = pathname === item.url || pathname.startsWith(item.url + '/')
-          const isOpen = item.isActive || childMatch || (selfMatch && hasChildren)
-          const isActiveTop = selfMatch && !hasChildren // highlight only non-group self exact/section
-          return (
-          <Collapsible key={item.title} asChild defaultOpen={isOpen}>
-            <SidebarMenuItem>
-              <SidebarMenuButton asChild tooltip={item.title} isActive={isActiveTop}>
-                <Link to={item.url}>
-                  <item.icon />
-                  <span>{item.title}</span>
-                </Link>
-              </SidebarMenuButton>
-              {item.items?.length ? (
-                <>
-                  <CollapsibleTrigger asChild>
-                    <SidebarMenuAction className="data-[state=open]:rotate-90">
-                      <ChevronRight />
-                      <span className="sr-only">Toggle</span>
-                    </SidebarMenuAction>
-                  </CollapsibleTrigger>
-                  <CollapsibleContent>
-                    <SidebarMenuSub>
-                      {item.items?.map((subItem) => {
-                        const subActive = pathname === subItem.url || pathname.startsWith(subItem.url + '/')
-                        return (
-                          <SidebarMenuSubItem key={subItem.title}>
-                            <SidebarMenuSubButton asChild isActive={subActive}>
-                              <Link to={subItem.url}>
-                                <span>{subItem.title}</span>
-                              </Link>
-                            </SidebarMenuSubButton>
-                          </SidebarMenuSubItem>
-                        )
-                      })}
-                    </SidebarMenuSub>
-                  </CollapsibleContent>
-                </>
-              ) : null}
-            </SidebarMenuItem>
-          </Collapsible>
-        )})
+      const hasChildren = !!item.items?.length
+      const childMatch = item.items?.some((s) => pathname === s.url || pathname.startsWith(s.url + '/'))
+      const selfMatch = pathname === item.url || pathname.startsWith(item.url + '/')
+      const isOpen = item.isActive || childMatch || (selfMatch && hasChildren)
+      const isActiveTop = selfMatch && !hasChildren // highlight only non-group self exact/section
+      return (
+        <Collapsible key={item.title} asChild defaultOpen={isOpen}>
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild tooltip={item.title} isActive={isActiveTop}>
+              <Link to={item.url}>
+                <item.icon />
+                <span>{item.title}</span>
+              </Link>
+            </SidebarMenuButton>
+            {item.items?.length ? (
+              <>
+                <CollapsibleTrigger asChild>
+                  <SidebarMenuAction className="data-[state=open]:rotate-90">
+                    <ChevronRight />
+                    <span className="sr-only">Toggle</span>
+                  </SidebarMenuAction>
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <SidebarMenuSub>
+                    {item.items?.map((subItem) => {
+                      const subActive = pathname === subItem.url || pathname.startsWith(subItem.url + '/')
+                      return (
+                        <SidebarMenuSubItem key={subItem.title}>
+                          <SidebarMenuSubButton asChild isActive={subActive}>
+                            <Link to={subItem.url}>
+                              <span>{subItem.title}</span>
+                            </Link>
+                          </SidebarMenuSubButton>
+                        </SidebarMenuSubItem>
+                      )
+                    })}
+                  </SidebarMenuSub>
+                </CollapsibleContent>
+              </>
+            ) : null}
+          </SidebarMenuItem>
+        </Collapsible>
+      )
+    })
   )
 
   return (
