@@ -1,5 +1,5 @@
 import { Routes, Route, useParams } from 'react-router-dom';
-import LoginPage from './login/page'; // Adjust path to your Login component
+import LoginPage from './components/pages/login'; // Adjust path to your Login component
 import { AppSidebar } from '@/components/partials/sidebar/app-sidebar';
 import HomeAnon from '@/components/pages/home-anon';
 import Home from '@/components/pages/home';
