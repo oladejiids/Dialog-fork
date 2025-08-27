@@ -52,6 +52,11 @@ function App() {
           <Route path="/goals" element={<ComingSoon />} />
           <Route path="/goals/*" element={<ComingSoon />} />
           <Route path="/qi" element={<ComingSoon />} />
+          {/* User routes -> Coming Soon */}
+          <Route path="/pricing" element={<ComingSoon />} />
+          <Route path="/account" element={<ComingSoon />} />
+          <Route path="/billing" element={<ComingSoon />} />
+          <Route path="/settings" element={<ComingSoon />} />
           {/* Catch-all for signed-in */}
           <Route path="*" element={<NotFound />} />
         </Routes>
@@ -73,7 +78,7 @@ function MyVideosPage() {
     { id: '2', title: 'Release Demo v2', duration: '07:05', createdAt: '2025-04-20', views: 892, comments: 4, shares: 3, projectSlug: 'booking', projectName: 'Booking', uploadedBy: me, uploadedByAvatar: avatar },
     { id: '3', title: 'Stakeholder Update', duration: '12:42', createdAt: '2025-05-01', views: 2010, comments: 31, shares: 14, projectSlug: 'crypto', projectName: 'Crypto', uploadedBy: me, uploadedByAvatar: avatar },
   ]
-  return <VideoGalleryPage title="My Videos" items={items} showProjectInsteadOfUploader />
+  return <VideoGalleryPage title="My Videos" items={items} showProjectInsteadOfUploader /*allowUpload*/ />
 }
 
 function ProjectVideosPage() {

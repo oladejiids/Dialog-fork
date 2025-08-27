@@ -19,9 +19,10 @@ export type VideoGalleryPageProps = {
   showProjectInsteadOfUploader?: boolean
   description?: string
   currentProjectSlug?: string
+  allowUpload?: boolean
 }
 
-export default function VideoGalleryPage({ title = "Videos", items, defaultSort = "date", showProjectInsteadOfUploader, description, currentProjectSlug }: VideoGalleryPageProps) {
+export default function VideoGalleryPage({ title = "Videos", items, defaultSort = "date", showProjectInsteadOfUploader, description, currentProjectSlug, allowUpload }: VideoGalleryPageProps) {
   const { profile } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
   const initialSort = (() => {
@@ -128,7 +129,7 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
 
     const localPending = currentProjectSlug
       ? pendingItems.filter(p => p.projectSlug === currentProjectSlug)
-      : []
+      : (allowUpload ? pendingItems : [])
     // Merge and deduplicate by id to avoid doubles
     const merged = [...localPending, ...items]
     const seen = new Set<string>()
@@ -228,7 +229,7 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
           >
             <RotateCcw className="size-4" />
           </Button>
-          {currentProjectSlug && (
+          {(currentProjectSlug || allowUpload) && (
           <Button className="ml-2" onClick={() => setUploadOpen(true)}>
             <Upload className="mr-2 size-4" /> Upload Video
           </Button>
