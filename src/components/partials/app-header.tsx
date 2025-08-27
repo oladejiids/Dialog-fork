@@ -14,10 +14,17 @@ import { SidebarTrigger } from '@/components/ui/sidebar'
 export default function AppHeader() {
   const location = useLocation()
   const segments = location.pathname.split('/').filter(Boolean)
+  const toTitleCase = (str: string) =>
+    str
+      .toLowerCase()
+      .split(' ')
+      .filter(Boolean)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(' ')
   const crumbs = [
     { label: 'Home', to: '/' },
     ...segments.map((seg, idx) => ({
-      label: decodeURIComponent(seg.replace(/[-_]/g, ' ')),
+      label: toTitleCase(decodeURIComponent(seg.replace(/[-_]/g, ' '))),
       to: '/' + segments.slice(0, idx + 1).join('/'),
     })),
   ]

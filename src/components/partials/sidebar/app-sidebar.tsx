@@ -2,18 +2,17 @@
 
 import * as React from "react"
 import {
-  BookOpen,
-  Bot,
   Command,
-  Frame,
   LifeBuoy,
-  Map,
-  PieChart,
   Send,
-  Settings2,
-  SquareTerminal,
   AudioWaveform,
-  GalleryVerticalEnd
+  GalleryVerticalEnd,
+  Home as HomeIcon,
+  Activity as ActivityIcon,
+  BarChart3 as BarChartIcon,
+  Compass,
+  Coins,
+  CalendarDays,
 } from "lucide-react"
 
 import { NavMain } from "@/components/partials/sidebar/nav-main"
@@ -26,9 +25,6 @@ import {
   SidebarContent,
   SidebarFooter,
   SidebarHeader,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
 } from "@/components/ui/sidebar"
 
 const data = {
@@ -51,118 +47,56 @@ const data = {
   ],
   navMain: [
     {
-      title: "Playground",
-      url: "#",
-      icon: SquareTerminal,
-      isActive: true,
+      title: "Home",
+      url: "/",
+      icon: HomeIcon,
+    },
+    {
+      title: "Activity",
+      url: "/activity",
+      icon: ActivityIcon,
       items: [
-        {
-          title: "History",
-          url: "#",
-        },
-        {
-          title: "Starred",
-          url: "#",
-        },
-        {
-          title: "Settings",
-          url: "#",
-        },
+        { title: "Users", url: "/activity/users" },
+        { title: "Projects", url: "/activity/projects" },
       ],
     },
     {
-      title: "Models",
-      url: "#",
-      icon: Bot,
+      title: "Summaries",
+      url: "/summaries",
+      icon: BarChartIcon,
       items: [
-        {
-          title: "Genesis",
-          url: "#",
-        },
-        {
-          title: "Explorer",
-          url: "#",
-        },
-        {
-          title: "Quantum",
-          url: "#",
-        },
-      ],
-    },
-    {
-      title: "Documentation",
-      url: "#",
-      icon: BookOpen,
-      items: [
-        {
-          title: "Introduction",
-          url: "#",
-        },
-        {
-          title: "Get Started",
-          url: "#",
-        },
-        {
-          title: "Tutorials",
-          url: "#",
-        },
-        {
-          title: "Changelog",
-          url: "#",
-        },
-      ],
-    },
-    {
-      title: "Settings",
-      url: "#",
-      icon: Settings2,
-      items: [
-        {
-          title: "General",
-          url: "#",
-        },
-        {
-          title: "Team",
-          url: "#",
-        },
-        {
-          title: "Billing",
-          url: "#",
-        },
-        {
-          title: "Limits",
-          url: "#",
-        },
-      ],
+        { title: "Users", url: "/summaries/users" },
+        { title: "Projects", url: "/summaries/projects" },
+      ]
     },
   ],
   navSecondary: [
     {
       title: "Support",
-      url: "#",
+      url: "/support",
       icon: LifeBuoy,
     },
     {
       title: "Feedback",
-      url: "#",
+      url: "/feedback",
       icon: Send,
     },
   ],
   projects: [
     {
-      name: "Design Engineering",
-      url: "#",
-      icon: Frame,
+      name: "Compass",
+      url: "/projects/compass",
+      icon: Compass,
     },
     {
-      name: "Sales & Marketing",
-      url: "#",
-      icon: PieChart,
+      name: "Crypto",
+      url: "/projects/crypto",
+      icon: Coins,
     },
     {
-      name: "Travel",
-      url: "#",
-      icon: Map,
+      name: "Booking",
+      url: "/projects/booking",
+      icon: CalendarDays,
     },
   ],
 }

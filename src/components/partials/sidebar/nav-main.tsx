@@ -1,6 +1,7 @@
 "use client"
 
 import { ChevronRight, type LucideIcon } from "lucide-react"
+import { Link, useLocation } from 'react-router-dom'
 
 import {
   Collapsible,
@@ -33,18 +34,25 @@ export function NavMain({
     }[]
   }[]
 }) {
-  return (
-    <SidebarGroup>
-      <SidebarGroupLabel>Platform</SidebarGroupLabel>
-      <SidebarMenu>
-        {items.map((item) => (
-          <Collapsible key={item.title} asChild defaultOpen={item.isActive}>
+  const { pathname } = useLocation()
+  const homeItems = items.filter((i) => i.title === 'Home' || i.url === '/')
+  const insightItems = items.filter((i) => !(i.title === 'Home' || i.url === '/'))
+
+  const renderItems = (list: typeof items) => (
+    list.map((item) => {
+          const hasChildren = !!item.items?.length
+          const childMatch = item.items?.some((s) => pathname === s.url || pathname.startsWith(s.url + '/'))
+          const selfMatch = pathname === item.url || pathname.startsWith(item.url + '/')
+          const isOpen = item.isActive || childMatch || (selfMatch && hasChildren)
+          const isActiveTop = selfMatch && !hasChildren // highlight only non-group self exact/section
+          return (
+          <Collapsible key={item.title} asChild defaultOpen={isOpen}>
             <SidebarMenuItem>
-              <SidebarMenuButton asChild tooltip={item.title}>
-                <a href={item.url}>
+              <SidebarMenuButton asChild tooltip={item.title} isActive={isActiveTop}>
+                <Link to={item.url}>
                   <item.icon />
                   <span>{item.title}</span>
-                </a>
+                </Link>
               </SidebarMenuButton>
               {item.items?.length ? (
                 <>
@@ -56,23 +64,38 @@ export function NavMain({
                   </CollapsibleTrigger>
                   <CollapsibleContent>
                     <SidebarMenuSub>
-                      {item.items?.map((subItem) => (
-                        <SidebarMenuSubItem key={subItem.title}>
-                          <SidebarMenuSubButton asChild>
-                            <a href={subItem.url}>
-                              <span>{subItem.title}</span>
-                            </a>
-                          </SidebarMenuSubButton>
-                        </SidebarMenuSubItem>
-                      ))}
+                      {item.items?.map((subItem) => {
+                        const subActive = pathname === subItem.url || pathname.startsWith(subItem.url + '/')
+                        return (
+                          <SidebarMenuSubItem key={subItem.title}>
+                            <SidebarMenuSubButton asChild isActive={subActive}>
+                              <Link to={subItem.url}>
+                                <span>{subItem.title}</span>
+                              </Link>
+                            </SidebarMenuSubButton>
+                          </SidebarMenuSubItem>
+                        )
+                      })}
                     </SidebarMenuSub>
                   </CollapsibleContent>
                 </>
               ) : null}
             </SidebarMenuItem>
           </Collapsible>
-        ))}
-      </SidebarMenu>
-    </SidebarGroup>
+        )})
+  )
+
+  return (
+    <>
+      {homeItems.length > 0 && (
+        <SidebarGroup>
+          <SidebarMenu>{renderItems(homeItems)}</SidebarMenu>
+        </SidebarGroup>
+      )}
+      <SidebarGroup>
+        <SidebarGroupLabel>Insights</SidebarGroupLabel>
+        <SidebarMenu>{renderItems(insightItems)}</SidebarMenu>
+      </SidebarGroup>
+    </>
   )
 }
