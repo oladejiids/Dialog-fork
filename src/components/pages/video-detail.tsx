@@ -65,8 +65,8 @@ export default function VideoDetailPage() {
   }, [location.pathname, title, navigate])
 
   const [comments, setComments] = useState<Comment[]>([
-    { id: 'cm1', author: 'Alex Chen', avatar: 'https://i.pravatar.cc/48?img=1', text: 'Great demo, thanks for sharing!', createdAt: '2025-05-03' },
-    { id: 'cm2', author: 'Priya Singh', avatar: 'https://i.pravatar.cc/48?img=4', text: 'Can we iterate on the chart colors?', createdAt: '2025-05-04' },
+  { id: 'cm1', author: 'Alex Chen', avatar: 'https://i.pravatar.cc/48?img=1', text: 'Great demo, thanks for sharing!', createdAt: '2025-05-03T10:15:00Z' },
+  { id: 'cm2', author: 'Priya Singh', avatar: 'https://i.pravatar.cc/48?img=4', text: 'Can we iterate on the chart colors?', createdAt: '2025-05-04T15:45:00Z' },
   ])
   const [newComment, setNewComment] = useState("")
   const { profile } = useAuth()
@@ -327,7 +327,7 @@ export default function VideoDetailPage() {
                         author: 'You',
                         avatar: 'https://i.pravatar.cc/48?u=me',
                         text: txt,
-                        createdAt: new Date().toISOString().slice(0,10) }
+                        createdAt: new Date().toISOString() }
                     ]))
                     setNewComment("")
                   }
@@ -337,12 +337,12 @@ export default function VideoDetailPage() {
               />
             </div>
             <div className="mt-2 flex justify-end">
-              <Button size="sm" disabled={!newComment.trim()} onClick={() => {
+        <Button size="sm" disabled={!newComment.trim()} onClick={() => {
                 const txt = newComment.trim()
                 if (!txt) return
                 setComments(prev => ([
                   ...prev,
-                  { id: `cm${prev.length+1}`, author: 'You', avatar: 'https://i.pravatar.cc/48?u=me', text: txt, createdAt: new Date().toISOString().slice(0,10) }
+          { id: `cm${prev.length+1}`, author: 'You', avatar: 'https://i.pravatar.cc/48?u=me', text: txt, createdAt: new Date().toISOString() }
                 ]))
                 setNewComment("")
               }}>Post</Button>
@@ -359,7 +359,7 @@ export default function VideoDetailPage() {
                       <AvatarFallback>{(c.author[0] || 'U').toUpperCase()}</AvatarFallback>
                     </Avatar>
                     <div>
-                      <div className="text-xs text-muted-foreground"><span className="font-medium text-foreground">{c.author}</span> — {new Date(c.createdAt).toLocaleDateString()}</div>
+                      <div className="text-xs text-muted-foreground"><span className="font-medium text-foreground">{c.author}</span> — {new Date(c.createdAt).toLocaleString(undefined, { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</div>
                       <div className="text-sm">{c.text}</div>
                     </div>
                   </div>
