@@ -31,7 +31,7 @@ export function VideoGrid({ items, className, onSelect, showProjectInsteadOfUplo
     <ul className={cn("grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4", className)}>
       {items.map((v) => {
         const href = v.projectSlug ? `/projects/${encodeURIComponent(v.projectSlug)}/${encodeURIComponent(v.id)}` : undefined
-        const isDisabled = Boolean((v as any).processing)
+  const isDisabled = Boolean(v.processing)
         const Wrapper: React.ElementType = href && !isDisabled ? Link : 'div'
         const wrapperProps = href && !isDisabled ? { to: href, state: { videoTitle: v.title, video: v } } : {}
         return (

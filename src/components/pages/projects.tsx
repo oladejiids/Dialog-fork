@@ -176,7 +176,7 @@ export default function ProjectsIndexPage() {
   const [editFor, setEditFor] = useState<Project | null>(null)
   const [newName, setNewName] = useState("")
   const [newDesc, setNewDesc] = useState("")
-  const iconOptions = [
+  const iconOptions = useMemo(() => ([
     { key: 'folder', label: 'Folder', icon: Folder },
     { key: 'compass', label: 'Compass', icon: Compass },
     { key: 'calendar', label: 'Calendar', icon: CalendarDays },
@@ -226,7 +226,7 @@ export default function ProjectsIndexPage() {
     { key: 'beaker', label: 'Beaker', icon: Beaker },
     { key: 'building', label: 'Building', icon: Building2 },
     { key: 'calculator', label: 'Calculator', icon: Calculator },
-  ] as const
+  ] as const), [])
   const [newIcon, setNewIcon] = useState<typeof iconOptions[number]['key']>('folder')
   const [selectedUserIds, setSelectedUserIds] = useState<string[]>([])
   const [iconQuery, setIconQuery] = useState("")
@@ -271,7 +271,7 @@ export default function ProjectsIndexPage() {
     if (me) setSelectedUserIds([me])
   }, [potentialUsers])
 
-  const SelectedIcon = useMemo(() => iconOptions.find(i => i.key === newIcon)?.icon || Folder, [newIcon])
+  const SelectedIcon = useMemo(() => iconOptions.find(i => i.key === newIcon)?.icon || Folder, [newIcon, iconOptions])
   const slugify = (s: string) => s.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
   const uniqueSlug = (base: string) => {
     let slug = base
@@ -338,7 +338,7 @@ export default function ProjectsIndexPage() {
                           setNewOpen(true)
                           setNewName(p.name)
                           setNewDesc(p.description || "")
-                          setNewIcon((p.iconKey as any) || 'folder')
+                          setNewIcon((p.iconKey as typeof iconOptions[number]['key']) || 'folder')
                           setNewThumbUrl(p.thumbnailUrl)
                         }}>
                           <PenTool className="size-4 text-muted-foreground" />

@@ -72,7 +72,7 @@ function MyVideosPage() {
   // For demo, reuse Home's data shape with projectName shown instead of uploader
   const { profile } = useAuth()
   const me = (profile?.name as string) || 'You'
-  const avatar = (profile as any)?.picture as string | undefined
+  const avatar = (typeof profile?.picture === 'string') ? profile?.picture : undefined
   const items: VideoItem[] = [
     { id: '1', title: 'Onboarding Walkthrough', duration: '03:21', createdAt: '2025-04-12', views: 1234, comments: 12, shares: 6, projectSlug: 'compass', projectName: 'Compass', uploadedBy: me, uploadedByAvatar: avatar },
     { id: '2', title: 'Release Demo v2', duration: '07:05', createdAt: '2025-04-20', views: 892, comments: 4, shares: 3, projectSlug: 'booking', projectName: 'Booking', uploadedBy: me, uploadedByAvatar: avatar },

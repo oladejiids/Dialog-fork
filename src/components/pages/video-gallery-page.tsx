@@ -71,7 +71,7 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
               projectSlug: uploadProject,
               projectName: nameFromSlug(uploadProject),
               uploadedBy: (profile?.name as string) || 'You',
-              uploadedByAvatar: (profile as any)?.picture as string | undefined,
+              uploadedByAvatar: (typeof profile?.picture === 'string') ? profile.picture : undefined,
               processing: true,
               views: 0,
               comments: 0,
@@ -174,7 +174,7 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
       }
     })
     return sorted
-  }, [items, pendingItems, currentProjectSlug, query, sort, startDate, endDate])
+  }, [items, pendingItems, currentProjectSlug, query, sort, startDate, endDate, allowUpload])
 
   return (
     <div className="flex flex-1 flex-col gap-4 p-4 pt-0">

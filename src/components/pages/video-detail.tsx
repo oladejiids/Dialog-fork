@@ -10,6 +10,22 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import type { VideoItem } from "@/components/partials/video-gallery"
 
+// Demo fallback items per project (for deep-linking without state)
+const FALLBACK_ITEMS: Record<string, VideoItem[]> = {
+  compass: [
+    { id: 'c1', title: 'Compass Sprint Demo', duration: '06:40', uploadedBy: 'Alex Chen', createdAt: '2025-05-02', views: 1500, comments: 23, shares: 12, projectSlug: 'compass' },
+    { id: 'c2', title: 'Compass Feature Tour', duration: '09:17', uploadedBy: 'Priya Singh', createdAt: '2025-05-06', views: 876, comments: 11, shares: 6, projectSlug: 'compass' },
+  ],
+  crypto: [
+    { id: 'x1', title: 'Crypto Trading Bot Overview', duration: '05:33', uploadedBy: 'Ravi Kumar', createdAt: '2025-05-03', views: 1987, comments: 45, shares: 20, projectSlug: 'crypto' },
+    { id: 'x2', title: 'Crypto Risk Controls', duration: '10:44', uploadedBy: 'Nina Petrova', createdAt: '2025-05-07', views: 742, comments: 8, shares: 5, projectSlug: 'crypto' },
+  ],
+  booking: [
+    { id: 'b1', title: 'Booking Flow v3', duration: '04:22', uploadedBy: 'Aisha Bello', createdAt: '2025-05-04', views: 902, comments: 12, shares: 4, projectSlug: 'booking' },
+    { id: 'b2', title: 'Booking Calendar UX', duration: '07:38', uploadedBy: 'Morgan Lee', createdAt: '2025-05-08', views: 1440, comments: 29, shares: 11, projectSlug: 'booking' },
+  ],
+}
+
 type Comment = {
   id: string
   author: string
@@ -23,26 +39,10 @@ export default function VideoDetailPage() {
   const location = useLocation()
   const navigate = useNavigate()
 
-  // Fallback demo items per project (for deep-linking without state)
-  const fallbackItems: Record<string, VideoItem[]> = {
-    compass: [
-      { id: 'c1', title: 'Compass Sprint Demo', duration: '06:40', uploadedBy: 'Alex Chen', createdAt: '2025-05-02', views: 1500, comments: 23, shares: 12, projectSlug: 'compass' },
-      { id: 'c2', title: 'Compass Feature Tour', duration: '09:17', uploadedBy: 'Priya Singh', createdAt: '2025-05-06', views: 876, comments: 11, shares: 6, projectSlug: 'compass' },
-    ],
-    crypto: [
-      { id: 'x1', title: 'Crypto Trading Bot Overview', duration: '05:33', uploadedBy: 'Ravi Kumar', createdAt: '2025-05-03', views: 1987, comments: 45, shares: 20, projectSlug: 'crypto' },
-      { id: 'x2', title: 'Crypto Risk Controls', duration: '10:44', uploadedBy: 'Nina Petrova', createdAt: '2025-05-07', views: 742, comments: 8, shares: 5, projectSlug: 'crypto' },
-    ],
-    booking: [
-      { id: 'b1', title: 'Booking Flow v3', duration: '04:22', uploadedBy: 'Aisha Bello', createdAt: '2025-05-04', views: 902, comments: 12, shares: 4, projectSlug: 'booking' },
-      { id: 'b2', title: 'Booking Calendar UX', duration: '07:38', uploadedBy: 'Morgan Lee', createdAt: '2025-05-08', views: 1440, comments: 29, shares: 11, projectSlug: 'booking' },
-    ],
-  }
-
   const video: VideoItem | undefined = useMemo(() => {
     const st = (location.state || {}) as { video?: VideoItem }
     if (st.video) return st.video
-    const list = fallbackItems[slug] || []
+    const list = FALLBACK_ITEMS[slug] || []
     return list.find(v => v.id === id)
   }, [location.state, slug, id])
 
@@ -56,13 +56,13 @@ export default function VideoDetailPage() {
 
   // Ensure breadcrumb uses the video title if we have it
   useEffect(() => {
-    const curr = ((location.state || {}) as { videoTitle?: string }).videoTitle
+    const curr = (location.state as { videoTitle?: string } | null | undefined)?.videoTitle
     const desired = title
     if (desired && curr !== desired) {
-      navigate(location.pathname, { replace: true, state: { ...(location.state as any || {}), videoTitle: desired } })
+      navigate(location.pathname, { replace: true, state: Object.assign({}, location.state ?? {}, { videoTitle: desired }) })
     }
     // Only run when the path or title changes, not on state updates to avoid loops
-  }, [location.pathname, title, navigate])
+  }, [location.pathname, location.state, title, navigate])
 
   const [comments, setComments] = useState<Comment[]>([
   { id: 'cm1', author: 'Alex Chen', avatar: 'https://i.pravatar.cc/48?img=1', text: 'Great demo, thanks for sharing!', createdAt: '2025-05-03T10:15:00Z' },
@@ -73,11 +73,6 @@ export default function VideoDetailPage() {
   const myName = (profile?.name as string) || 'You'
   const isOwner = Boolean(video?.uploadedBy && profile?.name && video?.uploadedBy === profile?.name)
   const [confirmOpen, setConfirmOpen] = useState(false)
-
-  if (!video) {
-    // Redirect to 404 page (handled by catch-all route)
-    return <Navigate to="/not-found" replace />
-  }
 
   const [ccOn, setCcOn] = useState(true)
   const [playback, setPlayback] = useState<number>(1)
@@ -92,6 +87,11 @@ export default function VideoDetailPage() {
       }
     }
   }, [playback, ccOn])
+
+  if (!video) {
+    // Redirect to 404 page (handled by catch-all route)
+    return <Navigate to="/not-found" replace />
+  }
 
   return (
     <div className="flex flex-1 flex-col gap-4 p-4 pt-0">
@@ -141,8 +141,10 @@ export default function VideoDetailPage() {
               onClick={async () => {
                 const url = window.location.href
                 try {
-                  if ((navigator as any).share) {
-                    await (navigator as any).share({ url, title })
+                  type NavigatorWithShare = Navigator & { share?: (data: ShareData) => Promise<void> }
+                  const nav = navigator as NavigatorWithShare
+                  if (nav.share) {
+                    await nav.share({ url, title })
                   } else if (navigator.clipboard?.writeText) {
                     await navigator.clipboard.writeText(url)
                   }
