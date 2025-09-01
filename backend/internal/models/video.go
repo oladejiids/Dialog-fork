@@ -1,0 +1,41 @@
+package models
+
+import "time"
+
+type VideoState string
+
+const (
+	VideoStateProcessing VideoState = "processing"
+	VideoStateReady      VideoState = "ready"
+)
+
+type Video struct {
+	ID           string     `gorm:"type:char(36);primaryKey" json:"id"`
+	Title        string     `gorm:"size:255;not null" json:"title"`
+	Description  *string    `gorm:"type:text" json:"description,omitempty"`
+	ProjectSlug  string     `gorm:"size:255;index;not null" json:"projectSlug"`
+	State        VideoState `gorm:"size:16;index;not null" json:"state"`
+	DurationSec  *float64   `json:"durationSeconds,omitempty"`
+	ThumbnailURL *string    `gorm:"size:1024" json:"thumbnailUrl,omitempty"`
+	Views        int64      `gorm:"not null;default:0" json:"views"`
+	CommentsN    int64      `gorm:"not null;default:0" json:"comments"`
+	Shares       int64      `gorm:"not null;default:0" json:"shares"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	UpdatedAt    time.Time  `json:"updatedAt"`
+}
+
+type Comment struct {
+	ID        string    `gorm:"type:char(36);primaryKey" json:"id"`
+	VideoID   string    `gorm:"type:char(36);index;not null" json:"videoId"`
+	UserID    string    `gorm:"type:char(36);index;not null" json:"-"`
+	Text      string    `gorm:"type:text;not null" json:"text"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+type CaptionTrack struct {
+	ID      string  `gorm:"type:char(36);primaryKey" json:"id"`
+	VideoID string  `gorm:"type:char(36);index;not null" json:"-"`
+	Lang    string  `gorm:"size:16;not null" json:"lang"`
+	Label   *string `gorm:"size:64" json:"label,omitempty"`
+	URL     string  `gorm:"size:1024;not null" json:"url"`
+}

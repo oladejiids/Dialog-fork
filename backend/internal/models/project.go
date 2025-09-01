@@ -1,0 +1,23 @@
+package models
+
+import "time"
+
+type Project struct {
+	Slug         string          `gorm:"primaryKey;size:255" json:"slug"`
+	Name         string          `gorm:"size:255;not null" json:"name"`
+	Description  *string         `gorm:"type:text" json:"description,omitempty"`
+	Icon         *string         `gorm:"size:255" json:"icon,omitempty"`
+	ThumbnailURL *string         `gorm:"size:1024" json:"thumbnailUrl,omitempty"`
+	CreatedAt    time.Time       `json:"createdAt"`
+	UpdatedAt    time.Time       `json:"updatedAt"`
+	Members      []ProjectMember `gorm:"foreignKey:ProjectSlug;references:Slug" json:"-"`
+}
+
+type ProjectMember struct {
+	ProjectSlug string `gorm:"size:255;primaryKey" json:"projectSlug"`
+	UserID      string `gorm:"type:char(36);primaryKey" json:"userId"`
+	Role        string `gorm:"size:32;not null;default:member" json:"role"`
+	// Denormalized for faster member lists
+	Email string `gorm:"size:255" json:"email"`
+	Name  string `gorm:"size:255" json:"name"`
+}

@@ -1,5 +1,62 @@
 package main
 
-func main() {
+import (
+	"os"
+	"strings"
 
+	"log/slog"
+
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/db"
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/plogger"
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/router"
+	"github.com/joho/godotenv"
+)
+
+func main() {
+	// Load .env if present
+	_ = godotenv.Load()
+
+	// Configure pretty slog across the app with LOG_LEVEL
+	lvl := slog.LevelInfo
+	switch strings.ToLower(os.Getenv("LOG_LEVEL")) {
+	case "debug":
+		lvl = slog.LevelDebug
+	case "warn", "warning":
+		lvl = slog.LevelWarn
+	case "error", "err":
+		lvl = slog.LevelError
+	case "info", "":
+		lvl = slog.LevelInfo
+	}
+	slog.SetDefault(plogger.New(os.Stdout, &plogger.Options{Level: lvl, TimeFormat: "15:04:05"}))
+
+	dbase, err := db.Connect()
+	if err != nil {
+		slog.Error("failed to connect db", "err", err)
+		os.Exit(1)
+	}
+
+	// Auto-migrate minimal schema
+	if err := dbase.AutoMigrate(
+		&models.User{},
+		&models.Project{},
+		&models.ProjectMember{},
+		&models.Video{},
+		&models.Comment{},
+		&models.CaptionTrack{},
+	); err != nil {
+		slog.Error("auto migrate", "err", err)
+		os.Exit(1)
+	}
+
+	r := router.New(dbase)
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
+	}
+	if err := r.Run(":" + port); err != nil {
+		slog.Error("server", "err", err)
+		os.Exit(1)
+	}
 }
