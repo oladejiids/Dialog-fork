@@ -36,7 +36,7 @@ export default function Home() {
   ]
   return (
     <>
-      <div className="flex flex-1 flex-col gap-4 p-4 pt-0">
+  <div className="flex flex-1 flex-col gap-4 p-4">
   <VideoGallery title="My Videos" items={myVideos} maxItems={myLimit} seeMoreHref="/my" showProjectInsteadOfUploader />
   <VideoGallery title="Compass" items={compassVideos} maxItems={projectLimit} seeMoreHref="/projects/compass" />
   <VideoGallery title="Crypto" items={cryptoVideos} maxItems={projectLimit} seeMoreHref="/projects/crypto" />

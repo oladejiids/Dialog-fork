@@ -177,7 +177,7 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
   }, [items, pendingItems, currentProjectSlug, query, sort, startDate, endDate, allowUpload])
 
   return (
-    <div className="flex flex-1 flex-col gap-4 p-4 pt-0">
+    <div className="flex flex-1 flex-col gap-4 p-4">
       <div className="rounded-md border bg-card p-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="text-base font-medium">{title} <span className="text-muted-foreground">({filtered.length})</span></div>
@@ -311,9 +311,10 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
                 <Label htmlFor="project">Project</Label>
                 <select
                   id="project"
-                  className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                  className="h-9 w-full rounded-md border bg-background px-2 text-sm disabled:opacity-70"
                   value={uploadProject}
                   onChange={(e) => setUploadProject(e.target.value)}
+                  disabled={Boolean(currentProjectSlug)}
                 >
                   {/* Demo projects; in real app, populate from API */}
                   <option value="">Select a project</option>

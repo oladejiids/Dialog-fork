@@ -1,4 +1,5 @@
-import React from 'react'
+import React, { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, useLocation } from 'react-router-dom'
 import {
   Breadcrumb,
@@ -10,11 +11,17 @@ import {
 } from '@/components/ui/breadcrumb'
 import { Separator } from '@/components/ui/separator'
 import { SidebarTrigger } from '@/components/ui/sidebar'
+import { Button } from '@/components/ui/button'
+import { Upload } from 'lucide-react'
+import { Label } from '@/components/ui/label'
+import { Input } from '@/components/ui/input'
+import Progress from '@/components/ui/progress'
 
 export default function AppHeader() {
   const location = useLocation()
   const segments = location.pathname.split('/').filter(Boolean)
   const st = (location.state || {}) as { videoTitle?: string }
+  const isHome = location.pathname === '/'
   const toTitleCase = (str: string) =>
     str
       .toLowerCase()
@@ -36,9 +43,56 @@ export default function AppHeader() {
     })),
   ]
 
+  // Local upload modal state (homepage header upload)
+  const [uploadOpen, setUploadOpen] = useState(false)
+  const [uploadTitle, setUploadTitle] = useState('')
+  const [uploadProject, setUploadProject] = useState('')
+  const [uploadFile, setUploadFile] = useState<File | null>(null)
+  const [dragActive, setDragActive] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const [progress, setProgress] = useState(0)
+  const uploadTimerRef = useRef<number | null>(null)
+  const canUpload = Boolean(uploadTitle.trim() && uploadProject && uploadFile)
+
+  const startUpload = () => {
+    if (!canUpload || uploading) return
+    setUploading(true)
+    setProgress(0)
+    uploadTimerRef.current = window.setInterval(() => {
+      setProgress((p) => {
+        const next = p + 7
+        if (next >= 100) {
+          if (uploadTimerRef.current) {
+            window.clearInterval(uploadTimerRef.current)
+            uploadTimerRef.current = null
+          }
+          // Close shortly after finishing
+          setTimeout(() => setUploadOpen(false), 400)
+          return 100
+        }
+        return next
+      })
+    }, 200)
+  }
+
+  useEffect(() => {
+    if (uploadOpen) {
+      setUploadTitle('')
+      setUploadProject('')
+      setUploadFile(null)
+      setUploading(false)
+      setProgress(0)
+    } else {
+      if (uploadTimerRef.current) {
+        window.clearInterval(uploadTimerRef.current)
+        uploadTimerRef.current = null
+      }
+    }
+  }, [uploadOpen])
+
   return (
-    <header className="flex h-16 shrink-0 items-center gap-2">
-      <div className="flex items-center gap-2 px-4">
+    <header className="sticky top-0 z-50 flex h-16 shrink-0 items-center gap-2 border-b bg-background/95 px-0 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+      <div className="flex flex-1 items-center gap-2 px-4">
         <SidebarTrigger className="-ml-1" />
         <Separator orientation="vertical" className="mr-2 data-[orientation=vertical]:h-4" />
         <Breadcrumb>
@@ -61,7 +115,120 @@ export default function AppHeader() {
             ))}
           </BreadcrumbList>
         </Breadcrumb>
+        {/* Right side actions */}
+        {isHome && (
+          <div className="ml-auto">
+            <Button onClick={() => setUploadOpen(true)}>
+              <Upload className="mr-2 size-4" /> Upload Video
+            </Button>
+          </div>
+        )}
       </div>
+
+      {uploadOpen && createPortal(
+        <div className="fixed inset-0 z-[60]">
+          <div className="absolute inset-0 bg-black/50" onClick={() => setUploadOpen(false)} />
+          <div className="absolute left-1/2 top-1/2 w-full max-w-2xl -translate-x-1/2 -translate-y-1/2 rounded-lg border bg-background p-4 shadow-lg">
+            <div className="text-base font-medium">Upload Video</div>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              {/* Large top dropzone */}
+              <div className="sm:col-span-2">
+                <div
+                  className={`rounded-md border border-dashed p-8 sm:p-10 text-center min-h-48 sm:min-h-56 flex flex-col items-center justify-center ${dragActive ? 'bg-muted/40' : ''}`}
+                  onDragOver={(e) => {
+                    e.preventDefault()
+                    setDragActive(true)
+                  }}
+                  onDragLeave={(e) => {
+                    e.preventDefault()
+                    setDragActive(false)
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault()
+                    setDragActive(false)
+                    const file = e.dataTransfer.files?.[0]
+                    if (file) setUploadFile(file)
+                  }}
+                >
+                  <input
+                    type="file"
+                    accept="video/*"
+                    onChange={(e) => setUploadFile(e.target.files?.[0] || null)}
+                    className="hidden"
+                    id="header-file-input"
+                  />
+                  <label htmlFor="header-file-input" className="block cursor-pointer text-sm">
+                    {uploadFile ? (
+                      <span className="font-medium">{uploadFile.name}</span>
+                    ) : (
+                      <>
+                        <span className="font-medium">Drag & drop</span> a video file here, or <span className="underline">browse</span>
+                      </>
+                    )}
+                  </label>
+                  {uploading && (
+                    <div className="mt-4 w-full">
+                      <Progress value={progress} />
+                      <div className="mt-1 text-xs text-muted-foreground">Uploading… {Math.round(progress)}%</div>
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="header-title">Title</Label>
+                <Input
+                  id="header-title"
+                  value={uploadTitle}
+                  onChange={(e) => setUploadTitle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      startUpload()
+                    }
+                  }}
+                  placeholder="Enter a title"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="header-project">Project</Label>
+                <select
+                  id="header-project"
+                  className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                  value={uploadProject}
+                  onChange={(e) => setUploadProject(e.target.value)}
+                >
+                  {/* Demo projects; in real app, populate from API */}
+                  <option value="">Select a project</option>
+                  <option value="compass">Compass</option>
+                  <option value="crypto">Crypto</option>
+                  <option value="booking">Booking</option>
+                  <option value="daily-updates">Daily Updates</option>
+                </select>
+              </div>
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <Button
+                variant="outline"
+                onClick={() => {
+                  if (uploadTimerRef.current) {
+                    window.clearInterval(uploadTimerRef.current)
+                    uploadTimerRef.current = null
+                  }
+                  setUploading(false)
+                  setProgress(0)
+                  setUploadOpen(false)
+                }}
+              >
+                Cancel
+              </Button>
+              <Button onClick={startUpload} disabled={!canUpload}>
+                {uploading ? 'Uploading…' : 'Upload'}
+              </Button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
     </header>
   )
 }

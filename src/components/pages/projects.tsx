@@ -291,7 +291,7 @@ export default function ProjectsIndexPage() {
   }
   return (
     <>
-    <div className="flex flex-1 flex-col gap-4 p-4 pt-0">
+  <div className="flex flex-1 flex-col gap-4 p-4">
       <div className="flex items-center justify-between">
   <div className="text-base font-medium">Projects <span className="text-muted-foreground">({projectList.length})</span></div>
   <Button onClick={() => { setEditFor(null); setNewName(""); setNewDesc(""); setNewIcon('folder'); setIconQuery(""); setNewThumbUrl(undefined); setNewOpen(true) }}>

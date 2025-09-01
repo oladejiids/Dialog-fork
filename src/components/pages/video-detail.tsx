@@ -94,7 +94,7 @@ export default function VideoDetailPage() {
   }
 
   return (
-    <div className="flex flex-1 flex-col gap-4 p-4 pt-0">
+    <div className="flex flex-1 flex-col gap-4 p-4">
       {/* Video Player */}
       <div className="w-full overflow-hidden rounded-lg border bg-muted/40">
         <div className="aspect-video bg-black">
