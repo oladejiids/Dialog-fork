@@ -1,0 +1,35 @@
+package handlers
+
+import (
+	"net/http"
+
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
+	"github.com/gin-gonic/gin"
+)
+
+// GET /me/quota
+func (h *Handler) Quota(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{
+		"storageBytesUsed":  0,
+		"storageBytesLimit": 10737418240, // 10GB example
+		"videosCount":       0,
+		"videosLimit":       1000,
+	})
+}
+
+// GET /me/projects
+func (h *Handler) MyProjects(c *gin.Context) {
+	uid := currentUserID(c)
+	var projects []models.Project
+	// Join ProjectMember -> Project by slug
+	if err := h.DB.
+		Model(&models.Project{}).
+		Joins("JOIN project_members pm ON pm.project_slug = projects.slug").
+		Where("pm.user_id = ?", uid).
+		Order("projects.created_at DESC").
+		Find(&projects).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+	c.JSON(http.StatusOK, projects)
+}

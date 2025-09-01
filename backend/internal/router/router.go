@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/handlers"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
@@ -28,44 +29,45 @@ func New(db *gorm.DB) *gin.Engine {
 	})
 
 	api := r.Group("/api")
+	h := handlers.New(db)
 
 	// Auth
-	api.POST("/auth/exchange-google-token", notImplemented)
-	api.GET("/auth/me", notImplemented)
+	api.POST("/auth/exchange-google-token", h.ExchangeGoogleToken)
+	api.GET("/auth/me", h.Me)
 	api.POST("/auth/logout", func(c *gin.Context) { c.Status(http.StatusNoContent) })
 
 	// Me
-	api.GET("/me/quota", notImplemented)
-	api.GET("/me/projects", notImplemented)
+	api.GET("/me/quota", h.Quota)
+	api.GET("/me/projects", h.MyProjects)
 
 	// Projects
-	api.GET("/projects", notImplemented)
-	api.POST("/projects", notImplemented)
-	api.GET("/projects/:slug", notImplemented)
-	api.PATCH("/projects/:slug", notImplemented)
-	api.DELETE("/projects/:slug", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+	api.GET("/projects", h.ListProjects)
+	api.POST("/projects", h.CreateProject)
+	api.GET("/projects/:slug", h.GetProject)
+	api.PATCH("/projects/:slug", h.UpdateProject)
+	api.DELETE("/projects/:slug", h.DeleteProject)
 
 	// Project members
-	api.GET("/projects/:slug/members", notImplemented)
-	api.POST("/projects/:slug/members", notImplemented)
-	api.DELETE("/projects/:slug/members/:userId", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+	api.GET("/projects/:slug/members", h.ListMembers)
+	api.POST("/projects/:slug/members", h.AddMembers)
+	api.DELETE("/projects/:slug/members/:userId", h.RemoveMember)
 
 	// Videos
-	api.GET("/projects/:slug/videos", notImplemented)
-	api.GET("/videos", notImplemented)
-	api.POST("/videos", notImplemented)
-	api.GET("/videos/:id", notImplemented)
-	api.PATCH("/videos/:id", notImplemented)
-	api.DELETE("/videos/:id", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+	api.GET("/projects/:slug/videos", h.ListProjectVideos)
+	api.GET("/videos", h.ListVideos)
+	api.POST("/videos", h.CreateVideo)
+	api.GET("/videos/:id", h.GetVideo)
+	api.PATCH("/videos/:id", h.UpdateVideo)
+	api.DELETE("/videos/:id", h.DeleteVideo)
 
 	// Uploads
-	api.POST("/videos/:id/uploads/multipart/initiate", notImplemented)
-	api.POST("/videos/:id/uploads/multipart/parts", notImplemented)
-	api.POST("/videos/:id/uploads/multipart/complete", notImplemented)
-	api.POST("/videos/:id/uploads/multipart/abort", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+	api.POST("/videos/:id/uploads/multipart/initiate", h.InitiateMultipart)
+	api.POST("/videos/:id/uploads/multipart/parts", h.MultipartParts)
+	api.POST("/videos/:id/uploads/multipart/complete", h.CompleteMultipart)
+	api.POST("/videos/:id/uploads/multipart/abort", h.AbortMultipart)
 
 	// Status
-	api.GET("/videos/:id/status", notImplemented)
+	api.GET("/videos/:id/status", h.VideoStatus)
 
 	// Streaming and download
 	api.GET("/videos/:id/stream", func(c *gin.Context) { c.Status(http.StatusOK) })
@@ -74,20 +76,20 @@ func New(db *gorm.DB) *gin.Engine {
 	api.GET("/videos/:id/thumbnail", func(c *gin.Context) { c.Status(http.StatusOK) })
 
 	// Interactions
-	api.POST("/videos/:id/views", func(c *gin.Context) { c.JSON(http.StatusAccepted, gin.H{"ack": true}) })
+	api.POST("/videos/:id/views", h.RegisterView)
 
 	// Comments
-	api.GET("/videos/:id/comments", notImplemented)
-	api.POST("/videos/:id/comments", notImplemented)
-	api.DELETE("/videos/:id/comments/:commentId", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+	api.GET("/videos/:id/comments", h.ListComments)
+	api.POST("/videos/:id/comments", h.AddComment)
+	api.DELETE("/videos/:id/comments/:commentId", h.DeleteComment)
 
 	// Captions
-	api.GET("/videos/:id/captions", notImplemented)
-	api.POST("/videos/:id/captions", notImplemented)
-	api.DELETE("/videos/:id/captions/:trackId", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+	api.GET("/videos/:id/captions", h.ListCaptions)
+	api.POST("/videos/:id/captions", h.UploadCaption)
+	api.DELETE("/videos/:id/captions/:trackId", h.DeleteCaption)
 
 	// Transcript
-	api.GET("/videos/:id/transcript", notImplemented)
+	api.GET("/videos/:id/transcript", h.GetTranscript)
 
 	return r
 }
