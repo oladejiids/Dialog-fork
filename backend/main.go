@@ -40,6 +40,8 @@ func main() {
 	// Auto-migrate minimal schema
 	if err := dbase.AutoMigrate(
 		&models.User{},
+		&models.Team{},
+		&models.TeamMember{},
 		&models.Project{},
 		&models.ProjectMember{},
 		&models.Video{},

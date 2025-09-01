@@ -55,6 +55,9 @@ func New(db *gorm.DB) *gin.Engine {
 	api.POST("/projects/:slug/members", h.AddMembers)
 	api.DELETE("/projects/:slug/members/:userId", h.RemoveMember)
 
+	// Teams
+	api.GET("/teams/:teamId/members", h.ListTeamMembers)
+
 	// Videos
 	api.GET("/projects/:slug/videos", h.ListProjectVideos)
 	api.GET("/videos", h.ListVideos)

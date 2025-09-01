@@ -128,6 +128,21 @@ components:
         url: { type: string, format: uri }
       required: [id, lang, label, url]
   # Caption tracks listing returns an array
+    Team:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        createdAt: { type: string, format: date-time }
+      required: [id, name]
+    TeamMember:
+      type: object
+      properties:
+        userId: { type: string, format: uuid }
+        email: { type: string, format: email }
+        name: { type: string }
+        role: { type: string }
+      required: [email, name]
     ShareLink:
       type: object
       properties:
@@ -808,6 +823,36 @@ paths:
                         start: { type: number }
                         end: { type: number }
                         text: { type: string }
+
+  # Teams
+  /teams:
+    get:
+      summary: List teams
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Team' }
+
+  /teams/{teamId}/members:
+    parameters:
+      - name: teamId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      summary: List team members
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/TeamMember' }
 
   # Share links (management)
   /videos/{id}/sharelinks:

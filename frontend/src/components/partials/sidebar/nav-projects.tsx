@@ -7,6 +7,9 @@ import {
   type LucideIcon,
 } from "lucide-react"
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import ShareLinksModal from "@/components/partials/share-links-modal"
+import { useAuth } from "@/context/AuthContext"
+import { useState } from "react"
 
 import {
   DropdownMenu,
@@ -36,6 +39,8 @@ export function NavProjects({
   const { isMobile } = useSidebar()
   const { pathname } = useLocation()
   const navigate = useNavigate()
+  const { profile } = useAuth()
+  const [shareFor, setShareFor] = useState<{ name: string; slug: string } | null>(null)
 
   return (
     <SidebarGroup className="group-data-[collapsible=icon]:hidden">
@@ -43,6 +48,7 @@ export function NavProjects({
       <SidebarMenu>
         {projects.map((item) => {
           const active = pathname === item.url || pathname.startsWith(item.url + '/')
+          const slug = item.url.split('/').filter(Boolean).pop() || ""
           return (
           <SidebarMenuItem key={item.name}>
             <SidebarMenuButton asChild isActive={active}>
@@ -67,7 +73,7 @@ export function NavProjects({
                   <Users className="text-muted-foreground" />
                   <span>Members</span>
                 </DropdownMenuItem>
-                <DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setShareFor({ name: item.name, slug })}>
                   <Share className="text-muted-foreground" />
                   <span>Share project</span>
                 </DropdownMenuItem>
@@ -77,6 +83,16 @@ export function NavProjects({
         )})}
   {/* Removed 'More' item by request */}
       </SidebarMenu>
+      {shareFor && (
+        <ShareLinksModal
+          open={!!shareFor}
+          onClose={() => setShareFor(null)}
+          resourceKey={`project:${shareFor.slug}`}
+          resourceTitle={shareFor.name}
+          currentUrl={typeof window !== 'undefined' ? (window.location.origin + `/projects/${encodeURIComponent(shareFor.slug)}`) : `/projects/${encodeURIComponent(shareFor.slug)}`}
+          currentUserName={(profile?.name as string) || 'You'}
+        />
+      )}
     </SidebarGroup>
   )
 }
