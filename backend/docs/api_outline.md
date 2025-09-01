@@ -23,8 +23,7 @@ Auth: Bearer token (exchanged from Google OAuth token) — see Auth section
 - POST /teams/{teamId}/invites/{token}/accept — accept invite
 
 ### Quota & usage
-- GET /me/quota — user-level quota (if applicable)
-- GET /teams/{teamId}/quota — team-level quota/usage (matches sidebar “Quota” concept)
+- GET /me/quota — user-level quota/usage (matches sidebar “Quota” concept)
 
 ### Projects
 - GET /projects — list projects (optionally scoped by team via header or query)
@@ -33,14 +32,17 @@ Auth: Bearer token (exchanged from Google OAuth token) — see Auth section
 - PATCH /projects/{slug} — update project (name, description, icon, thumbnail)
 - DELETE /projects/{slug} — delete project
 - GET /projects/{slug}/members — list project members (members modal in UI)
-- POST /projects/{slug}/members — add member(s)
+- POST /projects/{slug}/members — add member(s) immediately (no invite/accept flow)
 - DELETE /projects/{slug}/members/{userId} — remove member
-- GET /projects/{slug}/videos — list videos for project (supports q, from, to, sort)
+- GET /projects/{slug}/videos — list videos for project (supports q, from, to, sort) — each item includes state: ready|processing
+
+### Membership shortcuts (for sidebar)
+- GET /me/projects — list projects the current user is a member of (used to populate sidebar)
 
 ### Videos — listing, search, detail
-- GET /videos — list all accessible videos (supports: q, from, to, sort=date|views|comments|shares|title, projectSlug)
+- GET /videos — list all accessible videos (supports: q, from, to, sort=date|views|comments|shares|title, projectSlug) — each item includes state: ready|processing
 - GET /videos/{id} — get single video (title, status, project, metrics, media URLs)
-- PATCH /videos/{id} — update metadata (title, description, project, privacy)
+- PATCH /videos/{id} — update metadata (title, description, project)
 - DELETE /videos/{id} — delete video
 
 ### Videos — upload & processing
@@ -75,6 +77,7 @@ Auth: Bearer token (exchanged from Google OAuth token) — see Auth section
 Notes
 - The frontend currently mocks data; filters in gallery use q, from, to, sort. Endpoints above include these.
 - Upload UX appears in header and gallery pages; the API proposes an initiate/complete flow and storage presign, not raw file POST.
-- Members modals/menus suggest per-project membership management; team-level endpoints support team switcher and quotas.
+- Members modals/menus suggest per-project membership management; team-level endpoints support team switcher. Quotas are user-level only.
+- Project membership is immediate upon POST /projects/{slug}/members; there is no separate invite accept step. Sidebars should use GET /me/projects on sign-in.
 
 Please confirm this outline. After confirmation, I’ll enrich this doc with detailed schemas (requests/responses), auth requirements, error formats, and pagination/filtering contracts per endpoint.
