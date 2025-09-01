@@ -1,0 +1,43 @@
+# Binaries for programs and plugins
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test binaries
+*.test
+
+# Coverage outputs
+*.out
+coverage.*
+*.coverprofile
+
+# Build artifacts
+bin/
+build/
+
+# Dependencies (optional)
+vendor/
+
+# Local environment files
+.env
+.env.*
+
+# Local data and storage
+data/
+*.db
+*.sqlite
+
+# Logs
+logs/
+*.log
+
+# Editor/IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store

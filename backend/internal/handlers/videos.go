@@ -1,7 +1,10 @@
 package handlers
 
 import (
+	"encoding/base64"
+	"io"
 	"net/http"
+	"path"
 	"strings"
 	"time"
 
@@ -248,3 +251,48 @@ func (h *Handler) GetTranscript(c *gin.Context) {
 
 // util
 // UUIDs are generated using google/uuid
+
+var defaultThumbPNG []byte
+
+func init() {
+	// 1x1 transparent PNG
+	s := "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNgYAAAAAMAASsJTYQAAAAASUVORK5CYII="
+	b, _ := base64.StdEncoding.DecodeString(s)
+	defaultThumbPNG = b
+}
+
+// GET /videos/:id/thumbnail
+func (h *Handler) Thumbnail(c *gin.Context) {
+	id := c.Param("id")
+	key := path.Join("thumbnails", id+".jpg")
+	if b, ok := h.ThumbCache.Get(key); ok {
+		c.Header("Cache-Control", h.ThumbMaxAge)
+		c.Data(http.StatusOK, "image/jpeg", b)
+		return
+	}
+	rc, _, lastMod, err := h.Store.Get(c.Request.Context(), key)
+	if err != nil {
+		// fallback placeholder
+		h.ThumbCache.Set(key, defaultThumbPNG)
+		c.Header("Cache-Control", h.ThumbMaxAge)
+		c.Data(http.StatusOK, "image/png", defaultThumbPNG)
+		return
+	}
+	defer rc.Close()
+	data, err := io.ReadAll(rc)
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "read error")
+		return
+	}
+	// detect content type via sniffing first bytes
+	ctype := http.DetectContentType(data)
+	if !strings.HasPrefix(ctype, "image/") {
+		ctype = "image/jpeg"
+	}
+	h.ThumbCache.Set(key, data)
+	if lastMod != "" {
+		c.Header("Last-Modified", lastMod)
+	}
+	c.Header("Cache-Control", h.ThumbMaxAge)
+	c.Data(http.StatusOK, ctype, data)
+}

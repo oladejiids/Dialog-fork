@@ -2,19 +2,48 @@ package handlers
 
 import (
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/buckets"
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/tcache"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
 
 type Handler struct {
-	DB *gorm.DB
+	DB          *gorm.DB
+	ThumbCache  *tcache.Cache
+	Store       buckets.ObjectStore
+	ThumbMaxAge string
 }
 
-func New(db *gorm.DB) *Handler { return &Handler{DB: db} }
+func New(db *gorm.DB) *Handler {
+	h := &Handler{DB: db}
+	// Defaults: local storage at ./data and 32MB cache with 5m TTL
+	maxBytes := 32 * 1024 * 1024
+	if v := strings.TrimSpace(os.Getenv("THUMBNAIL_CACHE_MAX_BYTES")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			maxBytes = n
+		}
+	}
+	ttl := 5 * time.Minute
+	if v := strings.TrimSpace(os.Getenv("THUMBNAIL_CACHE_TTL")); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			ttl = d
+		}
+	}
+	h.ThumbMaxAge = strings.TrimSpace(os.Getenv("THUMBNAIL_CACHE_CONTROL"))
+	if h.ThumbMaxAge == "" {
+		h.ThumbMaxAge = "public, max-age=300"
+	}
+	h.ThumbCache = tcache.New(maxBytes, ttl)
+
+	h.Store = buckets.NewFromEnv()
+	return h
+}
 
 func respondError(c *gin.Context, code int, msg string) {
 	c.JSON(code, gin.H{"error": gin.H{"code": http.StatusText(code), "message": msg}})

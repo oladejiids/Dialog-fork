@@ -73,7 +73,7 @@ func New(db *gorm.DB) *gin.Engine {
 	api.GET("/videos/:id/stream", func(c *gin.Context) { c.Status(http.StatusOK) })
 	api.HEAD("/videos/:id/stream", func(c *gin.Context) { c.Status(http.StatusOK) })
 	api.GET("/videos/:id/download", func(c *gin.Context) { c.Status(http.StatusOK) })
-	api.GET("/videos/:id/thumbnail", func(c *gin.Context) { c.Status(http.StatusOK) })
+	api.GET("/videos/:id/thumbnail", h.Thumbnail)
 
 	// Interactions
 	api.POST("/videos/:id/views", h.RegisterView)
