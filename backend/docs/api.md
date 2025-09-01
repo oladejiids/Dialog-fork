@@ -421,7 +421,7 @@ GET /share/{id}/video
 - Response 200 → Video object
 
 GET /share/{id}/videos
-- Response 200 → array of VideoSummary
+- Response 200 → array of VideoSummary (includes projectName; thumbnailUrl will be set or can be resolved at /api/videos/{id}/thumbnail)
 
 ---
 

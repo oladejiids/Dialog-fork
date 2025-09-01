@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"io"
 	"net/http"
+	"os"
 	"path"
 	"strings"
 	"time"
@@ -35,7 +36,49 @@ func (h *Handler) ListVideos(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
-	c.JSON(http.StatusOK, items)
+	// Enrich with projectName and ensure thumbnailUrl is populated
+	// Collect unique project slugs
+	slugs := make(map[string]struct{}, len(items))
+	for _, v := range items {
+		if v.ProjectSlug != "" {
+			slugs[v.ProjectSlug] = struct{}{}
+		}
+	}
+	names := map[string]string{}
+	if len(slugs) > 0 {
+		// Build slice of slugs
+		in := make([]string, 0, len(slugs))
+		for s := range slugs {
+			in = append(in, s)
+		}
+		var ps []models.Project
+		if err := h.DB.Select("slug", "name").Where("slug IN ?", in).Find(&ps).Error; err == nil {
+			for _, p := range ps {
+				names[p.Slug] = p.Name
+			}
+		}
+	}
+	out := make([]gin.H, 0, len(items))
+	for _, v := range items {
+		thumb := v.ThumbnailURL
+		if thumb == nil || *thumb == "" {
+			t := defaultThumbDataURL
+			thumb = &t
+		}
+		out = append(out, gin.H{
+			"id":           v.ID,
+			"title":        v.Title,
+			"projectSlug":  v.ProjectSlug,
+			"projectName":  names[v.ProjectSlug],
+			"state":        string(v.State),
+			"createdAt":    v.CreatedAt,
+			"thumbnailUrl": thumb,
+			"views":        v.Views,
+			"comments":     v.CommentsN,
+			"shares":       v.Shares,
+		})
+	}
+	c.JSON(http.StatusOK, out)
 }
 
 // GET /projects/:slug/videos
@@ -252,13 +295,24 @@ func (h *Handler) GetTranscript(c *gin.Context) {
 // util
 // UUIDs are generated using google/uuid
 
-var defaultThumbPNG []byte
+var defaultThumbBytes []byte
+var defaultThumbDataURL string
+var defaultThumbContentType string
 
 func init() {
-	// 1x1 transparent PNG
+	// Try to load a fallback image from assets/thumbnail.jpg; if missing, use embedded 1x1 PNG
+	if data, err := os.ReadFile("assets/thumbnail.jpg"); err == nil && len(data) > 0 {
+		defaultThumbBytes = data
+		defaultThumbContentType = "image/jpeg"
+		defaultThumbDataURL = "data:" + defaultThumbContentType + ";base64," + base64.StdEncoding.EncodeToString(data)
+		return
+	}
+	// Embedded 1x1 transparent PNG
 	s := "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNgYAAAAAMAASsJTYQAAAAASUVORK5CYII="
 	b, _ := base64.StdEncoding.DecodeString(s)
-	defaultThumbPNG = b
+	defaultThumbBytes = b
+	defaultThumbContentType = "image/png"
+	defaultThumbDataURL = "data:" + defaultThumbContentType + ";base64," + s
 }
 
 // GET /videos/:id/thumbnail
@@ -272,10 +326,10 @@ func (h *Handler) Thumbnail(c *gin.Context) {
 	}
 	rc, _, lastMod, err := h.Store.Get(c.Request.Context(), key)
 	if err != nil {
-		// fallback placeholder
-		h.ThumbCache.Set(key, defaultThumbPNG)
+		// fallback placeholder (configured default image)
+		h.ThumbCache.Set(key, defaultThumbBytes)
 		c.Header("Cache-Control", h.ThumbMaxAge)
-		c.Data(http.StatusOK, "image/png", defaultThumbPNG)
+		c.Data(http.StatusOK, defaultThumbContentType, defaultThumbBytes)
 		return
 	}
 	defer rc.Close()

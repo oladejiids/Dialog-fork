@@ -88,9 +88,10 @@ components:
         id: { type: string, format: uuid }
         title: { type: string }
         projectSlug: { type: string }
+  projectName: { type: string, description: "Human-friendly project name; derived from projectSlug" }
         state: { type: string, enum: [ready, processing] }
         createdAt: { type: string, format: date-time }
-        thumbnailUrl: { type: string, format: uri, nullable: true }
+  thumbnailUrl: { type: string, format: uri, nullable: true, description: "If null, clients may use /api/videos/{id}/thumbnail" }
         views: { type: integer }
         comments: { type: integer }
         shares: { type: integer }

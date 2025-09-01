@@ -99,5 +99,28 @@ func (h *Handler) ShareProjectVideos(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
-	c.JSON(http.StatusOK, items)
+	// Lookup project name
+	var proj models.Project
+	_ = h.DB.Select("slug", "name").First(&proj, "slug = ?", sl.ResourceID).Error
+	out := make([]gin.H, 0, len(items))
+	for _, v := range items {
+		thumb := v.ThumbnailURL
+		if thumb == nil || *thumb == "" {
+			t := defaultThumbDataURL
+			thumb = &t
+		}
+		out = append(out, gin.H{
+			"id":           v.ID,
+			"title":        v.Title,
+			"projectSlug":  v.ProjectSlug,
+			"projectName":  proj.Name,
+			"state":        string(v.State),
+			"createdAt":    v.CreatedAt,
+			"thumbnailUrl": thumb,
+			"views":        v.Views,
+			"comments":     v.CommentsN,
+			"shares":       v.Shares,
+		})
+	}
+	c.JSON(http.StatusOK, out)
 }
