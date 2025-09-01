@@ -128,6 +128,16 @@ components:
         url: { type: string, format: uri }
       required: [id, lang, label, url]
   # Caption tracks listing returns an array
+    ShareLink:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        resourceType: { type: string, enum: [project, video] }
+        resourceId: { type: string }
+        createdBy: { type: string, format: uuid, nullable: true }
+        createdAt: { type: string, format: date-time }
+        revokedAt: { type: string, format: date-time, nullable: true }
+      required: [id, resourceType, resourceId, createdAt]
 security: [{ bearerAuth: [] }]
 paths:
   /auth/exchange-google-token:
@@ -798,3 +808,110 @@ paths:
                         start: { type: number }
                         end: { type: number }
                         text: { type: string }
+
+  # Share links (management)
+  /videos/{id}/sharelinks:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      summary: Create share link for video
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShareLink' }
+    get:
+      summary: List share links for video
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ShareLink' }
+
+  /projects/{slug}/sharelinks:
+    parameters:
+      - name: slug
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      summary: Create share link for project
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShareLink' }
+    get:
+      summary: List share links for project
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ShareLink' }
+
+  /sharelinks/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      summary: Revoke share link
+      responses:
+        '204': { description: No Content }
+
+  # Public share resolution
+  /share/{id}/video:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      summary: Resolve a video via share link (public)
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Video' }
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /share/{id}/videos:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      summary: Resolve a project’s videos via share link (public)
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/VideoSummary' }
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }

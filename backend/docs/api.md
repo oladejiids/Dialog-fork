@@ -382,18 +382,46 @@ POST /videos/{id}/comments
 DELETE /videos/{id}/comments/{commentId}
 - Response 204
 
-POST /videos/{id}/share-links
-- Request
-```json
-{ "note": "string" }
-```
+Share links (management)
+
+POST /videos/{id}/sharelinks
 - Response 201
 ```json
-{ "id": "uuid", "url": "https://app/share/abc", "createdAt": "..." }
+{ "id": "uuid", "resourceType": "video", "resourceId": "uuid", "createdBy": "uuid", "createdAt": "..." }
 ```
 
-DELETE /videos/{id}/share-links/{shareId}
+GET /videos/{id}/sharelinks
+- Response 200
+```json
+[
+	{ "id": "uuid", "resourceType": "video", "resourceId": "uuid", "createdBy": "uuid", "createdAt": "..." }
+]
+```
+
+POST /projects/{slug}/sharelinks
+- Response 201
+```json
+{ "id": "uuid", "resourceType": "project", "resourceId": "slug", "createdBy": "uuid", "createdAt": "..." }
+```
+
+GET /projects/{slug}/sharelinks
+- Response 200
+```json
+[
+	{ "id": "uuid", "resourceType": "project", "resourceId": "slug", "createdBy": "uuid", "createdAt": "..." }
+]
+```
+
+DELETE /sharelinks/{id}
 - Response 204
+
+Public resolve (no auth)
+
+GET /share/{id}/video
+- Response 200 → Video object
+
+GET /share/{id}/videos
+- Response 200 → array of VideoSummary
 
 ---
 

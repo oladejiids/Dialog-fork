@@ -45,6 +45,7 @@ func main() {
 		&models.Video{},
 		&models.Comment{},
 		&models.CaptionTrack{},
+		&models.ShareLink{},
 	); err != nil {
 		slog.Error("auto migrate", "err", err)
 		os.Exit(1)

@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { useLocation, useNavigate, useParams, Link, Navigate } from "react-router-dom"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import ShareLinksModal from "@/components/partials/share-links-modal"
 import { Button } from "@/components/ui/button"
 // removed Card imports as we redirect to 404 instead of inline message
 import { Eye, MessageSquare, Share2, CalendarDays, Clock, Captions, Gauge, MoreHorizontal, Trash2, ChevronDown, Check, X } from "lucide-react"
@@ -39,6 +40,7 @@ export default function VideoDetailPage() {
   const location = useLocation()
   const navigate = useNavigate()
 
+  const shareId = new URLSearchParams(location.search).get('share') || ''
   const video: VideoItem | undefined = useMemo(() => {
     const st = (location.state || {}) as { video?: VideoItem }
     if (st.video) return st.video
@@ -73,6 +75,7 @@ export default function VideoDetailPage() {
   const myName = (profile?.name as string) || 'You'
   const isOwner = Boolean(video?.uploadedBy && profile?.name && video?.uploadedBy === profile?.name)
   const [confirmOpen, setConfirmOpen] = useState(false)
+  const [shareOpen, setShareOpen] = useState(false)
 
   const [ccOn, setCcOn] = useState(true)
   const [playback, setPlayback] = useState<number>(1)
@@ -89,6 +92,10 @@ export default function VideoDetailPage() {
   }, [playback, ccOn])
 
   if (!video) {
+    // If a share token is present and we couldn't find local demo data, redirect to generic shared resolver
+    if (shareId) {
+      return <Navigate to={`/shared?share=${encodeURIComponent(shareId)}`} replace />
+    }
     // Redirect to 404 page (handled by catch-all route)
     return <Navigate to="/not-found" replace />
   }
@@ -135,25 +142,7 @@ export default function VideoDetailPage() {
 
           {/* Right: share and delete (if owner) */}
           <div className="ml-auto flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={async () => {
-                const url = window.location.href
-                try {
-                  type NavigatorWithShare = Navigator & { share?: (data: ShareData) => Promise<void> }
-                  const nav = navigator as NavigatorWithShare
-                  if (nav.share) {
-                    await nav.share({ url, title })
-                  } else if (navigator.clipboard?.writeText) {
-                    await navigator.clipboard.writeText(url)
-                  }
-                } catch {
-                  // ignore
-                }
-              }}
-              title="Share"
-            >
+            <Button size="sm" variant="outline" onClick={() => setShareOpen(true)} title="Share">
               <Share2 className="mr-2 size-4" /> Share
             </Button>
             {isOwner && (
@@ -410,6 +399,18 @@ export default function VideoDetailPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Share Links Modal */}
+      {video && (
+        <ShareLinksModal
+          open={shareOpen}
+          onClose={() => setShareOpen(false)}
+          resourceKey={`video:${video.projectSlug || ''}:${video.id}`}
+          resourceTitle={video.title}
+          currentUrl={window.location.origin + `/projects/${encodeURIComponent(video.projectSlug || '')}/${encodeURIComponent(video.id)}`}
+          currentUserName={myName}
+        />
       )}
     </div>
   )

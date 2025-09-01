@@ -1,7 +1,17 @@
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
+import { useEffect } from 'react'
 
 export default function HomeAnon() {
+  const { search } = useLocation()
+  const navigate = useNavigate()
+  useEffect(() => {
+    const sp = new URLSearchParams(search)
+    const share = sp.get('share')
+    if (share) {
+      navigate(`/shared?share=${encodeURIComponent(share)}`, { replace: true })
+    }
+  }, [search, navigate])
   return (
     <div className="min-h-svh">
       <header className="border-b bg-background">

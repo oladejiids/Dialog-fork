@@ -3,6 +3,7 @@ import LoginPage from './components/pages/login'; // Adjust path to your Login c
 import { AppSidebar } from '@/components/partials/sidebar/app-sidebar';
 import HomeAnon from '@/components/pages/home-anon';
 import Home from '@/components/pages/home';
+import SharedPage from '@/components/pages/shared';
 import { useAuth } from '@/context/AuthContext';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import AppHeader from '@/components/partials/app-header';
@@ -22,6 +23,7 @@ function App() {
       <main className="min-h-svh">
         <Routes>
           <Route path="/" element={<HomeAnon />} />
+          <Route path="/shared" element={<SharedPage />} />
           <Route path="/login" element={<LoginPage />} />
           {/* Catch-all for signed-out */}
           <Route path="*" element={<NotFound />} />

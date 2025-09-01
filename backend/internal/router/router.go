@@ -46,6 +46,9 @@ func New(db *gorm.DB) *gin.Engine {
 	api.GET("/projects/:slug", h.GetProject)
 	api.PATCH("/projects/:slug", h.UpdateProject)
 	api.DELETE("/projects/:slug", h.DeleteProject)
+	// Project share links
+	api.POST("/projects/:slug/sharelinks", h.CreateProjectShare)
+	api.GET("/projects/:slug/sharelinks", h.ListProjectShares)
 
 	// Project members
 	api.GET("/projects/:slug/members", h.ListMembers)
@@ -59,6 +62,12 @@ func New(db *gorm.DB) *gin.Engine {
 	api.GET("/videos/:id", h.GetVideo)
 	api.PATCH("/videos/:id", h.UpdateVideo)
 	api.DELETE("/videos/:id", h.DeleteVideo)
+	// Video share links
+	api.POST("/videos/:id/sharelinks", h.CreateVideoShare)
+	api.GET("/videos/:id/sharelinks", h.ListVideoShares)
+
+	// Revoke share link
+	api.DELETE("/sharelinks/:id", h.RevokeShare)
 
 	// Uploads
 	api.POST("/videos/:id/uploads/multipart/initiate", h.InitiateMultipart)
@@ -90,6 +99,10 @@ func New(db *gorm.DB) *gin.Engine {
 
 	// Transcript
 	api.GET("/videos/:id/transcript", h.GetTranscript)
+
+	// Public share resolve
+	api.GET("/share/:id/video", h.ShareGetVideo)
+	api.GET("/share/:id/videos", h.ShareProjectVideos)
 
 	return r
 }

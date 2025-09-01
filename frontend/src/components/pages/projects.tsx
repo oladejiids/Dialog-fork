@@ -71,6 +71,7 @@ import {
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
 import { useAuth } from "@/context/AuthContext"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import ShareLinksModal from "@/components/partials/share-links-modal"
 
 type Project = {
   name: string
@@ -174,6 +175,7 @@ export default function ProjectsIndexPage() {
   const [projectList, setProjectList] = useState<Project[]>(projects)
   const [newOpen, setNewOpen] = useState(false)
   const [editFor, setEditFor] = useState<Project | null>(null)
+  const [shareFor, setShareFor] = useState<Project | null>(null)
   const [newName, setNewName] = useState("")
   const [newDesc, setNewDesc] = useState("")
   const iconOptions = useMemo(() => ([
@@ -324,7 +326,7 @@ export default function ProjectsIndexPage() {
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="w-44">
-                        <DropdownMenuItem onClick={() => navigator.clipboard?.writeText(location.origin + `/projects/${p.slug}`)}>
+                        <DropdownMenuItem onClick={() => setShareFor(p)}>
                           <Share className="size-4 text-muted-foreground" />
                           <span>Share</span>
                         </DropdownMenuItem>
@@ -713,6 +715,18 @@ export default function ProjectsIndexPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Share links modal for project */}
+      {shareFor && (
+        <ShareLinksModal
+          open={!!shareFor}
+          onClose={() => setShareFor(null)}
+          resourceKey={`project:${shareFor.slug}`}
+          resourceTitle={shareFor.name}
+          currentUrl={window.location.origin + `/projects/${encodeURIComponent(shareFor.slug)}`}
+          currentUserName={String(profile?.name || 'You')}
+        />
       )}
 
       {/* Confirm remove member modal */}
