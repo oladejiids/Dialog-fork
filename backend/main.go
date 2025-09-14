@@ -13,6 +13,18 @@ import (
 	"github.com/joho/godotenv"
 )
 
+// @title Ascents Dialog API
+// @version 1.0
+// @description This is the API documentation for the Ascents Dialog backend service.
+// @termsOfService http://swagger.io/terms/
+
+// @contact.name Luigi Pizzolito
+// @contact.url http://ascents.ai
+// @contact.email luigi.pizzolito@hotmail.com
+
+// @host localhost:8080
+// @BasePath /api/v1
+// @schemes http
 func main() {
 	// Load .env if present
 	_ = godotenv.Load()

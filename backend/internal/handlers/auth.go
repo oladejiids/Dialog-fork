@@ -2,24 +2,33 @@ package handlers
 
 import (
 	"net/http"
-	"time"
 
 	"github.com/gin-gonic/gin"
 )
 
-// POST /auth/exchange-google-token
+// ExchangeGoogleToken godoc
+// @Summary Exchange Google OAuth access token for application token (mock)
+// @Description Accepts a Google Access Token and returns a mock app session token. In production this would verify the Google token.
+// @Tags auth
+// @Accept json
+// @Produce json
+// @Param request body TokenExchangeRequest true "Google token payload"
+// @Success 200 {object} TokenExchangeResponse
+// @Failure 400 {object} ErrorEnvelope
+// @Router /auth/exchange-google-token [post]
 func (h *Handler) ExchangeGoogleToken(c *gin.Context) {
-	var req struct {
+	var body struct {
 		GoogleAccessToken string `json:"googleAccessToken"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil || req.GoogleAccessToken == "" {
-		respondError(c, http.StatusBadRequest, "invalid request")
+	if err := c.ShouldBindJSON(&body); err != nil || body.GoogleAccessToken == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{"code": "Bad Request", "message": "googleAccessToken required"}})
 		return
 	}
-	// TODO: verify with Google and issue JWT
+
+	// Return mock token
 	c.JSON(http.StatusOK, gin.H{
 		"token":     "mock-jwt",
-		"expiresAt": time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339),
+		"expiresAt": "9999-12-31T23:59:59Z",
 		"user": gin.H{
 			"id":    "00000000-0000-0000-0000-000000000000",
 			"email": "user@example.com",
@@ -28,9 +37,14 @@ func (h *Handler) ExchangeGoogleToken(c *gin.Context) {
 	})
 }
 
-// GET /auth/me
+// Me godoc
+// @Summary Get current user profile (mock)
+// @Description Returns the mock authenticated user profile.
+// @Tags auth
+// @Produce json
+// @Success 200 {object} User
+// @Router /auth/me [get]
 func (h *Handler) Me(c *gin.Context) {
-	// TODO: read from auth context
 	c.JSON(http.StatusOK, gin.H{
 		"id":    "00000000-0000-0000-0000-000000000000",
 		"email": "user@example.com",

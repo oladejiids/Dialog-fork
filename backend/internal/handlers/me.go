@@ -7,7 +7,13 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// GET /me/quota
+// Quota godoc
+// @Summary Get current user quota usage
+// @Description Returns storage and video quota usage metrics for the authenticated user (mock values).
+// @Tags me
+// @Produce json
+// @Success 200 {object} QuotaResponse
+// @Router /me/quota [get]
 func (h *Handler) Quota(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"storageBytesUsed":  0,
@@ -17,7 +23,14 @@ func (h *Handler) Quota(c *gin.Context) {
 	})
 }
 
-// GET /me/projects
+// MyProjects godoc
+// @Summary List projects for current user
+// @Description Returns projects the authenticated user is a member of.
+// @Tags me
+// @Produce json
+// @Success 200 {array} Project
+// @Failure 500 {object} ErrorEnvelope
+// @Router /me/projects [get]
 func (h *Handler) MyProjects(c *gin.Context) {
 	uid := currentUserID(c)
 	var projects []models.Project

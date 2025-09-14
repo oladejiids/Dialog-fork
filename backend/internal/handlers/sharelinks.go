@@ -8,7 +8,14 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// POST /videos/:id/sharelinks
+// CreateVideoShare godoc
+// @Summary Create share link for a video
+// @Tags sharelinks
+// @Produce json
+// @Param id path string true "Video ID"
+// @Success 201 {object} ShareLink
+// @Failure 500 {object} ErrorEnvelope
+// @Router /videos/{id}/sharelinks [post]
 func (h *Handler) CreateVideoShare(c *gin.Context) {
 	id := c.Param("id")
 	by := currentUserID(c)
@@ -20,7 +27,14 @@ func (h *Handler) CreateVideoShare(c *gin.Context) {
 	c.JSON(http.StatusCreated, sl)
 }
 
-// GET /videos/:id/sharelinks
+// ListVideoShares godoc
+// @Summary List share links for a video
+// @Tags sharelinks
+// @Produce json
+// @Param id path string true "Video ID"
+// @Success 200 {array} ShareLink
+// @Failure 500 {object} ErrorEnvelope
+// @Router /videos/{id}/sharelinks [get]
 func (h *Handler) ListVideoShares(c *gin.Context) {
 	id := c.Param("id")
 	items, err := sharelinks.List(c, h.DB, "video", id)
@@ -31,7 +45,14 @@ func (h *Handler) ListVideoShares(c *gin.Context) {
 	c.JSON(http.StatusOK, items)
 }
 
-// POST /projects/:slug/sharelinks
+// CreateProjectShare godoc
+// @Summary Create share link for a project
+// @Tags sharelinks
+// @Produce json
+// @Param slug path string true "Project slug"
+// @Success 201 {object} ShareLink
+// @Failure 500 {object} ErrorEnvelope
+// @Router /projects/{slug}/sharelinks [post]
 func (h *Handler) CreateProjectShare(c *gin.Context) {
 	slug := c.Param("slug")
 	by := currentUserID(c)
@@ -43,7 +64,14 @@ func (h *Handler) CreateProjectShare(c *gin.Context) {
 	c.JSON(http.StatusCreated, sl)
 }
 
-// GET /projects/:slug/sharelinks
+// ListProjectShares godoc
+// @Summary List share links for a project
+// @Tags sharelinks
+// @Produce json
+// @Param slug path string true "Project slug"
+// @Success 200 {array} ShareLink
+// @Failure 500 {object} ErrorEnvelope
+// @Router /projects/{slug}/sharelinks [get]
 func (h *Handler) ListProjectShares(c *gin.Context) {
 	slug := c.Param("slug")
 	items, err := sharelinks.List(c, h.DB, "project", slug)
@@ -54,7 +82,13 @@ func (h *Handler) ListProjectShares(c *gin.Context) {
 	c.JSON(http.StatusOK, items)
 }
 
-// DELETE /sharelinks/:id
+// RevokeShare godoc
+// @Summary Revoke a share link
+// @Tags sharelinks
+// @Param id path string true "Share link ID"
+// @Success 204 {string} string "No Content"
+// @Failure 500 {object} ErrorEnvelope
+// @Router /sharelinks/{id} [delete]
 func (h *Handler) RevokeShare(c *gin.Context) {
 	id := c.Param("id")
 	if err := sharelinks.Revoke(c, h.DB, id); err != nil {
@@ -64,7 +98,14 @@ func (h *Handler) RevokeShare(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// GET /share/:id/video (public)
+// ShareGetVideo godoc
+// @Summary Resolve a video share link (public)
+// @Tags public
+// @Produce json
+// @Param id path string true "Share link ID"
+// @Success 200 {object} VideoDetail
+// @Failure 404 {object} ErrorEnvelope
+// @Router /share/{id}/video [get]
 func (h *Handler) ShareGetVideo(c *gin.Context) {
 	id := c.Param("id")
 	sl, err := sharelinks.Resolve(c, h.DB, id)
@@ -86,7 +127,14 @@ func (h *Handler) ShareGetVideo(c *gin.Context) {
 	})
 }
 
-// GET /share/:id/videos (public, for project)
+// ShareProjectVideos godoc
+// @Summary Resolve a project share link and list videos (public)
+// @Tags public
+// @Produce json
+// @Param id path string true "Share link ID"
+// @Success 200 {array} VideoSummary
+// @Failure 404 {object} ErrorEnvelope
+// @Router /share/{id}/videos [get]
 func (h *Handler) ShareProjectVideos(c *gin.Context) {
 	id := c.Param("id")
 	sl, err := sharelinks.Resolve(c, h.DB, id)

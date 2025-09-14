@@ -14,7 +14,19 @@ import (
 	"github.com/google/uuid"
 )
 
-// GET /videos
+// ListVideos godoc
+// @Summary List videos
+// @Description Returns recent videos with optional filters.
+// @Tags videos
+// @Produce json
+// @Param q query string false "Full text search on title"
+// @Param projectSlug query string false "Filter by project slug"
+// @Param from query string false "Created at from (RFC3339)"
+// @Param to query string false "Created at to (RFC3339)"
+// @Param limit query int false "Max items (default 50, max 200)"
+// @Success 200 {array} VideoSummary
+// @Failure 500 {object} ErrorEnvelope
+// @Router /videos [get]
 func (h *Handler) ListVideos(c *gin.Context) {
 	var items []models.Video
 	limit := parseLimit(c, 50, 200)
@@ -81,13 +93,29 @@ func (h *Handler) ListVideos(c *gin.Context) {
 	c.JSON(http.StatusOK, out)
 }
 
-// GET /projects/:slug/videos
+// ListProjectVideos godoc
+// @Summary List videos for a project
+// @Tags videos
+// @Produce json
+// @Param slug path string true "Project slug"
+// @Success 200 {array} VideoSummary
+// @Failure 500 {object} ErrorEnvelope
+// @Router /projects/{slug}/videos [get]
 func (h *Handler) ListProjectVideos(c *gin.Context) {
 	c.Request.URL.RawQuery = c.Request.URL.RawQuery + "&projectSlug=" + c.Param("slug")
 	h.ListVideos(c)
 }
 
-// POST /videos - create video and initiate upload
+// CreateVideo godoc
+// @Summary Create video and initiate upload
+// @Tags videos
+// @Accept json
+// @Produce json
+// @Param request body CreateVideoRequest true "Video payload"
+// @Success 201 {object} CreateVideoResponse
+// @Failure 400 {object} ErrorEnvelope
+// @Failure 500 {object} ErrorEnvelope
+// @Router /videos [post]
 func (h *Handler) CreateVideo(c *gin.Context) {
 	var req struct {
 		Title       string  `json:"title"`
@@ -110,7 +138,14 @@ func (h *Handler) CreateVideo(c *gin.Context) {
 	})
 }
 
-// GET /videos/:id
+// GetVideo godoc
+// @Summary Get video details
+// @Tags videos
+// @Produce json
+// @Param id path string true "Video ID"
+// @Success 200 {object} VideoDetail
+// @Failure 404 {object} ErrorEnvelope
+// @Router /videos/{id} [get]
 func (h *Handler) GetVideo(c *gin.Context) {
 	var v models.Video
 	if err := h.DB.First(&v, "id = ?", c.Param("id")).Error; err != nil {
@@ -129,7 +164,18 @@ func (h *Handler) GetVideo(c *gin.Context) {
 	})
 }
 
-// PATCH /videos/:id
+// UpdateVideo godoc
+// @Summary Update video metadata
+// @Tags videos
+// @Accept json
+// @Produce json
+// @Param id path string true "Video ID"
+// @Param request body map[string]interface{} true "Updatable fields (title, description, projectSlug)"
+// @Success 200 {object} VideoDetail
+// @Failure 400 {object} ErrorEnvelope
+// @Failure 404 {object} ErrorEnvelope
+// @Failure 500 {object} ErrorEnvelope
+// @Router /videos/{id} [patch]
 func (h *Handler) UpdateVideo(c *gin.Context) {
 	var v models.Video
 	if err := h.DB.First(&v, "id = ?", c.Param("id")).Error; err != nil {
@@ -161,7 +207,13 @@ func (h *Handler) UpdateVideo(c *gin.Context) {
 	h.GetVideo(c)
 }
 
-// DELETE /videos/:id
+// DeleteVideo godoc
+// @Summary Delete a video
+// @Tags videos
+// @Param id path string true "Video ID"
+// @Success 204 {string} string "No Content"
+// @Failure 500 {object} ErrorEnvelope
+// @Router /videos/{id} [delete]
 func (h *Handler) DeleteVideo(c *gin.Context) {
 	if err := h.DB.Delete(&models.Video{}, "id = ?", c.Param("id")).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "delete failed")
@@ -170,10 +222,27 @@ func (h *Handler) DeleteVideo(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// Uploads multipart
+// InitiateMultipart godoc
+// @Summary Initiate multipart upload
+// @Tags uploads
+// @Produce json
+// @Param id path string true "Video ID"
+// @Success 200 {object} InitiateMultipartResponse
+// @Router /videos/{id}/uploads/multipart/initiate [post]
 func (h *Handler) InitiateMultipart(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"uploadId": "mock-upload"})
 }
+
+// MultipartParts godoc
+// @Summary Get signed URLs for multipart parts
+// @Tags uploads
+// @Accept json
+// @Produce json
+// @Param id path string true "Video ID"
+// @Param request body MultipartPartsRequest true "Upload parts request"
+// @Success 200 {object} MultipartPartsResponse
+// @Failure 400 {object} ErrorEnvelope
+// @Router /videos/{id}/uploads/multipart/parts [post]
 func (h *Handler) MultipartParts(c *gin.Context) {
 	var req struct {
 		UploadId string `json:"uploadId"`
@@ -189,6 +258,17 @@ func (h *Handler) MultipartParts(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{"parts": out})
 }
+
+// CompleteMultipart godoc
+// @Summary Complete multipart upload
+// @Tags uploads
+// @Accept json
+// @Produce json
+// @Param id path string true "Video ID"
+// @Param request body CompleteMultipartRequest true "Completion request"
+// @Success 200 {object} CompleteMultipartResponse
+// @Failure 400 {object} ErrorEnvelope
+// @Router /videos/{id}/uploads/multipart/complete [post]
 func (h *Handler) CompleteMultipart(c *gin.Context) {
 	var req struct {
 		UploadId string `json:"uploadId"`
@@ -199,17 +279,43 @@ func (h *Handler) CompleteMultipart(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{"id": c.Param("id"), "state": string(models.VideoStateProcessing)})
 }
+
+// AbortMultipart godoc
+// @Summary Abort multipart upload
+// @Tags uploads
+// @Param id path string true "Video ID"
+// @Success 204 {string} string "No Content"
+// @Router /videos/{id}/uploads/multipart/abort [post]
 func (h *Handler) AbortMultipart(c *gin.Context) { c.Status(http.StatusNoContent) }
 
-// Status
+// VideoStatus godoc
+// @Summary Get video processing status
+// @Tags videos
+// @Produce json
+// @Param id path string true "Video ID"
+// @Success 200 {object} VideoStatus
+// @Router /videos/{id}/status [get]
 func (h *Handler) VideoStatus(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"id": c.Param("id"), "state": string(models.VideoStateProcessing), "progress": 0.0, "stage": "queued"})
 }
 
-// Views
+// RegisterView godoc
+// @Summary Register a view
+// @Tags videos
+// @Produce json
+// @Param id path string true "Video ID"
+// @Success 202 {object} Ack
+// @Router /videos/{id}/views [post]
 func (h *Handler) RegisterView(c *gin.Context) { c.JSON(http.StatusAccepted, gin.H{"ack": true}) }
 
-// Comments
+// ListComments godoc
+// @Summary List comments for a video
+// @Tags comments
+// @Produce json
+// @Param id path string true "Video ID"
+// @Success 200 {array} Comment
+// @Failure 500 {object} ErrorEnvelope
+// @Router /videos/{id}/comments [get]
 func (h *Handler) ListComments(c *gin.Context) {
 	var cs []models.Comment
 	if err := h.DB.Where("video_id = ?", c.Param("id")).Order("created_at ASC").Find(&cs).Error; err != nil {
@@ -223,6 +329,17 @@ func (h *Handler) ListComments(c *gin.Context) {
 	c.JSON(http.StatusOK, out)
 }
 
+// AddComment godoc
+// @Summary Add a comment to a video
+// @Tags comments
+// @Accept json
+// @Produce json
+// @Param id path string true "Video ID"
+// @Param request body CommentRequest true "Comment payload"
+// @Success 201 {object} Comment
+// @Failure 400 {object} ErrorEnvelope
+// @Failure 500 {object} ErrorEnvelope
+// @Router /videos/{id}/comments [post]
 func (h *Handler) AddComment(c *gin.Context) {
 	var req struct {
 		Text string `json:"text"`
@@ -239,6 +356,14 @@ func (h *Handler) AddComment(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"id": cm.ID, "text": cm.Text, "createdAt": cm.CreatedAt, "user": gin.H{"id": cm.UserID}})
 }
 
+// DeleteComment godoc
+// @Summary Delete a comment
+// @Tags comments
+// @Param id path string true "Video ID"
+// @Param commentId path string true "Comment ID"
+// @Success 204 {string} string "No Content"
+// @Failure 500 {object} ErrorEnvelope
+// @Router /videos/{id}/comments/{commentId} [delete]
 func (h *Handler) DeleteComment(c *gin.Context) {
 	if err := h.DB.Delete(&models.Comment{}, "id = ? AND video_id = ?", c.Param("commentId"), c.Param("id")).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "delete failed")
@@ -247,7 +372,14 @@ func (h *Handler) DeleteComment(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// Captions
+// ListCaptions godoc
+// @Summary List caption tracks for a video
+// @Tags captions
+// @Produce json
+// @Param id path string true "Video ID"
+// @Success 200 {array} CaptionTrack
+// @Failure 500 {object} ErrorEnvelope
+// @Router /videos/{id}/captions [get]
 func (h *Handler) ListCaptions(c *gin.Context) {
 	var tracks []models.CaptionTrack
 	if err := h.DB.Where("video_id = ?", c.Param("id")).Find(&tracks).Error; err != nil {
@@ -257,6 +389,19 @@ func (h *Handler) ListCaptions(c *gin.Context) {
 	c.JSON(http.StatusOK, tracks)
 }
 
+// UploadCaption godoc
+// @Summary Upload caption track
+// @Tags captions
+// @Accept multipart/form-data
+// @Produce json
+// @Param id path string true "Video ID"
+// @Param file formData file true "VTT file"
+// @Param lang formData string true "Language code"
+// @Param label formData string false "Label"
+// @Success 201 {object} CaptionTrack
+// @Failure 400 {object} ErrorEnvelope
+// @Failure 500 {object} ErrorEnvelope
+// @Router /videos/{id}/captions [post]
 func (h *Handler) UploadCaption(c *gin.Context) {
 	// Accept multipart file but don't persist yet
 	_, _, err := c.Request.FormFile("file")
@@ -279,6 +424,14 @@ func (h *Handler) UploadCaption(c *gin.Context) {
 	c.JSON(http.StatusCreated, tr)
 }
 
+// DeleteCaption godoc
+// @Summary Delete a caption track
+// @Tags captions
+// @Param id path string true "Video ID"
+// @Param trackId path string true "Track ID"
+// @Success 204 {string} string "No Content"
+// @Failure 500 {object} ErrorEnvelope
+// @Router /videos/{id}/captions/{trackId} [delete]
 func (h *Handler) DeleteCaption(c *gin.Context) {
 	if err := h.DB.Delete(&models.CaptionTrack{}, "id = ? AND video_id = ?", c.Param("trackId"), c.Param("id")).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "delete failed")
@@ -287,7 +440,13 @@ func (h *Handler) DeleteCaption(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// Transcript
+// GetTranscript godoc
+// @Summary Get transcript (stub)
+// @Tags transcript
+// @Produce json
+// @Param id path string true "Video ID"
+// @Success 200 {object} Transcript
+// @Router /videos/{id}/transcript [get]
 func (h *Handler) GetTranscript(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"text": "", "segments": []gin.H{}})
 }
@@ -315,7 +474,14 @@ func init() {
 	defaultThumbDataURL = "data:" + defaultThumbContentType + ";base64," + s
 }
 
-// GET /videos/:id/thumbnail
+// Thumbnail godoc
+// @Summary Get video thumbnail image
+// @Tags videos
+// @Produce octet-stream
+// @Param id path string true "Video ID"
+// @Success 200 {string} binary "Image bytes"
+// @Failure 500 {object} ErrorEnvelope
+// @Router /videos/{id}/thumbnail [get]
 func (h *Handler) Thumbnail(c *gin.Context) {
 	id := c.Param("id")
 	key := path.Join("thumbnails", id+".jpg")

@@ -7,7 +7,14 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// GET /teams/:teamId/members
+// ListTeamMembers godoc
+// @Summary List team members
+// @Tags teams
+// @Produce json
+// @Param teamId path string true "Team ID"
+// @Success 200 {array} ProjectMember
+// @Failure 500 {object} ErrorEnvelope
+// @Router /teams/{teamId}/members [get]
 func (h *Handler) ListTeamMembers(c *gin.Context) {
 	teamID := c.Param("teamId")
 	var members []models.TeamMember

@@ -1,0 +1,1359 @@
+basePath: /api/v1
+definitions:
+  handlers.Ack:
+    properties:
+      ack:
+        example: true
+        type: boolean
+    type: object
+  handlers.AddProjectMembersRequest:
+    properties:
+      emails:
+        example:
+        - '[''a@example.com'''
+        - '''b@example.com'']'
+        items:
+          type: string
+        type: array
+      role:
+        example: member
+        type: string
+    type: object
+  handlers.AddProjectMembersResponse:
+    properties:
+      added:
+        items:
+          properties:
+            email:
+              type: string
+            userId:
+              type: string
+          type: object
+        type: array
+      skipped:
+        items:
+          properties:
+            email:
+              type: string
+            reason:
+              type: string
+          type: object
+        type: array
+    type: object
+  handlers.CaptionTrack:
+    properties:
+      id:
+        type: string
+      label:
+        type: string
+      lang:
+        type: string
+      url:
+        type: string
+    type: object
+  handlers.Comment:
+    properties:
+      createdAt:
+        type: string
+      id:
+        type: string
+      text:
+        type: string
+      user:
+        properties:
+          id:
+            type: string
+        type: object
+    type: object
+  handlers.CommentRequest:
+    properties:
+      text:
+        example: Great video!
+        type: string
+    type: object
+  handlers.CompleteMultipartRequest:
+    properties:
+      uploadId:
+        type: string
+    type: object
+  handlers.CompleteMultipartResponse:
+    properties:
+      id:
+        type: string
+      state:
+        type: string
+    type: object
+  handlers.CreateProjectRequest:
+    properties:
+      description:
+        example: My project
+        type: string
+      name:
+        example: Project Alpha
+        type: string
+    type: object
+  handlers.CreateVideoRequest:
+    properties:
+      description:
+        example: Walkthrough of new release
+        type: string
+      projectSlug:
+        example: project-alpha
+        type: string
+      title:
+        example: Release Demo
+        type: string
+    type: object
+  handlers.CreateVideoResponse:
+    properties:
+      id:
+        example: video-uuid
+        type: string
+      state:
+        example: processing
+        type: string
+      upload:
+        properties:
+          initiateUrl:
+            example: /api/videos/video-uuid/uploads/multipart/initiate
+            type: string
+          type:
+            example: multipart
+            type: string
+        type: object
+    type: object
+  handlers.ErrorEnvelope:
+    properties:
+      error:
+        properties:
+          code:
+            example: Bad Request
+            type: string
+          message:
+            example: invalid request
+            type: string
+        type: object
+    type: object
+  handlers.InitiateMultipartResponse:
+    properties:
+      uploadId:
+        example: upload-123
+        type: string
+    type: object
+  handlers.MultipartPart:
+    properties:
+      headers:
+        additionalProperties:
+          type: string
+        type: object
+      partNumber:
+        example: 1
+        type: integer
+      url:
+        example: https://upload.mock/part
+        type: string
+    type: object
+  handlers.MultipartPartsRequest:
+    type: object
+  handlers.MultipartPartsResponse:
+    properties:
+      parts:
+        items:
+          $ref: '#/definitions/handlers.MultipartPart'
+        type: array
+    type: object
+  handlers.Project:
+    properties:
+      createdAt:
+        example: "2025-01-01T00:00:00Z"
+        type: string
+      description:
+        example: Project description
+        type: string
+      icon:
+        example: folder
+        type: string
+      name:
+        example: Project Alpha
+        type: string
+      slug:
+        example: project-alpha
+        type: string
+      thumbnailUrl:
+        example: https://example.com/thumb.jpg
+        type: string
+    type: object
+  handlers.ProjectMember:
+    properties:
+      email:
+        example: user@example.com
+        type: string
+      name:
+        example: Alice
+        type: string
+      role:
+        example: member
+        type: string
+      userId:
+        example: 00000000-0000-0000-0000-000000000000
+        type: string
+    type: object
+  handlers.QuotaResponse:
+    properties:
+      storageBytesLimit:
+        example: 10737418240
+        type: integer
+      storageBytesUsed:
+        example: 0
+        type: integer
+      videosCount:
+        example: 0
+        type: integer
+      videosLimit:
+        example: 1000
+        type: integer
+    type: object
+  handlers.ShareLink:
+    properties:
+      createdAt:
+        type: string
+      createdBy:
+        type: string
+      id:
+        type: string
+      resourceId:
+        type: string
+      resourceType:
+        type: string
+      revokedAt:
+        type: string
+    type: object
+  handlers.TokenExchangeRequest:
+    properties:
+      googleAccessToken:
+        example: ya29.a0Af...
+        type: string
+    type: object
+  handlers.TokenExchangeResponse:
+    properties:
+      expiresAt:
+        example: "2025-01-01T00:00:00Z"
+        type: string
+      token:
+        example: mock-jwt
+        type: string
+      user:
+        $ref: '#/definitions/handlers.User'
+    type: object
+  handlers.Transcript:
+    properties:
+      segments:
+        items: {}
+        type: array
+      text:
+        type: string
+    type: object
+  handlers.UpdateProjectRequest:
+    properties:
+      description:
+        type: string
+      icon:
+        type: string
+      name:
+        type: string
+      thumbnailUrl:
+        type: string
+    type: object
+  handlers.User:
+    properties:
+      avatarUrl:
+        description: AvatarUrl optional
+        example: https://example.com/a.jpg
+        type: string
+      email:
+        example: user@example.com
+        type: string
+      id:
+        example: 00000000-0000-0000-0000-000000000000
+        type: string
+      name:
+        example: Example User
+        type: string
+    type: object
+  handlers.VideoDetail:
+    properties:
+      comments:
+        type: integer
+      createdAt:
+        type: string
+      description:
+        type: string
+      id:
+        type: string
+      metrics:
+        properties:
+          comments:
+            type: integer
+          shares:
+            type: integer
+          views:
+            type: integer
+        type: object
+      projectSlug:
+        type: string
+      shares:
+        type: integer
+      sources:
+        properties:
+          downloadUrl:
+            type: string
+          streamUrl:
+            type: string
+        type: object
+      state:
+        type: string
+      thumbnailUrl:
+        type: string
+      title:
+        type: string
+      updatedAt:
+        type: string
+      views:
+        type: integer
+    type: object
+  handlers.VideoStatus:
+    properties:
+      id:
+        type: string
+      progress:
+        type: number
+      stage:
+        type: string
+      state:
+        type: string
+    type: object
+  handlers.VideoSummary:
+    properties:
+      comments:
+        example: 0
+        type: integer
+      createdAt:
+        example: "2025-01-01T00:00:00Z"
+        type: string
+      id:
+        example: video-uuid
+        type: string
+      projectName:
+        example: Project Alpha
+        type: string
+      projectSlug:
+        example: project-alpha
+        type: string
+      shares:
+        example: 0
+        type: integer
+      state:
+        example: processing
+        type: string
+      thumbnailUrl:
+        example: data:image/png;base64,...
+        type: string
+      title:
+        example: Release Demo
+        type: string
+      views:
+        example: 0
+        type: integer
+    type: object
+host: localhost:8080
+info:
+  contact:
+    email: luigi.pizzolito@hotmail.com
+    name: Luigi Pizzolito
+    url: http://ascents.ai
+  description: This is the API documentation for the Ascents Dialog backend service.
+  termsOfService: http://swagger.io/terms/
+  title: Ascents Dialog API
+  version: "1.0"
+paths:
+  /auth/exchange-google-token:
+    post:
+      consumes:
+      - application/json
+      description: Accepts a Google Access Token and returns a mock app session token.
+        In production this would verify the Google token.
+      parameters:
+      - description: Google token payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.TokenExchangeRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TokenExchangeResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Exchange Google OAuth access token for application token (mock)
+      tags:
+      - auth
+  /auth/me:
+    get:
+      description: Returns the mock authenticated user profile.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.User'
+      summary: Get current user profile (mock)
+      tags:
+      - auth
+  /me/projects:
+    get:
+      description: Returns projects the authenticated user is a member of.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/handlers.Project'
+            type: array
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: List projects for current user
+      tags:
+      - me
+  /me/quota:
+    get:
+      description: Returns storage and video quota usage metrics for the authenticated
+        user (mock values).
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.QuotaResponse'
+      summary: Get current user quota usage
+      tags:
+      - me
+  /projects:
+    get:
+      description: Returns all projects optionally filtered by search query q.
+      parameters:
+      - description: Search substring (case-insensitive)
+        in: query
+        name: q
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/handlers.Project'
+            type: array
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: List projects
+      tags:
+      - projects
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Project payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.CreateProjectRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/handlers.Project'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Create a project
+      tags:
+      - projects
+  /projects/{slug}:
+    delete:
+      parameters:
+      - description: Project slug
+        in: path
+        name: slug
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+          schema:
+            type: string
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Delete a project
+      tags:
+      - projects
+    get:
+      parameters:
+      - description: Project slug
+        in: path
+        name: slug
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.Project'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Get a project
+      tags:
+      - projects
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Project slug
+        in: path
+        name: slug
+        required: true
+        type: string
+      - description: Fields to update
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.UpdateProjectRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.Project'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Update a project
+      tags:
+      - projects
+  /projects/{slug}/members:
+    get:
+      parameters:
+      - description: Project slug
+        in: path
+        name: slug
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/handlers.ProjectMember'
+            type: array
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: List project members
+      tags:
+      - projects
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Project slug
+        in: path
+        name: slug
+        required: true
+        type: string
+      - description: Members payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.AddProjectMembersRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.AddProjectMembersResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Add members to a project
+      tags:
+      - projects
+  /projects/{slug}/members/{userId}:
+    delete:
+      parameters:
+      - description: Project slug
+        in: path
+        name: slug
+        required: true
+        type: string
+      - description: User ID
+        in: path
+        name: userId
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+          schema:
+            type: string
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Remove a project member
+      tags:
+      - projects
+  /projects/{slug}/sharelinks:
+    get:
+      parameters:
+      - description: Project slug
+        in: path
+        name: slug
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/handlers.ShareLink'
+            type: array
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: List share links for a project
+      tags:
+      - sharelinks
+    post:
+      parameters:
+      - description: Project slug
+        in: path
+        name: slug
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/handlers.ShareLink'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Create share link for a project
+      tags:
+      - sharelinks
+  /projects/{slug}/videos:
+    get:
+      parameters:
+      - description: Project slug
+        in: path
+        name: slug
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/handlers.VideoSummary'
+            type: array
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: List videos for a project
+      tags:
+      - videos
+  /share/{id}/video:
+    get:
+      parameters:
+      - description: Share link ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.VideoDetail'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Resolve a video share link (public)
+      tags:
+      - public
+  /share/{id}/videos:
+    get:
+      parameters:
+      - description: Share link ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/handlers.VideoSummary'
+            type: array
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Resolve a project share link and list videos (public)
+      tags:
+      - public
+  /sharelinks/{id}:
+    delete:
+      parameters:
+      - description: Share link ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+          schema:
+            type: string
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Revoke a share link
+      tags:
+      - sharelinks
+  /teams/{teamId}/members:
+    get:
+      parameters:
+      - description: Team ID
+        in: path
+        name: teamId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/handlers.ProjectMember'
+            type: array
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: List team members
+      tags:
+      - teams
+  /videos:
+    get:
+      description: Returns recent videos with optional filters.
+      parameters:
+      - description: Full text search on title
+        in: query
+        name: q
+        type: string
+      - description: Filter by project slug
+        in: query
+        name: projectSlug
+        type: string
+      - description: Created at from (RFC3339)
+        in: query
+        name: from
+        type: string
+      - description: Created at to (RFC3339)
+        in: query
+        name: to
+        type: string
+      - description: Max items (default 50, max 200)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/handlers.VideoSummary'
+            type: array
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: List videos
+      tags:
+      - videos
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Video payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.CreateVideoRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/handlers.CreateVideoResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Create video and initiate upload
+      tags:
+      - videos
+  /videos/{id}:
+    delete:
+      parameters:
+      - description: Video ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+          schema:
+            type: string
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Delete a video
+      tags:
+      - videos
+    get:
+      parameters:
+      - description: Video ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.VideoDetail'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Get video details
+      tags:
+      - videos
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Video ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Updatable fields (title, description, projectSlug)
+        in: body
+        name: request
+        required: true
+        schema:
+          additionalProperties: true
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.VideoDetail'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Update video metadata
+      tags:
+      - videos
+  /videos/{id}/captions:
+    get:
+      parameters:
+      - description: Video ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/handlers.CaptionTrack'
+            type: array
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: List caption tracks for a video
+      tags:
+      - captions
+    post:
+      consumes:
+      - multipart/form-data
+      parameters:
+      - description: Video ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: VTT file
+        in: formData
+        name: file
+        required: true
+        type: file
+      - description: Language code
+        in: formData
+        name: lang
+        required: true
+        type: string
+      - description: Label
+        in: formData
+        name: label
+        type: string
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/handlers.CaptionTrack'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Upload caption track
+      tags:
+      - captions
+  /videos/{id}/captions/{trackId}:
+    delete:
+      parameters:
+      - description: Video ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Track ID
+        in: path
+        name: trackId
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+          schema:
+            type: string
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Delete a caption track
+      tags:
+      - captions
+  /videos/{id}/comments:
+    get:
+      parameters:
+      - description: Video ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/handlers.Comment'
+            type: array
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: List comments for a video
+      tags:
+      - comments
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Video ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Comment payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.CommentRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/handlers.Comment'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Add a comment to a video
+      tags:
+      - comments
+  /videos/{id}/comments/{commentId}:
+    delete:
+      parameters:
+      - description: Video ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Comment ID
+        in: path
+        name: commentId
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+          schema:
+            type: string
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Delete a comment
+      tags:
+      - comments
+  /videos/{id}/sharelinks:
+    get:
+      parameters:
+      - description: Video ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/handlers.ShareLink'
+            type: array
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: List share links for a video
+      tags:
+      - sharelinks
+    post:
+      parameters:
+      - description: Video ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/handlers.ShareLink'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Create share link for a video
+      tags:
+      - sharelinks
+  /videos/{id}/status:
+    get:
+      parameters:
+      - description: Video ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.VideoStatus'
+      summary: Get video processing status
+      tags:
+      - videos
+  /videos/{id}/thumbnail:
+    get:
+      parameters:
+      - description: Video ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/octet-stream
+      responses:
+        "200":
+          description: Image bytes
+          schema:
+            type: string
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Get video thumbnail image
+      tags:
+      - videos
+  /videos/{id}/transcript:
+    get:
+      parameters:
+      - description: Video ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.Transcript'
+      summary: Get transcript (stub)
+      tags:
+      - transcript
+  /videos/{id}/uploads/multipart/abort:
+    post:
+      parameters:
+      - description: Video ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+          schema:
+            type: string
+      summary: Abort multipart upload
+      tags:
+      - uploads
+  /videos/{id}/uploads/multipart/complete:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Video ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Completion request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.CompleteMultipartRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.CompleteMultipartResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Complete multipart upload
+      tags:
+      - uploads
+  /videos/{id}/uploads/multipart/initiate:
+    post:
+      parameters:
+      - description: Video ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.InitiateMultipartResponse'
+      summary: Initiate multipart upload
+      tags:
+      - uploads
+  /videos/{id}/uploads/multipart/parts:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Video ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Upload parts request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.MultipartPartsRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.MultipartPartsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Get signed URLs for multipart parts
+      tags:
+      - uploads
+  /videos/{id}/views:
+    post:
+      parameters:
+      - description: Video ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/handlers.Ack'
+      summary: Register a view
+      tags:
+      - videos
+schemes:
+- http
+swagger: "2.0"
