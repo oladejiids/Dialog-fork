@@ -10,7 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
-	docs "github.com/IDS-Company/Ascents-Dialog/backend/docs" // swag init generates docs.go in this package
+	_ "github.com/IDS-Company/Ascents-Dialog/backend/docs" // swag init generates docs.go in this package
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
 )
@@ -34,7 +34,6 @@ func New(db *gorm.DB) *gin.Engine {
 
 	// Swagger docs
 	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
-	docs.SwaggerInfo.BasePath = "/api/v1"
 
 	api := r.Group("/api/v1")
 	h := handlers.New(db)
