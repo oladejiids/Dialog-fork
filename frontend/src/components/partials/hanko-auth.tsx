@@ -35,7 +35,7 @@ export default function HankoAuthInline() {
   }, [navigate])
 
   return (
-    <div ref={ref}>
+    <div ref={ref} className="dark">
       <hanko-auth />
     </div>
   )
