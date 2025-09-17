@@ -1,19 +1,24 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
-import { GoogleOAuthProvider } from '@react-oauth/google';
 import App from './App.jsx';
 import { AuthProvider } from './context/AuthContext';
 import './index.css';
+import { register } from '@teamhanko/hanko-elements';
+
+// Register Hanko elements as early as possible so third-party provider callbacks
+// (e.g., Google) find the initialized element on the redirect route
+const hankoApi = import.meta.env.VITE_HANKO_API_URL as string | undefined;
+if (hankoApi) {
+  register(hankoApi).catch(() => {});
+}
 
 createRoot(document.getElementById('root')!).render(
-  <GoogleOAuthProvider clientId={import.meta.env.VITE_GOOGLE_CLIENT_ID}>
-    <StrictMode>
-      <BrowserRouter>
-        <AuthProvider>
-          <App />
-        </AuthProvider>
-      </BrowserRouter>
-    </StrictMode>
-  </GoogleOAuthProvider>
+  <StrictMode>
+    <BrowserRouter>
+      <AuthProvider>
+        <App />
+      </AuthProvider>
+    </BrowserRouter>
+  </StrictMode>
 );

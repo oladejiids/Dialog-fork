@@ -1,0 +1,31 @@
+import { useEffect, useRef } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { register } from '@teamhanko/hanko-elements'
+
+const hankoApi = import.meta.env.VITE_HANKO_API_URL as string | undefined
+
+export default function AuthCallbackPage() {
+  const navigate = useNavigate()
+  const ref = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (!hankoApi) return
+    register(hankoApi).catch(() => {})
+  }, [])
+
+  useEffect(() => {
+    const el = ref.current?.querySelector('hanko-auth') as HTMLElement | null
+    if (!el) return
+    const handler = () => navigate('/', { replace: true })
+    el.addEventListener('onSessionCreated', handler as any)
+    return () => el.removeEventListener('onSessionCreated', handler as any)
+  }, [navigate])
+
+  return (
+    <div className="min-h-svh flex items-center justify-center p-6">
+      <div ref={ref} className="w-full max-w-sm rounded-lg border p-4">
+        <hanko-auth />
+      </div>
+    </div>
+  )
+}

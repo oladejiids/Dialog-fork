@@ -1,6 +1,6 @@
 import { GalleryVerticalEnd } from "lucide-react"
 
-import { LoginForm } from "@/components/partials/login-form"
+import HankoAuthInline from "@/components/partials/hanko-auth"
 import { useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
@@ -24,7 +24,7 @@ export default function LoginPage() {
           </div>
           Ascents Dialog
         </a>
-        <LoginForm />
+  <HankoAuthInline />
       </div>
     </div>
   )

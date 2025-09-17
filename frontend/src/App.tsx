@@ -13,6 +13,7 @@ import type { VideoItem } from '@/components/partials/video-gallery';
 import ComingSoon from '@/components/pages/coming-soon';
 import VideoDetailPage from '@/components/pages/video-detail';
 import NotFound from '@/components/pages/not-found';
+import AuthCallbackPage from '@/components/pages/auth-callback';
 
 function App() {
   const { isAuthenticated } = useAuth();
@@ -25,6 +26,7 @@ function App() {
           <Route path="/" element={<HomeAnon />} />
           <Route path="/shared" element={<SharedPage />} />
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/auth/callback" element={<AuthCallbackPage />} />
           {/* Catch-all for signed-out */}
           <Route path="*" element={<NotFound />} />
         </Routes>
@@ -41,6 +43,7 @@ function App() {
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/auth/callback" element={<AuthCallbackPage />} />
           <Route path="/projects" element={<ProjectsIndexPage />} />
           <Route path="/my" element={<MyVideosPage />} />
           <Route path="/projects/:slug" element={<ProjectVideosPage />} />

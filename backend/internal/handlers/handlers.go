@@ -94,6 +94,10 @@ func slugify(s string) string {
 
 // currentUserID mocks extracting the user id from auth; replace with real auth.
 func currentUserID(c *gin.Context) string {
-	// TODO: read from JWT claims context set by auth middleware
+	if v, ok := c.Get("user.subject"); ok {
+		if s, ok2 := v.(string); ok2 && s != "" {
+			return s
+		}
+	}
 	return "00000000-0000-0000-0000-000000000000"
 }

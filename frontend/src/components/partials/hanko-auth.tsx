@@ -1,0 +1,42 @@
+import { useEffect, useRef } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { register } from '@teamhanko/hanko-elements'
+
+const hankoApi = import.meta.env.VITE_HANKO_API_URL as string | undefined
+
+export default function HankoAuthInline() {
+  const navigate = useNavigate()
+  const ref = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (!hankoApi) return
+    register(hankoApi).catch(() => {})
+  }, [])
+
+  useEffect(() => {
+    if (!hankoApi) return
+    let off: (() => void) | undefined
+    let mounted = true
+    ;(async () => {
+      try {
+        const mod = await import('@teamhanko/hanko-elements')
+        const hanko = new (mod as any).Hanko(hankoApi)
+        off = hanko.onSessionCreated(() => {
+          if (mounted) navigate('/', { replace: true })
+        })
+      } catch {
+        // ignore
+      }
+    })()
+    return () => {
+      mounted = false
+      off?.()
+    }
+  }, [navigate])
+
+  return (
+    <div ref={ref}>
+      <hanko-auth />
+    </div>
+  )
+}
