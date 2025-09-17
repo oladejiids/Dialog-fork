@@ -34,16 +34,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
-    // Helper: try get user from backend (/auth/me) or Hanko SDK
+    // Helper: refresh user from backend (/auth/me) or Hanko SDK, and subscribe to session events
     useEffect(() => {
-        const hankoApi = import.meta.env.VITE_HANKO_API_URL as string | undefined;
+    const hankoApi = import.meta.env.VITE_HANKO_API_URL as string | undefined;
+    const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/';
         let cancelled = false;
-        const run = async () => {
+
+    const refreshProfile = async () => {
             setLoading(true);
             setError(null);
             try {
-                // Prefer backend claims if available and cookie is set
-                const meResp = await fetch('/api/auth/me', { credentials: 'include' });
+        const meResp = await fetch(new URL('auth/me', apiBase).toString(), { credentials: 'include' });
                 if (meResp.ok) {
                     const me = await meResp.json();
                     if (!cancelled) {
@@ -54,40 +55,48 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                             name: me?.name,
                             picture: me?.avatar || me?.picture,
                         });
+                        setLoading(false);
                     }
-                    return;
+                    return true;
                 }
             } catch {
                 // ignore and fallback to Hanko SDK
             }
 
-            // Fallback to Hanko SDK on client
-            if (hankoApi) {
-                try {
-                    const mod = await import('@teamhanko/hanko-elements');
-                    const hanko = new mod.Hanko(hankoApi);
-                    const user = await hanko.getUser();
-                    if (!cancelled && user) {
-                        const primary = user.emails?.find((e: any) => e.is_primary);
-                        setProfile({
-                            id: (user as any).user_id ?? (user as any).id,
-                            email: primary?.address || user.emails?.[0]?.address,
-                            email_verified: primary?.is_verified,
-                            name: typeof (user as any).username === 'string' ? (user as any).username : undefined,
-                            picture: undefined,
-                        });
-                    }
-                } catch (e) {
-                    // not logged in
-                    if (!cancelled) setProfile(null);
-                }
+            if (!cancelled) {
+                setProfile(null);
+                setLoading(false);
             }
-            setLoading(false);
+            return false;
         };
-        run();
+
+        // Initial load
+        refreshProfile();
+
+        // Subscribe to Hanko session events so we refresh immediately after login/logout
+        let offCreated: (() => void) | undefined;
+        let offTerminated: (() => void) | undefined;
+        (async () => {
+            if (!hankoApi) return;
+            try {
+                const mod = await import('@teamhanko/hanko-elements');
+                const hanko = new (mod as any).Hanko(hankoApi);
+                offCreated = hanko.onSessionCreated(() => {
+                    refreshProfile();
+                });
+                offTerminated = hanko.onSessionTerminated(() => {
+                    setProfile(null);
+                });
+            } catch {
+                // ignore
+            }
+        })();
+
         return () => {
             cancelled = true;
-        }
+            offCreated?.();
+            offTerminated?.();
+        };
     }, []);
 
     useEffect(() => {
@@ -100,15 +109,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const hankoApi = import.meta.env.VITE_HANKO_API_URL as string | undefined;
             if (hankoApi) {
                 const mod = await import('@teamhanko/hanko-elements');
-                const hanko = new mod.Hanko(hankoApi);
+                // Hanko constructor is available on the module at runtime
+                const hanko = new (mod as any).Hanko(hankoApi);
                 await hanko.logout();
             }
         } finally {
             setProfile(null);
             localStorage.removeItem('auth_profile');
             // best-effort: hit backend logout if exists
-            fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
-            navigate('/login');
+            const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/';
+            fetch(new URL('auth/logout', apiBase).toString(), { method: 'POST', credentials: 'include' }).catch(() => {});
+            navigate('/');
         }
     };
 

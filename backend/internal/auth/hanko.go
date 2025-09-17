@@ -37,7 +37,11 @@ type Claims struct {
 	IssuedAt   string `json:"issued_at"`
 	Expiration string `json:"expiration"`
 	Issuer     string `json:"issuer"`
-	Email      *struct {
+	// Username fields (presence depends on Hanko config/claims mapping)
+	Username          string `json:"username,omitempty"`
+	PreferredUsername string `json:"preferred_username,omitempty"`
+	Name              string `json:"name,omitempty"`
+	Email             *struct {
 		Address    string `json:"address"`
 		IsPrimary  bool   `json:"is_primary"`
 		IsVerified bool   `json:"is_verified"`
@@ -101,6 +105,18 @@ func Middleware(validator SessionValidator) gin.HandlerFunc {
 			if claims.Email != nil {
 				c.Set("user.email", claims.Email.Address)
 				c.Set("user.email_verified", claims.Email.IsVerified)
+			}
+			// Populate a display name if available from claims
+			displayName := ""
+			if claims.Username != "" {
+				displayName = claims.Username
+			} else if claims.PreferredUsername != "" {
+				displayName = claims.PreferredUsername
+			} else if claims.Name != "" {
+				displayName = claims.Name
+			}
+			if displayName != "" {
+				c.Set("user.name", displayName)
 			}
 			c.Set("user.session_id", claims.SessionID)
 		}

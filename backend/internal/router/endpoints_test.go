@@ -42,6 +42,7 @@ func doJSON(t *testing.T, r http.Handler, method, path string, body any) *httpte
 	return w
 }
 
+// TODO: Update this
 func TestAuthEndpoints(t *testing.T) {
 	r := setupRouter(t)
 	// exchange token

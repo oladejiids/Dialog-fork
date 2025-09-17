@@ -26,9 +26,15 @@ func (h *Handler) Me(c *gin.Context) {
 			email = s
 		}
 	}
+	name := ""
+	if v, ok := c.Get("user.name"); ok {
+		if s, ok2 := v.(string); ok2 {
+			name = s
+		}
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"id":    id,
 		"email": email,
-		"name":  "", // optional; add lookups later
+		"name":  name, // optional; add lookups later
 	})
 }

@@ -1,6 +1,7 @@
 package router
 
 import (
+	"log"
 	"net/http"
 	"os"
 
@@ -48,8 +49,7 @@ func New(db *gorm.DB) *gin.Engine {
 	if hankoURL != "" {
 		validator = auth.NewHankoSessionValidator(hankoURL)
 	} else {
-		// If not configured, allow all (development convenience); consider failing hard instead
-		validator = auth.NewHankoSessionValidator("http://localhost:0000")
+		log.Fatalf("HANKO_API_URL not set; cannot start")
 	}
 
 	// Protected routes require valid hanko cookie
