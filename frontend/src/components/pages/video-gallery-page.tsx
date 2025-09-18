@@ -179,33 +179,33 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
   return (
     <div className="flex flex-1 flex-col gap-4 p-4">
       <div className="rounded-md border bg-card p-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <div className="text-base font-medium">{title} <span className="text-muted-foreground">({filtered.length})</span></div>
-          <div className="flex items-center gap-2">
+          <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
           <input
             placeholder="Search videos… Use @user to filter by uploader"
             value={query}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => setQuery(e.target.value)}
-            className="h-8 w-[220px] rounded-md border bg-background px-2 text-sm"
+            className="h-9 w-full min-w-0 rounded-md border bg-background px-2 text-sm sm:h-8 sm:w-[220px]"
           />
-          <div className="flex items-center gap-1">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <label className="text-xs text-muted-foreground">From</label>
             <input
               type="date"
               value={startDate}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => setStartDate(e.target.value)}
-              className="h-8 rounded-md border bg-background px-2 text-sm"
+              className="h-9 w-full rounded-md border bg-background px-2 text-sm sm:h-8 sm:w-auto"
             />
             <label className="text-xs text-muted-foreground">To</label>
             <input
               type="date"
               value={endDate}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEndDate(e.target.value)}
-              className="h-8 rounded-md border bg-background px-2 text-sm"
+              className="h-9 w-full rounded-md border bg-background px-2 text-sm sm:h-8 sm:w-auto"
             />
           </div>
           <select
-            className="h-8 w-[160px] rounded-md border bg-background px-2 text-sm"
+            className="h-9 w-full rounded-md border bg-background px-2 text-sm sm:h-8 sm:w-[160px]"
             value={sort}
             onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setSort(e.target.value as SortKey)}
           >
@@ -226,11 +226,12 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
               setEndDate("")
               setSort(defaultSort)
             }}
+            className="w-full sm:w-9"
           >
             <RotateCcw className="size-4" />
           </Button>
           {(currentProjectSlug || allowUpload) && (
-          <Button className="ml-2" onClick={() => setUploadOpen(true)}>
+          <Button className="w-full sm:w-auto sm:ml-2" onClick={() => setUploadOpen(true)}>
             <Upload className="mr-2 size-4" /> Upload Video
           </Button>
           )}
