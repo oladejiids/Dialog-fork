@@ -105,22 +105,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }, [profile]);
 
     const signOut = async () => {
+        // 1) Call backend API logout first
+        const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/';
+        try {
+            await fetch(new URL('auth/logout', apiBase).toString(), {
+                method: 'POST',
+                credentials: 'include',
+            });
+        } catch {
+            // ignore network/API errors and continue
+        }
+
+        // 2) Then log out from Hanko
         try {
             const hankoApi = import.meta.env.VITE_HANKO_API_URL as string | undefined;
             if (hankoApi) {
                 const mod = await import('@teamhanko/hanko-elements');
-                // Hanko constructor is available on the module at runtime
                 const hanko = new (mod as any).Hanko(hankoApi);
                 await hanko.logout();
             }
-        } finally {
-            setProfile(null);
-            localStorage.removeItem('auth_profile');
-            // best-effort: hit backend logout if exists
-            const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/';
-            fetch(new URL('auth/logout', apiBase).toString(), { method: 'POST', credentials: 'include' }).catch(() => {});
-            navigate('/');
+        } catch {
+            // ignore Hanko errors and continue
         }
+
+        // 3) Clear local state and navigate home
+        setProfile(null);
+        localStorage.removeItem('auth_profile');
+        navigate('/');
     };
 
     const startSignIn = () => {

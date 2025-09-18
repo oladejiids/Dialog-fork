@@ -184,3 +184,9 @@ hanko-auth::part(container), hanko-profile::part(container) {
 hanko-profile {
   --container-max-width: 100%;
 }
+
+hanko-auth,
+hanko-profile {
+  --link-text-decoration: underline;
+  --link-text-decoration-hover: underline;
+}
