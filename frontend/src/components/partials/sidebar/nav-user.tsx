@@ -6,7 +6,7 @@ import {
     CreditCard,
     LogOut,
     Sparkles,
-    Settings2
+    ShieldCheck
 } from "lucide-react"
 
 import { useAuth } from '@/context/AuthContext'
@@ -129,7 +129,7 @@ export function NavUser({
                         <DropdownMenuSeparator />
                         <DropdownMenuGroup>
                                <DropdownMenuItem asChild>
-                                   <Link to="/account">
+                                   <Link to="/settings/account">
                                        <BadgeCheck />
                                        Account
                                    </Link>
@@ -141,17 +141,17 @@ export function NavUser({
                                    </Link>
                                </DropdownMenuItem> */}
                                <DropdownMenuItem asChild>
-                                   <Link to="/billing">
+                                <Link to="/settings/security">
+                                    <ShieldCheck />
+                                    Security
+                                </Link>
+                            </DropdownMenuItem>
+                               <DropdownMenuItem asChild>
+                                   <Link to="/settings/billing">
                                        <CreditCard />
                                        Billing
                                    </Link>
                                </DropdownMenuItem>
-                            <DropdownMenuItem asChild>
-                                <Link to="/settings">
-                                    <Settings2 />
-                                    Settings
-                                </Link>
-                            </DropdownMenuItem>
                         </DropdownMenuGroup>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem onClick={signOut}>

@@ -63,6 +63,7 @@ function App() {
           <Route path="/account" element={<ComingSoon />} />
           <Route path="/billing" element={<ComingSoon />} />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/settings/:tab" element={<SettingsPage />} />
           {/* Catch-all for signed-in */}
           <Route path="*" element={<NotFound />} />
         </Routes>

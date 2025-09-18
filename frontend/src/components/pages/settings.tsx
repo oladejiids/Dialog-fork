@@ -1,5 +1,6 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import { register } from '@teamhanko/hanko-elements'
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
   Tabs,
   TabsList,
@@ -13,6 +14,13 @@ export default function SettingsPage() {
     if (hankoApi) register(hankoApi).catch(() => {})
   }, [])
 
+  const location = useLocation()
+  const navigate = useNavigate()
+  const currentTab = useMemo(() => {
+    const match = location.pathname.match(/\/settings\/(account|security|billing)/)
+    return match?.[1] ?? 'account'
+  }, [location.pathname])
+
   return (
     <div className="mx-auto w-full max-w-7xl p-4 sm:p-6">
       <div className="mb-6">
@@ -20,11 +28,11 @@ export default function SettingsPage() {
         <p className="text-sm text-muted-foreground">Configure your account and workspace preferences.</p>
       </div>
 
-      <Tabs defaultValue="account" className="w-full">
+    <Tabs value={currentTab} onValueChange={(v) => navigate(`/settings/${v}`, { replace: true })} className="w-full">
         <TabsList className="w-full grid grid-cols-1 gap-2 sm:grid-cols-3">
-          <TabsTrigger value="account">Account</TabsTrigger>
-          <TabsTrigger value="security">Login & Security</TabsTrigger>
-          <TabsTrigger value="notifications">Notifications</TabsTrigger>
+      <TabsTrigger value="account">Account</TabsTrigger>
+      <TabsTrigger value="security">Login & Security</TabsTrigger>
+      <TabsTrigger value="billing">Billing</TabsTrigger>
         </TabsList>
 
         <TabsContent value="account" className="mt-4">
@@ -44,10 +52,10 @@ export default function SettingsPage() {
           </div>
         </TabsContent>
 
-        <TabsContent value="notifications" className="mt-4">
+        <TabsContent value="billing" className="mt-4">
           <div className="rounded-lg border p-4 sm:p-6">
-            <h2 className="text-base font-medium mb-2">Notifications</h2>
-            <p className="text-sm text-muted-foreground">Notifications settings (coming soon).</p>
+            <h2 className="text-base font-medium mb-2">Billing</h2>
+            <p className="text-sm text-muted-foreground">Billing settings (coming soon).</p>
           </div>
         </TabsContent>
       </Tabs>
