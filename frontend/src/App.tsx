@@ -11,6 +11,7 @@ import VideoGalleryPage from '@/components/pages/video-gallery-page';
 import ProjectsIndexPage from '@/components/pages/projects';
 import type { VideoItem } from '@/components/partials/video-gallery';
 import ComingSoon from '@/components/pages/coming-soon';
+import SettingsPage from '@/components/pages/settings';
 import VideoDetailPage from '@/components/pages/video-detail';
 import NotFound from '@/components/pages/not-found';
 import AuthCallbackPage from '@/components/pages/auth-callback';
@@ -61,7 +62,7 @@ function App() {
           <Route path="/pricing" element={<ComingSoon />} />
           <Route path="/account" element={<ComingSoon />} />
           <Route path="/billing" element={<ComingSoon />} />
-          <Route path="/settings" element={<ComingSoon />} />
+          <Route path="/settings" element={<SettingsPage />} />
           {/* Catch-all for signed-in */}
           <Route path="*" element={<NotFound />} />
         </Routes>

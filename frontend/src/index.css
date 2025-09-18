@@ -136,9 +136,9 @@ hanko-profile {
   --error-color: var(--destructive);
 
   /* Font Styles */
-  --font-weight: 400;
-  --font-size: 16px;
-  --font-family: sans-serif;
+  /* --font-weight: 400; */
+  /* --font-size: 16px; */
+  /* --font-family: sans-serif; */
 
   /* Border Styles */
   --border-radius: 8px;
@@ -154,13 +154,13 @@ hanko-profile {
   --container-max-width: 410px;
 
   /* Headline Styles */
-  --headline1-font-size: 24px;
+  /* --headline1-font-size: 24px;
   --headline1-font-weight: 600;
-  --headline1-margin: 0 0 1rem;
+  --headline1-margin: 0 0 1rem; */
 
-  --headline2-font-size: 16px;
+  /* --headline2-font-size: 16px;
   --headline2-font-weight: 600;
-  --headline2-margin: 1rem 0 0.5rem;
+  --headline2-margin: 1rem 0 0.5rem; */
 
   /* Divider Styles */
   --divider-padding: 0 42px;
@@ -177,6 +177,10 @@ hanko-profile {
   --button-min-width: max-content;
 }
 
-hanko-auth::part(container) {
+hanko-auth::part(container), hanko-profile::part(container) {
   border-radius: var(--radius);
+}
+
+hanko-profile {
+  --container-max-width: 100%;
 }
