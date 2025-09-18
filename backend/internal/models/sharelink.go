@@ -4,6 +4,7 @@ import "time"
 
 type ShareLink struct {
 	ID           string     `gorm:"primaryKey" json:"id"`
+	TeamID       string     `gorm:"type:char(36);index;not null" json:"teamId"`
 	ResourceType string     `json:"resourceType"` // "project" | "video"
 	ResourceID   string     `json:"resourceId"`   // project slug or video id
 	CreatedBy    *string    `json:"createdBy"`

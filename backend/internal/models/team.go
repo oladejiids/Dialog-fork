@@ -3,8 +3,12 @@ package models
 import "time"
 
 type Team struct {
-	ID        string    `gorm:"type:char(36);primaryKey" json:"id"`
-	Name      string    `gorm:"size:255;not null" json:"name"`
+	ID   string `gorm:"type:char(36);primaryKey" json:"id"`
+	Name string `gorm:"size:255;not null" json:"name"`
+	// Icon is a short text identifier for an emoji or icon name (e.g., "briefcase", ":rocket:")
+	Icon string `gorm:"size:64" json:"icon"`
+	// Type is a short text describing the team category (e.g., "company", "project", "class")
+	Type      string    `gorm:"size:64" json:"type"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }

@@ -28,6 +28,15 @@ type User struct {
 	AvatarURL *string `json:"avatarUrl,omitempty" example:"https://example.com/a.jpg"`
 }
 
+// AuthMeResponse documents the /auth/me endpoint response.
+type AuthMeResponse struct {
+	ID        string  `json:"id" example:"00000000-0000-0000-0000-000000000000"`
+	Email     string  `json:"email" example:"user@example.com"`
+	Name      string  `json:"name" example:"Example User"`
+	Team      *Team   `json:"team,omitempty"`
+	AvatarURL *string `json:"avatarUrl,omitempty" example:"https://example.com/a.jpg"`
+}
+
 type QuotaResponse struct {
 	StorageBytesUsed  int64 `json:"storageBytesUsed" example:"0"`
 	StorageBytesLimit int64 `json:"storageBytesLimit" example:"10737418240"`
@@ -52,7 +61,7 @@ type ProjectMember struct {
 }
 
 type AddProjectMembersRequest struct {
-	Emails []string `json:"emails" example:"['a@example.com','b@example.com']"`
+	Emails []string `json:"emails" example:"[\"a@example.com\",\"b@example.com\"]"`
 	Role   string   `json:"role" example:"member"`
 }
 
@@ -78,6 +87,24 @@ type VideoSummary struct {
 	Views        int64   `json:"views" example:"0"`
 	Comments     int64   `json:"comments" example:"0"`
 	Shares       int64   `json:"shares" example:"0"`
+}
+
+// PublicVideoSummary mirrors VideoSummary but includes sources for public share listings.
+type PublicVideoSummary struct {
+	ID           string  `json:"id" example:"video-uuid"`
+	Title        string  `json:"title" example:"Release Demo"`
+	ProjectSlug  string  `json:"projectSlug" example:"project-alpha"`
+	ProjectName  string  `json:"projectName" example:"Project Alpha"`
+	State        string  `json:"state" example:"processing"`
+	CreatedAt    string  `json:"createdAt" example:"2025-01-01T00:00:00Z"`
+	ThumbnailURL *string `json:"thumbnailUrl" example:"https://example.com/thumb.jpg"`
+	Views        int64   `json:"views" example:"0"`
+	Comments     int64   `json:"comments" example:"0"`
+	Shares       int64   `json:"shares" example:"0"`
+	Sources      struct {
+		StreamURL   string `json:"streamUrl" example:"/api/share/abc/videos/vid/stream"`
+		DownloadURL string `json:"downloadUrl" example:"/api/share/abc/videos/vid/download"`
+	} `json:"sources"`
 }
 
 type CreateVideoRequest struct {
@@ -173,7 +200,7 @@ type InitiateMultipartResponse struct {
 }
 type MultipartPartsRequest struct {
 	UploadID string `json:"uploadId" example:"upload-123"`
-	Parts    []int  `json:"parts" example:"[1,2,3]"`
+	Parts    []int  `json:"parts"`
 }
 type MultipartPart struct {
 	PartNumber int               `json:"partNumber" example:"1"`
@@ -202,4 +229,47 @@ type VideoStatus struct {
 // Views ack
 type Ack struct {
 	Ack bool `json:"ack" example:"true"`
+}
+
+// Teams
+type CreateTeamRequest struct {
+	Name string `json:"name" example:"My Team"`
+	Icon string `json:"icon" example:"briefcase"`
+	Type string `json:"type" example:"company"`
+}
+type CreateTeamResponse Team
+type InviteTeamMembersRequest struct {
+	Emails []string `json:"emails" example:"[\"a@example.com\",\"b@example.com\"]"`
+	Role   string   `json:"role" example:"member"`
+}
+type SwitchTeamRequest struct {
+	TeamID string `json:"teamId" example:"team-uuid"`
+}
+type SwitchTeamResponse Team
+
+type ListMyTeamsItem Team
+type InviteTeamMembersResponse struct {
+	Added []struct {
+		Email     string `json:"email"`
+		Token     string `json:"token"`
+		ExpiresAt string `json:"expiresAt"`
+	} `json:"added"`
+	Skipped []struct {
+		Email  string `json:"email"`
+		Reason string `json:"reason"`
+	} `json:"skipped"`
+}
+type JoinTeamRequest struct {
+	Token string `json:"token"`
+}
+type JoinTeamResponse Team
+
+// Team represents a team with thumbnail icon and type
+type Team struct {
+	ID        string `json:"id" example:"team-uuid"`
+	Name      string `json:"name" example:"Marketing"`
+	Icon      string `json:"icon" example:"briefcase"`
+	Type      string `json:"type" example:"company"`
+	CreatedAt string `json:"createdAt" example:"2025-01-01T00:00:00Z"`
+	UpdatedAt string `json:"updatedAt" example:"2025-01-01T00:00:00Z"`
 }

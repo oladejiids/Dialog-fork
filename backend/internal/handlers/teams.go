@@ -2,19 +2,24 @@ package handlers
 
 import (
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+	"gorm.io/gorm/clause"
 )
 
 // ListTeamMembers godoc
-// @Summary List team members
-// @Tags teams
-// @Produce json
-// @Param teamId path string true "Team ID"
-// @Success 200 {array} ProjectMember
-// @Failure 500 {object} ErrorEnvelope
-// @Router /teams/{teamId}/members [get]
+//
+//	@Summary	List team members
+//	@Tags		teams
+//	@Produce	json
+//	@Param		teamId	path		string	true	"Team ID"
+//	@Success	200		{array}		ProjectMember
+//	@Failure	500		{object}	ErrorEnvelope
+//	@Router		/teams/{teamId}/members [get]
 func (h *Handler) ListTeamMembers(c *gin.Context) {
 	teamID := c.Param("teamId")
 	var members []models.TeamMember
@@ -28,3 +33,251 @@ func (h *Handler) ListTeamMembers(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, out)
 }
+
+// ListMyTeams godoc
+//
+//	@Summary	List teams for current user
+//	@Tags		teams
+//	@Produce	json
+//	@Success	200	{array}		ListMyTeamsItem
+//	@Failure	500	{object}	ErrorEnvelope
+//	@Router		/teams [get]
+func (h *Handler) ListMyTeams(c *gin.Context) {
+	uid := currentUserID(c)
+	var teams []models.Team
+	if err := h.DB.
+		Model(&models.Team{}).
+		Joins("JOIN team_members tm ON tm.team_id = teams.id").
+		Where("tm.user_id = ?", uid).
+		Order("teams.name ASC").
+		Find(&teams).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+	out := make([]gin.H, 0, len(teams))
+	for _, t := range teams {
+		out = append(out, gin.H{
+			"id":        t.ID,
+			"name":      t.Name,
+			"icon":      t.Icon,
+			"type":      t.Type,
+			"createdAt": t.CreatedAt,
+			"updatedAt": t.UpdatedAt,
+		})
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+// CreateTeam godoc
+//
+//	@Summary	Create a team
+//	@Tags		teams
+//	@Accept		json
+//	@Produce	json
+//	@Param		request	body		CreateTeamRequest	true	"Team payload"
+//	@Success	201		{object}	CreateTeamResponse
+//	@Failure	400		{object}	ErrorEnvelope
+//	@Failure	500		{object}	ErrorEnvelope
+//	@Router		/teams [post]
+func (h *Handler) CreateTeam(c *gin.Context) {
+	var body struct {
+		Name string `json:"name"`
+		Icon string `json:"icon"`
+		Type string `json:"type"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil || strings.TrimSpace(body.Name) == "" {
+		respondError(c, http.StatusBadRequest, "invalid request")
+		return
+	}
+	t := models.Team{ID: uuid.NewString(), Name: strings.TrimSpace(body.Name), Icon: strings.TrimSpace(body.Icon), Type: strings.TrimSpace(body.Type)}
+	if err := h.DB.Create(&t).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+	// Add creator as admin member
+	_ = h.DB.Create(&models.TeamMember{TeamID: t.ID, UserID: currentUserID(c), Email: "", Name: "", Role: "admin"}).Error
+	c.JSON(http.StatusCreated, gin.H{
+		"id":        t.ID,
+		"name":      t.Name,
+		"icon":      t.Icon,
+		"type":      t.Type,
+		"createdAt": t.CreatedAt,
+		"updatedAt": t.UpdatedAt,
+	})
+}
+
+// InviteTeamMembers godoc
+//
+//	@Summary	Invite members to a team
+//	@Tags		teams
+//	@Accept		json
+//	@Produce	json
+//	@Param		teamId	path		string						true	"Team ID"
+//	@Param		request	body		InviteTeamMembersRequest	true	"Invite payload"
+//	@Success	200		{object}	InviteTeamMembersResponse
+//	@Failure	400		{object}	ErrorEnvelope
+//	@Failure	500		{object}	ErrorEnvelope
+//	@Router		/teams/{teamId}/members [post]
+func (h *Handler) InviteTeamMembers(c *gin.Context) {
+	var body struct {
+		Emails []string `json:"emails"`
+		Role   string   `json:"role"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil || len(body.Emails) == 0 {
+		respondError(c, http.StatusBadRequest, "invalid request")
+		return
+	}
+	if body.Role == "" {
+		body.Role = "member"
+	}
+	teamID := c.Param("teamId")
+	added := []gin.H{}
+	skipped := []gin.H{}
+	// Create invite tokens that expire in 24h
+	for _, e := range body.Emails {
+		inv := models.TeamInvite{
+			ID:        uuid.NewString(),
+			TeamID:    teamID,
+			Email:     strings.ToLower(strings.TrimSpace(e)),
+			Role:      body.Role,
+			Token:     uuid.NewString(),
+			InvitedBy: ptr(currentUserID(c)),
+			CreatedAt: time.Now().UTC(),
+			ExpiresAt: time.Now().UTC().Add(24 * time.Hour),
+		}
+		if err := h.DB.Create(&inv).Error; err != nil {
+			skipped = append(skipped, gin.H{"email": e, "reason": "db"})
+			continue
+		}
+		added = append(added, gin.H{"email": e, "token": inv.Token, "expiresAt": inv.ExpiresAt})
+	}
+	c.JSON(http.StatusOK, gin.H{"added": added, "skipped": skipped})
+}
+
+// SwitchTeam godoc
+//
+//	@Summary		Switch current team
+//	@Description	Sets the user's active team to scope subsequent requests.
+//	@Tags			teams
+//	@Accept			json
+//	@Produce		json
+//	@Param			request	body		SwitchTeamRequest	true	"Switch payload"
+//	@Success		200		{object}	SwitchTeamResponse
+//	@Failure		400		{object}	ErrorEnvelope
+//	@Failure		500		{object}	ErrorEnvelope
+//	@Router			/teams/switch [post]
+func (h *Handler) SwitchTeam(c *gin.Context) {
+	var body struct {
+		TeamID string `json:"teamId"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil || strings.TrimSpace(body.TeamID) == "" {
+		respondError(c, http.StatusBadRequest, "invalid request")
+		return
+	}
+	uid := currentUserID(c)
+	// Validate team exists
+	var team models.Team
+	if err := h.DB.First(&team, "id = ?", body.TeamID).Error; err != nil {
+		respondError(c, http.StatusBadRequest, "team not found")
+		return
+	}
+	// Validate membership (by user ID or email)
+	emailAny, _ := c.Get("user.email")
+	email, _ := emailAny.(string)
+	var cnt int64
+	q := h.DB.Model(&models.TeamMember{}).Where("team_id = ? AND (user_id = ?", body.TeamID, uid)
+	if email != "" {
+		q = q.Or("email = ?", email)
+	}
+	if err := q.Count(&cnt).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+	if cnt == 0 {
+		respondError(c, http.StatusForbidden, "not a member of team")
+		return
+	}
+	rec := models.UserCurrentTeam{UserID: uid, TeamID: body.TeamID}
+	if err := h.DB.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "user_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"team_id", "updated_at"}),
+	}).Create(&rec).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"id":        team.ID,
+		"name":      team.Name,
+		"icon":      team.Icon,
+		"type":      team.Type,
+		"createdAt": team.CreatedAt,
+		"updatedAt": team.UpdatedAt,
+	})
+}
+
+// JoinTeam godoc
+//
+//	@Summary	Join a team using invite token
+//	@Tags		teams
+//	@Accept		json
+//	@Produce	json
+//	@Param		request	body		JoinTeamRequest	true	"Join payload"
+//	@Success	200		{object}	JoinTeamResponse
+//	@Failure	400		{object}	ErrorEnvelope
+//	@Failure	404		{object}	ErrorEnvelope
+//	@Failure	410		{object}	ErrorEnvelope
+//	@Router		/teams/join [post]
+func (h *Handler) JoinTeam(c *gin.Context) {
+	var body struct {
+		Token string `json:"token"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil || strings.TrimSpace(body.Token) == "" {
+		respondError(c, http.StatusBadRequest, "invalid request")
+		return
+	}
+	// Cleanup expired invites opportunistically
+	_ = h.DB.Where("expires_at < ? OR accepted_at IS NOT NULL", time.Now().UTC()).Delete(&models.TeamInvite{}).Error
+
+	var inv models.TeamInvite
+	if err := h.DB.First(&inv, "token = ?", body.Token).Error; err != nil {
+		respondError(c, http.StatusNotFound, "invite not found")
+		return
+	}
+	// Check expiry
+	if time.Now().UTC().After(inv.ExpiresAt) {
+		// hard delete expired
+		_ = h.DB.Delete(&models.TeamInvite{}, "id = ?", inv.ID).Error
+		respondError(c, http.StatusGone, "invite expired")
+		return
+	}
+	uid := currentUserID(c)
+	// Upsert membership by user or email
+	tm := models.TeamMember{TeamID: inv.TeamID, UserID: uid, Email: inv.Email, Role: inv.Role, AddedAt: time.Now().UTC()}
+	if err := h.DB.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "team_id"}, {Name: "user_id"}},
+		DoNothing: true,
+	}).Create(&tm).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+	// Mark invite accepted then delete it (one-time use)
+	now := time.Now().UTC()
+	_ = h.DB.Model(&models.TeamInvite{}).Where("id = ?", inv.ID).Update("accepted_at", &now).Error
+	_ = h.DB.Delete(&models.TeamInvite{}, "id = ?", inv.ID).Error
+	// Load full team to return
+	var team models.Team
+	if err := h.DB.First(&team, "id = ?", inv.TeamID).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"id":        team.ID,
+		"name":      team.Name,
+		"icon":      team.Icon,
+		"type":      team.Type,
+		"createdAt": team.CreatedAt,
+		"updatedAt": team.UpdatedAt,
+	})
+}
+
+func ptr[T any](v T) *T { return &v }

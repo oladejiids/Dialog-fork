@@ -55,6 +55,7 @@ func New(db *gorm.DB) *gin.Engine {
 	// Protected routes require valid hanko cookie
 	protected := api.Group("")
 	protected.Use(auth.Middleware(validator))
+	protected.Use(TeamScopeMiddleware(db))
 
 	// Me
 	protected.GET("/auth/me", h.Me)
@@ -78,6 +79,11 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.DELETE("/projects/:slug/members/:userId", h.RemoveMember)
 
 	// Teams
+	protected.GET("/teams", h.ListMyTeams)
+	protected.POST("/teams", h.CreateTeam)
+	protected.POST("/teams/:teamId/members", h.InviteTeamMembers)
+	protected.POST("/teams/switch", h.SwitchTeam)
+	protected.POST("/teams/join", h.JoinTeam)
 	protected.GET("/teams/:teamId/members", h.ListTeamMembers)
 
 	// Videos
@@ -128,6 +134,15 @@ func New(db *gorm.DB) *gin.Engine {
 	// Public share resolve (left public)
 	api.GET("/share/:id/video", h.ShareGetVideo)
 	api.GET("/share/:id/videos", h.ShareProjectVideos)
+	// Public share media endpoints (accessible by permalink)
+	api.GET("/share/:id/video/thumbnail", h.ShareVideoThumbnail)
+	api.GET("/share/:id/video/stream", h.ShareVideoStream)
+	api.HEAD("/share/:id/video/stream", h.ShareVideoStream)
+	api.GET("/share/:id/video/download", h.ShareVideoDownload)
+	api.GET("/share/:id/videos/:videoId/thumbnail", h.ShareProjectVideoThumbnail)
+	api.GET("/share/:id/videos/:videoId/stream", h.ShareProjectVideoStream)
+	api.HEAD("/share/:id/videos/:videoId/stream", h.ShareProjectVideoStream)
+	api.GET("/share/:id/videos/:videoId/download", h.ShareProjectVideoDownload)
 
 	return r
 }

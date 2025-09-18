@@ -27,7 +27,7 @@ func TestCreateListResolveRevoke_Video(t *testing.T) {
 
 	// Create
 	createdBy := "u1"
-	sl, err := Create(ctx, db, "video", "vid-123", &createdBy)
+	sl, err := Create(ctx, db, "team-1", "video", "vid-123", &createdBy)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -36,7 +36,7 @@ func TestCreateListResolveRevoke_Video(t *testing.T) {
 	}
 
 	// List
-	list, err := List(ctx, db, "video", "vid-123")
+	list, err := List(ctx, db, "team-1", "video", "vid-123")
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
@@ -59,7 +59,7 @@ func TestCreateListResolveRevoke_Video(t *testing.T) {
 	}
 
 	// After revoke: not listed
-	list2, err := List(ctx, db, "video", "vid-123")
+	list2, err := List(ctx, db, "team-1", "video", "vid-123")
 	if err != nil {
 		t.Fatalf("list2: %v", err)
 	}
@@ -78,18 +78,22 @@ func TestCreateMultipleForProject_OrderAndFilter(t *testing.T) {
 	db := newTestDB(t)
 
 	// Create 2 for project A, 1 for project B
-	if _, err := Create(ctx, db, "project", "projA", nil); err != nil {
+	if _, err := Create(ctx, db, "team-1", "project", "projA", nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Create(ctx, db, "project", "projA", nil); err != nil {
+	if _, err := Create(ctx, db, "team-1", "project", "projA", nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Create(ctx, db, "project", "projB", nil); err != nil {
+	if _, err := Create(ctx, db, "team-1", "project", "projB", nil); err != nil {
+		t.Fatal(err)
+	}
+	// Create another team link for same project to ensure team scoping works
+	if _, err := Create(ctx, db, "team-2", "project", "projA", nil); err != nil {
 		t.Fatal(err)
 	}
 
 	// List A
-	listA, err := List(ctx, db, "project", "projA")
+	listA, err := List(ctx, db, "team-1", "project", "projA")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,11 +106,20 @@ func TestCreateMultipleForProject_OrderAndFilter(t *testing.T) {
 	}
 
 	// List B
-	listB, err := List(ctx, db, "project", "projB")
+	listB, err := List(ctx, db, "team-1", "project", "projB")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(listB) != 1 {
 		t.Fatalf("want 1, got %d", len(listB))
+	}
+
+	// Ensure team scoping isolates records
+	listTeam2, err := List(ctx, db, "team-2", "project", "projA")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listTeam2) != 1 {
+		t.Fatalf("want 1 for team-2, got %d", len(listTeam2))
 	}
 }

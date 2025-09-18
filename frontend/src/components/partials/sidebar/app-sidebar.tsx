@@ -25,6 +25,7 @@ import { NavProjects } from "@/components/partials/sidebar/nav-projects"
 import { NavSecondary } from "@/components/partials/sidebar/nav-secondary"
 import { NavUser } from "@/components/partials/sidebar/nav-user"
 import { NavQuota } from "@/components/partials/sidebar/nav-quota"
+import { TeamSwitcher } from "@/components/partials/sidebar/team-switcher"
 import {
   Sidebar,
   SidebarContent,
@@ -139,7 +140,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   return (
     <Sidebar variant="inset" {...props}>
       <SidebarHeader>
-        {/* Team switcher disabled for now */}
+        <TeamSwitcher teams={data.teams} />
       </SidebarHeader>
       <SidebarContent>
         {/* Ungrouped: Home, My Videos, Projects (button) */}

@@ -17,61 +17,21 @@
     "host": "localhost:8080",
     "basePath": "/api/v1",
     "paths": {
-        "/auth/exchange-google-token": {
-            "post": {
-                "description": "Accepts a Google Access Token and returns a mock app session token. In production this would verify the Google token.",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "auth"
-                ],
-                "summary": "Exchange Google OAuth access token for application token (mock)",
-                "parameters": [
-                    {
-                        "description": "Google token payload",
-                        "name": "request",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/handlers.TokenExchangeRequest"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/handlers.TokenExchangeResponse"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/handlers.ErrorEnvelope"
-                        }
-                    }
-                }
-            }
-        },
         "/auth/me": {
             "get": {
-                "description": "Returns the mock authenticated user profile.",
+                "description": "Returns the authenticated user profile from Hanko claims if available; otherwise mock.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "auth"
                 ],
-                "summary": "Get current user profile (mock)",
+                "summary": "Get current user profile",
                 "responses": {
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/handlers.User"
+                            "$ref": "#/definitions/handlers.AuthMeResponse"
                         }
                     }
                 }
@@ -590,6 +550,131 @@
                 }
             }
         },
+        "/share/{id}/video/download": {
+            "get": {
+                "tags": [
+                    "public"
+                ],
+                "summary": "Download video via share link (public - stub)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Share link ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/share/{id}/video/stream": {
+            "get": {
+                "tags": [
+                    "public"
+                ],
+                "summary": "Stream video via share link (public - stub)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Share link ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            },
+            "head": {
+                "tags": [
+                    "public"
+                ],
+                "summary": "Stream video via share link (public - stub)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Share link ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/share/{id}/video/thumbnail": {
+            "get": {
+                "produces": [
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "public"
+                ],
+                "summary": "Get video thumbnail via share link (public)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Share link ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Image bytes",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
         "/share/{id}/videos": {
             "get": {
                 "produces": [
@@ -614,8 +699,161 @@
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/handlers.VideoSummary"
+                                "$ref": "#/definitions/handlers.PublicVideoSummary"
                             }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/share/{id}/videos/{videoId}/download": {
+            "get": {
+                "tags": [
+                    "public"
+                ],
+                "summary": "Download video via project share link (public - stub)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project share link ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Video ID",
+                        "name": "videoId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/share/{id}/videos/{videoId}/stream": {
+            "get": {
+                "tags": [
+                    "public"
+                ],
+                "summary": "Stream video via project share link (public - stub)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project share link ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Video ID",
+                        "name": "videoId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            },
+            "head": {
+                "tags": [
+                    "public"
+                ],
+                "summary": "Stream video via project share link (public - stub)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project share link ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Video ID",
+                        "name": "videoId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/share/{id}/videos/{videoId}/thumbnail": {
+            "get": {
+                "produces": [
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "public"
+                ],
+                "summary": "Get video thumbnail via project share link (public)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project share link ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Video ID",
+                        "name": "videoId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Image bytes",
+                        "schema": {
+                            "type": "string"
                         }
                     },
                     "404": {
@@ -658,6 +896,174 @@
                 }
             }
         },
+        "/teams": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "teams"
+                ],
+                "summary": "List teams for current user",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/handlers.ListMyTeamsItem"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "teams"
+                ],
+                "summary": "Create a team",
+                "parameters": [
+                    {
+                        "description": "Team payload",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.CreateTeamRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.CreateTeamResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/teams/join": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "teams"
+                ],
+                "summary": "Join a team using invite token",
+                "parameters": [
+                    {
+                        "description": "Join payload",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.JoinTeamRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.JoinTeamResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "410": {
+                        "description": "Gone",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/teams/switch": {
+            "post": {
+                "description": "Sets the user's active team to scope subsequent requests.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "teams"
+                ],
+                "summary": "Switch current team",
+                "parameters": [
+                    {
+                        "description": "Switch payload",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.SwitchTeamRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.SwitchTeamResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
         "/teams/{teamId}/members": {
             "get": {
                 "produces": [
@@ -684,6 +1090,56 @@
                             "items": {
                                 "$ref": "#/definitions/handlers.ProjectMember"
                             }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "teams"
+                ],
+                "summary": "Invite members to a team",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Team ID",
+                        "name": "teamId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Invite payload",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.InviteTeamMembersRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.InviteTeamMembersResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
                         }
                     },
                     "500": {
@@ -1532,8 +1988,8 @@
                         "type": "string"
                     },
                     "example": [
-                        "['a@example.com'",
-                        "'b@example.com']"
+                        "[\"a@example.com\"",
+                        "\"b@example.com\"]"
                     ]
                 },
                 "role": {
@@ -1572,6 +2028,30 @@
                             }
                         }
                     }
+                }
+            }
+        },
+        "handlers.AuthMeResponse": {
+            "type": "object",
+            "properties": {
+                "avatarUrl": {
+                    "type": "string",
+                    "example": "https://example.com/a.jpg"
+                },
+                "email": {
+                    "type": "string",
+                    "example": "user@example.com"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "00000000-0000-0000-0000-000000000000"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Example User"
+                },
+                "team": {
+                    "$ref": "#/definitions/handlers.Team"
                 }
             }
         },
@@ -1655,6 +2135,52 @@
                 }
             }
         },
+        "handlers.CreateTeamRequest": {
+            "type": "object",
+            "properties": {
+                "icon": {
+                    "type": "string",
+                    "example": "briefcase"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "My Team"
+                },
+                "type": {
+                    "type": "string",
+                    "example": "company"
+                }
+            }
+        },
+        "handlers.CreateTeamResponse": {
+            "type": "object",
+            "properties": {
+                "createdAt": {
+                    "type": "string",
+                    "example": "2025-01-01T00:00:00Z"
+                },
+                "icon": {
+                    "type": "string",
+                    "example": "briefcase"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "team-uuid"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Marketing"
+                },
+                "type": {
+                    "type": "string",
+                    "example": "company"
+                },
+                "updatedAt": {
+                    "type": "string",
+                    "example": "2025-01-01T00:00:00Z"
+                }
+            }
+        },
         "handlers.CreateVideoRequest": {
             "type": "object",
             "properties": {
@@ -1725,6 +2251,127 @@
                 }
             }
         },
+        "handlers.InviteTeamMembersRequest": {
+            "type": "object",
+            "properties": {
+                "emails": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "[\"a@example.com\"",
+                        "\"b@example.com\"]"
+                    ]
+                },
+                "role": {
+                    "type": "string",
+                    "example": "member"
+                }
+            }
+        },
+        "handlers.InviteTeamMembersResponse": {
+            "type": "object",
+            "properties": {
+                "added": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "email": {
+                                "type": "string"
+                            },
+                            "expiresAt": {
+                                "type": "string"
+                            },
+                            "token": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                },
+                "skipped": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "email": {
+                                "type": "string"
+                            },
+                            "reason": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "handlers.JoinTeamRequest": {
+            "type": "object",
+            "properties": {
+                "token": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.JoinTeamResponse": {
+            "type": "object",
+            "properties": {
+                "createdAt": {
+                    "type": "string",
+                    "example": "2025-01-01T00:00:00Z"
+                },
+                "icon": {
+                    "type": "string",
+                    "example": "briefcase"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "team-uuid"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Marketing"
+                },
+                "type": {
+                    "type": "string",
+                    "example": "company"
+                },
+                "updatedAt": {
+                    "type": "string",
+                    "example": "2025-01-01T00:00:00Z"
+                }
+            }
+        },
+        "handlers.ListMyTeamsItem": {
+            "type": "object",
+            "properties": {
+                "createdAt": {
+                    "type": "string",
+                    "example": "2025-01-01T00:00:00Z"
+                },
+                "icon": {
+                    "type": "string",
+                    "example": "briefcase"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "team-uuid"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Marketing"
+                },
+                "type": {
+                    "type": "string",
+                    "example": "company"
+                },
+                "updatedAt": {
+                    "type": "string",
+                    "example": "2025-01-01T00:00:00Z"
+                }
+            }
+        },
         "handlers.MultipartPart": {
             "type": "object",
             "properties": {
@@ -1745,7 +2392,19 @@
             }
         },
         "handlers.MultipartPartsRequest": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+                "parts": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "uploadId": {
+                    "type": "string",
+                    "example": "upload-123"
+                }
+            }
         },
         "handlers.MultipartPartsResponse": {
             "type": "object",
@@ -1808,6 +2467,64 @@
                 }
             }
         },
+        "handlers.PublicVideoSummary": {
+            "type": "object",
+            "properties": {
+                "comments": {
+                    "type": "integer",
+                    "example": 0
+                },
+                "createdAt": {
+                    "type": "string",
+                    "example": "2025-01-01T00:00:00Z"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "video-uuid"
+                },
+                "projectName": {
+                    "type": "string",
+                    "example": "Project Alpha"
+                },
+                "projectSlug": {
+                    "type": "string",
+                    "example": "project-alpha"
+                },
+                "shares": {
+                    "type": "integer",
+                    "example": 0
+                },
+                "sources": {
+                    "type": "object",
+                    "properties": {
+                        "downloadUrl": {
+                            "type": "string",
+                            "example": "/api/share/abc/videos/vid/download"
+                        },
+                        "streamUrl": {
+                            "type": "string",
+                            "example": "/api/share/abc/videos/vid/stream"
+                        }
+                    }
+                },
+                "state": {
+                    "type": "string",
+                    "example": "processing"
+                },
+                "thumbnailUrl": {
+                    "type": "string",
+                    "example": "https://example.com/thumb.jpg"
+                },
+                "title": {
+                    "type": "string",
+                    "example": "Release Demo"
+                },
+                "views": {
+                    "type": "integer",
+                    "example": 0
+                }
+            }
+        },
         "handlers.QuotaResponse": {
             "type": "object",
             "properties": {
@@ -1852,28 +2569,70 @@
                 }
             }
         },
-        "handlers.TokenExchangeRequest": {
+        "handlers.SwitchTeamRequest": {
             "type": "object",
             "properties": {
-                "googleAccessToken": {
+                "teamId": {
                     "type": "string",
-                    "example": "ya29.a0Af..."
+                    "example": "team-uuid"
                 }
             }
         },
-        "handlers.TokenExchangeResponse": {
+        "handlers.SwitchTeamResponse": {
             "type": "object",
             "properties": {
-                "expiresAt": {
+                "createdAt": {
                     "type": "string",
                     "example": "2025-01-01T00:00:00Z"
                 },
-                "token": {
+                "icon": {
                     "type": "string",
-                    "example": "mock-jwt"
+                    "example": "briefcase"
                 },
-                "user": {
-                    "$ref": "#/definitions/handlers.User"
+                "id": {
+                    "type": "string",
+                    "example": "team-uuid"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Marketing"
+                },
+                "type": {
+                    "type": "string",
+                    "example": "company"
+                },
+                "updatedAt": {
+                    "type": "string",
+                    "example": "2025-01-01T00:00:00Z"
+                }
+            }
+        },
+        "handlers.Team": {
+            "type": "object",
+            "properties": {
+                "createdAt": {
+                    "type": "string",
+                    "example": "2025-01-01T00:00:00Z"
+                },
+                "icon": {
+                    "type": "string",
+                    "example": "briefcase"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "team-uuid"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Marketing"
+                },
+                "type": {
+                    "type": "string",
+                    "example": "company"
+                },
+                "updatedAt": {
+                    "type": "string",
+                    "example": "2025-01-01T00:00:00Z"
                 }
             }
         },
@@ -1903,28 +2662,6 @@
                 },
                 "thumbnailUrl": {
                     "type": "string"
-                }
-            }
-        },
-        "handlers.User": {
-            "type": "object",
-            "properties": {
-                "avatarUrl": {
-                    "description": "AvatarUrl optional",
-                    "type": "string",
-                    "example": "https://example.com/a.jpg"
-                },
-                "email": {
-                    "type": "string",
-                    "example": "user@example.com"
-                },
-                "id": {
-                    "type": "string",
-                    "example": "00000000-0000-0000-0000-000000000000"
-                },
-                "name": {
-                    "type": "string",
-                    "example": "Example User"
                 }
             }
         },

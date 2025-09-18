@@ -9,18 +9,20 @@ import (
 )
 
 // ListProjects godoc
-// @Summary List projects
-// @Description Returns all projects optionally filtered by search query q.
-// @Tags projects
-// @Produce json
-// @Param q query string false "Search substring (case-insensitive)"
-// @Success 200 {array} Project
-// @Failure 500 {object} ErrorEnvelope
-// @Router /projects [get]
+//
+//	@Summary		List projects
+//	@Description	Returns all projects optionally filtered by search query q.
+//	@Tags			projects
+//	@Produce		json
+//	@Param			q	query		string	false	"Search substring (case-insensitive)"
+//	@Success		200	{array}		Project
+//	@Failure		500	{object}	ErrorEnvelope
+//	@Router			/projects [get]
 func (h *Handler) ListProjects(c *gin.Context) {
 	var items []models.Project
 	q := strings.TrimSpace(c.Query("q"))
-	tx := h.DB
+	teamID := c.GetString("team.id")
+	tx := h.DB.Where("team_id = ?", teamID)
 	if q != "" {
 		tx = tx.Where("LOWER(name) LIKE ? OR LOWER(description) LIKE ?", "%"+strings.ToLower(q)+"%", "%"+strings.ToLower(q)+"%")
 	}
@@ -32,15 +34,16 @@ func (h *Handler) ListProjects(c *gin.Context) {
 }
 
 // CreateProject godoc
-// @Summary Create a project
-// @Tags projects
-// @Accept json
-// @Produce json
-// @Param request body CreateProjectRequest true "Project payload"
-// @Success 201 {object} Project
-// @Failure 400 {object} ErrorEnvelope
-// @Failure 500 {object} ErrorEnvelope
-// @Router /projects [post]
+//
+//	@Summary	Create a project
+//	@Tags		projects
+//	@Accept		json
+//	@Produce	json
+//	@Param		request	body		CreateProjectRequest	true	"Project payload"
+//	@Success	201		{object}	Project
+//	@Failure	400		{object}	ErrorEnvelope
+//	@Failure	500		{object}	ErrorEnvelope
+//	@Router		/projects [post]
 func (h *Handler) CreateProject(c *gin.Context) {
 	var req struct {
 		Name        string  `json:"name"`
@@ -50,7 +53,7 @@ func (h *Handler) CreateProject(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "invalid request")
 		return
 	}
-	p := models.Project{Slug: slugify(req.Name), Name: strings.TrimSpace(req.Name), Description: req.Description}
+	p := models.Project{Slug: slugify(req.Name), Name: strings.TrimSpace(req.Name), Description: req.Description, TeamID: c.GetString("team.id")}
 	if err := h.DB.Create(&p).Error; err != nil {
 		respondError(c, http.StatusBadRequest, "could not create project")
 		return
@@ -59,16 +62,17 @@ func (h *Handler) CreateProject(c *gin.Context) {
 }
 
 // GetProject godoc
-// @Summary Get a project
-// @Tags projects
-// @Produce json
-// @Param slug path string true "Project slug"
-// @Success 200 {object} Project
-// @Failure 404 {object} ErrorEnvelope
-// @Router /projects/{slug} [get]
+//
+//	@Summary	Get a project
+//	@Tags		projects
+//	@Produce	json
+//	@Param		slug	path		string	true	"Project slug"
+//	@Success	200		{object}	Project
+//	@Failure	404		{object}	ErrorEnvelope
+//	@Router		/projects/{slug} [get]
 func (h *Handler) GetProject(c *gin.Context) {
 	var p models.Project
-	if err := h.DB.First(&p, "slug = ?", c.Param("slug")).Error; err != nil {
+	if err := h.DB.First(&p, "slug = ? AND team_id = ?", c.Param("slug"), c.GetString("team.id")).Error; err != nil {
 		respondError(c, http.StatusNotFound, "project not found")
 		return
 	}
@@ -76,20 +80,21 @@ func (h *Handler) GetProject(c *gin.Context) {
 }
 
 // UpdateProject godoc
-// @Summary Update a project
-// @Tags projects
-// @Accept json
-// @Produce json
-// @Param slug path string true "Project slug"
-// @Param request body UpdateProjectRequest true "Fields to update"
-// @Success 200 {object} Project
-// @Failure 400 {object} ErrorEnvelope
-// @Failure 404 {object} ErrorEnvelope
-// @Failure 500 {object} ErrorEnvelope
-// @Router /projects/{slug} [patch]
+//
+//	@Summary	Update a project
+//	@Tags		projects
+//	@Accept		json
+//	@Produce	json
+//	@Param		slug	path		string					true	"Project slug"
+//	@Param		request	body		UpdateProjectRequest	true	"Fields to update"
+//	@Success	200		{object}	Project
+//	@Failure	400		{object}	ErrorEnvelope
+//	@Failure	404		{object}	ErrorEnvelope
+//	@Failure	500		{object}	ErrorEnvelope
+//	@Router		/projects/{slug} [patch]
 func (h *Handler) UpdateProject(c *gin.Context) {
 	var p models.Project
-	if err := h.DB.First(&p, "slug = ?", c.Param("slug")).Error; err != nil {
+	if err := h.DB.First(&p, "slug = ? AND team_id = ?", c.Param("slug"), c.GetString("team.id")).Error; err != nil {
 		respondError(c, http.StatusNotFound, "project not found")
 		return
 	}
@@ -123,14 +128,15 @@ func (h *Handler) UpdateProject(c *gin.Context) {
 }
 
 // DeleteProject godoc
-// @Summary Delete a project
-// @Tags projects
-// @Param slug path string true "Project slug"
-// @Success 204 {string} string "No Content"
-// @Failure 500 {object} ErrorEnvelope
-// @Router /projects/{slug} [delete]
+//
+//	@Summary	Delete a project
+//	@Tags		projects
+//	@Param		slug	path		string	true	"Project slug"
+//	@Success	204		{string}	string	"No Content"
+//	@Failure	500		{object}	ErrorEnvelope
+//	@Router		/projects/{slug} [delete]
 func (h *Handler) DeleteProject(c *gin.Context) {
-	if err := h.DB.Delete(&models.Project{}, "slug = ?", c.Param("slug")).Error; err != nil {
+	if err := h.DB.Delete(&models.Project{}, "slug = ? AND team_id = ?", c.Param("slug"), c.GetString("team.id")).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "delete failed")
 		return
 	}
@@ -138,14 +144,21 @@ func (h *Handler) DeleteProject(c *gin.Context) {
 }
 
 // ListMembers godoc
-// @Summary List project members
-// @Tags projects
-// @Produce json
-// @Param slug path string true "Project slug"
-// @Success 200 {array} ProjectMember
-// @Failure 500 {object} ErrorEnvelope
-// @Router /projects/{slug}/members [get]
+//
+//	@Summary	List project members
+//	@Tags		projects
+//	@Produce	json
+//	@Param		slug	path		string	true	"Project slug"
+//	@Success	200		{array}		ProjectMember
+//	@Failure	500		{object}	ErrorEnvelope
+//	@Router		/projects/{slug}/members [get]
 func (h *Handler) ListMembers(c *gin.Context) {
+	// Ensure project belongs to team
+	var p models.Project
+	if err := h.DB.Select("slug").First(&p, "slug = ? AND team_id = ?", c.Param("slug"), c.GetString("team.id")).Error; err != nil {
+		respondError(c, http.StatusNotFound, "project not found")
+		return
+	}
 	var ms []models.ProjectMember
 	if err := h.DB.Where("project_slug = ?", c.Param("slug")).Find(&ms).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
@@ -160,17 +173,24 @@ func (h *Handler) ListMembers(c *gin.Context) {
 }
 
 // AddMembers godoc
-// @Summary Add members to a project
-// @Tags projects
-// @Accept json
-// @Produce json
-// @Param slug path string true "Project slug"
-// @Param request body AddProjectMembersRequest true "Members payload"
-// @Success 200 {object} AddProjectMembersResponse
-// @Failure 400 {object} ErrorEnvelope
-// @Failure 500 {object} ErrorEnvelope
-// @Router /projects/{slug}/members [post]
+//
+//	@Summary	Add members to a project
+//	@Tags		projects
+//	@Accept		json
+//	@Produce	json
+//	@Param		slug	path		string						true	"Project slug"
+//	@Param		request	body		AddProjectMembersRequest	true	"Members payload"
+//	@Success	200		{object}	AddProjectMembersResponse
+//	@Failure	400		{object}	ErrorEnvelope
+//	@Failure	500		{object}	ErrorEnvelope
+//	@Router		/projects/{slug}/members [post]
 func (h *Handler) AddMembers(c *gin.Context) {
+	// Ensure project belongs to team
+	var p models.Project
+	if err := h.DB.Select("slug").First(&p, "slug = ? AND team_id = ?", c.Param("slug"), c.GetString("team.id")).Error; err != nil {
+		respondError(c, http.StatusNotFound, "project not found")
+		return
+	}
 	var body struct {
 		Emails []string `json:"emails"`
 		Role   string   `json:"role"`
@@ -196,14 +216,21 @@ func (h *Handler) AddMembers(c *gin.Context) {
 }
 
 // RemoveMember godoc
-// @Summary Remove a project member
-// @Tags projects
-// @Param slug path string true "Project slug"
-// @Param userId path string true "User ID"
-// @Success 204 {string} string "No Content"
-// @Failure 500 {object} ErrorEnvelope
-// @Router /projects/{slug}/members/{userId} [delete]
+//
+//	@Summary	Remove a project member
+//	@Tags		projects
+//	@Param		slug	path		string	true	"Project slug"
+//	@Param		userId	path		string	true	"User ID"
+//	@Success	204		{string}	string	"No Content"
+//	@Failure	500		{object}	ErrorEnvelope
+//	@Router		/projects/{slug}/members/{userId} [delete]
 func (h *Handler) RemoveMember(c *gin.Context) {
+	// Ensure project belongs to team
+	var p models.Project
+	if err := h.DB.Select("slug").First(&p, "slug = ? AND team_id = ?", c.Param("slug"), c.GetString("team.id")).Error; err != nil {
+		respondError(c, http.StatusNotFound, "project not found")
+		return
+	}
 	if err := h.DB.Delete(&models.ProjectMember{}, "project_slug = ? AND user_id = ?", c.Param("slug"), c.Param("userId")).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "remove failed")
 		return

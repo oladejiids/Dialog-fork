@@ -10,6 +10,7 @@ const (
 )
 
 type Video struct {
+	TeamID       string     `gorm:"type:char(36);index;not null" json:"teamId"`
 	ID           string     `gorm:"type:char(36);primaryKey" json:"id"`
 	Title        string     `gorm:"size:255;not null" json:"title"`
 	Description  *string    `gorm:"type:text" json:"description,omitempty"`

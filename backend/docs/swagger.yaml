@@ -10,8 +10,8 @@ definitions:
     properties:
       emails:
         example:
-        - '[''a@example.com'''
-        - '''b@example.com'']'
+        - '["a@example.com"'
+        - '"b@example.com"]'
         items:
           type: string
         type: array
@@ -39,6 +39,23 @@ definitions:
               type: string
           type: object
         type: array
+    type: object
+  handlers.AuthMeResponse:
+    properties:
+      avatarUrl:
+        example: https://example.com/a.jpg
+        type: string
+      email:
+        example: user@example.com
+        type: string
+      id:
+        example: 00000000-0000-0000-0000-000000000000
+        type: string
+      name:
+        example: Example User
+        type: string
+      team:
+        $ref: '#/definitions/handlers.Team'
     type: object
   handlers.CaptionTrack:
     properties:
@@ -92,6 +109,39 @@ definitions:
         example: Project Alpha
         type: string
     type: object
+  handlers.CreateTeamRequest:
+    properties:
+      icon:
+        example: briefcase
+        type: string
+      name:
+        example: My Team
+        type: string
+      type:
+        example: company
+        type: string
+    type: object
+  handlers.CreateTeamResponse:
+    properties:
+      createdAt:
+        example: "2025-01-01T00:00:00Z"
+        type: string
+      icon:
+        example: briefcase
+        type: string
+      id:
+        example: team-uuid
+        type: string
+      name:
+        example: Marketing
+        type: string
+      type:
+        example: company
+        type: string
+      updatedAt:
+        example: "2025-01-01T00:00:00Z"
+        type: string
+    type: object
   handlers.CreateVideoRequest:
     properties:
       description:
@@ -140,6 +190,89 @@ definitions:
         example: upload-123
         type: string
     type: object
+  handlers.InviteTeamMembersRequest:
+    properties:
+      emails:
+        example:
+        - '["a@example.com"'
+        - '"b@example.com"]'
+        items:
+          type: string
+        type: array
+      role:
+        example: member
+        type: string
+    type: object
+  handlers.InviteTeamMembersResponse:
+    properties:
+      added:
+        items:
+          properties:
+            email:
+              type: string
+            expiresAt:
+              type: string
+            token:
+              type: string
+          type: object
+        type: array
+      skipped:
+        items:
+          properties:
+            email:
+              type: string
+            reason:
+              type: string
+          type: object
+        type: array
+    type: object
+  handlers.JoinTeamRequest:
+    properties:
+      token:
+        type: string
+    type: object
+  handlers.JoinTeamResponse:
+    properties:
+      createdAt:
+        example: "2025-01-01T00:00:00Z"
+        type: string
+      icon:
+        example: briefcase
+        type: string
+      id:
+        example: team-uuid
+        type: string
+      name:
+        example: Marketing
+        type: string
+      type:
+        example: company
+        type: string
+      updatedAt:
+        example: "2025-01-01T00:00:00Z"
+        type: string
+    type: object
+  handlers.ListMyTeamsItem:
+    properties:
+      createdAt:
+        example: "2025-01-01T00:00:00Z"
+        type: string
+      icon:
+        example: briefcase
+        type: string
+      id:
+        example: team-uuid
+        type: string
+      name:
+        example: Marketing
+        type: string
+      type:
+        example: company
+        type: string
+      updatedAt:
+        example: "2025-01-01T00:00:00Z"
+        type: string
+    type: object
   handlers.MultipartPart:
     properties:
       headers:
@@ -154,6 +287,14 @@ definitions:
         type: string
     type: object
   handlers.MultipartPartsRequest:
+    properties:
+      parts:
+        items:
+          type: integer
+        type: array
+      uploadId:
+        example: upload-123
+        type: string
     type: object
   handlers.MultipartPartsResponse:
     properties:
@@ -198,6 +339,48 @@ definitions:
         example: 00000000-0000-0000-0000-000000000000
         type: string
     type: object
+  handlers.PublicVideoSummary:
+    properties:
+      comments:
+        example: 0
+        type: integer
+      createdAt:
+        example: "2025-01-01T00:00:00Z"
+        type: string
+      id:
+        example: video-uuid
+        type: string
+      projectName:
+        example: Project Alpha
+        type: string
+      projectSlug:
+        example: project-alpha
+        type: string
+      shares:
+        example: 0
+        type: integer
+      sources:
+        properties:
+          downloadUrl:
+            example: /api/share/abc/videos/vid/download
+            type: string
+          streamUrl:
+            example: /api/share/abc/videos/vid/stream
+            type: string
+        type: object
+      state:
+        example: processing
+        type: string
+      thumbnailUrl:
+        example: https://example.com/thumb.jpg
+        type: string
+      title:
+        example: Release Demo
+        type: string
+      views:
+        example: 0
+        type: integer
+    type: object
   handlers.QuotaResponse:
     properties:
       storageBytesLimit:
@@ -228,22 +411,53 @@ definitions:
       revokedAt:
         type: string
     type: object
-  handlers.TokenExchangeRequest:
+  handlers.SwitchTeamRequest:
     properties:
-      googleAccessToken:
-        example: ya29.a0Af...
+      teamId:
+        example: team-uuid
         type: string
     type: object
-  handlers.TokenExchangeResponse:
+  handlers.SwitchTeamResponse:
     properties:
-      expiresAt:
+      createdAt:
         example: "2025-01-01T00:00:00Z"
         type: string
-      token:
-        example: mock-jwt
+      icon:
+        example: briefcase
         type: string
-      user:
-        $ref: '#/definitions/handlers.User'
+      id:
+        example: team-uuid
+        type: string
+      name:
+        example: Marketing
+        type: string
+      type:
+        example: company
+        type: string
+      updatedAt:
+        example: "2025-01-01T00:00:00Z"
+        type: string
+    type: object
+  handlers.Team:
+    properties:
+      createdAt:
+        example: "2025-01-01T00:00:00Z"
+        type: string
+      icon:
+        example: briefcase
+        type: string
+      id:
+        example: team-uuid
+        type: string
+      name:
+        example: Marketing
+        type: string
+      type:
+        example: company
+        type: string
+      updatedAt:
+        example: "2025-01-01T00:00:00Z"
+        type: string
     type: object
   handlers.Transcript:
     properties:
@@ -262,22 +476,6 @@ definitions:
       name:
         type: string
       thumbnailUrl:
-        type: string
-    type: object
-  handlers.User:
-    properties:
-      avatarUrl:
-        description: AvatarUrl optional
-        example: https://example.com/a.jpg
-        type: string
-      email:
-        example: user@example.com
-        type: string
-      id:
-        example: 00000000-0000-0000-0000-000000000000
-        type: string
-      name:
-        example: Example User
         type: string
     type: object
   handlers.VideoDetail:
@@ -376,44 +574,18 @@ info:
   title: Ascents Dialog API
   version: "1.0"
 paths:
-  /auth/exchange-google-token:
-    post:
-      consumes:
-      - application/json
-      description: Accepts a Google Access Token and returns a mock app session token.
-        In production this would verify the Google token.
-      parameters:
-      - description: Google token payload
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/handlers.TokenExchangeRequest'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/handlers.TokenExchangeResponse'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/handlers.ErrorEnvelope'
-      summary: Exchange Google OAuth access token for application token (mock)
-      tags:
-      - auth
   /auth/me:
     get:
-      description: Returns the mock authenticated user profile.
+      description: Returns the authenticated user profile from Hanko claims if available;
+        otherwise mock.
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/handlers.User'
-      summary: Get current user profile (mock)
+            $ref: '#/definitions/handlers.AuthMeResponse'
+      summary: Get current user profile
       tags:
       - auth
   /me/projects:
@@ -752,6 +924,87 @@ paths:
       summary: Resolve a video share link (public)
       tags:
       - public
+  /share/{id}/video/download:
+    get:
+      parameters:
+      - description: Share link ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: string
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Download video via share link (public - stub)
+      tags:
+      - public
+  /share/{id}/video/stream:
+    get:
+      parameters:
+      - description: Share link ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: string
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Stream video via share link (public - stub)
+      tags:
+      - public
+    head:
+      parameters:
+      - description: Share link ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: string
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Stream video via share link (public - stub)
+      tags:
+      - public
+  /share/{id}/video/thumbnail:
+    get:
+      parameters:
+      - description: Share link ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/octet-stream
+      responses:
+        "200":
+          description: Image bytes
+          schema:
+            type: string
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Get video thumbnail via share link (public)
+      tags:
+      - public
   /share/{id}/videos:
     get:
       parameters:
@@ -767,13 +1020,114 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/handlers.VideoSummary'
+              $ref: '#/definitions/handlers.PublicVideoSummary'
             type: array
         "404":
           description: Not Found
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
       summary: Resolve a project share link and list videos (public)
+      tags:
+      - public
+  /share/{id}/videos/{videoId}/download:
+    get:
+      parameters:
+      - description: Project share link ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Video ID
+        in: path
+        name: videoId
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: string
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Download video via project share link (public - stub)
+      tags:
+      - public
+  /share/{id}/videos/{videoId}/stream:
+    get:
+      parameters:
+      - description: Project share link ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Video ID
+        in: path
+        name: videoId
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: string
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Stream video via project share link (public - stub)
+      tags:
+      - public
+    head:
+      parameters:
+      - description: Project share link ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Video ID
+        in: path
+        name: videoId
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: string
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Stream video via project share link (public - stub)
+      tags:
+      - public
+  /share/{id}/videos/{videoId}/thumbnail:
+    get:
+      parameters:
+      - description: Project share link ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Video ID
+        in: path
+        name: videoId
+        required: true
+        type: string
+      produces:
+      - application/octet-stream
+      responses:
+        "200":
+          description: Image bytes
+          schema:
+            type: string
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Get video thumbnail via project share link (public)
       tags:
       - public
   /sharelinks/{id}:
@@ -796,6 +1150,52 @@ paths:
       summary: Revoke a share link
       tags:
       - sharelinks
+  /teams:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/handlers.ListMyTeamsItem'
+            type: array
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: List teams for current user
+      tags:
+      - teams
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Team payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.CreateTeamRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/handlers.CreateTeamResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Create a team
+      tags:
+      - teams
   /teams/{teamId}/members:
     get:
       parameters:
@@ -818,6 +1218,102 @@ paths:
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
       summary: List team members
+      tags:
+      - teams
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Team ID
+        in: path
+        name: teamId
+        required: true
+        type: string
+      - description: Invite payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.InviteTeamMembersRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.InviteTeamMembersResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Invite members to a team
+      tags:
+      - teams
+  /teams/join:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Join payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.JoinTeamRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.JoinTeamResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "410":
+          description: Gone
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Join a team using invite token
+      tags:
+      - teams
+  /teams/switch:
+    post:
+      consumes:
+      - application/json
+      description: Sets the user's active team to scope subsequent requests.
+      parameters:
+      - description: Switch payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.SwitchTeamRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.SwitchTeamResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Switch current team
       tags:
       - teams
   /videos:

@@ -9,9 +9,10 @@ import (
 	"gorm.io/gorm"
 )
 
-func Create(ctx context.Context, db *gorm.DB, rtype, rid string, createdBy *string) (*models.ShareLink, error) {
+func Create(ctx context.Context, db *gorm.DB, teamID, rtype, rid string, createdBy *string) (*models.ShareLink, error) {
 	sl := &models.ShareLink{
 		ID:           uuid.NewString(),
+		TeamID:       teamID,
 		ResourceType: rtype,
 		ResourceID:   rid,
 		CreatedBy:    createdBy,
@@ -23,9 +24,9 @@ func Create(ctx context.Context, db *gorm.DB, rtype, rid string, createdBy *stri
 	return sl, nil
 }
 
-func List(ctx context.Context, db *gorm.DB, rtype, rid string) ([]models.ShareLink, error) {
+func List(ctx context.Context, db *gorm.DB, teamID, rtype, rid string) ([]models.ShareLink, error) {
 	var out []models.ShareLink
-	if err := db.WithContext(ctx).Where("resource_type = ? AND resource_id = ? AND revoked_at IS NULL", rtype, rid).Order("created_at DESC").Find(&out).Error; err != nil {
+	if err := db.WithContext(ctx).Where("team_id = ? AND resource_type = ? AND resource_id = ? AND revoked_at IS NULL", teamID, rtype, rid).Order("created_at DESC").Find(&out).Error; err != nil {
 		return nil, err
 	}
 	return out, nil

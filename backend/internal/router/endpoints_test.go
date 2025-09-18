@@ -7,6 +7,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
@@ -15,15 +16,43 @@ import (
 	"gorm.io/gorm"
 )
 
+// startMockHanko spins up a tiny server that always validates sessions successfully.
+func startMockHanko(t *testing.T) (*httptest.Server, string) {
+	t.Helper()
+	token := "test-session"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/sessions/validate" || r.Method != http.MethodPost {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		// Minimal claims for our middleware needs.
+		io.WriteString(w, `{"is_valid":true,"claims":{"subject":"u-1","email":{"address":"test@example.com","is_primary":true,"is_verified":true},"session_id":"sess-1"}}`)
+	}))
+	os.Setenv("HANKO_API_URL", srv.URL)
+	return srv, token
+}
+
 func setupRouter(t *testing.T) *gin.Engine {
 	gin.SetMode(gin.TestMode)
+	// Mock Hanko
+	srv, token := startMockHanko(t)
+	t.Cleanup(srv.Close)
+
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	if err := db.AutoMigrate(&models.User{}, &models.Project{}, &models.ProjectMember{}, &models.Video{}, &models.Comment{}, &models.CaptionTrack{}); err != nil {
+	if err := db.AutoMigrate(&models.User{}, &models.Team{}, &models.TeamMember{}, &models.UserCurrentTeam{}, &models.Project{}, &models.ProjectMember{}, &models.Video{}, &models.Comment{}, &models.CaptionTrack{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
+	// Seed team and selection for middleware to pass
+	_ = db.Create(&models.Team{ID: "team-1", Name: "Test Team"}).Error
+	_ = db.Create(&models.TeamMember{TeamID: "team-1", UserID: "u-1", Email: "test@example.com", Role: "member"}).Error
+	_ = db.Create(&models.UserCurrentTeam{UserID: "u-1", TeamID: "team-1"}).Error
+
+	// Stash the mock token in env so doJSON can attach it as cookie
+	os.Setenv("TEST_HANKO_TOKEN", token)
 	return New(db)
 }
 
@@ -37,26 +66,24 @@ func doJSON(t *testing.T, r http.Handler, method, path string, body any) *httpte
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	// Attach mock hanko cookie for protected routes
+	if tok := os.Getenv("TEST_HANKO_TOKEN"); tok != "" {
+		req.AddCookie(&http.Cookie{Name: "hanko", Value: tok})
+	}
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 	return w
 }
 
-// TODO: Update this
 func TestAuthEndpoints(t *testing.T) {
 	r := setupRouter(t)
-	// exchange token
-	w := doJSON(t, r, http.MethodPost, "/api/auth/exchange-google-token", map[string]string{"googleAccessToken": "x"})
-	if w.Code != http.StatusOK {
-		t.Fatalf("exchange status=%d body=%s", w.Code, w.Body.String())
-	}
 	// me
-	w = doJSON(t, r, http.MethodGet, "/api/auth/me", nil)
+	w := doJSON(t, r, http.MethodGet, "/api/v1/auth/me", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("me status=%d", w.Code)
 	}
 	// logout
-	w = doJSON(t, r, http.MethodPost, "/api/auth/logout", nil)
+	w = doJSON(t, r, http.MethodPost, "/api/v1/auth/logout", nil)
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("logout status=%d", w.Code)
 	}
@@ -65,7 +92,7 @@ func TestAuthEndpoints(t *testing.T) {
 func TestProjectsAndMembers(t *testing.T) {
 	r := setupRouter(t)
 	// create project
-	w := doJSON(t, r, http.MethodPost, "/api/projects", map[string]any{"name": "Proj One"})
+	w := doJSON(t, r, http.MethodPost, "/api/v1/projects", map[string]any{"name": "Proj One"})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create %d %s", w.Code, w.Body.String())
 	}
@@ -74,30 +101,30 @@ func TestProjectsAndMembers(t *testing.T) {
 	slug := proj["slug"].(string)
 
 	// list
-	w = doJSON(t, r, http.MethodGet, "/api/projects", nil)
+	w = doJSON(t, r, http.MethodGet, "/api/v1/projects", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("list %d", w.Code)
 	}
 
 	// get
-	w = doJSON(t, r, http.MethodGet, "/api/projects/"+slug, nil)
+	w = doJSON(t, r, http.MethodGet, "/api/v1/projects/"+slug, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("get %d", w.Code)
 	}
 
 	// patch
-	w = doJSON(t, r, http.MethodPatch, "/api/projects/"+slug, map[string]any{"description": "d1"})
+	w = doJSON(t, r, http.MethodPatch, "/api/v1/projects/"+slug, map[string]any{"description": "d1"})
 	if w.Code != http.StatusOK {
 		t.Fatalf("patch %d", w.Code)
 	}
 
 	// add one member
-	w = doJSON(t, r, http.MethodPost, "/api/projects/"+slug+"/members", map[string]any{"emails": []string{"a@example.com"}, "role": "member"})
+	w = doJSON(t, r, http.MethodPost, "/api/v1/projects/"+slug+"/members", map[string]any{"emails": []string{"a@example.com"}, "role": "member"})
 	if w.Code != http.StatusOK {
 		t.Fatalf("add member %d %s", w.Code, w.Body.String())
 	}
 	// list members
-	w = doJSON(t, r, http.MethodGet, "/api/projects/"+slug+"/members", nil)
+	w = doJSON(t, r, http.MethodGet, "/api/v1/projects/"+slug+"/members", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("list members %d", w.Code)
 	}
@@ -107,13 +134,13 @@ func TestProjectsAndMembers(t *testing.T) {
 		t.Fatalf("expected 1 member, got %d", len(ms))
 	}
 	// remove member (userId empty string in our stub, still route must 204)
-	w = doJSON(t, r, http.MethodDelete, "/api/projects/"+slug+"/members/", nil)
+	w = doJSON(t, r, http.MethodDelete, "/api/v1/projects/"+slug+"/members/", nil)
 	if w.Code != http.StatusNotFound && w.Code != http.StatusNoContent {
 		// Since userId is required, we can skip this, but ensure route exists
 	}
 
 	// delete project
-	w = doJSON(t, r, http.MethodDelete, "/api/projects/"+slug, nil)
+	w = doJSON(t, r, http.MethodDelete, "/api/v1/projects/"+slug, nil)
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("delete %d", w.Code)
 	}
@@ -122,7 +149,7 @@ func TestProjectsAndMembers(t *testing.T) {
 func TestVideosFlow(t *testing.T) {
 	r := setupRouter(t)
 	// create video
-	w := doJSON(t, r, http.MethodPost, "/api/videos", map[string]any{"title": "V1", "projectSlug": "p1"})
+	w := doJSON(t, r, http.MethodPost, "/api/v1/videos", map[string]any{"title": "V1", "projectSlug": "p1"})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create video %d %s", w.Code, w.Body.String())
 	}
@@ -131,67 +158,67 @@ func TestVideosFlow(t *testing.T) {
 	id := created["id"].(string)
 
 	// list videos
-	w = doJSON(t, r, http.MethodGet, "/api/videos", nil)
+	w = doJSON(t, r, http.MethodGet, "/api/v1/videos", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("list videos %d", w.Code)
 	}
 
 	// get video
-	w = doJSON(t, r, http.MethodGet, "/api/videos/"+id, nil)
+	w = doJSON(t, r, http.MethodGet, "/api/v1/videos/"+id, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("get video %d", w.Code)
 	}
 
 	// patch video
-	w = doJSON(t, r, http.MethodPatch, "/api/videos/"+id, map[string]any{"title": "V1b"})
+	w = doJSON(t, r, http.MethodPatch, "/api/v1/videos/"+id, map[string]any{"title": "V1b"})
 	if w.Code != http.StatusOK {
 		t.Fatalf("patch video %d", w.Code)
 	}
 
 	// status
-	w = doJSON(t, r, http.MethodGet, "/api/videos/"+id+"/status", nil)
+	w = doJSON(t, r, http.MethodGet, "/api/v1/videos/"+id+"/status", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d", w.Code)
 	}
 
 	// views
-	w = doJSON(t, r, http.MethodPost, "/api/videos/"+id+"/views", nil)
+	w = doJSON(t, r, http.MethodPost, "/api/v1/videos/"+id+"/views", nil)
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("views %d", w.Code)
 	}
 
 	// uploads initiate
-	w = doJSON(t, r, http.MethodPost, "/api/videos/"+id+"/uploads/multipart/initiate", nil)
+	w = doJSON(t, r, http.MethodPost, "/api/v1/videos/"+id+"/uploads/multipart/initiate", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("initiate %d", w.Code)
 	}
 
 	// uploads parts
-	w = doJSON(t, r, http.MethodPost, "/api/videos/"+id+"/uploads/multipart/parts", map[string]any{"uploadId": "u1", "parts": []int{1, 2}})
+	w = doJSON(t, r, http.MethodPost, "/api/v1/videos/"+id+"/uploads/multipart/parts", map[string]any{"uploadId": "u1", "parts": []int{1, 2}})
 	if w.Code != http.StatusOK {
 		t.Fatalf("parts %d", w.Code)
 	}
 
 	// uploads complete
-	w = doJSON(t, r, http.MethodPost, "/api/videos/"+id+"/uploads/multipart/complete", map[string]any{"uploadId": "u1", "parts": []map[string]any{{"partNumber": 1, "etag": "x"}}})
+	w = doJSON(t, r, http.MethodPost, "/api/v1/videos/"+id+"/uploads/multipart/complete", map[string]any{"uploadId": "u1", "parts": []map[string]any{{"partNumber": 1, "etag": "x"}}})
 	if w.Code != http.StatusOK {
 		t.Fatalf("complete %d", w.Code)
 	}
 
 	// uploads abort
-	w = doJSON(t, r, http.MethodPost, "/api/videos/"+id+"/uploads/multipart/abort", map[string]any{"uploadId": "u1"})
+	w = doJSON(t, r, http.MethodPost, "/api/v1/videos/"+id+"/uploads/multipart/abort", map[string]any{"uploadId": "u1"})
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("abort %d", w.Code)
 	}
 
 	// comments list empty
-	w = doJSON(t, r, http.MethodGet, "/api/videos/"+id+"/comments", nil)
+	w = doJSON(t, r, http.MethodGet, "/api/v1/videos/"+id+"/comments", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("comments list %d", w.Code)
 	}
 
 	// add comment
-	w = doJSON(t, r, http.MethodPost, "/api/videos/"+id+"/comments", map[string]any{"text": "hi"})
+	w = doJSON(t, r, http.MethodPost, "/api/v1/videos/"+id+"/comments", map[string]any{"text": "hi"})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("add comment %d", w.Code)
 	}
@@ -200,19 +227,19 @@ func TestVideosFlow(t *testing.T) {
 	cid := cm["id"].(string)
 
 	// list comments now 1
-	w = doJSON(t, r, http.MethodGet, "/api/videos/"+id+"/comments", nil)
+	w = doJSON(t, r, http.MethodGet, "/api/v1/videos/"+id+"/comments", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("comments list 2 %d", w.Code)
 	}
 
 	// delete comment
-	w = doJSON(t, r, http.MethodDelete, "/api/videos/"+id+"/comments/"+cid, nil)
+	w = doJSON(t, r, http.MethodDelete, "/api/v1/videos/"+id+"/comments/"+cid, nil)
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("delete comment %d", w.Code)
 	}
 
 	// captions list empty
-	w = doJSON(t, r, http.MethodGet, "/api/videos/"+id+"/captions", nil)
+	w = doJSON(t, r, http.MethodGet, "/api/v1/videos/"+id+"/captions", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("captions list %d", w.Code)
 	}
@@ -225,8 +252,12 @@ func TestVideosFlow(t *testing.T) {
 	_ = mw.WriteField("lang", "en")
 	_ = mw.WriteField("label", "English")
 	mw.Close()
-	req := httptest.NewRequest(http.MethodPost, "/api/videos/"+id+"/captions", &mb)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/videos/"+id+"/captions", &mb)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
+	// include auth cookie
+	if tok := os.Getenv("TEST_HANKO_TOKEN"); tok != "" {
+		req.AddCookie(&http.Cookie{Name: "hanko", Value: tok})
+	}
 	w = httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 	if w.Code != http.StatusCreated {
@@ -237,23 +268,26 @@ func TestVideosFlow(t *testing.T) {
 	tid := track["id"].(string)
 
 	// delete caption
-	w = doJSON(t, r, http.MethodDelete, "/api/videos/"+id+"/captions/"+tid, nil)
+	w = doJSON(t, r, http.MethodDelete, "/api/v1/videos/"+id+"/captions/"+tid, nil)
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("delete caption %d", w.Code)
 	}
 
 	// transcript
-	w = doJSON(t, r, http.MethodGet, "/api/videos/"+id+"/transcript", nil)
+	w = doJSON(t, r, http.MethodGet, "/api/v1/videos/"+id+"/transcript", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("transcript %d", w.Code)
 	}
 
 	// stream placeholders
-	w = doJSON(t, r, http.MethodGet, "/api/videos/"+id+"/stream", nil)
+	w = doJSON(t, r, http.MethodGet, "/api/v1/videos/"+id+"/stream", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("stream get %d", w.Code)
 	}
-	req = httptest.NewRequest(http.MethodHead, "/api/videos/"+id+"/stream", nil)
+	req = httptest.NewRequest(http.MethodHead, "/api/v1/videos/"+id+"/stream", nil)
+	if tok := os.Getenv("TEST_HANKO_TOKEN"); tok != "" {
+		req.AddCookie(&http.Cookie{Name: "hanko", Value: tok})
+	}
 	w = httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
@@ -261,18 +295,18 @@ func TestVideosFlow(t *testing.T) {
 	}
 
 	// download placeholder
-	w = doJSON(t, r, http.MethodGet, "/api/videos/"+id+"/download", nil)
+	w = doJSON(t, r, http.MethodGet, "/api/v1/videos/"+id+"/download", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("download %d", w.Code)
 	}
 	// thumbnail placeholder
-	w = doJSON(t, r, http.MethodGet, "/api/videos/"+id+"/thumbnail", nil)
+	w = doJSON(t, r, http.MethodGet, "/api/v1/videos/"+id+"/thumbnail", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("thumbnail %d", w.Code)
 	}
 
 	// delete video
-	w = doJSON(t, r, http.MethodDelete, "/api/videos/"+id, nil)
+	w = doJSON(t, r, http.MethodDelete, "/api/v1/videos/"+id, nil)
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("delete video %d", w.Code)
 	}
@@ -281,7 +315,7 @@ func TestVideosFlow(t *testing.T) {
 func TestMeProjects(t *testing.T) {
 	r := setupRouter(t)
 	// Create project directly via API
-	w := doJSON(t, r, http.MethodPost, "/api/projects", map[string]any{"name": "Mine"})
+	w := doJSON(t, r, http.MethodPost, "/api/v1/projects", map[string]any{"name": "Mine"})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create %d", w.Code)
 	}
@@ -289,12 +323,12 @@ func TestMeProjects(t *testing.T) {
 	_ = json.Unmarshal(w.Body.Bytes(), &proj)
 	slug := proj["slug"].(string)
 	// Add membership for our mocked currentUserID (empty userId in route remove is fine)
-	w = doJSON(t, r, http.MethodPost, "/api/projects/"+slug+"/members", map[string]any{"emails": []string{"me@example.com"}})
+	w = doJSON(t, r, http.MethodPost, "/api/v1/projects/"+slug+"/members", map[string]any{"emails": []string{"me@example.com"}})
 	if w.Code != http.StatusOK {
 		t.Fatalf("add member %d", w.Code)
 	}
 	// Now /me/projects should include the project
-	w = doJSON(t, r, http.MethodGet, "/api/me/projects", nil)
+	w = doJSON(t, r, http.MethodGet, "/api/v1/me/projects", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("me/projects %d", w.Code)
 	}

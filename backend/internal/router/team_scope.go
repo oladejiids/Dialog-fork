@@ -1,0 +1,72 @@
+package router
+
+import (
+	"net/http"
+
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+)
+
+// TeamScopeMiddleware ensures the user has a selected team and is a member of it.
+// On success, sets "team.id" in the request context.
+func TeamScopeMiddleware(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		// Require user from auth middleware
+		v, ok := c.Get("user.subject")
+		if !ok {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": gin.H{"code": "unauthorized", "message": "missing user"}})
+			return
+		}
+		uid, _ := v.(string)
+		if uid == "" {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": gin.H{"code": "unauthorized", "message": "invalid user"}})
+			return
+		}
+
+		// Find selected team for user
+		var sel models.UserCurrentTeam
+		if err := db.First(&sel, "user_id = ?", uid).Error; err != nil {
+			if err == gorm.ErrRecordNotFound {
+				// Allow /auth/me to proceed without a selected team so login succeeds
+				if c.Request.URL.Path == "/api/v1/auth/me" {
+					c.Next()
+					return
+				}
+				c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": gin.H{"code": "team_not_selected", "message": "no active team selected"}})
+				return
+			}
+			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": gin.H{"code": "db_error", "message": "failed to load team selection"}})
+			return
+		}
+
+		// Verify membership by user ID or (fallback) email match
+		emailVal, _ := c.Get("user.email")
+		email, _ := emailVal.(string)
+
+		var cnt int64
+		// First, check by user ID
+		if err := db.Model(&models.TeamMember{}).
+			Where("team_id = ? AND user_id = ?", sel.TeamID, uid).
+			Count(&cnt).Error; err != nil {
+			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": gin.H{"code": "db_error", "message": "failed to verify membership"}})
+			return
+		}
+		// If no row by userId, optionally check by email
+		if cnt == 0 && email != "" {
+			if err := db.Model(&models.TeamMember{}).
+				Where("team_id = ? AND email = ?", sel.TeamID, email).
+				Count(&cnt).Error; err != nil {
+				c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": gin.H{"code": "db_error", "message": "failed to verify membership"}})
+				return
+			}
+		}
+		if cnt == 0 {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": gin.H{"code": "forbidden", "message": "not a member of selected team"}})
+			return
+		}
+
+		c.Set("team.id", sel.TeamID)
+		c.Next()
+	}
+}

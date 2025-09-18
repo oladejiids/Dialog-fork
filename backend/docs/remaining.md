@@ -1,106 +1,134 @@
-# Remaining and Mocked Endpoints (audit)
+# Backend audit: remaining work (API `/api/v1`)
 
-Scope: backend API under prefix `/api/v1` as registered in `backend/internal/router/router.go`. This file lists endpoints that are currently mocked, stubbed (placeholders), or implemented but still missing key behavior (auth, validation, permissions, persistence, etc.).
+Status as of 2025-09-18. Auth is Hanko-based via middleware; protected routes are team-scoped. Below lists mocked, placeholder, or missing behaviors. Document reflects latest changes: team invites + join, public share media routes, Swagger types (including /auth/me), router tests updated, and TeamScope relaxed for /auth/me.
 
-Legend:
-- Mocked: returns synthetic data or uses fake auth without real verification
-- Placeholder: minimal stub (often just 200/204) without real functionality
-- Minimal: implemented but missing important pieces (auth, validation, side effects)
+Legend
+- Mocked: synthetic data or hard-coded behavior
+- Placeholder: minimal stub (e.g., 200/204 without side effects)
+- Minimal: implemented but missing validations, permissions, or side effects
 
-Updated: 2025-09-18
+## Auth & Identity
+Implemented
+- GET /auth/me — Minimal: returns profile from Hanko claims and current `teamId` (nullable when not selected). TeamScope allows this endpoint without a selected team.
+- POST /auth/logout — Placeholder: returns 204; no session invalidation beyond Hanko cookie lifecycle.
 
-## Auth
-- POST /api/v1/auth/exchange-google-token — Mocked (no Google verification, no real JWT issuance/persistence)
-- GET /api/v1/auth/me — Mocked (hard-coded profile; not tied to token)
-- POST /api/v1/auth/logout — Placeholder (returns 204; no token revocation/blacklist)
+Remaining
+- Persist/lookup users in DB (upsert on first auth; map Hanko subject/email to user record).
+- Enrich profile: avatar sync, display name derivation rules, additional fields.
 
-Cross-cutting gaps:
-- No JWT/auth middleware; `currentUserID()` is mocked in handlers.
-- No roles/permissions model applied across routes.
+Cross-cutting
+- Roles/permissions model: Missing (no admin/owner checks across projects/teams).
+- Auditing/analytics: Missing (no request-level or share-level analytics beyond logs).
 
-## Me
-- GET /api/v1/me/quota — Mocked (static numbers; no real accounting)
-- GET /api/v1/me/projects — Minimal (depends on mocked user ID; no real auth context)
+## Team context & membership
+Implemented
+- Hanko session middleware and TeamScope middleware enforce an active team for protected routes (except `/auth/me`).
+- GET /teams — List teams for current user.
+- POST /teams — Create team (adds creator as admin member).
+- POST /teams/:teamId/members — Invite by email (Minimal: creates TeamInvite with token + 24h expiry; no email delivery).
+- GET /teams/:teamId/members — List members (Minimal: no permission checks, paging, or roles filtering).
+- POST /teams/switch — Switch active team (validates team exists and membership).
+- POST /teams/join — Join via invite token (validates expiry; upserts membership; marks invite accepted; cleans up expired invites).
 
-## Teams
-- GET /api/v1/teams/:teamId/members — Minimal (no permission checks)
-- Missing (not implemented):
-  - GET /api/v1/teams — list teams
-  - POST /api/v1/teams — create team
-  - GET /api/v1/teams/:teamId — get team
-  - PATCH /api/v1/teams/:teamId — update team
-  - DELETE /api/v1/teams/:teamId — delete team
-  - POST /api/v1/teams/:teamId/members — add member
-  - DELETE /api/v1/teams/:teamId/members/:userId — remove member
-  - Team invites (issue/accept/resend/revoke)
+Remaining / Improvements
+- GET /teams/:teamId — Read team details.
+- PATCH /teams/:teamId — Update team (name, settings).
+- DELETE /teams/:teamId — Delete team (and cascade rules).
+- DELETE /teams/:teamId/members/:userId — Remove member.
+- Invite workflow: resend/revoke tokens; email delivery hooks; dedupe invites; optional message.
+- Permission checks: restrict invites/updates to team admins/owners.
+- Data hygiene: unique constraints on (team_id, email) for TeamMember; additional indexes.
 
 ## Projects
-- GET /api/v1/projects — Minimal (no auth filtering)
-- POST /api/v1/projects — Minimal (no owner linkage; duplicate slug/validation handling limited)
-- GET /api/v1/projects/:slug — Minimal (no permission enforcement)
-- PATCH /api/v1/projects/:slug — Minimal (no permission enforcement; limited validation)
-- DELETE /api/v1/projects/:slug — Minimal (no cascade cleanup/constraints)
-- Members:
-  - GET /api/v1/projects/:slug/members — Minimal (no permission filtering)
-  - POST /api/v1/projects/:slug/members — Minimal (emails accepted; no user resolution/dedupe; role handling shallow)
-  - DELETE /api/v1/projects/:slug/members/:userId — Minimal (no validation/permissions)
-- Share links:
-  - POST /api/v1/projects/:slug/sharelinks — Minimal (validation/permissions)
-  - GET /api/v1/projects/:slug/sharelinks — Minimal (validation/permissions)
+Implemented (team-scoped)
+- CRUD: /projects (list/create), /projects/:slug (get/patch/delete).
+- Members: list/add/remove.
+
+Remaining / Improvements
+- Ownership/role enforcement: restrict mutations to project admins/owners.
+- Creator linkage: on create, add creator as ProjectMember (owner).
+- Validation: ensure slug uniqueness within team (composite unique (team_id, slug)); prevent collisions.
+- Delete behavior: cascades (videos, sharelinks, members) and storage cleanup.
+- Add members: resolve emails to users when possible; dedupe; role handling and validation.
 
 ## Videos
-- GET /api/v1/videos — Minimal (filters OK; no access control or uploader attribution)
-- GET /api/v1/projects/:slug/videos — Minimal (same as above)
-- POST /api/v1/videos — Minimal (no project existence/ownership/quota checks)
-- GET /api/v1/videos/:id — Minimal (no permission checks)
-- PATCH /api/v1/videos/:id — Minimal (no permission checks; limited validation)
-- DELETE /api/v1/videos/:id — Minimal (no permission checks; no cleanup)
+Implemented (team-scoped)
+- List, create, get, patch, delete.
+- Comments, captions, transcript endpoints exist.
+
+Remaining / Improvements
+- Create validation: verify target project exists in current team; enforce quota/limits.
+- Permissions: restrict updates/deletes to project members/roles.
+- Processing lifecycle: real state transitions and background jobs (ingest, transcode, thumbnail, transcript).
+- Cleanup on delete: remove captions, sharelinks, and storage objects.
 
 ### Upload & Processing
-- POST /api/v1/videos/:id/uploads/multipart/initiate — Placeholder (no storage integration)
-- POST /api/v1/videos/:id/uploads/multipart/parts — Placeholder (no presigned URLs)
-- POST /api/v1/videos/:id/uploads/multipart/complete — Placeholder (no finalization/ETag assembly)
-- POST /api/v1/videos/:id/uploads/multipart/abort — Placeholder (no cleanup)
-- GET /api/v1/videos/:id/status — Mocked (synthetic progress; no pipeline)
+- Initiate/parts/complete/abort — Placeholders (no object storage or presigned URLs).
+- Status — Mocked (synthetic progress only).
 
 ### Streaming & Delivery
-- GET /api/v1/videos/:id/stream — Placeholder (returns 200; no Range/content handling)
-- HEAD /api/v1/videos/:id/stream — Placeholder (returns 200)
-- GET /api/v1/videos/:id/download — Placeholder (returns 200; no bytes)
-- GET /api/v1/videos/:id/thumbnail — Implemented (cache + fallback) — OK
+- /videos/:id/stream (GET/HEAD) — Placeholders (no range/byte-range support).
+- /videos/:id/download — Placeholder.
+- /videos/:id/thumbnail — Implemented (cache + fallback); real storage fetch works when present.
 
 ### Interactions & Metrics
-- POST /api/v1/videos/:id/views — Mocked (ack only; no persistence/aggregation)
-- Metrics endpoints (e.g., aggregated views/comments/shares) — Missing
+- POST /videos/:id/views — Mocked (ack only; counters not persisted).
+- Aggregated metrics endpoints — Missing.
 
 ### Comments
-- GET /api/v1/videos/:id/comments — Minimal (no auth/moderation)
-- POST /api/v1/videos/:id/comments — Minimal (no authorship from real user; no moderation/rate limits)
-- DELETE /api/v1/videos/:id/comments/:commentId — Minimal (no permission checks)
+- List/add/delete — Minimal (no authorship attribution, moderation, or rate limiting).
 
 ### Captions & Transcript
-- GET /api/v1/videos/:id/captions — Minimal (no permission checks)
-- POST /api/v1/videos/:id/captions — Minimal (accepts file; not validated/persisted to storage robustly)
-- DELETE /api/v1/videos/:id/captions/:trackId — Minimal (no permission checks)
-- GET /api/v1/videos/:id/transcript — Mocked (placeholder empty transcript)
+- List/add/delete captions — Minimal (no storage validation; no language constraints).
+- Transcript — Mocked (empty response).
 
 ## Share Links
-- POST /api/v1/videos/:id/sharelinks — Minimal (no permission checks)
-- GET /api/v1/videos/:id/sharelinks — Minimal (no permission checks)
-- POST /api/v1/projects/:slug/sharelinks — Minimal (no permission checks)
-- GET /api/v1/projects/:slug/sharelinks — Minimal (no permission checks)
-- DELETE /api/v1/sharelinks/:id — Minimal (no permission checks)
+Implemented
+- Create/list for videos and projects (team-scoped in create/list).
+- Revoke by ID.
+- Public resolve (no auth):
+  - GET /share/:id/video — returns video details with public media URLs.
+  - GET /share/:id/videos — returns project video list with public media URLs (includes public stream/download in response).
+  - Public media endpoints for share links:
+    - /share/:id/video/(thumbnail|stream|download)
+    - /share/:id/videos/:videoId/(thumbnail|stream|download)
 
-Public resolve:
-- GET /api/v1/share/:id/video — Minimal (no analytics/logging; basic response)
-- GET /api/v1/share/:id/videos — Minimal (same; includes thumbnail fallback)
+Remaining / Improvements
+- Permissions: only owners/admins should create/list/revoke.
+- Revoke: enforce team ownership on ID (currently by ID without team filter).
+- Expiration/password/limits for share links.
+- Analytics: track resolves/views per share link.
 
-## Additional gaps (not endpoints)
-- Auth middleware (JWT verification), user persistence/upsert, and context propagation
-- Roles/permissions (project/team scoped) and enforcement
-- Quota accounting & enforcement on uploads/creation
-- Processing pipeline (state transition from processing→ready, thumbnails, transcripts, etc.)
-- User directory/search endpoints for member invites/autocomplete
-- Activity/analytics endpoints (views timeline, share analytics)
-- API base path/doc consistency: code uses `/api/v1`, some docs reference `/api`
+## Me
+- GET /me/quota — Mocked.
+- GET /me/projects — Minimal: team-scoped and membership-based.
+
+## Data model & constraints
+Implemented
+- team_id fields on Project, Video, ShareLink.
+- TeamInvite model with token, expiry, accepted timestamps.
+
+Remaining / Improvements
+- Composite keys and foreign keys:
+  - Project unique (team_id, slug).
+  - Video.team_id FK to Team; Video.project_slug FK aligned to Project within same team.
+  - ShareLink.team_id FK and owner scoping.
+- Cascades for deletes (project → videos/sharelinks/members; video → captions/comments/sharelinks).
+
+## Observability & Docs
+Implemented
+- Swagger: docs compile; added concrete types for `/auth/me`, public share list, uploads request/response, etc.
+
+Remaining / Improvements
+- Add more concrete schemas for responses where we return `gin.H` (e.g., enriched video/project detail).
+- Structured audit logs for key actions (create/delete, invites, share events).
+
+## Tests
+Implemented
+- Router tests aligned with Hanko auth via mock validator; team selection and membership seeded.
+- Sharelinks tests updated to team-aware and public resolve paths.
+
+Remaining / Improvements
+- Add tests for team endpoints (ListMyTeams, JoinTeam, Invite responses) and share revoke scoping by team.
+- Add permission tests (admin-only operations) once roles are introduced.
 

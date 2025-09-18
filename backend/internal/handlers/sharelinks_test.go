@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/handlers"
@@ -16,51 +17,43 @@ import (
 	"gorm.io/gorm"
 )
 
-func newTestRouter(t *testing.T) *gin.Engine {
+func newTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, string) {
 	t.Helper()
+	os.Setenv("HANKO_API_URL", "http://localhost")
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	if err := db.AutoMigrate(&models.Video{}, &models.ShareLink{}); err != nil {
+	if err := db.AutoMigrate(&models.Video{}, &models.Project{}, &models.ShareLink{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	// Seed a video
-	v := &models.Video{ID: "vid-1", Title: "Hello", ProjectSlug: "proj-1"}
+	v := &models.Video{ID: "vid-1", Title: "Hello", ProjectSlug: "proj-1", TeamID: "team-1"}
 	if err := db.Create(v).Error; err != nil {
 		t.Fatalf("seed video: %v", err)
 	}
+	// Seed a project (for completeness if handlers query it for name)
+	p := &models.Project{Slug: "proj-1", Name: "Project One", TeamID: "team-1"}
+	if err := db.Create(p).Error; err != nil {
+		t.Fatalf("seed project: %v", err)
+	}
 	// Seed share link for this video
-	if _, err := sharelinks.Create(context.Background(), db, "video", v.ID, nil); err != nil {
+	sl, err := sharelinks.Create(context.Background(), db, "team-1", "video", v.ID, nil)
+	if err != nil {
 		t.Fatalf("seed sl: %v", err)
 	}
 	// Build router using the in-memory DB
 	// ensure handlers are referenced to avoid import pruning
 	_ = handlers.New
 	r := router.New(db)
-	return r
+	return r, db, sl.ID
 }
 
 func TestShareResolveVideo_Public(t *testing.T) {
-	r := newTestRouter(t)
-	// First list sharelinks to get ID
-	req1 := httptest.NewRequest("GET", "/api/videos/vid-1/sharelinks", nil)
-	w1 := httptest.NewRecorder()
-	r.ServeHTTP(w1, req1)
-	if w1.Code != http.StatusOK {
-		t.Fatalf("list code: %d", w1.Code)
-	}
-	var links []models.ShareLink
-	if err := json.Unmarshal(w1.Body.Bytes(), &links); err != nil {
-		t.Fatalf("json: %v", err)
-	}
-	if len(links) == 0 {
-		t.Fatalf("expected at least one link")
-	}
-	id := links[0].ID
+	r, _, id := newTestRouter(t)
 
 	// Resolve publicly
-	req2 := httptest.NewRequest("GET", "/api/share/"+id+"/video", nil)
+	req2 := httptest.NewRequest("GET", "/api/v1/share/"+id+"/video", nil)
 	w2 := httptest.NewRecorder()
 	r.ServeHTTP(w2, req2)
 	if w2.Code != http.StatusOK {
