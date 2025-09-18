@@ -8,4 +8,7 @@ type UserCurrentTeam struct {
 	UserID    string    `gorm:"type:char(36);primaryKey" json:"userId"`
 	TeamID    string    `gorm:"type:char(36);not null" json:"teamId"`
 	UpdatedAt time.Time `json:"updatedAt"`
+	// Relations for referential integrity and cascades
+	User User `gorm:"foreignKey:UserID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
+	Team Team `gorm:"foreignKey:TeamID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
 }

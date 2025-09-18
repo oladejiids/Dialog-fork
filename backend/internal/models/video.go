@@ -10,11 +10,14 @@ const (
 )
 
 type Video struct {
-	TeamID       string     `gorm:"type:char(36);index;not null" json:"teamId"`
-	ID           string     `gorm:"type:char(36);primaryKey" json:"id"`
-	Title        string     `gorm:"size:255;not null" json:"title"`
-	Description  *string    `gorm:"type:text" json:"description,omitempty"`
-	ProjectSlug  string     `gorm:"size:255;index;not null" json:"projectSlug"`
+	TeamID      string  `gorm:"type:char(36);index;not null" json:"teamId"`
+	Team        Team    `gorm:"foreignKey:TeamID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
+	ID          string  `gorm:"type:char(36);primaryKey" json:"id"`
+	Title       string  `gorm:"size:255;not null" json:"title"`
+	Description *string `gorm:"type:text" json:"description,omitempty"`
+	ProjectSlug string  `gorm:"size:255;index;not null" json:"projectSlug"`
+	// Project relation to enable FK and cascade when a project is deleted
+	Project      Project    `gorm:"foreignKey:ProjectSlug;references:Slug;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
 	State        VideoState `gorm:"size:16;index;not null" json:"state"`
 	DurationSec  *float64   `json:"durationSeconds,omitempty"`
 	ThumbnailURL *string    `gorm:"size:1024" json:"thumbnailUrl,omitempty"`
@@ -23,11 +26,15 @@ type Video struct {
 	Shares       int64      `gorm:"not null;default:0" json:"shares"`
 	CreatedAt    time.Time  `json:"createdAt"`
 	UpdatedAt    time.Time  `json:"updatedAt"`
+	// Has-many associations for cascade delete
+	Comments      []Comment      `gorm:"foreignKey:VideoID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
+	CaptionTracks []CaptionTrack `gorm:"foreignKey:VideoID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
 }
 
 type Comment struct {
 	ID        string    `gorm:"type:char(36);primaryKey" json:"id"`
 	VideoID   string    `gorm:"type:char(36);index;not null" json:"videoId"`
+	Video     Video     `gorm:"foreignKey:VideoID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
 	UserID    string    `gorm:"type:char(36);index;not null" json:"-"`
 	Text      string    `gorm:"type:text;not null" json:"text"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -36,6 +43,7 @@ type Comment struct {
 type CaptionTrack struct {
 	ID      string  `gorm:"type:char(36);primaryKey" json:"id"`
 	VideoID string  `gorm:"type:char(36);index;not null" json:"-"`
+	Video   Video   `gorm:"foreignKey:VideoID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
 	Lang    string  `gorm:"size:16;not null" json:"lang"`
 	Label   *string `gorm:"size:64" json:"label,omitempty"`
 	URL     string  `gorm:"size:1024;not null" json:"url"`

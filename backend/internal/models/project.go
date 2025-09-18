@@ -3,15 +3,18 @@ package models
 import "time"
 
 type Project struct {
-	TeamID       string          `gorm:"type:char(36);index;not null" json:"teamId"`
-	Slug         string          `gorm:"primaryKey;size:255" json:"slug"`
-	Name         string          `gorm:"size:255;not null" json:"name"`
-	Description  *string         `gorm:"type:text" json:"description,omitempty"`
-	Icon         *string         `gorm:"size:255" json:"icon,omitempty"`
-	ThumbnailURL *string         `gorm:"size:1024" json:"thumbnailUrl,omitempty"`
-	CreatedAt    time.Time       `json:"createdAt"`
-	UpdatedAt    time.Time       `json:"updatedAt"`
-	Members      []ProjectMember `gorm:"foreignKey:ProjectSlug;references:Slug" json:"-"`
+	TeamID       string    `gorm:"type:char(36);index;not null" json:"teamId"`
+	Slug         string    `gorm:"primaryKey;size:255" json:"slug"`
+	Name         string    `gorm:"size:255;not null" json:"name"`
+	Description  *string   `gorm:"type:text" json:"description,omitempty"`
+	Icon         *string   `gorm:"size:255" json:"icon,omitempty"`
+	ThumbnailURL *string   `gorm:"size:1024" json:"thumbnailUrl,omitempty"`
+	CreatedAt    time.Time `json:"createdAt"`
+	UpdatedAt    time.Time `json:"updatedAt"`
+	// Team relation for potential cascades when a team is deleted
+	Team    Team            `gorm:"foreignKey:TeamID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
+	Members []ProjectMember `gorm:"foreignKey:ProjectSlug;references:Slug;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
+	Videos  []Video         `gorm:"foreignKey:ProjectSlug;references:Slug;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
 }
 
 type ProjectMember struct {
