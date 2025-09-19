@@ -156,7 +156,7 @@ export function TeamCreateForm({ apiBase, onCreated }: TeamCreateProps) {
     <div className="space-y-4">
       <div className="space-y-2">
         <Label htmlFor="teamName">Team name</Label>
-        <Input id="teamName" value={name} onChange={e => setName(e.target.value)} placeholder="e.g., Marketing" />
+        <Input id="teamName" value={name} onChange={e => setName(e.target.value)} placeholder="Team Name" />
       </div>
       <div className="grid grid-cols-2 gap-2">
         <div className="space-y-2">

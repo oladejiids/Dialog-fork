@@ -274,6 +274,21 @@ export default function OnboardingPage() {
                   ))}
                 </div>
               </div>
+              {inviteDigits.some(d => d.length > 0) && (
+                <div
+                  aria-live="polite"
+                  className="flex items-center gap-3 rounded-lg border bg-muted/30 px-3 py-2"
+                >
+                  <div className="bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg">
+                    <Users className="size-4" />
+                  </div>
+                  <div className="grid flex-1 text-left text-sm leading-tight">
+                    <span className="truncate font-medium">Acme Design</span>
+                    <span className="truncate text-xs text-muted-foreground">Standard plan</span>
+                  </div>
+                  <ChevronRight className="ml-auto size-4 text-muted-foreground" />
+                </div>
+              )}
               <Button onClick={joinTeam} disabled={!canJoin || busy}>Join team</Button>
             </Card>
           </div>
