@@ -2,12 +2,20 @@ import React, { createContext, useContext, useEffect, useMemo, useState } from '
 import { useNavigate } from 'react-router-dom';
 
 // Minimal user shape we expose to the app
+type TeamInfo = {
+    id: string;
+    name: string;
+    icon?: string;
+    type?: string;
+};
+
 type UserProfile = {
     id?: string;
     email?: string;
     name?: string;
     picture?: string;
     email_verified?: boolean;
+    team?: TeamInfo | null;
 } | null;
 
 type AuthContextType = {
@@ -54,6 +62,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                             email_verified: me?.email_verified ?? me?.emailVerified,
                             name: me?.name,
                             picture: me?.avatar || me?.picture,
+                            team: me?.team ?? null,
                         });
                         setLoading(false);
                     }

@@ -3,8 +3,11 @@ import LoginPage from './components/pages/login'; // Adjust path to your Login c
 import { AppSidebar } from '@/components/partials/sidebar/app-sidebar';
 import HomeAnon from '@/components/pages/home-anon';
 import Home from '@/components/pages/home';
+import OnboardingPage from '@/components/pages/onboarding';
 import SharedPage from '@/components/pages/shared';
 import { useAuth } from '@/context/AuthContext';
+import { useEffect } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import AppHeader from '@/components/partials/app-header';
 import VideoGalleryPage from '@/components/pages/video-gallery-page';
@@ -17,7 +20,16 @@ import NotFound from '@/components/pages/not-found';
 import AuthCallbackPage from '@/components/pages/auth-callback';
 
 function App() {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, profile } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  // Redirect to onboarding when authenticated but no team selected
+  useEffect(() => {
+    if (isAuthenticated && !profile?.team) {
+      navigate('/onboarding', { replace: true });
+    }
+  }, [isAuthenticated, profile?.team]);
 
   // Render a simple layout when signed out (no sidebar)
   if (!isAuthenticated) {
@@ -36,6 +48,19 @@ function App() {
   }
 
   // Authenticated layout with shadcn sidebar provider and inset
+  // Special-case onboarding: render without sidebar/header (fullscreen)
+  if (isAuthenticated && location.pathname.startsWith('/onboarding')) {
+    return (
+      <main className="min-h-svh">
+        <Routes>
+          <Route path="/onboarding" element={<OnboardingPage />} />
+          {/* fallback to onboarding for any nested path */}
+          <Route path="*" element={<OnboardingPage />} />
+        </Routes>
+      </main>
+    )
+  }
+
   return (
     <SidebarProvider>
       <AppSidebar />
@@ -43,6 +68,7 @@ function App() {
   <AppHeader />
         <Routes>
           <Route path="/" element={<Home />} />
+          <Route path="/onboarding" element={<OnboardingPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/auth/callback" element={<AuthCallbackPage />} />
           <Route path="/projects" element={<ProjectsIndexPage />} />
