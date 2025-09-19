@@ -1,17 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-// Using native inputs for OTP-style invite field
-import { Label } from '@/components/ui/label'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
-import { ChevronLeft, ChevronRight, Sparkles, Search, BarChart3, Lightbulb, FolderKanban, Users, PlayCircle } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Sparkles, Search, BarChart3, Lightbulb, FolderKanban, PlayCircle, Users } from 'lucide-react'
 import { TeamCreateForm } from '@/components/partials/team-create'
+import { JoinTeamCard } from '@/components/partials/join-team-card'
 
 export default function OnboardingPage() {
   const navigate = useNavigate()
   const { profile } = useAuth()
-  const [busy, setBusy] = useState(false)
   const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
 
   useEffect(() => {
@@ -19,9 +17,7 @@ export default function OnboardingPage() {
     if (profile?.team) navigate('/')
   }, [profile?.team])
 
-  // 4-digit OTP-style invite code inputs
-  const [inviteDigits, setInviteDigits] = useState<[string, string, string, string]>(['', '', '', ''])
-  const inputRefs = useRef<Array<HTMLInputElement | null>>([])
+  // join team inputs handled inside JoinTeamCard component
 
   const steps = [
     { key: 'intro', title: 'Intro' },
@@ -31,102 +27,17 @@ export default function OnboardingPage() {
   ] as const
   const [stepIndex, setStepIndex] = useState(0)
 
-  const focusIndex = (i: number) => {
-    const el = inputRefs.current[i]
-    if (el) {
-      el.focus()
-      el.select?.()
-    }
-  }
-
-  const handleDigitChange = (index: number, raw: string) => {
-    const val = (raw || '').replace(/\D/g, '').slice(0, 1)
-    setInviteDigits(prev => {
-      const next = [...prev] as [string, string, string, string]
-      next[index] = val
-      return next
-    })
-    if (val && index < 3) focusIndex(index + 1)
-  }
-
-  const handleKeyDown = (index: number, e: any) => {
-    if (e.key === 'Backspace') {
-      const el = inputRefs.current[index]
-      if (el && el.value === '' && index > 0) {
-        e.preventDefault()
-        setInviteDigits(prev => {
-          const next = [...prev] as [string, string, string, string]
-          next[index - 1] = ''
-          return next
-        })
-        focusIndex(index - 1)
-      }
-    } else if (e.key === 'ArrowLeft' && index > 0) {
-      e.preventDefault()
-      focusIndex(index - 1)
-    } else if (e.key === 'ArrowRight' && index < 3) {
-      e.preventDefault()
-      focusIndex(index + 1)
-    }
-  }
-
-  const handlePaste = (e: any) => {
-    const text = e.clipboardData?.getData('text') || ''
-    const digits = text.replace(/\D/g, '').slice(0, 4).split('')
-    if (digits.length) {
-      e.preventDefault?.()
-      setInviteDigits(prev => {
-        const next = [...prev] as [string, string, string, string]
-        for (let i = 0; i < 4; i++) next[i] = digits[i] || ''
-        return next
-      })
-      const lastIdx = Math.min(digits.length, 4) - 1
-      focusIndex(Math.max(0, lastIdx))
-    }
-  }
-
-  const canJoin = useMemo(() => inviteDigits.every(d => d.length === 1), [inviteDigits])
-
   const onTeamCreated = async (team: { id: string }) => {
-    setBusy(true)
-    try {
-      await fetch(new URL('teams/switch', apiBase).toString(), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ teamId: team.id }),
-      })
-      navigate('/')
-    } finally {
-      setBusy(false)
-    }
+    await fetch(new URL('teams/switch', apiBase).toString(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ teamId: team.id }),
+    })
+    navigate('/')
   }
 
-  const joinTeam = async () => {
-    if (!canJoin) return
-    setBusy(true)
-    try {
-      const code = inviteDigits.join('')
-      const resp = await fetch(new URL('teams/join', apiBase).toString(), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ token: code }),
-      })
-      if (resp.ok) {
-        const team = await resp.json()
-        await fetch(new URL('teams/switch', apiBase).toString(), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          body: JSON.stringify({ teamId: team.id }),
-        })
-        navigate('/')
-      }
-    } finally {
-      setBusy(false)
-    }
-  }
+  // joining handled inside JoinTeamCard
 
   return (
   <div className="min-h-svh grid grid-rows-[auto,1fr,auto] gap-6 px-12 md:px-16 py-10 md:py-16">
@@ -244,53 +155,7 @@ export default function OnboardingPage() {
               </div>
               <TeamCreateForm apiBase={apiBase} onCreated={onTeamCreated} />
             </Card>
-      <Card className="p-6 md:p-8 space-y-4">
-              <div>
-                <h3 className="text-lg font-medium">Join a team</h3>
-                <p className="text-muted-foreground text-sm">Enter your 4‑digit invite code to join an existing team.</p>
-              </div>
-              <div className="space-y-2">
-                <Label id="otp-label" htmlFor="otp-0">Invite code</Label>
-                <div className="flex w-full items-center justify-center gap-3" role="group" aria-labelledby="otp-label" onPaste={handlePaste}>
-                  {inviteDigits.map((_, i) => (
-                    <input
-                      key={i}
-                      id={`otp-${i}`}
-                      ref={el => { inputRefs.current[i] = el }}
-                      type="text"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      autoComplete="off"
-                      name={`otp-${i}`}
-                      autoCorrect="off"
-                      autoCapitalize="off"
-                      spellCheck={false}
-                      maxLength={1}
-                      className="h-12 w-12 rounded-md border bg-background text-center text-lg font-medium tracking-widest focus:outline-none focus:ring-2 focus:ring-ring"
-                      value={inviteDigits[i]}
-                      onChange={e => handleDigitChange(i, e.target.value)}
-                      onKeyDown={e => handleKeyDown(i, e)}
-                    />
-                  ))}
-                </div>
-              </div>
-              {inviteDigits.some(d => d.length > 0) && (
-                <div
-                  aria-live="polite"
-                  className="flex items-center gap-3 rounded-lg border bg-muted/30 px-3 py-2"
-                >
-                  <div className="bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg">
-                    <Users className="size-4" />
-                  </div>
-                  <div className="grid flex-1 text-left text-sm leading-tight">
-                    <span className="truncate font-medium">Acme Design</span>
-                    <span className="truncate text-xs text-muted-foreground">Standard plan</span>
-                  </div>
-                  <ChevronRight className="ml-auto size-4 text-muted-foreground" />
-                </div>
-              )}
-              <Button onClick={joinTeam} disabled={!canJoin || busy}>Join team</Button>
-            </Card>
+  <JoinTeamCard />
           </div>
         )}
     </div>
