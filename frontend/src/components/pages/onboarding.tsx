@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Sparkles, Search, BarChart3, Lightbulb, FolderKanban, Users, PlayCircle } from 'lucide-react'
 import { TeamCreateForm } from '@/components/partials/team-create'
 
 export default function OnboardingPage() {
@@ -129,28 +129,110 @@ export default function OnboardingPage() {
   }
 
   return (
-    <div className="min-h-svh grid grid-rows-[auto,1fr,auto] gap-6 px-6 py-10 md:py-16">
+  <div className="min-h-svh grid grid-rows-[auto,1fr,auto] gap-6 px-12 md:px-16 py-10 md:py-16">
       <header className="max-w-3xl mx-auto text-center space-y-2">
         <h1 className="text-3xl font-semibold tracking-tight">Welcome to Ascents Dialog!</h1>
-        <p className="text-muted-foreground">Let’s get you set up so you can start uploading and sharing videos, catching up with your teammates, and reflecting on your goals.</p>
+        <p className="text-muted-foreground">Get set up to share quick video updates—Ascents Dialog will generate AI summaries, transcripts, and highlights so teammates can search and catch up fast, while progress insights and guided prompts help you reflect, align, and plan next steps.</p>
       </header>
       <div className="w-full max-w-5xl mx-auto flex flex-col gap-6">
         {steps[stepIndex].key === 'intro' && (
-      <Card className="p-8 md:p-10 space-y-4">
-            <h2 className="text-xl font-medium">How Ascents works</h2>
-            <p>Organize effort into projects and share videos with your team and stakeholders.</p>
+          <Card className="p-8 md:p-10 space-y-6">
+            <div className="space-y-2">
+              <h2 className="text-xl font-medium">How Dialog works</h2>
+              <p className="text-muted-foreground">Share quick video updates and let AI do the heavy lifting so teammates can catch up fast.</p>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div className="flex items-start gap-3 rounded-lg border bg-muted/30 p-4">
+                <div className="rounded-full bg-primary/10 p-2 text-primary"><Sparkles className="size-5" /></div>
+                <div>
+                  <div className="font-medium">AI summaries & transcripts</div>
+                  <div className="text-sm text-muted-foreground">Every video is summarized and transcribed automatically.</div>
+                </div>
+              </div>
+              <div className="flex items-start gap-3 rounded-lg border bg-muted/30 p-4">
+                <div className="rounded-full bg-primary/10 p-2 text-primary"><Search className="size-5" /></div>
+                <div>
+                  <div className="font-medium">Search what was said</div>
+                  <div className="text-sm text-muted-foreground">Find moments by keywords across transcripts.</div>
+                </div>
+              </div>
+              <div className="flex items-start gap-3 rounded-lg border bg-muted/30 p-4">
+                <div className="rounded-full bg-primary/10 p-2 text-primary"><BarChart3 className="size-5" /></div>
+                <div>
+                  <div className="font-medium">Progress insights</div>
+                  <div className="text-sm text-muted-foreground">See momentum and trends across projects.</div>
+                </div>
+              </div>
+              <div className="flex items-start gap-3 rounded-lg border bg-muted/30 p-4">
+                <div className="rounded-full bg-primary/10 p-2 text-primary"><Lightbulb className="size-5" /></div>
+                <div>
+                  <div className="font-medium">Reflect & plan</div>
+                  <div className="text-sm text-muted-foreground">Interactive prompts help capture learnings and next steps.</div>
+                </div>
+              </div>
+            </div>
           </Card>
         )}
         {steps[stepIndex].key === 'projects' && (
-      <Card className="p-8 md:p-10 space-y-4">
-            <h2 className="text-xl font-medium">Projects</h2>
-            <p>Create projects to group related videos. You can add members per project.</p>
+          <Card className="p-8 md:p-10 space-y-6">
+            <div className="space-y-2">
+              <h2 className="text-xl font-medium">Projects</h2>
+              <p className="text-muted-foreground">Group related work, invite collaborators, and see momentum at a glance.</p>
+            </div>
+            <div className="grid sm:grid-cols-3 gap-4">
+              <div className="flex items-start gap-3 rounded-lg border bg-muted/30 p-4">
+                <div className="rounded-full bg-primary/10 p-2 text-primary"><FolderKanban className="size-5" /></div>
+                <div>
+                  <div className="font-medium">Organize updates</div>
+                  <div className="text-sm text-muted-foreground">Keep work scoped to projects and audiences.</div>
+                </div>
+              </div>
+              <div className="flex items-start gap-3 rounded-lg border bg-muted/30 p-4">
+                <div className="rounded-full bg-primary/10 p-2 text-primary"><Users className="size-5" /></div>
+                <div>
+                  <div className="font-medium">Collaborate</div>
+                  <div className="text-sm text-muted-foreground">Invite teammates and share context quickly.</div>
+                </div>
+              </div>
+              <div className="flex items-start gap-3 rounded-lg border bg-muted/30 p-4">
+                <div className="rounded-full bg-primary/10 p-2 text-primary"><BarChart3 className="size-5" /></div>
+                <div>
+                  <div className="font-medium">See progress</div>
+                  <div className="text-sm text-muted-foreground">Auto insights highlight momentum and gaps.</div>
+                </div>
+              </div>
+            </div>
           </Card>
         )}
         {steps[stepIndex].key === 'videos' && (
-      <Card className="p-8 md:p-10 space-y-4">
-            <h2 className="text-xl font-medium">Videos</h2>
-            <p>Upload demos, updates, and walkthroughs. Share via permalink when needed.</p>
+          <Card className="p-8 md:p-10 space-y-6">
+            <div className="space-y-2">
+              <h2 className="text-xl font-medium">Videos</h2>
+              <p className="text-muted-foreground">Record or upload updates—Ascents generates summaries, transcripts, and highlights.</p>
+            </div>
+            <div className="grid sm:grid-cols-3 gap-4">
+              <div className="flex items-start gap-3 rounded-lg border bg-muted/30 p-4">
+                <div className="rounded-full bg-primary/10 p-2 text-primary"><Sparkles className="size-5" /></div>
+                <div>
+                  <div className="font-medium">Skim summaries</div>
+                  <div className="text-sm text-muted-foreground">Catch up in seconds with AI-written recaps.</div>
+                </div>
+              </div>
+              <div className="flex items-start gap-3 rounded-lg border bg-muted/30 p-4">
+                <div className="rounded-full bg-primary/10 p-2 text-primary"><PlayCircle className="size-5" /></div>
+                <div>
+                  <div className="font-medium">Key highlights</div>
+                  <div className="text-sm text-muted-foreground">Jump straight to important moments.</div>
+                </div>
+              </div>
+              <div className="flex items-start gap-3 rounded-lg border bg-muted/30 p-4">
+                <div className="rounded-full bg-primary/10 p-2 text-primary"><Search className="size-5" /></div>
+                <div>
+                  <div className="font-medium">Search transcripts</div>
+                  <div className="text-sm text-muted-foreground">Full-text search across all videos.</div>
+                </div>
+              </div>
+            </div>
           </Card>
         )}
         {steps[stepIndex].key === 'team' && (
@@ -165,7 +247,7 @@ export default function OnboardingPage() {
       <Card className="p-6 md:p-8 space-y-4">
               <div>
                 <h3 className="text-lg font-medium">Join a team</h3>
-                <p className="text-muted-foreground text-sm">Enter your invite code to join an existing team.</p>
+                <p className="text-muted-foreground text-sm">Enter your 4‑digit invite code to join an existing team.</p>
               </div>
               <div className="space-y-2">
                 <Label id="otp-label" htmlFor="otp-0">Invite code</Label>
