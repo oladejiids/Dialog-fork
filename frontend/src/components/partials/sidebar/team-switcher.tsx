@@ -1,7 +1,59 @@
 "use client"
 
 import * as React from "react"
-import { ChevronsUpDown, Plus } from "lucide-react"
+import {
+  ChevronsUpDown,
+  Plus,
+  Folder,
+  Briefcase,
+  Users as UsersRound,
+  Building2,
+  Rocket,
+  Star,
+  Target,
+  Compass,
+  CalendarDays,
+  Coins,
+  BarChart3,
+  Clock,
+  Bug,
+  Flame,
+  GitBranch,
+  Globe,
+  Key,
+  Lightbulb,
+  Map,
+  Megaphone,
+  MessageSquare,
+  Monitor,
+  Music,
+  Package,
+  PenTool,
+  PieChart,
+  Server,
+  Shield,
+  ShoppingCart,
+  Sun,
+  Terminal,
+  ThumbsUp,
+  Wrench,
+  Trophy,
+  Truck,
+  User,
+  Wand2,
+  Cpu,
+  Database,
+  Camera,
+  Code2,
+  Cloud,
+  Coffee,
+  Brain,
+  Bell,
+  Beaker,
+  Book,
+  Video,
+  Calculator,
+} from "lucide-react"
 
 import {
   DropdownMenu,
@@ -9,7 +61,6 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
-  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
@@ -18,22 +69,333 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@/components/ui/sidebar"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetFooter } from "@/components/ui/sheet"
+import { EllipsisVertical } from "lucide-react"
 
-export function TeamSwitcher({
-  teams,
-}: {
-  teams: {
-    name: string
-    logo: React.ElementType
-    type: string
-  }[]
-}) {
+type BackendTeam = {
+  id: string
+  name: string
+  icon: string
+  type: string
+}
+
+type PropTeam = {
+  name: string
+  logo: React.ElementType
+  type: string
+}
+
+export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
   const { isMobile } = useSidebar()
-  const [activeTeam, setActiveTeam] = React.useState(teams[0])
+  const API_BASE = (import.meta as any).env?.VITE_API_BASE_URL?.replace(/\/+$/, "") || ""
+  const [teams, setTeams] = React.useState<BackendTeam[]>([])
+  const [activeTeam, setActiveTeam] = React.useState<BackendTeam | null>(null)
+  const [loading, setLoading] = React.useState(false)
+  const [manageOpen, setManageOpen] = React.useState(false)
+  const [manageTeam, setManageTeam] = React.useState<BackendTeam | null>(null)
+  const [formName, setFormName] = React.useState("")
+  const [formType, setFormType] = React.useState("company")
+  const [formIcon, setFormIcon] = React.useState("briefcase")
+  const [saving, setSaving] = React.useState(false)
+  const [members, setMembers] = React.useState<Array<{ userId: string; email: string; name: string; role: string }>>([])
+  const [inviteOpen, setInviteOpen] = React.useState(false)
+  const [inviteCode, setInviteCode] = React.useState<string>("")
+  const [inviteURL, setInviteURL] = React.useState<string>("")
 
-  if (!activeTeam) {
+  const iconMap = React.useMemo<Record<string, React.ElementType>>(
+    () => ({
+      folder: Folder,
+      compass: Compass,
+      calendar: CalendarDays,
+      coins: Coins,
+      target: Target,
+      briefcase: Briefcase,
+      video: Video,
+      book: Book,
+      'bar-chart': BarChart3,
+      clock: Clock,
+      bug: Bug,
+      flame: Flame,
+      'git-branch': GitBranch,
+      globe: Globe,
+      key: Key,
+      lightbulb: Lightbulb,
+      map: Map,
+      megaphone: Megaphone,
+      message: MessageSquare,
+      monitor: Monitor,
+      music: Music,
+      package: Package,
+      'pen-tool': PenTool,
+      'pie-chart': PieChart,
+      rocket: Rocket,
+      server: Server,
+      shield: Shield,
+      cart: ShoppingCart,
+      star: Star,
+      sun: Sun,
+      terminal: Terminal,
+      'thumbs-up': ThumbsUp,
+      wrench: Wrench,
+      trophy: Trophy,
+      truck: Truck,
+      user: User,
+      users: UsersRound,
+      wand: Wand2,
+      cpu: Cpu,
+      database: Database,
+      camera: Camera,
+      code: Code2,
+      cloud: Cloud,
+      coffee: Coffee,
+      brain: Brain,
+      bell: Bell,
+      beaker: Beaker,
+      building: Building2,
+      calculator: Calculator,
+    }),
+    []
+  )
+
+  const iconOptions = React.useMemo(
+    () => [
+      { key: "folder", label: "Folder", icon: Folder },
+      { key: "compass", label: "Compass", icon: Compass },
+      { key: "calendar", label: "Calendar", icon: CalendarDays },
+      { key: "coins", label: "Coins", icon: Coins },
+      { key: "target", label: "Target", icon: Target },
+      { key: "briefcase", label: "Briefcase", icon: Briefcase },
+      { key: "video", label: "Video", icon: Video },
+      { key: "book", label: "Book", icon: Book },
+      { key: "bar-chart", label: "Bar Chart", icon: BarChart3 },
+      { key: "clock", label: "Clock", icon: Clock },
+      { key: "bug", label: "Bug", icon: Bug },
+      { key: "flame", label: "Flame", icon: Flame },
+      { key: "git-branch", label: "Git Branch", icon: GitBranch },
+      { key: "globe", label: "Globe", icon: Globe },
+      { key: "key", label: "Key", icon: Key },
+      { key: "lightbulb", label: "Lightbulb", icon: Lightbulb },
+      { key: "map", label: "Map", icon: Map },
+      { key: "megaphone", label: "Megaphone", icon: Megaphone },
+      { key: "message", label: "Message", icon: MessageSquare },
+      { key: "monitor", label: "Monitor", icon: Monitor },
+      { key: "music", label: "Music", icon: Music },
+      { key: "package", label: "Package", icon: Package },
+      { key: "pen-tool", label: "Pen Tool", icon: PenTool },
+      { key: "pie-chart", label: "Pie Chart", icon: PieChart },
+      { key: "rocket", label: "Rocket", icon: Rocket },
+      { key: "server", label: "Server", icon: Server },
+      { key: "shield", label: "Shield", icon: Shield },
+      { key: "cart", label: "Cart", icon: ShoppingCart },
+      { key: "star", label: "Star", icon: Star },
+      { key: "sun", label: "Sun", icon: Sun },
+      { key: "terminal", label: "Terminal", icon: Terminal },
+      { key: "thumbs-up", label: "Thumbs Up", icon: ThumbsUp },
+      { key: "wrench", label: "Wrench", icon: Wrench },
+      { key: "trophy", label: "Trophy", icon: Trophy },
+      { key: "truck", label: "Truck", icon: Truck },
+      { key: "user", label: "User", icon: User },
+      { key: "users", label: "Users", icon: UsersRound },
+      { key: "wand", label: "Wand", icon: Wand2 },
+      { key: "cpu", label: "CPU", icon: Cpu },
+      { key: "database", label: "Database", icon: Database },
+      { key: "camera", label: "Camera", icon: Camera },
+      { key: "code", label: "Code", icon: Code2 },
+      { key: "cloud", label: "Cloud", icon: Cloud },
+      { key: "coffee", label: "Coffee", icon: Coffee },
+      { key: "brain", label: "Brain", icon: Brain },
+      { key: "bell", label: "Bell", icon: Bell },
+      { key: "beaker", label: "Beaker", icon: Beaker },
+      { key: "building", label: "Building", icon: Building2 },
+      { key: "calculator", label: "Calculator", icon: Calculator },
+    ],
+    []
+  )
+
+  const categoryOptions = React.useMemo(
+    () => [
+      { key: "company", label: "Company" },
+      { key: "startup", label: "Startup" },
+      { key: "community", label: "Community" },
+      { key: "education", label: "Education" },
+      { key: "club", label: "Club" },
+      { key: "personal", label: "Personal" },
+    ] as const,
+    []
+  )
+
+  const cap = (s?: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : "")
+
+  async function openManage(team: BackendTeam) {
+    setManageTeam(team)
+    setFormName(team.name)
+    setFormType(team.type || "company")
+    setFormIcon((team.icon || "briefcase").toLowerCase())
+    setManageOpen(true)
+    try {
+      const res = await fetch(`${API_BASE}/teams/${team.id}/members`, { credentials: "include" })
+      if (res.ok) {
+        const data = await res.json()
+        setMembers(Array.isArray(data) ? data : [])
+      } else {
+        setMembers([])
+      }
+    } catch {
+      setMembers([])
+    }
+  }
+
+  async function saveChanges() {
+    if (!manageTeam) return
+    setSaving(true)
+    try {
+      const payload: Partial<BackendTeam> = {
+        name: formName.trim(),
+        type: formType,
+        icon: formIcon,
+      }
+      const res = await fetch(`${API_BASE}/teams/${manageTeam.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(payload),
+      })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(err?.error?.message || "Failed to update team")
+      }
+      const updated: BackendTeam = await res.json()
+      setTeams((prev) => prev.map((t) => (t.id === updated.id ? { ...t, ...updated } : t)))
+      if (activeTeam?.id === updated.id) {
+        setActiveTeam({ ...activeTeam, ...updated })
+      }
+      setManageOpen(false)
+    } catch (e: any) {
+      alert(e?.message || "Failed to save changes")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function removeMember(team: BackendTeam, userId?: string) {
+    if (!team?.id || !userId) return
+    try {
+      const res = await fetch(`${API_BASE}/teams/${team.id}/members/${userId}`, {
+        method: "DELETE",
+        credentials: "include",
+      })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(err?.error?.message || "Failed to remove member")
+      }
+      setMembers((prev) => prev.filter((m) => m.userId !== userId))
+    } catch (e: any) {
+      alert(e?.message || "Failed to remove member")
+    }
+  }
+
+  React.useEffect(() => {
+    let ignore = false
+    async function load() {
+      setLoading(true)
+      try {
+        const [meRes, listRes] = await Promise.all([
+          fetch(`${API_BASE}/auth/me`, { credentials: "include" }),
+          fetch(`${API_BASE}/teams`, { credentials: "include" }),
+        ])
+        const me = meRes.ok ? await meRes.json() : null
+        const list: BackendTeam[] = listRes.ok ? await listRes.json() : []
+        if (!ignore) {
+          setTeams(list)
+          const current = me?.team as BackendTeam | null
+          setActiveTeam(current ?? null)
+        }
+      } catch (e) {
+        // Fallback to prop teams if provided
+        if (!ignore && propTeams?.length) {
+          const mapped = propTeams.map((t, i) => ({
+            id: `local-${i}`,
+            name: t.name,
+            icon: t.name.slice(0, 1).toUpperCase(),
+            type: t.type,
+          }))
+          setTeams(mapped)
+          setActiveTeam(mapped[0] ?? null)
+        }
+      } finally {
+        if (!ignore) setLoading(false)
+      }
+    }
+    load()
+    return () => {
+      ignore = true
+    }
+  }, [propTeams])
+
+  async function switchTeam(team: BackendTeam) {
+    if (!team?.id) return
+    try {
+  const res = await fetch(`${API_BASE}/teams/switch`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ teamId: team.id }),
+      })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(err?.error?.message || "Failed to switch team")
+      }
+  // Refresh current team from /auth/me to ensure source of truth
+  const meRes = await fetch(`${API_BASE}/auth/me`, { credentials: "include" })
+  const me = meRes.ok ? await meRes.json() : null
+  setActiveTeam((me?.team as BackendTeam | null) ?? null)
+      // Optional: emit event so the app can react
+      window.dispatchEvent(new CustomEvent("team:switched", { detail: team }))
+    } catch (e: any) {
+      alert(e?.message || "Failed to switch team")
+    }
+  }
+
+  async function createTeam() {
+    const name = prompt("Team name")?.trim()
+    if (!name) return
+    const type = "company"
+    const icon = "briefcase"
+    try {
+  const res = await fetch(`${API_BASE}/teams`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ name, type, icon }),
+      })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(err?.error?.message || "Failed to create team")
+      }
+      const team: BackendTeam = await res.json()
+      // Refresh list and set active
+      setTeams((prev) => [team, ...prev.filter((t) => t.id !== team.id)])
+      await switchTeam(team)
+    } catch (e: any) {
+      alert(e?.message || "Failed to create team")
+    }
+  }
+
+  if (!activeTeam && !loading) {
     return null
   }
+
+  const displayTeams: BackendTeam[] = teams.length
+    ? teams
+    : (propTeams || []).map((t, i) => ({
+        id: `local-${i}`,
+        name: t.name,
+        icon: t.name.slice(0, 1).toUpperCase(),
+        type: t.type,
+      }))
 
   return (
     <SidebarMenu>
@@ -43,13 +405,18 @@ export function TeamSwitcher({
             <SidebarMenuButton
               size="lg"
               className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
+              disabled={loading}
             >
               <div className="bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg">
-                <activeTeam.logo className="size-4" />
+                {(() => {
+                  const key = (activeTeam?.icon || '').toLowerCase()
+                  const Icon = iconMap[key] || Folder
+                  return <Icon className="size-4" />
+                })()}
               </div>
               <div className="grid flex-1 text-left text-sm leading-tight">
-                <span className="truncate font-medium">{activeTeam.name}</span>
-                <span className="truncate text-xs">{activeTeam.type}</span>
+                <span className="truncate font-medium">{activeTeam?.name || "Teams"}</span>
+                <span className="truncate text-xs">{cap(activeTeam?.type) || ""}</span>
               </div>
               <ChevronsUpDown className="ml-auto" />
             </SidebarMenuButton>
@@ -63,21 +430,44 @@ export function TeamSwitcher({
             <DropdownMenuLabel className="text-muted-foreground text-xs">
               Teams
             </DropdownMenuLabel>
-            {teams.map((team, index) => (
+            {displayTeams.map((team, index) => (
               <DropdownMenuItem
-                key={team.name}
-                onClick={() => setActiveTeam(team)}
+                key={team.id || `${team.name}-${index}`}
+                onClick={() => switchTeam(team)}
                 className="gap-2 p-2"
               >
                 <div className="flex size-6 items-center justify-center rounded-md border">
-                  <team.logo className="size-3.5 shrink-0" />
+                  {(() => {
+                    const key = (team.icon || '').toLowerCase()
+                    const Icon = iconMap[key]
+                    return Icon ? (
+                      <Icon className="size-3.5 shrink-0" />
+                    ) : (
+                      <span className="text-[10px] font-semibold">
+                        {team.name.slice(0, 1).toUpperCase()}
+                      </span>
+                    )
+                  })()}
                 </div>
                 {team.name}
-                <DropdownMenuShortcut>⌘{index + 1}</DropdownMenuShortcut>
+                <div className="ml-auto flex items-center">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-6 w-6"
+                    onClick={(e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      openManage(team)
+                    }}
+                  >
+                    <EllipsisVertical className="size-4" />
+                  </Button>
+                </div>
               </DropdownMenuItem>
             ))}
             <DropdownMenuSeparator />
-            <DropdownMenuItem className="gap-2 p-2">
+            <DropdownMenuItem className="gap-2 p-2" onClick={createTeam}>
               <div className="flex size-6 items-center justify-center rounded-md border bg-transparent">
                 <Plus className="size-4" />
               </div>
@@ -86,6 +476,147 @@ export function TeamSwitcher({
           </DropdownMenuContent>
         </DropdownMenu>
       </SidebarMenuItem>
+      <Sheet open={manageOpen} onOpenChange={setManageOpen}>
+        <SheetContent side="right" className="sm:max-w-md">
+          <SheetHeader>
+            <SheetTitle>Manage Team</SheetTitle>
+          </SheetHeader>
+          <div className="flex items-center gap-2 px-4">
+            <div className="bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg">
+              {(() => {
+                const key = (formIcon || '').toLowerCase()
+                const Icon = iconMap[key] || Folder
+                return <Icon className="size-4" />
+              })()}
+            </div>
+            <div className="text-sm font-medium">{manageTeam?.name}</div>
+          </div>
+          <div className="space-y-4 px-4 py-2">
+            <div className="space-y-2">
+              <Label htmlFor="tm-name">Name</Label>
+              <Input id="tm-name" value={formName} onChange={(e) => setFormName(e.target.value)} />
+            </div>
+            <div className="space-y-2">
+              <Label>Category</Label>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" className="w-full justify-between">
+                    <span>{categoryOptions.find((c) => c.key === formType)?.label || cap(formType)}</span>
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="w-[240px]">
+                  {categoryOptions.map((c) => (
+                    <DropdownMenuItem key={c.key} onClick={() => setFormType(c.key)}>
+                      {c.label}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+            <div className="space-y-2">
+              <Label>Icon</Label>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" className="w-full justify-start gap-2">
+                    {(() => {
+                      const Current = iconOptions.find((i) => i.key === formIcon)?.icon || Folder
+                      return <Current className="size-4" />
+                    })()}
+                    <span>{iconOptions.find((i) => i.key === formIcon)?.label || cap(formIcon)}</span>
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="w-[280px]">
+                  <div className="max-h-64 overflow-auto">
+                    <div className="grid grid-cols-2 gap-1 p-1">
+                      {iconOptions.map((opt) => (
+                        <DropdownMenuItem key={opt.key} className="gap-2" onClick={() => setFormIcon(opt.key)}>
+                          <opt.icon className="size-4" />
+                          <span className="text-sm">{opt.label}</span>
+                        </DropdownMenuItem>
+                      ))}
+                    </div>
+                  </div>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+            <div className="space-y-2">
+              <Label>Members</Label>
+              <div className="border rounded-md divide-y">
+                {members.map((m) => (
+                  <div key={m.userId || m.email} className="flex items-center gap-2 p-2 text-sm">
+                    <div className="flex size-6 items-center justify-center rounded-md border">
+                      <span className="text-[10px] font-semibold">{(m.name || m.email || "?").slice(0, 1).toUpperCase()}</span>
+                    </div>
+                    <div className="flex-1">
+                      <div className="font-medium">{m.name || m.email}</div>
+                      <div className="text-xs text-muted-foreground">{m.role}</div>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => removeMember(manageTeam!, m.userId)}
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                ))}
+                {members.length === 0 && (
+                  <div className="p-3 text-muted-foreground text-sm">No members found.</div>
+                )}
+              </div>
+              <div className="pt-2">
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    const code = Math.floor(Math.random() * 10000)
+                      .toString()
+                      .padStart(4, "0")
+                    setInviteCode(code)
+                    const url = `${window.location.origin}/invite/${code}`
+                    setInviteURL(url)
+                    setInviteOpen(true)
+                  }}
+                >
+                  Create invite
+                </Button>
+              </div>
+            </div>
+          </div>
+          <SheetFooter>
+            <Button variant="outline" onClick={() => setManageOpen(false)}>Close</Button>
+            <Button onClick={saveChanges} disabled={saving || !formName.trim()}>Save changes</Button>
+          </SheetFooter>
+        </SheetContent>
+      </Sheet>
+      {/* Invite modal (mock) */}
+      <Sheet open={inviteOpen} onOpenChange={setInviteOpen}>
+        <SheetContent side="bottom" className="sm:max-w-md">
+          <SheetHeader>
+            <SheetTitle>Team Invite</SheetTitle>
+          </SheetHeader>
+          <div className="px-4 pb-4 space-y-4">
+            <div>
+              <div className="text-sm text-muted-foreground">Invite code</div>
+              <div className="text-3xl font-mono tracking-widest">{inviteCode}</div>
+            </div>
+            <div>
+              <div className="text-sm text-muted-foreground">Share link</div>
+              <div className="text-sm break-all">{inviteURL}</div>
+            </div>
+            <div className="flex items-center gap-4">
+              <div className="h-40 w-40 rounded-md bg-muted flex items-center justify-center">
+                <span className="text-xs text-muted-foreground">QR (mock)</span>
+              </div>
+              <div className="text-xs text-muted-foreground">
+                Scan to join this team. Code and QR are mocked client-side.
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <Button variant="outline" onClick={() => setInviteOpen(false)}>Close</Button>
+            </div>
+          </div>
+        </SheetContent>
+      </Sheet>
     </SidebarMenu>
   )
 }
