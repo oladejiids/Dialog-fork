@@ -132,7 +132,7 @@ export function JoinTeamCard() {
           ))}
         </div>
       </div>
-      {inviteDigits.some(d => d.length > 0) && (
+  {canJoin && (
         <div aria-live="polite" className="flex items-center gap-3 rounded-lg border bg-muted/30 px-3 py-2">
           <div className="bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg">
             <Users className="size-4" />
