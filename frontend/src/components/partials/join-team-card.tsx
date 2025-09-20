@@ -137,7 +137,7 @@ export function JoinTeamCard() {
           </div>
           <div className="grid flex-1 text-left text-sm leading-tight">
             <span className="truncate font-medium">Acme Design</span>
-            <span className="truncate text-xs text-muted-foreground">Standard plan</span>
+            <span className="truncate text-xs text-muted-foreground">Company</span>
           </div>
           <ChevronRight className="ml-auto size-4 text-muted-foreground" />
         </div>
