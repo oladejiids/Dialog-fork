@@ -13,6 +13,7 @@ export function JoinTeamCard() {
   // 4-digit OTP-style invite code inputs
   const [inviteDigits, setInviteDigits] = useState<[string, string, string, string]>(['', '', '', ''])
   const [teamPreview, setTeamPreview] = useState<{ name: string; type: string } | null>(null)
+  const [previewError, setPreviewError] = useState<string | null>(null)
   const inputRefs = useRef<Array<HTMLInputElement | null>>([])
 
   const focusIndex = (i: number) => {
@@ -78,11 +79,28 @@ export function JoinTeamCard() {
       fetch(new URL(`teams/info/${code}`, apiBase).toString(), {
         credentials: 'include',
       })
-        .then(res => res.ok ? res.json() : null)
-        .then(data => setTeamPreview(data ? { name: data.name, type: data.type } : null))
-        .catch(() => setTeamPreview(null))
+        .then(res => {
+          if (res.ok) {
+            return res.json()
+          } else if (res.status === 404) {
+            throw new Error('Invalid or expired invite code')
+          } else if (res.status === 410) {
+            throw new Error('Invite code has expired')
+          } else {
+            throw new Error('Failed to lookup team')
+          }
+        })
+        .then(data => {
+          setTeamPreview({ name: data.name, type: data.type })
+          setPreviewError(null)
+        })
+        .catch(err => {
+          setTeamPreview(null)
+          setPreviewError(err.message)
+        })
     } else {
       setTeamPreview(null)
+      setPreviewError(null)
     }
   }, [canJoin, inviteDigits, apiBase])
 
@@ -146,19 +164,25 @@ export function JoinTeamCard() {
           ))}
         </div>
       </div>
-      {teamPreview && (
+      {(teamPreview || previewError) && (
         <div aria-live="polite" className="flex items-center gap-3 rounded-lg border bg-muted/30 px-3 py-2">
           <div className="bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg">
             <Users className="size-4" />
           </div>
           <div className="grid flex-1 text-left text-sm leading-tight">
-            <span className="truncate font-medium">{teamPreview.name}</span>
-            <span className="truncate text-xs text-muted-foreground">{teamPreview.type}</span>
+            {teamPreview ? (
+              <>
+                <span className="truncate font-medium">{teamPreview.name}</span>
+                <span className="truncate text-xs text-muted-foreground">{teamPreview.type}</span>
+              </>
+            ) : (
+              <span className="truncate text-xs text-destructive">{previewError}</span>
+            )}
           </div>
           <ChevronRight className="ml-auto size-4 text-muted-foreground" />
         </div>
       )}
-      <Button onClick={joinTeam} disabled={!canJoin || busy}>Join team</Button>
+      <Button onClick={joinTeam} disabled={!teamPreview || busy}>Join team</Button>
     </Card>
   )
 }
