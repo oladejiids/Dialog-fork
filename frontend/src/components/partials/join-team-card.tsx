@@ -97,7 +97,7 @@ export function JoinTeamCard() {
   }
 
   return (
-    <Card className="p-6 md:p-8 space-y-4">
+    <Card className="p-6 md:p-8 space-y-4 h-[24rem]">
       <div>
         <h3 className="text-lg font-medium">Join a team</h3>
         <p className="text-muted-foreground text-sm">Enter your 4‑digit invite code to join an existing team.</p>

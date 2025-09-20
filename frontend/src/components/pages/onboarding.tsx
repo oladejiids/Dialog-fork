@@ -148,7 +148,7 @@ export default function OnboardingPage() {
         )}
         {steps[stepIndex].key === 'team' && (
       <div className="grid md:grid-cols-2 gap-6 lg:gap-8 items-start">
-      <Card className="p-6 md:p-8 space-y-4">
+    <Card className="p-6 md:p-8 space-y-4 h-[24rem]">
               <div>
                 <h3 className="text-lg font-medium">Create a new team</h3>
                 <p className="text-muted-foreground text-sm">You’ll be the admin. You can invite others later.</p>
