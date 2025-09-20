@@ -2,6 +2,7 @@ package router
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
@@ -28,8 +29,11 @@ func TeamScopeMiddleware(db *gorm.DB) gin.HandlerFunc {
 		var sel models.UserCurrentTeam
 		if err := db.First(&sel, "user_id = ?", uid).Error; err != nil {
 			if err == gorm.ErrRecordNotFound {
-				// Allow /auth/me to proceed without a selected team so login succeeds
-				if c.Request.URL.Path == "/api/v1/auth/me" {
+				// Allow /auth/me, /teams (create), /teams/info/*, and /teams/join/* to proceed without a selected team
+				if c.Request.URL.Path == "/api/v1/auth/me" ||
+					c.Request.URL.Path == "/api/v1/teams" ||
+					strings.HasPrefix(c.Request.URL.Path, "/api/v1/teams/info/") ||
+					strings.HasPrefix(c.Request.URL.Path, "/api/v1/teams/join/") {
 					c.Next()
 					return
 				}

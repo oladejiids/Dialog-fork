@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -12,6 +12,7 @@ export function JoinTeamCard() {
 
   // 4-digit OTP-style invite code inputs
   const [inviteDigits, setInviteDigits] = useState<[string, string, string, string]>(['', '', '', ''])
+  const [teamPreview, setTeamPreview] = useState<{ name: string; type: string } | null>(null)
   const inputRefs = useRef<Array<HTMLInputElement | null>>([])
 
   const focusIndex = (i: number) => {
@@ -69,6 +70,21 @@ export function JoinTeamCard() {
   }
 
   const canJoin = useMemo(() => inviteDigits.every(d => d.length === 1), [inviteDigits])
+
+  // Fetch team preview when code is complete
+  useEffect(() => {
+    if (canJoin) {
+      const code = inviteDigits.join('')
+      fetch(new URL(`teams/info/${code}`, apiBase).toString(), {
+        credentials: 'include',
+      })
+        .then(res => res.ok ? res.json() : null)
+        .then(data => setTeamPreview(data ? { name: data.name, type: data.type } : null))
+        .catch(() => setTeamPreview(null))
+    } else {
+      setTeamPreview(null)
+    }
+  }, [canJoin, inviteDigits, apiBase])
 
   const joinTeam = async () => {
     if (!canJoin) return
@@ -130,14 +146,14 @@ export function JoinTeamCard() {
           ))}
         </div>
       </div>
-  {canJoin && (
+      {teamPreview && (
         <div aria-live="polite" className="flex items-center gap-3 rounded-lg border bg-muted/30 px-3 py-2">
           <div className="bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg">
             <Users className="size-4" />
           </div>
           <div className="grid flex-1 text-left text-sm leading-tight">
-            <span className="truncate font-medium">Acme Design</span>
-            <span className="truncate text-xs text-muted-foreground">Company</span>
+            <span className="truncate font-medium">{teamPreview.name}</span>
+            <span className="truncate text-xs text-muted-foreground">{teamPreview.type}</span>
           </div>
           <ChevronRight className="ml-auto size-4 text-muted-foreground" />
         </div>

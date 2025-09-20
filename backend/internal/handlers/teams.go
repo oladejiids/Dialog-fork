@@ -297,4 +297,58 @@ func (h *Handler) JoinTeam(c *gin.Context) {
 	})
 }
 
+// GetTeamInfoByCode godoc
+//
+//	@Summary	Get team info by invite code
+//	@Tags		teams
+//	@Produce	json
+//	@Param		code	path	string	true	"4-digit invite code"
+//	@Success	200		{object}	JoinTeamResponse
+//	@Failure	400		{object}	ErrorEnvelope
+//	@Failure	404		{object}	ErrorEnvelope
+//	@Failure	410		{object}	ErrorEnvelope
+//	@Router		/teams/info/{code} [get]
+func (h *Handler) GetTeamInfoByCode(c *gin.Context) {
+	code := strings.TrimSpace(c.Param("code"))
+	if len(code) != 4 {
+		respondError(c, http.StatusBadRequest, "invalid code")
+		return
+	}
+	for _, r := range code {
+		if r < '0' || r > '9' {
+			respondError(c, http.StatusBadRequest, "invalid code")
+			return
+		}
+	}
+	// Cleanup expired invites opportunistically
+	_ = h.DB.Where("expires_at < ?", time.Now().UTC()).Delete(&models.TeamInvite{}).Error
+
+	var inv models.TeamInvite
+	if err := h.DB.First(&inv, "token = ?", code).Error; err != nil {
+		respondError(c, http.StatusNotFound, "invite not found")
+		return
+	}
+	// Check expiry
+	if time.Now().UTC().After(inv.ExpiresAt) {
+		// hard delete expired
+		_ = h.DB.Delete(&models.TeamInvite{}, "id = ?", inv.ID).Error
+		respondError(c, http.StatusGone, "invite expired")
+		return
+	}
+	// Load full team to return
+	var team models.Team
+	if err := h.DB.First(&team, "id = ?", inv.TeamID).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"id":        team.ID,
+		"name":      team.Name,
+		"icon":      team.Icon,
+		"type":      team.Type,
+		"createdAt": team.CreatedAt,
+		"updatedAt": team.UpdatedAt,
+	})
+}
+
 func ptr[T any](v T) *T { return &v }

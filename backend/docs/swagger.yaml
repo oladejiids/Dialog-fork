@@ -1248,6 +1248,36 @@ paths:
       summary: Invite members to a team
       tags:
       - teams
+  /teams/info/{code}:
+    get:
+      parameters:
+      - description: 4-digit invite code
+        in: path
+        name: code
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.JoinTeamResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "410":
+          description: Gone
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Get team info by invite code
+      tags:
+      - teams
   /teams/join/{code}:
     post:
       parameters:
