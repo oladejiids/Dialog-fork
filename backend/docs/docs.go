@@ -970,27 +970,22 @@ const docTemplate = `{
                 }
             }
         },
-        "/teams/join": {
+        "/teams/join/{code}": {
             "post": {
-                "consumes": [
-                    "application/json"
-                ],
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "teams"
                 ],
-                "summary": "Join a team using invite token",
+                "summary": "Join a team using 4-digit code",
                 "parameters": [
                     {
-                        "description": "Join payload",
-                        "name": "request",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/handlers.JoinTeamRequest"
-                        }
+                        "type": "string",
+                        "description": "4-digit invite code",
+                        "name": "code",
+                        "in": "path",
+                        "required": true
                     }
                 ],
                 "responses": {
@@ -2306,14 +2301,6 @@ const docTemplate = `{
                             }
                         }
                     }
-                }
-            }
-        },
-        "handlers.JoinTeamRequest": {
-            "type": "object",
-            "properties": {
-                "token": {
-                    "type": "string"
                 }
             }
         },

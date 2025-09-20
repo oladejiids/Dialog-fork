@@ -83,7 +83,7 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.POST("/teams", h.CreateTeam)
 	protected.POST("/teams/:teamId/members", h.InviteTeamMembers)
 	protected.POST("/teams/switch", h.SwitchTeam)
-	protected.POST("/teams/join", h.JoinTeam)
+	protected.POST("/teams/join/:code", h.JoinTeam)
 	protected.GET("/teams/:teamId/members", h.ListTeamMembers)
 
 	// Videos

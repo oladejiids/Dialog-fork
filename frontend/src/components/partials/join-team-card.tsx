@@ -75,11 +75,9 @@ export function JoinTeamCard() {
     setBusy(true)
     try {
       const code = inviteDigits.join('')
-      const resp = await fetch(new URL('teams/join', apiBase).toString(), {
+      const resp = await fetch(new URL(`teams/join/${code}`, apiBase).toString(), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ token: code }),
       })
       if (resp.ok) {
         const team = await resp.json()

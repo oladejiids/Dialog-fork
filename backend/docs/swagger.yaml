@@ -226,11 +226,6 @@ definitions:
           type: object
         type: array
     type: object
-  handlers.JoinTeamRequest:
-    properties:
-      token:
-        type: string
-    type: object
   handlers.JoinTeamResponse:
     properties:
       createdAt:
@@ -1253,17 +1248,14 @@ paths:
       summary: Invite members to a team
       tags:
       - teams
-  /teams/join:
+  /teams/join/{code}:
     post:
-      consumes:
-      - application/json
       parameters:
-      - description: Join payload
-        in: body
-        name: request
+      - description: 4-digit invite code
+        in: path
+        name: code
         required: true
-        schema:
-          $ref: '#/definitions/handlers.JoinTeamRequest'
+        type: string
       produces:
       - application/json
       responses:
@@ -1283,7 +1275,7 @@ paths:
           description: Gone
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
-      summary: Join a team using invite token
+      summary: Join a team using 4-digit code
       tags:
       - teams
   /teams/switch:

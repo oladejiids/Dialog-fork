@@ -1,6 +1,9 @@
 package handlers
 
 import (
+	"crypto/rand"
+	"fmt"
+	"math/big"
 	"net/http"
 	"strings"
 	"time"
@@ -133,14 +136,27 @@ func (h *Handler) InviteTeamMembers(c *gin.Context) {
 	teamID := c.Param("teamId")
 	added := []gin.H{}
 	skipped := []gin.H{}
-	// Create invite tokens that expire in 24h
+	// Generate one 4-digit code for the batch to allow multiple members to join
+	var token string
+	for i := 0; i < 10; i++ {
+		n, _ := rand.Int(rand.Reader, big.NewInt(10000))
+		token = fmt.Sprintf("%04d", n.Int64())
+		var cnt int64
+		// Avoid active (non-expired) duplicates
+		if err := h.DB.Model(&models.TeamInvite{}).
+			Where("token = ? AND expires_at > ?", token, time.Now().UTC()).
+			Count(&cnt).Error; err == nil && cnt == 0 {
+			break
+		}
+	}
+	// Create invite for each email with the same token
 	for _, e := range body.Emails {
 		inv := models.TeamInvite{
 			ID:        uuid.NewString(),
 			TeamID:    teamID,
 			Email:     strings.ToLower(strings.TrimSpace(e)),
 			Role:      body.Role,
-			Token:     uuid.NewString(),
+			Token:     token,
 			InvitedBy: ptr(currentUserID(c)),
 			CreatedAt: time.Now().UTC(),
 			ExpiresAt: time.Now().UTC().Add(24 * time.Hour),
@@ -217,29 +233,32 @@ func (h *Handler) SwitchTeam(c *gin.Context) {
 
 // JoinTeam godoc
 //
-//	@Summary	Join a team using invite token
+//	@Summary	Join a team using 4-digit code
 //	@Tags		teams
-//	@Accept		json
 //	@Produce	json
-//	@Param		request	body		JoinTeamRequest	true	"Join payload"
+//	@Param		code	path	string	true	"4-digit invite code"
 //	@Success	200		{object}	JoinTeamResponse
 //	@Failure	400		{object}	ErrorEnvelope
 //	@Failure	404		{object}	ErrorEnvelope
 //	@Failure	410		{object}	ErrorEnvelope
-//	@Router		/teams/join [post]
+//	@Router		/teams/join/{code} [post]
 func (h *Handler) JoinTeam(c *gin.Context) {
-	var body struct {
-		Token string `json:"token"`
-	}
-	if err := c.ShouldBindJSON(&body); err != nil || strings.TrimSpace(body.Token) == "" {
-		respondError(c, http.StatusBadRequest, "invalid request")
+	code := strings.TrimSpace(c.Param("code"))
+	if len(code) != 4 {
+		respondError(c, http.StatusBadRequest, "invalid code")
 		return
 	}
+	for _, r := range code {
+		if r < '0' || r > '9' {
+			respondError(c, http.StatusBadRequest, "invalid code")
+			return
+		}
+	}
 	// Cleanup expired invites opportunistically
-	_ = h.DB.Where("expires_at < ? OR accepted_at IS NOT NULL", time.Now().UTC()).Delete(&models.TeamInvite{}).Error
+	_ = h.DB.Where("expires_at < ?", time.Now().UTC()).Delete(&models.TeamInvite{}).Error
 
 	var inv models.TeamInvite
-	if err := h.DB.First(&inv, "token = ?", body.Token).Error; err != nil {
+	if err := h.DB.First(&inv, "token = ?", code).Error; err != nil {
 		respondError(c, http.StatusNotFound, "invite not found")
 		return
 	}
@@ -251,8 +270,10 @@ func (h *Handler) JoinTeam(c *gin.Context) {
 		return
 	}
 	uid := currentUserID(c)
+	emailAny, _ := c.Get("user.email")
+	email, _ := emailAny.(string)
 	// Upsert membership by user or email
-	tm := models.TeamMember{TeamID: inv.TeamID, UserID: uid, Email: inv.Email, Role: inv.Role, AddedAt: time.Now().UTC()}
+	tm := models.TeamMember{TeamID: inv.TeamID, UserID: uid, Email: email, Role: inv.Role, AddedAt: time.Now().UTC()}
 	if err := h.DB.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "team_id"}, {Name: "user_id"}},
 		DoNothing: true,
@@ -260,10 +281,6 @@ func (h *Handler) JoinTeam(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
-	// Mark invite accepted then delete it (one-time use)
-	now := time.Now().UTC()
-	_ = h.DB.Model(&models.TeamInvite{}).Where("id = ?", inv.ID).Update("accepted_at", &now).Error
-	_ = h.DB.Delete(&models.TeamInvite{}, "id = ?", inv.ID).Error
 	// Load full team to return
 	var team models.Team
 	if err := h.DB.First(&team, "id = ?", inv.TeamID).Error; err != nil {
