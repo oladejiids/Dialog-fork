@@ -473,6 +473,15 @@ definitions:
       thumbnailUrl:
         type: string
     type: object
+  handlers.UpdateTeamRequest:
+    properties:
+      icon:
+        type: string
+      name:
+        type: string
+      type:
+        type: string
+    type: object
   handlers.VideoDetail:
     properties:
       comments:
@@ -1191,6 +1200,48 @@ paths:
       summary: Create a team
       tags:
       - teams
+  /teams/{teamId}:
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Team ID
+        in: path
+        name: teamId
+        required: true
+        type: string
+      - description: Team update payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.UpdateTeamRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.CreateTeamResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Edit team properties
+      tags:
+      - teams
   /teams/{teamId}/members:
     get:
       parameters:
@@ -1246,6 +1297,41 @@ paths:
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
       summary: Invite members to a team
+      tags:
+      - teams
+  /teams/{teamId}/members/{userId}:
+    delete:
+      parameters:
+      - description: Team ID
+        in: path
+        name: teamId
+        required: true
+        type: string
+      - description: User ID to remove
+        in: path
+        name: userId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+          schema:
+            type: string
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Remove a member from a team
       tags:
       - teams
   /teams/info/{code}:

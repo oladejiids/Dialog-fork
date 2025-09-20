@@ -238,6 +238,11 @@ type CreateTeamRequest struct {
 	Type string `json:"type" example:"company"`
 }
 type CreateTeamResponse Team
+type UpdateTeamRequest struct {
+	Name *string `json:"name"`
+	Icon *string `json:"icon"`
+	Type *string `json:"type"`
+}
 type InviteTeamMembersRequest struct {
 	Emails []string `json:"emails" example:"[\"a@example.com\",\"b@example.com\"]"`
 	Role   string   `json:"role" example:"member"`

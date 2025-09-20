@@ -81,7 +81,9 @@ func New(db *gorm.DB) *gin.Engine {
 	// Teams
 	protected.GET("/teams", h.ListMyTeams)
 	protected.POST("/teams", h.CreateTeam)
+	protected.PATCH("/teams/:teamId", h.UpdateTeam)
 	protected.POST("/teams/:teamId/members", h.InviteTeamMembers)
+	protected.DELETE("/teams/:teamId/members/:userId", h.RemoveTeamMember)
 	protected.POST("/teams/switch", h.SwitchTeam)
 	protected.GET("/teams/info/:code", h.GetTeamInfoByCode)
 	protected.POST("/teams/join/:code", h.JoinTeam)

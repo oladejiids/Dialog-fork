@@ -71,6 +71,89 @@ func (h *Handler) ListMyTeams(c *gin.Context) {
 	c.JSON(http.StatusOK, out)
 }
 
+// UpdateTeam godoc
+//
+//	@Summary	Edit team properties
+//	@Tags		teams
+//	@Accept		json
+//	@Produce	json
+//	@Param		teamId	path		string				true	"Team ID"
+//	@Param		request	body		UpdateTeamRequest	true	"Team update payload"
+//	@Success	200		{object}	CreateTeamResponse
+//	@Failure	400		{object}	ErrorEnvelope
+//	@Failure	403		{object}	ErrorEnvelope
+//	@Failure	404		{object}	ErrorEnvelope
+//	@Failure	500		{object}	ErrorEnvelope
+//	@Router		/teams/{teamId} [patch]
+func (h *Handler) UpdateTeam(c *gin.Context) {
+	teamID := c.Param("teamId")
+
+	// Only admins can edit team properties
+	uid := currentUserID(c)
+	emailAny, _ := c.Get("user.email")
+	email, _ := emailAny.(string)
+	var cnt int64
+	q := h.DB.Model(&models.TeamMember{}).Where("team_id = ? AND role = 'admin'", teamID)
+	if email != "" {
+		q = q.Where("(user_id = ? OR email = ?)", uid, email)
+	} else {
+		q = q.Where("user_id = ?", uid)
+	}
+	if err := q.Count(&cnt).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+	if cnt == 0 {
+		respondError(c, http.StatusForbidden, "forbidden")
+		return
+	}
+
+	var team models.Team
+	if err := h.DB.First(&team, "id = ?", teamID).Error; err != nil {
+		respondError(c, http.StatusNotFound, "team not found")
+		return
+	}
+
+	var body struct {
+		Name *string `json:"name"`
+		Icon *string `json:"icon"`
+		Type *string `json:"type"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		respondError(c, http.StatusBadRequest, "invalid request")
+		return
+	}
+
+	if body.Name != nil {
+		n := strings.TrimSpace(*body.Name)
+		if n == "" {
+			respondError(c, http.StatusBadRequest, "name cannot be empty")
+			return
+		}
+		team.Name = n
+	}
+	if body.Icon != nil {
+		team.Icon = strings.TrimSpace(*body.Icon)
+	}
+	if body.Type != nil {
+		team.Type = strings.TrimSpace(*body.Type)
+	}
+
+	if err := h.DB.Save(&team).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"id":        team.ID,
+		"name":      team.Name,
+		"icon":      team.Icon,
+		"type":      team.Type,
+		"createdAt": team.CreatedAt,
+		"updatedAt": team.UpdatedAt,
+	})
+}
+
 // CreateTeam godoc
 //
 //	@Summary	Create a team
@@ -201,9 +284,12 @@ func (h *Handler) SwitchTeam(c *gin.Context) {
 	emailAny, _ := c.Get("user.email")
 	email, _ := emailAny.(string)
 	var cnt int64
-	q := h.DB.Model(&models.TeamMember{}).Where("team_id = ? AND (user_id = ?", body.TeamID, uid)
+	// Build condition: team_id must match AND (user_id matches OR email matches when available)
+	q := h.DB.Model(&models.TeamMember{}).Where("team_id = ?", body.TeamID)
 	if email != "" {
-		q = q.Or("email = ?", email)
+		q = q.Where("(user_id = ? OR email = ?)", uid, email)
+	} else {
+		q = q.Where("user_id = ?", uid)
 	}
 	if err := q.Count(&cnt).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
@@ -236,7 +322,7 @@ func (h *Handler) SwitchTeam(c *gin.Context) {
 //	@Summary	Join a team using 4-digit code
 //	@Tags		teams
 //	@Produce	json
-//	@Param		code	path	string	true	"4-digit invite code"
+//	@Param		code	path		string	true	"4-digit invite code"
 //	@Success	200		{object}	JoinTeamResponse
 //	@Failure	400		{object}	ErrorEnvelope
 //	@Failure	404		{object}	ErrorEnvelope
@@ -302,7 +388,7 @@ func (h *Handler) JoinTeam(c *gin.Context) {
 //	@Summary	Get team info by invite code
 //	@Tags		teams
 //	@Produce	json
-//	@Param		code	path	string	true	"4-digit invite code"
+//	@Param		code	path		string	true	"4-digit invite code"
 //	@Success	200		{object}	JoinTeamResponse
 //	@Failure	400		{object}	ErrorEnvelope
 //	@Failure	404		{object}	ErrorEnvelope
@@ -352,3 +438,59 @@ func (h *Handler) GetTeamInfoByCode(c *gin.Context) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// RemoveTeamMember godoc
+//
+//	@Summary	Remove a member from a team
+//	@Tags		teams
+//	@Produce	json
+//	@Param		teamId	path		string	true	"Team ID"
+//	@Param		userId	path		string	true	"User ID to remove"
+//	@Success	204		{string}	string	"No Content"
+//	@Failure	403		{object}	ErrorEnvelope
+//	@Failure	404		{object}	ErrorEnvelope
+//	@Failure	500		{object}	ErrorEnvelope
+//	@Router		/teams/{teamId}/members/{userId} [delete]
+func (h *Handler) RemoveTeamMember(c *gin.Context) {
+	teamID := c.Param("teamId")
+	targetUserID := c.Param("userId")
+
+	// Allow self-removal; otherwise require admin
+	uid := currentUserID(c)
+	if uid != targetUserID {
+		emailAny, _ := c.Get("user.email")
+		email, _ := emailAny.(string)
+		var cnt int64
+		q := h.DB.Model(&models.TeamMember{}).Where("team_id = ? AND role = 'admin'", teamID)
+		if email != "" {
+			q = q.Where("(user_id = ? OR email = ?)", uid, email)
+		} else {
+			q = q.Where("user_id = ?", uid)
+		}
+		if err := q.Count(&cnt).Error; err != nil {
+			respondError(c, http.StatusInternalServerError, "db error")
+			return
+		}
+		if cnt == 0 {
+			respondError(c, http.StatusForbidden, "forbidden")
+			return
+		}
+	}
+
+	// Ensure membership exists
+	var tm models.TeamMember
+	if err := h.DB.First(&tm, "team_id = ? AND user_id = ?", teamID, targetUserID).Error; err != nil {
+		respondError(c, http.StatusNotFound, "member not found")
+		return
+	}
+
+	if err := h.DB.Delete(&tm).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	// If the removed member had this team selected, clear selection
+	_ = h.DB.Where("user_id = ? AND team_id = ?", targetUserID, teamID).Delete(&models.UserCurrentTeam{}).Error
+
+	c.Status(http.StatusNoContent)
+}

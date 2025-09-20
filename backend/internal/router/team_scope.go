@@ -33,7 +33,8 @@ func TeamScopeMiddleware(db *gorm.DB) gin.HandlerFunc {
 				if c.Request.URL.Path == "/api/v1/auth/me" ||
 					c.Request.URL.Path == "/api/v1/teams" ||
 					strings.HasPrefix(c.Request.URL.Path, "/api/v1/teams/info/") ||
-					strings.HasPrefix(c.Request.URL.Path, "/api/v1/teams/join/") {
+					strings.HasPrefix(c.Request.URL.Path, "/api/v1/teams/join/") ||
+					strings.HasPrefix(c.Request.URL.Path, "/api/v1/teams/switch") {
 					c.Next()
 					return
 				}
