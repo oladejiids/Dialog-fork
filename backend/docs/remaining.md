@@ -1,6 +1,6 @@
 # Backend audit: remaining work (API `/api/v1`)
 
-Status as of 2025-09-18. Auth is Hanko-based via middleware; protected routes are team-scoped. Below lists mocked, placeholder, or missing behaviors. Document reflects latest changes: team invites + join, public share media routes, Swagger types (including /auth/me), router tests updated, and TeamScope relaxed for /auth/me.
+Status as of 2025-09-22. Auth is Hanko-based via middleware; protected routes are team-scoped. Below lists mocked, placeholder, or missing behaviors. Document reflects latest changes: comprehensive team management (CRUD, invites, join, switching, delete with cascades), owner role enforcement, simplified membership model, middleware relaxed for join endpoints, and frontend team switcher enhancements.
 
 Legend
 - Mocked: synthetic data or hard-coded behavior
@@ -17,27 +17,30 @@ Remaining
 - Enrich profile: avatar sync, display name derivation rules, additional fields.
 
 Cross-cutting
-- Roles/permissions model: Missing (no admin/owner checks across projects/teams).
+- Roles/permissions model: Implemented for teams (owner checks); missing for projects/videos.
 - Auditing/analytics: Missing (no request-level or share-level analytics beyond logs).
 
 ## Team context & membership
 Implemented
-- Hanko session middleware and TeamScope middleware enforce an active team for protected routes (except `/auth/me`).
+- Hanko session middleware and TeamScope middleware enforce an active team for protected routes (except `/auth/me`, `/teams/join/*`, and team creation).
 - GET /teams — List teams for current user.
 - POST /teams — Create team (adds creator as owner member).
-- POST /teams/:teamId/members — Invite by email (Minimal: creates TeamInvite with token + 24h expiry; no email delivery).
-- GET /teams/:teamId/members — List members (Minimal: no permission checks, paging, or roles filtering).
-- POST /teams/switch — Switch active team (validates team exists and membership).
-- POST /teams/join — Join via invite token (validates expiry; upserts membership; marks invite accepted; cleans up expired invites).
+- PATCH /teams/:teamId — Update team properties (name, icon, type; owner-only).
+- DELETE /teams/:teamId — Delete team (owner-only; cascades to members, selections, invites, projects, videos).
+- POST /teams/:teamId/members — Invite members (owner-only; creates TeamInvite with unique token + 24h expiry; no email delivery).
+- GET /teams/:teamId/members — List members (with roles).
+- DELETE /teams/:teamId/members/:userId — Remove member (self or owner-only for others; preserves videos/projects).
+- POST /teams/switch — Switch active team (validates membership).
+- GET /teams/invitecode/:teamId — Generate/retrieve invite code (owner-only; team-specific).
+- POST /teams/join/:code — Join via invite token (validates expiry; upserts membership; cleans up expired invites).
+- GET /teams/info/:code — Preview team info by code (for UI).
+- Owner role enforcement: mutations restricted to owners; "admin" migrated to "owner".
+- Simplified membership: one TeamMember record per user-team; unique constraints prevent duplicates.
+- Invite scoping: codes are team-specific; expiry handling with 410 Gone.
 
 Remaining / Improvements
-- GET /teams/:teamId — Read team details.
-- PATCH /teams/:teamId — Update team (name, settings).
-- DELETE /teams/:teamId — Delete team (and cascade rules).
-- DELETE /teams/:teamId/members/:userId — Remove member.
-- Invite workflow: resend/revoke tokens; email delivery hooks; dedupe invites; optional message.
-- Permission checks: restrict invites/updates to team admins/owners.
-- Data hygiene: unique constraints on (team_id, email) for TeamMember; additional indexes.
+- Invite workflow: resend/revoke tokens; email delivery hooks; optional message.
+- Data hygiene: additional indexes on TeamMember (team_id, user_id unique); TeamInvite cleanup.
 
 ## Projects
 Implemented (team-scoped)
@@ -107,13 +110,15 @@ Remaining / Improvements
 Implemented
 - team_id fields on Project, Video, ShareLink.
 - TeamInvite model with token, expiry, accepted timestamps.
+- TeamMember simplified to one record per user-team.
+- Cascades for team delete (members, selections, invites, projects, videos).
 
 Remaining / Improvements
 - Composite keys and foreign keys:
   - Project unique (team_id, slug).
   - Video.team_id FK to Team; Video.project_slug FK aligned to Project within same team.
   - ShareLink.team_id FK and owner scoping.
-- Cascades for deletes (project → videos/sharelinks/members; video → captions/comments/sharelinks).
+- Additional cascades for project/video deletes.
 
 ## Observability & Docs
 Implemented
@@ -125,10 +130,9 @@ Remaining / Improvements
 
 ## Tests
 Implemented
-- Router tests aligned with Hanko auth via mock validator; team selection and membership seeded.
-- Sharelinks tests updated to team-aware and public resolve paths.
+- Router tests aligned with Hanko auth via mock validator; team selection and membership seeded; updated for team endpoints (CRUD, invites, join, delete).
 
 Remaining / Improvements
 - Add tests for team endpoints (ListMyTeams, JoinTeam, Invite responses) and share revoke scoping by team.
-- Add permission tests (admin-only operations) once roles are introduced.
+- Add permission tests (owner-only operations) once roles are introduced.
 
