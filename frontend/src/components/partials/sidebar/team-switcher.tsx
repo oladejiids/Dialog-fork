@@ -101,7 +101,6 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
   const [formIcon, setFormIcon] = React.useState("briefcase")
   const [saving, setSaving] = React.useState(false)
   const [members, setMembers] = React.useState<Array<{ userId: string; email: string; name: string; role: string }>>([])
-  const [inviteOpen, setInviteOpen] = React.useState(false)
   const [inviteCode, setInviteCode] = React.useState<string>("")
   const [inviteURL, setInviteURL] = React.useState<string>("")
 
@@ -574,47 +573,37 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
                     setInviteCode(code)
                     const url = `${window.location.origin}/invite/${code}`
                     setInviteURL(url)
-                    setInviteOpen(true)
                   }}
                 >
                   Create invite
                 </Button>
               </div>
+              {inviteCode && (
+                <div className="pt-4 space-y-4">
+                  <div>
+                    <div className="text-sm text-muted-foreground">Invite code</div>
+                    <div className="text-3xl font-mono tracking-widest">{inviteCode}</div>
+                  </div>
+                  <div>
+                    <div className="text-sm text-muted-foreground">Share link</div>
+                    <div className="text-sm break-all">{inviteURL}</div>
+                  </div>
+                  <div className="flex items-center gap-4">
+                    <div className="h-40 w-40 rounded-md bg-muted flex items-center justify-center">
+                      <span className="text-xs text-muted-foreground">QR (mock)</span>
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      Scan to join this team. Code and QR are mocked client-side.
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
           <SheetFooter>
             <Button variant="outline" onClick={() => setManageOpen(false)}>Close</Button>
             <Button onClick={saveChanges} disabled={saving || !formName.trim()}>Save changes</Button>
           </SheetFooter>
-        </SheetContent>
-      </Sheet>
-      {/* Invite modal (mock) */}
-      <Sheet open={inviteOpen} onOpenChange={setInviteOpen}>
-        <SheetContent side="bottom" className="sm:max-w-md">
-          <SheetHeader>
-            <SheetTitle>Team Invite</SheetTitle>
-          </SheetHeader>
-          <div className="px-4 pb-4 space-y-4">
-            <div>
-              <div className="text-sm text-muted-foreground">Invite code</div>
-              <div className="text-3xl font-mono tracking-widest">{inviteCode}</div>
-            </div>
-            <div>
-              <div className="text-sm text-muted-foreground">Share link</div>
-              <div className="text-sm break-all">{inviteURL}</div>
-            </div>
-            <div className="flex items-center gap-4">
-              <div className="h-40 w-40 rounded-md bg-muted flex items-center justify-center">
-                <span className="text-xs text-muted-foreground">QR (mock)</span>
-              </div>
-              <div className="text-xs text-muted-foreground">
-                Scan to join this team. Code and QR are mocked client-side.
-              </div>
-            </div>
-            <div className="flex gap-2">
-              <Button variant="outline" onClick={() => setInviteOpen(false)}>Close</Button>
-            </div>
-          </div>
         </SheetContent>
       </Sheet>
     </SidebarMenu>

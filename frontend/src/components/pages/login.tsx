@@ -2,18 +2,20 @@ import { GalleryVerticalEnd } from "lucide-react"
 
 import HankoAuthInline from "@/components/partials/hanko-auth"
 import { useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
 
 export default function LoginPage() {
   const { isAuthenticated } = useAuth()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
 
   useEffect(() => {
     if (isAuthenticated) {
-      navigate('/', { replace: true })
+      const redirect = searchParams.get('redirect')
+      navigate(redirect || '/', { replace: true })
     }
-  }, [isAuthenticated, navigate])
+  }, [isAuthenticated, navigate, searchParams])
 
   return (
     <div className="bg flex min-h-svh flex-col items-center justify-center gap-6 p-6 md:p-10">
