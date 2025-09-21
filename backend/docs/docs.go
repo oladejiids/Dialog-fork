@@ -1016,6 +1016,40 @@ const docTemplate = `{
                 }
             }
         },
+        "/teams/invitecode": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "teams"
+                ],
+                "summary": "Generate or get existing invite code for current team",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
         "/teams/join/{code}": {
             "post": {
                 "produces": [
@@ -1218,7 +1252,7 @@ const docTemplate = `{
                 "tags": [
                     "teams"
                 ],
-                "summary": "Invite members to a team",
+                "summary": "Add members to a team directly",
                 "parameters": [
                     {
                         "type": "string",
@@ -1228,7 +1262,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Invite payload",
+                        "description": "Add members payload",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -1246,6 +1280,12 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorEnvelope"
                         }

@@ -194,22 +194,23 @@ func (h *Handler) CreateTeam(c *gin.Context) {
 
 // InviteTeamMembers godoc
 //
-//	@Summary	Invite members to a team
+//	@Summary	Add members to a team directly
 //	@Tags		teams
 //	@Accept		json
 //	@Produce	json
 //	@Param		teamId	path		string						true	"Team ID"
-//	@Param		request	body		InviteTeamMembersRequest	true	"Invite payload"
+//	@Param		request	body		InviteTeamMembersRequest	true	"Add members payload"
 //	@Success	200		{object}	InviteTeamMembersResponse
 //	@Failure	400		{object}	ErrorEnvelope
+//	@Failure	403		{object}	ErrorEnvelope
 //	@Failure	500		{object}	ErrorEnvelope
 //	@Router		/teams/{teamId}/members [post]
 func (h *Handler) InviteTeamMembers(c *gin.Context) {
 	var body struct {
-		Emails []string `json:"emails"`
-		Role   string   `json:"role"`
+		UserIds []string `json:"userIds"`
+		Role    string   `json:"role"`
 	}
-	if err := c.ShouldBindJSON(&body); err != nil || len(body.Emails) == 0 {
+	if err := c.ShouldBindJSON(&body); err != nil || len(body.UserIds) == 0 {
 		respondError(c, http.StatusBadRequest, "invalid request")
 		return
 	}
@@ -217,38 +218,47 @@ func (h *Handler) InviteTeamMembers(c *gin.Context) {
 		body.Role = "member"
 	}
 	teamID := c.Param("teamId")
+
+	// Only admins can add members
+	uid := currentUserID(c)
+	emailAny, _ := c.Get("user.email")
+	email, _ := emailAny.(string)
+	var cnt int64
+	q := h.DB.Model(&models.TeamMember{}).Where("team_id = ? AND role = 'admin'", teamID)
+	if email != "" {
+		q = q.Where("(user_id = ? OR email = ?)", uid, email)
+	} else {
+		q = q.Where("user_id = ?", uid)
+	}
+	if err := q.Count(&cnt).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+	if cnt == 0 {
+		respondError(c, http.StatusForbidden, "forbidden")
+		return
+	}
+
 	added := []gin.H{}
 	skipped := []gin.H{}
-	// Generate one 4-digit code for the batch to allow multiple members to join
-	var token string
-	for i := 0; i < 10; i++ {
-		n, _ := rand.Int(rand.Reader, big.NewInt(10000))
-		token = fmt.Sprintf("%04d", n.Int64())
-		var cnt int64
-		// Avoid active (non-expired) duplicates
-		if err := h.DB.Model(&models.TeamInvite{}).
-			Where("token = ? AND expires_at > ?", token, time.Now().UTC()).
-			Count(&cnt).Error; err == nil && cnt == 0 {
-			break
+	// Directly add members
+	for _, userId := range body.UserIds {
+		tm := models.TeamMember{
+			TeamID:  teamID,
+			UserID:  userId,
+			Email:   "", // Can be filled if needed
+			Name:    "",
+			Role:    body.Role,
+			AddedAt: time.Now().UTC(),
 		}
-	}
-	// Create invite for each email with the same token
-	for _, e := range body.Emails {
-		inv := models.TeamInvite{
-			ID:        uuid.NewString(),
-			TeamID:    teamID,
-			Email:     strings.ToLower(strings.TrimSpace(e)),
-			Role:      body.Role,
-			Token:     token,
-			InvitedBy: ptr(currentUserID(c)),
-			CreatedAt: time.Now().UTC(),
-			ExpiresAt: time.Now().UTC().Add(24 * time.Hour),
-		}
-		if err := h.DB.Create(&inv).Error; err != nil {
-			skipped = append(skipped, gin.H{"email": e, "reason": "db"})
+		if err := h.DB.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "team_id"}, {Name: "user_id"}},
+			DoNothing: true,
+		}).Create(&tm).Error; err != nil {
+			skipped = append(skipped, gin.H{"userId": userId, "reason": "db"})
 			continue
 		}
-		added = append(added, gin.H{"email": e, "token": inv.Token, "expiresAt": inv.ExpiresAt})
+		added = append(added, gin.H{"userId": userId, "role": body.Role})
 	}
 	c.JSON(http.StatusOK, gin.H{"added": added, "skipped": skipped})
 }
@@ -326,6 +336,7 @@ func (h *Handler) SwitchTeam(c *gin.Context) {
 //	@Success	200		{object}	JoinTeamResponse
 //	@Failure	400		{object}	ErrorEnvelope
 //	@Failure	404		{object}	ErrorEnvelope
+//	@Failure	409		{object}	ErrorEnvelope
 //	@Failure	410		{object}	ErrorEnvelope
 //	@Router		/teams/join/{code} [post]
 func (h *Handler) JoinTeam(c *gin.Context) {
@@ -358,6 +369,14 @@ func (h *Handler) JoinTeam(c *gin.Context) {
 	uid := currentUserID(c)
 	emailAny, _ := c.Get("user.email")
 	email, _ := emailAny.(string)
+
+	// Check if already a member
+	var existing models.TeamMember
+	if err := h.DB.First(&existing, "team_id = ? AND user_id = ?", inv.TeamID, uid).Error; err == nil {
+		respondError(c, http.StatusConflict, "already a member of this team")
+		return
+	}
+
 	// Upsert membership by user or email
 	tm := models.TeamMember{TeamID: inv.TeamID, UserID: uid, Email: email, Role: inv.Role, AddedAt: time.Now().UTC()}
 	if err := h.DB.Clauses(clause.OnConflict{
@@ -437,20 +456,78 @@ func (h *Handler) GetTeamInfoByCode(c *gin.Context) {
 	})
 }
 
-func ptr[T any](v T) *T { return &v }
-
-// RemoveTeamMember godoc
+// GenerateInviteCode godoc
 //
-//	@Summary	Remove a member from a team
+//	@Summary	Generate or get existing invite code for current team
 //	@Tags		teams
 //	@Produce	json
-//	@Param		teamId	path		string	true	"Team ID"
-//	@Param		userId	path		string	true	"User ID to remove"
-//	@Success	204		{string}	string	"No Content"
-//	@Failure	403		{object}	ErrorEnvelope
-//	@Failure	404		{object}	ErrorEnvelope
-//	@Failure	500		{object}	ErrorEnvelope
-//	@Router		/teams/{teamId}/members/{userId} [delete]
+//	@Success	200	{object}	map[string]string
+//	@Failure	400	{object}	ErrorEnvelope
+//	@Failure	500	{object}	ErrorEnvelope
+//	@Router		/teams/invitecode [get]
+func (h *Handler) GenerateInviteCode(c *gin.Context) {
+	teamIDAny, exists := c.Get("team.id")
+	if !exists {
+		respondError(c, http.StatusBadRequest, "no team context")
+		return
+	}
+	teamID, ok := teamIDAny.(string)
+	if !ok || teamID == "" {
+		respondError(c, http.StatusBadRequest, "invalid team context")
+		return
+	}
+
+	// Check for existing active invite
+	var inv models.TeamInvite
+	if err := h.DB.Where("team_id = ? AND expires_at > ?", teamID, time.Now().UTC()).First(&inv).Error; err == nil {
+		// Found active, return it
+		c.JSON(http.StatusOK, gin.H{"code": inv.Token})
+		return
+	}
+
+	// Generate new code
+	var token string
+	for i := 0; i < 10; i++ {
+		n, _ := rand.Int(rand.Reader, big.NewInt(10000))
+		token = fmt.Sprintf("%04d", n.Int64())
+		var cnt int64
+		// Avoid active (non-expired) duplicates
+		if err := h.DB.Model(&models.TeamInvite{}).
+			Where("token = ? AND expires_at > ?", token, time.Now().UTC()).
+			Count(&cnt).Error; err == nil && cnt == 0 {
+			break
+		}
+	}
+
+	// Create new invite
+	inv = models.TeamInvite{
+		ID:        uuid.NewString(),
+		TeamID:    teamID,
+		Token:     token,
+		Email:     "",
+		Role:      "",
+		InvitedBy: nil,
+		CreatedAt: time.Now().UTC(),
+		ExpiresAt: time.Now().UTC().Add(24 * time.Hour),
+	}
+	if err := h.DB.Create(&inv).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"code": token})
+}
+
+// @Summary	Remove a member from a team
+// @Tags		teams
+// @Produce	json
+// @Param		teamId	path		string	true	"Team ID"
+// @Param		userId	path		string	true	"User ID to remove"
+// @Success	204		{string}	string	"No Content"
+// @Failure	403		{object}	ErrorEnvelope
+// @Failure	404		{object}	ErrorEnvelope
+// @Failure	500		{object}	ErrorEnvelope
+// @Router		/teams/{teamId}/members/{userId} [delete]
 func (h *Handler) RemoveTeamMember(c *gin.Context) {
 	teamID := c.Param("teamId")
 	targetUserID := c.Param("userId")

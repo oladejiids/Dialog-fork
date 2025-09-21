@@ -582,15 +582,16 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
                 <Button
                   variant="secondary"
                   onClick={async () => {
-                    const code = Math.floor(Math.random() * 10000)
-                      .toString()
-                      .padStart(4, "0")
-                    setInviteCode(code)
-                    const url = `${window.location.origin}/invite/${code}`
-                    setInviteURL(url)
-                    // Generate QR
-                    const dataURL = await QRCode.toDataURL(url, { width: 160 })
-                    setQrDataURL(dataURL)
+                    const res = await fetch(`${API_BASE}/teams/invitecode`, { credentials: "include" })
+                    if (res.ok) {
+                      const data = await res.json()
+                      setInviteCode(data.code)
+                      const url = `${window.location.origin}/invite/${data.code}`
+                      setInviteURL(url)
+                      // Generate QR
+                      const dataURL = await QRCode.toDataURL(url, { width: 160 })
+                      setQrDataURL(dataURL)
+                    }
                   }}
                 >
                   Create invite
@@ -606,7 +607,7 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
                       </div>
                       <div>
                         <div className="text-sm text-muted-foreground">Share link</div>
-                        <div className="text-sm break-all">{inviteURL}</div>
+                        <a href={inviteURL} className="text-sm break-all text-blue-500 hover:underline" target="_blank" rel="noopener noreferrer">{inviteURL}</a>
                       </div>
                     </div>
                     <div className="relative h-40 w-40 rounded-md bg-muted flex items-center justify-center group cursor-pointer" onClick={copyQR}>

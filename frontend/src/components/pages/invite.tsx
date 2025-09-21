@@ -1,11 +1,14 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
+import { Button } from '@/components/ui/button';
 
 const InvitePage = () => {
   const { invitecode } = useParams<{ invitecode: string }>();
   const navigate = useNavigate();
   const { isAuthenticated } = useAuth();
+  const [status, setStatus] = useState<'loading' | 'success' | 'error' | 'already-member'>('loading');
+  const [errorMessage, setErrorMessage] = useState<string>('');
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -17,36 +20,102 @@ const InvitePage = () => {
     // Call the join team API
     const joinTeam = async () => {
       try {
-        const response = await fetch(`${import.meta.env.VITE_API_BASE_URL}/api/v1/teams/join/${invitecode}`, {
+        const response = await fetch(`${import.meta.env.VITE_API_BASE_URL}teams/join/${invitecode}`, {
           method: 'POST',
           credentials: 'include',
         });
 
         if (response.ok) {
-          // Successfully joined, redirect to home
-          navigate('/', { replace: true });
+          // Successfully joined
+          setStatus('success');
+          // Redirect after a short delay
+          setTimeout(() => navigate('/', { replace: true }), 2000);
+        } else if (response.status === 409) {
+          // Already a member
+          setStatus('already-member');
         } else {
-          // Handle error, maybe show a message or redirect to not found
-          console.error('Failed to join team');
-          navigate('/not-found', { replace: true });
+          // Handle error
+          let message = 'Failed to join team';
+          try {
+            const errorData = await response.json();
+            message = errorData?.error?.message || message;
+          } catch {
+            // Ignore JSON parse errors
+          }
+          setErrorMessage(message);
+          setStatus('error');
         }
       } catch (error) {
         console.error('Error joining team:', error);
-        navigate('/not-found', { replace: true });
+        setErrorMessage('Network error occurred while joining the team');
+        setStatus('error');
       }
     };
 
     joinTeam();
   }, [invitecode, navigate, isAuthenticated]);
 
-  return (
-    <div className="flex items-center justify-center min-h-screen">
-      <div className="text-center">
-        <h1 className="text-2xl font-bold mb-4">Joining Team...</h1>
-        <p>Please wait while we add you to the team.</p>
+  const handleBackToHome = () => {
+    navigate('/', { replace: true });
+  };
+
+  if (status === 'loading') {
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        <div className="text-center">
+          <h1 className="text-2xl font-bold mb-4">Joining Team...</h1>
+          <p>Please wait while we add you to the team.</p>
+          <div className="mt-4">
+            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900 mx-auto"></div>
+          </div>
+        </div>
       </div>
-    </div>
-  );
+    );
+  }
+
+  if (status === 'success') {
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        <div className="text-center">
+          <h1 className="text-2xl font-bold mb-4 text-green-600">Successfully Joined!</h1>
+          <p>You have been added to the team. Redirecting to home...</p>
+          <div className="mt-4">
+            <Button onClick={handleBackToHome}>Go to Home</Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (status === 'already-member') {
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        <div className="text-center">
+          <h1 className="text-2xl font-bold mb-4 text-blue-600">Already a Member</h1>
+          <p>You are already a member of this team.</p>
+          <div className="mt-4">
+            <Button onClick={handleBackToHome}>Back to Home</Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (status === 'error') {
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        <div className="text-center">
+          <h1 className="text-2xl font-bold mb-4 text-red-600">Failed to Join Team</h1>
+          <p>{errorMessage}</p>
+          <div className="mt-4">
+            <Button onClick={handleBackToHome}>Back to Home</Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return null;
 };
 
 export default InvitePage;

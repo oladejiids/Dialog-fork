@@ -1275,7 +1275,7 @@ paths:
         name: teamId
         required: true
         type: string
-      - description: Invite payload
+      - description: Add members payload
         in: body
         name: request
         required: true
@@ -1292,11 +1292,15 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
         "500":
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
-      summary: Invite members to a team
+      summary: Add members to a team directly
       tags:
       - teams
   /teams/{teamId}/members/{userId}:
@@ -1362,6 +1366,28 @@ paths:
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
       summary: Get team info by invite code
+      tags:
+      - teams
+  /teams/invitecode:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Generate or get existing invite code for current team
       tags:
       - teams
   /teams/join/{code}:
