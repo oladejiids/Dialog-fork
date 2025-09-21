@@ -682,13 +682,13 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
           <div className="space-y-4 px-4 py-2">
             <div className="space-y-2">
               <Label htmlFor="tm-name">Name</Label>
-              <Input id="tm-name" value={formName} onChange={(e) => setFormName(e.target.value)} />
+              <Input id="tm-name" value={formName} onChange={(e) => setFormName(e.target.value)} disabled={!isOwner} />
             </div>
             <div className="space-y-2">
               <Label>Category</Label>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="outline" className="w-full justify-between">
+                  <Button variant="outline" className="w-full justify-between" disabled={!isOwner}>
                     <span>{categoryOptions.find((c) => c.key === formType)?.label || cap(formType)}</span>
                   </Button>
                 </DropdownMenuTrigger>
@@ -705,7 +705,7 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
               <Label>Icon</Label>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="outline" className="w-full justify-start gap-2">
+                  <Button variant="outline" className="w-full justify-start gap-2" disabled={!isOwner}>
                     {(() => {
                       const Current = iconOptions.find((i) => i.key === formIcon)?.icon || Folder
                       return <Current className="size-4" />
@@ -807,7 +807,7 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
           </div>
           <SheetFooter>
             <Button variant="outline" onClick={() => setManageOpen(false)}>Cancel</Button>
-            <Button onClick={saveChanges} disabled={saving || !formName.trim()}>
+            <Button onClick={saveChanges} disabled={saving || !formName.trim() || (!isOwner && !createMode)}>
               {createMode ? "Create team" : "Save changes"}
             </Button>
           </SheetFooter>

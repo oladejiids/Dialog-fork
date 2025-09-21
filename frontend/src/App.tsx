@@ -28,9 +28,34 @@ function App() {
   // Redirect to onboarding when authenticated but no team selected
   useEffect(() => {
     if (isAuthenticated && !profile?.team) {
-      navigate('/onboarding', { replace: true });
+      // First, fetch user's teams
+      const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/';
+      fetch(`${apiBase}teams`, { credentials: 'include' })
+        .then(res => res.ok ? res.json() : [])
+        .then(userTeams => {
+          if (userTeams.length > 0) {
+            // Switch to the first available team
+            const firstTeam = userTeams[0];
+            fetch(`${apiBase}teams/switch`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              credentials: 'include',
+              body: JSON.stringify({ teamId: firstTeam.id }),
+            }).then(() => {
+              // Refresh the page or trigger a reload to update the profile
+              window.location.reload();
+            });
+          } else {
+            // No teams, go to onboarding
+            navigate('/onboarding', { replace: true });
+          }
+        })
+        .catch(() => {
+          // On error, go to onboarding
+          navigate('/onboarding', { replace: true });
+        });
     }
-  }, [isAuthenticated, profile?.team]);
+  }, [isAuthenticated, profile?.team, navigate]);
 
   // Render a simple layout when signed out (no sidebar)
   if (!isAuthenticated) {
