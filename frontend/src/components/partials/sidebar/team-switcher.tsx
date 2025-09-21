@@ -53,7 +53,11 @@ import {
   Book,
   Video,
   Calculator,
+  Copy,
+  Check,
 } from "lucide-react"
+
+import QRCode from 'qrcode'
 
 import {
   DropdownMenu,
@@ -103,6 +107,8 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
   const [members, setMembers] = React.useState<Array<{ userId: string; email: string; name: string; role: string }>>([])
   const [inviteCode, setInviteCode] = React.useState<string>("")
   const [inviteURL, setInviteURL] = React.useState<string>("")
+  const [qrDataURL, setQrDataURL] = React.useState<string | null>(null)
+  const [copied, setCopied] = React.useState(false)
 
   const iconMap = React.useMemo<Record<string, React.ElementType>>(
     () => ({
@@ -294,6 +300,15 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
     } catch (e: any) {
       alert(e?.message || "Failed to remove member")
     }
+  }
+
+  const copyQR = async () => {
+    if (!qrDataURL) return
+    const response = await fetch(qrDataURL)
+    const blob = await response.blob()
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
   }
 
   React.useEffect(() => {
@@ -566,34 +581,43 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
               <div className="pt-2">
                 <Button
                   variant="secondary"
-                  onClick={() => {
+                  onClick={async () => {
                     const code = Math.floor(Math.random() * 10000)
                       .toString()
                       .padStart(4, "0")
                     setInviteCode(code)
                     const url = `${window.location.origin}/invite/${code}`
                     setInviteURL(url)
+                    // Generate QR
+                    const dataURL = await QRCode.toDataURL(url, { width: 160 })
+                    setQrDataURL(dataURL)
                   }}
                 >
                   Create invite
                 </Button>
               </div>
               {inviteCode && (
-                <div className="pt-4 space-y-4">
-                  <div>
-                    <div className="text-sm text-muted-foreground">Invite code</div>
-                    <div className="text-3xl font-mono tracking-widest">{inviteCode}</div>
-                  </div>
-                  <div>
-                    <div className="text-sm text-muted-foreground">Share link</div>
-                    <div className="text-sm break-all">{inviteURL}</div>
-                  </div>
-                  <div className="flex items-center gap-4">
-                    <div className="h-40 w-40 rounded-md bg-muted flex items-center justify-center">
-                      <span className="text-xs text-muted-foreground">QR (mock)</span>
+                <div className="pt-4">
+                  <div className="flex items-start gap-4">
+                    <div className="flex-1 space-y-4">
+                      <div>
+                        <div className="text-sm text-muted-foreground">Invite code</div>
+                        <div className="text-3xl font-mono tracking-widest">{inviteCode}</div>
+                      </div>
+                      <div>
+                        <div className="text-sm text-muted-foreground">Share link</div>
+                        <div className="text-sm break-all">{inviteURL}</div>
+                      </div>
                     </div>
-                    <div className="text-xs text-muted-foreground">
-                      Scan to join this team. Code and QR are mocked client-side.
+                    <div className="relative h-40 w-40 rounded-md bg-muted flex items-center justify-center group cursor-pointer" onClick={copyQR}>
+                      {qrDataURL ? (
+                        <img src={qrDataURL} className="rounded-md" />
+                      ) : (
+                        <span className="text-xs text-muted-foreground">QR</span>
+                      )}
+                      <div className="absolute inset-0 bg-black/50 opacity-100 md:opacity-0 md:group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                        {copied ? <Check className="size-8 text-white transition-all duration-300" /> : <Copy className="size-8 text-white transition-all duration-300" />}
+                      </div>
                     </div>
                   </div>
                 </div>
