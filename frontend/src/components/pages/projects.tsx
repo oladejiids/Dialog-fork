@@ -172,12 +172,48 @@ export default function ProjectsIndexPage() {
     ],
   } as Record<string, {id:string; name:string; avatar:string}[]>), [])
   const [members, setMembers] = useState(initialMembers)
-  const [projectList, setProjectList] = useState<Project[]>(projects)
+  const [projectList, setProjectList] = useState<Project[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const [newOpen, setNewOpen] = useState(false)
   const [editFor, setEditFor] = useState<Project | null>(null)
   const [shareFor, setShareFor] = useState<Project | null>(null)
   const [newName, setNewName] = useState("")
   const [newDesc, setNewDesc] = useState("")
+  const [saving, setSaving] = useState(false)
+
+  // Fetch projects on mount
+  useEffect(() => {
+    const fetchProjects = async () => {
+      setLoading(true)
+      setError(null)
+      try {
+        const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+        const response = await fetch(`${apiBase}projects`, { credentials: 'include' })
+        if (!response.ok) {
+          throw new Error('Failed to fetch projects')
+        }
+        const data = await response.json()
+        // Transform backend data to match our Project type
+        const transformedProjects: Project[] = data.map((p: any) => ({
+          name: p.name,
+          slug: p.slug,
+          startedAt: p.createdAt || new Date().toISOString(),
+          updatedAt: p.updatedAt || new Date().toISOString(),
+          videoDurations: [], // Will need to fetch videos separately or add to backend response
+          thumbnailUrl: p.thumbnailUrl,
+          iconKey: p.icon,
+          description: p.description,
+        }))
+        setProjectList(transformedProjects)
+      } catch (err: any) {
+        setError(err.message || 'Failed to load projects')
+      } finally {
+        setLoading(false)
+      }
+    }
+    fetchProjects()
+  }, [])
   const iconOptions = useMemo(() => ([
     { key: 'folder', label: 'Folder', icon: Folder },
     { key: 'compass', label: 'Compass', icon: Compass },
@@ -274,14 +310,6 @@ export default function ProjectsIndexPage() {
   }, [potentialUsers])
 
   const SelectedIcon = useMemo(() => iconOptions.find(i => i.key === newIcon)?.icon || Folder, [newIcon, iconOptions])
-  const slugify = (s: string) => s.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
-  const uniqueSlug = (base: string) => {
-    let slug = base
-    let i = 1
-    const set = new Set(projectList.map(p => p.slug))
-    while (set.has(slug)) { slug = `${base}-${i++}` }
-    return slug
-  }
 
   const closeMembersModal = () => {
     setMembersFor(null)
@@ -300,9 +328,20 @@ export default function ProjectsIndexPage() {
           <Plus className="mr-2 size-4" /> New Project
         </Button>
       </div>
-      <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {/* Project cards */}
-        {projectList.map((p) => {
+      {loading && (
+        <div className="flex items-center justify-center py-8">
+          <div className="text-muted-foreground">Loading projects...</div>
+        </div>
+      )}
+      {error && (
+        <div className="flex items-center justify-center py-8">
+          <div className="text-destructive">Error: {error}</div>
+        </div>
+      )}
+      {!loading && !error && (
+        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {/* Project cards */}
+          {projectList.map((p) => {
           const totalSeconds = p.videoDurations.reduce((acc, d) => acc + parseDurationToSeconds(d), 0)
           const videoCount = p.videoDurations.length
           return (
@@ -551,39 +590,78 @@ export default function ProjectsIndexPage() {
                 <div className="mt-4 flex justify-end gap-2">
                   <Button variant="outline" onClick={() => { setNewOpen(false); setEditFor(null) }}>Cancel</Button>
                   <Button
-                    disabled={!newName.trim()}
-                    onClick={() => {
-                      const today = new Date()
-                      const yyyy = today.getFullYear()
-                      const mm = String(today.getMonth()+1).padStart(2, '0')
-                      const dd = String(today.getDate()).padStart(2, '0')
-                      const iso = `${yyyy}-${mm}-${dd}`
-
-                      if (editFor) {
-                        setProjectList(prev => prev.map(p => p.slug === editFor.slug ? {
-                          ...p,
+                    disabled={!newName.trim() || saving}
+                    onClick={async () => {
+                      if (!newName.trim()) return
+                      setSaving(true)
+                      try {
+                        const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+                        const payload = {
                           name: newName.trim(),
                           description: newDesc,
-                          iconKey: newIcon,
-                          thumbnailUrl: newThumbUrl,
-                          updatedAt: iso,
-                        } : p))
-                      } else {
-                        const base = slugify(newName)
-                        if (!base) return
-                        const slug = uniqueSlug(base)
-                        setProjectList(prev => [{ name: newName.trim(), slug, startedAt: iso, updatedAt: iso, videoDurations: [], thumbnailUrl: newThumbUrl, iconKey: newIcon, description: newDesc }, ...prev])
+                          icon: newIcon,
+                          // thumbnailUrl: newThumbUrl, // Add when backend supports
+                        }
+
+                        if (editFor) {
+                          // Update existing project
+                          const response = await fetch(`${apiBase}projects/${editFor.slug}`, {
+                            method: 'PATCH',
+                            headers: { 'Content-Type': 'application/json' },
+                            credentials: 'include',
+                            body: JSON.stringify(payload),
+                          })
+                          if (!response.ok) {
+                            throw new Error('Failed to update project')
+                          }
+                          const updated = await response.json()
+                          setProjectList(prev => prev.map(p => p.slug === editFor.slug ? {
+                            ...p,
+                            name: updated.name,
+                            description: updated.description,
+                            iconKey: updated.icon,
+                            updatedAt: updated.updatedAt,
+                          } : p))
+                        } else {
+                          // Create new project
+                          const response = await fetch(`${apiBase}projects`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            credentials: 'include',
+                            body: JSON.stringify(payload),
+                          })
+                          if (!response.ok) {
+                            throw new Error('Failed to create project')
+                          }
+                          const created = await response.json()
+                          const transformedCreated: Project = {
+                            name: created.name,
+                            slug: created.slug,
+                            startedAt: created.createdAt || new Date().toISOString(),
+                            updatedAt: created.updatedAt || new Date().toISOString(),
+                            videoDurations: [], // New projects start with no videos
+                            thumbnailUrl: created.thumbnailUrl,
+                            iconKey: created.icon,
+                            description: created.description,
+                          }
+                          setProjectList(prev => [transformedCreated, ...prev])
+                        }
+
+                        setNewOpen(false)
+                        setEditFor(null)
+                        setNewName("")
+                        setNewDesc("")
+                        setNewIcon('folder')
+                        setIconQuery("")
+                        setNewThumbUrl(undefined)
+                      } catch (err: any) {
+                        alert(err.message || 'Failed to save project')
+                      } finally {
+                        setSaving(false)
                       }
-                      setNewOpen(false)
-                      setEditFor(null)
-                      setNewName("")
-                      setNewDesc("")
-                      setNewIcon('folder')
-                      setIconQuery("")
-                      setNewThumbUrl(undefined)
                     }}
                   >
-                    {editFor ? 'Save changes' : 'Create project'}
+                    {saving ? 'Saving...' : (editFor ? 'Save changes' : 'Create project')}
                   </Button>
                 </div>
               </div>
@@ -591,6 +669,7 @@ export default function ProjectsIndexPage() {
           )}
 
       </ul>
+      )}
     </div>
       {/* Delete confirmation modal */}
       {deleteFor && (
