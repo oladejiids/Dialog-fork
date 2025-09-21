@@ -7,7 +7,7 @@ const InvitePage = () => {
   const { invitecode } = useParams<{ invitecode: string }>();
   const navigate = useNavigate();
   const { isAuthenticated } = useAuth();
-  const [status, setStatus] = useState<'loading' | 'success' | 'error' | 'already-member'>('loading');
+  const [status, setStatus] = useState<'loading' | 'success' | 'error' | 'already-member' | 'expired'>('loading');
   const [errorMessage, setErrorMessage] = useState<string>('');
 
   useEffect(() => {
@@ -33,6 +33,9 @@ const InvitePage = () => {
         } else if (response.status === 409) {
           // Already a member
           setStatus('already-member');
+        } else if (response.status === 410) {
+          // Invite expired
+          setStatus('expired');
         } else {
           // Handle error
           let message = 'Failed to join team';
@@ -93,6 +96,20 @@ const InvitePage = () => {
         <div className="text-center">
           <h1 className="text-2xl font-bold mb-4 text-blue-600">Already a Member</h1>
           <p>You are already a member of this team.</p>
+          <div className="mt-4">
+            <Button onClick={handleBackToHome}>Back to Home</Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (status === 'expired') {
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        <div className="text-center">
+          <h1 className="text-2xl font-bold mb-4 text-red-600">Invite Expired</h1>
+          <p>This invite code has expired and is no longer valid.</p>
           <div className="mt-4">
             <Button onClick={handleBackToHome}>Back to Home</Button>
           </div>

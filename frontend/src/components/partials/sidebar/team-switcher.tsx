@@ -240,6 +240,10 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
     setFormType(team.type || "company")
     setFormIcon((team.icon || "briefcase").toLowerCase())
     setManageOpen(true)
+    // Clear any previous invite data
+    setInviteCode("")
+    setInviteURL("")
+    setQrDataURL(null)
     try {
       const res = await fetch(`${API_BASE}/teams/${team.id}/members`, { credentials: "include" })
       if (res.ok) {
@@ -582,7 +586,7 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
                 <Button
                   variant="secondary"
                   onClick={async () => {
-                    const res = await fetch(`${API_BASE}/teams/invitecode`, { credentials: "include" })
+                    const res = await fetch(`${API_BASE}/teams/invitecode/${manageTeam?.id}`, { credentials: "include" })
                     if (res.ok) {
                       const data = await res.json()
                       setInviteCode(data.code)

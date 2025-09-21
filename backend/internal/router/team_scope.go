@@ -13,6 +13,12 @@ import (
 // On success, sets "team.id" in the request context.
 func TeamScopeMiddleware(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		// Allow team join endpoints regardless of team selection status
+		if strings.HasPrefix(c.Request.URL.Path, "/api/v1/teams/join/") {
+			c.Next()
+			return
+		}
+
 		// Require user from auth middleware
 		v, ok := c.Get("user.subject")
 		if !ok {
@@ -29,11 +35,10 @@ func TeamScopeMiddleware(db *gorm.DB) gin.HandlerFunc {
 		var sel models.UserCurrentTeam
 		if err := db.First(&sel, "user_id = ?", uid).Error; err != nil {
 			if err == gorm.ErrRecordNotFound {
-				// Allow /auth/me, /teams (create), /teams/info/*, and /teams/join/* to proceed without a selected team
+				// Allow /auth/me, /teams (create), /teams/info/*, and /teams/switch to proceed without a selected team
 				if c.Request.URL.Path == "/api/v1/auth/me" ||
 					c.Request.URL.Path == "/api/v1/teams" ||
 					strings.HasPrefix(c.Request.URL.Path, "/api/v1/teams/info/") ||
-					strings.HasPrefix(c.Request.URL.Path, "/api/v1/teams/join/") ||
 					strings.HasPrefix(c.Request.URL.Path, "/api/v1/teams/switch") {
 					c.Next()
 					return

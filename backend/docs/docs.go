@@ -1016,7 +1016,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/teams/invitecode": {
+        "/teams/invitecode/{teamId}": {
             "get": {
                 "produces": [
                     "application/json"
@@ -1024,7 +1024,16 @@ const docTemplate = `{
                 "tags": [
                     "teams"
                 ],
-                "summary": "Generate or get existing invite code for current team",
+                "summary": "Generate or get existing invite code for a specific team",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Team ID",
+                        "name": "teamId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -1083,6 +1092,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorEnvelope"
                         }

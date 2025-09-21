@@ -30,8 +30,15 @@ func (h *Handler) ListTeamMembers(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
-	out := make([]gin.H, 0, len(members))
+	// Group by user_id, preferring admin role over member
+	userMap := make(map[string]models.TeamMember)
 	for _, m := range members {
+		if existing, exists := userMap[m.UserID]; !exists || (m.Role == "admin" && existing.Role != "admin") {
+			userMap[m.UserID] = m
+		}
+	}
+	out := make([]gin.H, 0, len(userMap))
+	for _, m := range userMap {
 		out = append(out, gin.H{"userId": m.UserID, "email": m.Email, "name": m.Name, "role": m.Role})
 	}
 	c.JSON(http.StatusOK, out)
@@ -180,8 +187,18 @@ func (h *Handler) CreateTeam(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
-	// Add creator as admin member
-	_ = h.DB.Create(&models.TeamMember{TeamID: t.ID, UserID: currentUserID(c), Email: "", Name: "", Role: "admin"}).Error
+	uid := currentUserID(c)
+	emailAny, _ := c.Get("user.email")
+	email, _ := emailAny.(string)
+	nameAny, _ := c.Get("user.name")
+	name, _ := nameAny.(string)
+	if name == "" {
+		name = email // fallback to email if name not available
+	}
+	// Add creator as admin (metadata)
+	_ = h.DB.Create(&models.TeamMember{TeamID: t.ID, UserID: uid, Email: email, Name: name, Role: "admin"}).Error
+	// Add creator as regular member
+	_ = h.DB.Create(&models.TeamMember{TeamID: t.ID, UserID: uid, Email: email, Name: name, Role: "member"}).Error
 	c.JSON(http.StatusCreated, gin.H{
 		"id":        t.ID,
 		"name":      t.Name,
@@ -369,6 +386,11 @@ func (h *Handler) JoinTeam(c *gin.Context) {
 	uid := currentUserID(c)
 	emailAny, _ := c.Get("user.email")
 	email, _ := emailAny.(string)
+	nameAny, _ := c.Get("user.name")
+	name, _ := nameAny.(string)
+	if name == "" {
+		name = email // fallback
+	}
 
 	// Check if already a member
 	var existing models.TeamMember
@@ -378,7 +400,7 @@ func (h *Handler) JoinTeam(c *gin.Context) {
 	}
 
 	// Upsert membership by user or email
-	tm := models.TeamMember{TeamID: inv.TeamID, UserID: uid, Email: email, Role: inv.Role, AddedAt: time.Now().UTC()}
+	tm := models.TeamMember{TeamID: inv.TeamID, UserID: uid, Email: email, Name: name, Role: inv.Role, AddedAt: time.Now().UTC()}
 	if err := h.DB.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "team_id"}, {Name: "user_id"}},
 		DoNothing: true,
@@ -458,22 +480,18 @@ func (h *Handler) GetTeamInfoByCode(c *gin.Context) {
 
 // GenerateInviteCode godoc
 //
-//	@Summary	Generate or get existing invite code for current team
+//	@Summary	Generate or get existing invite code for a specific team
 //	@Tags		teams
 //	@Produce	json
-//	@Success	200	{object}	map[string]string
-//	@Failure	400	{object}	ErrorEnvelope
-//	@Failure	500	{object}	ErrorEnvelope
-//	@Router		/teams/invitecode [get]
+//	@Param		teamId	path		string	true	"Team ID"
+//	@Success	200		{object}	map[string]string
+//	@Failure	400		{object}	ErrorEnvelope
+//	@Failure	500		{object}	ErrorEnvelope
+//	@Router		/teams/invitecode/{teamId} [get]
 func (h *Handler) GenerateInviteCode(c *gin.Context) {
-	teamIDAny, exists := c.Get("team.id")
-	if !exists {
-		respondError(c, http.StatusBadRequest, "no team context")
-		return
-	}
-	teamID, ok := teamIDAny.(string)
-	if !ok || teamID == "" {
-		respondError(c, http.StatusBadRequest, "invalid team context")
+	teamID := c.Param("teamId")
+	if teamID == "" {
+		respondError(c, http.StatusBadRequest, "team ID required")
 		return
 	}
 
@@ -554,14 +572,14 @@ func (h *Handler) RemoveTeamMember(c *gin.Context) {
 		}
 	}
 
-	// Ensure membership exists
+	// Ensure membership exists (only remove member entries, not admin metadata)
 	var tm models.TeamMember
-	if err := h.DB.First(&tm, "team_id = ? AND user_id = ?", teamID, targetUserID).Error; err != nil {
+	if err := h.DB.First(&tm, "team_id = ? AND user_id = ? AND role != 'admin'", teamID, targetUserID).Error; err != nil {
 		respondError(c, http.StatusNotFound, "member not found")
 		return
 	}
 
-	if err := h.DB.Delete(&tm).Error; err != nil {
+	if err := h.DB.Where("team_id = ? AND user_id = ? AND role = ?", tm.TeamID, tm.UserID, tm.Role).Delete(&models.TeamMember{}).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}

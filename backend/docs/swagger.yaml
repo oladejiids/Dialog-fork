@@ -1368,8 +1368,14 @@ paths:
       summary: Get team info by invite code
       tags:
       - teams
-  /teams/invitecode:
+  /teams/invitecode/{teamId}:
     get:
+      parameters:
+      - description: Team ID
+        in: path
+        name: teamId
+        required: true
+        type: string
       produces:
       - application/json
       responses:
@@ -1387,7 +1393,7 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
-      summary: Generate or get existing invite code for current team
+      summary: Generate or get existing invite code for a specific team
       tags:
       - teams
   /teams/join/{code}:
@@ -1411,6 +1417,10 @@ paths:
             $ref: '#/definitions/handlers.ErrorEnvelope'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
         "410":
