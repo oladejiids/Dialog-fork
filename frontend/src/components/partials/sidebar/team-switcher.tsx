@@ -57,6 +57,8 @@ import {
   Copy,
   Check,
   X,
+  ChevronRight,
+  Users,
 } from "lucide-react"
 
 import QRCode from 'qrcode'
@@ -115,6 +117,10 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
   const [currentUserId, setCurrentUserId] = React.useState<string>("")
   const [isOwner, setIsOwner] = React.useState(false)
   const [deleteConfirmText, setDeleteConfirmText] = React.useState<string | null>(null)
+  const [joinOpen, setJoinOpen] = React.useState(false)
+  const [joinCode, setJoinCode] = React.useState("")
+  const [teamPreview, setTeamPreview] = React.useState<{ name: string; type: string } | null>(null)
+  const [previewError, setPreviewError] = React.useState<string | null>(null)
 
   const inputRef = React.useRef<HTMLInputElement>(null)
 
@@ -350,6 +356,25 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
     }
   }
 
+  async function joinTeam() {
+    if (joinCode.length !== 4) return
+    try {
+      const res = await fetch(`${API_BASE}/teams/join/${joinCode}`, { method: "POST", credentials: "include" })
+      if (res.ok) {
+        const team = await res.json()
+        setTeams(prev => [team, ...prev.filter(t => t.id !== team.id)])
+        await switchTeam(team)
+        setJoinOpen(false)
+        setJoinCode("")
+      } else {
+        const err = await res.json().catch(() => ({}))
+        alert(err?.error || "Failed to join team")
+      }
+    } catch (e) {
+      alert("Failed to join team")
+    }
+  }
+
   async function removeMember(team: BackendTeam, userId?: string) {
     if (!team?.id || !userId) return
     try {
@@ -480,6 +505,34 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
     }
   }, [deleteConfirmText])
 
+  React.useEffect(() => {
+    if (joinCode.length === 4) {
+      fetch(`${API_BASE}/teams/info/${joinCode}`, { credentials: "include" })
+        .then(res => {
+          if (res.ok) {
+            return res.json()
+          } else if (res.status === 404) {
+            throw new Error('Invalid or expired invite code')
+          } else if (res.status === 410) {
+            throw new Error('Invite code has expired')
+          } else {
+            throw new Error('Failed to lookup team')
+          }
+        })
+        .then(data => {
+          setTeamPreview({ name: data.name, type: data.type })
+          setPreviewError(null)
+        })
+        .catch(err => {
+          setTeamPreview(null)
+          setPreviewError(err.message)
+        })
+    } else {
+      setTeamPreview(null)
+      setPreviewError(null)
+    }
+  }, [joinCode, API_BASE])
+
   async function switchTeam(team: BackendTeam) {
     if (!team?.id) return
     try {
@@ -594,11 +647,17 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
               </DropdownMenuItem>
             ))}
             <DropdownMenuSeparator />
+            <DropdownMenuItem className="gap-2 p-2" onClick={() => setJoinOpen(true)}>
+              <div className="flex size-6 items-center justify-center rounded-md border bg-transparent">
+                <User className="size-4" />
+              </div>
+              <div className="text-muted-foreground font-medium">Join team</div>
+            </DropdownMenuItem>
             <DropdownMenuItem className="gap-2 p-2" onClick={openCreate}>
               <div className="flex size-6 items-center justify-center rounded-md border bg-transparent">
                 <Plus className="size-4" />
               </div>
-              <div className="text-muted-foreground font-medium">Add team</div>
+              <div className="text-muted-foreground font-medium">Create team</div>
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -754,6 +813,53 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
           </SheetFooter>
         </SheetContent>
       </Sheet>
+
+      {joinOpen && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center">
+          <div className="absolute inset-0 bg-black/50" onClick={() => setJoinOpen(false)} />
+          <div className="relative z-10 w-full max-w-md rounded-lg border bg-background p-4 shadow-lg">
+            <div className="mb-3 flex items-center justify-between">
+              <div className="text-base font-medium">Join Team</div>
+              <button onClick={() => setJoinOpen(false)} className="text-muted-foreground hover:text-foreground">
+                <X className="size-4" />
+              </button>
+            </div>
+            <div className="space-y-3 text-sm">
+              <p className="text-muted-foreground">Enter the 4-digit invite code to join a team.</p>
+              <input
+                autoFocus
+                value={joinCode}
+                onChange={(e) => setJoinCode(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                placeholder="1234"
+                className="w-full rounded-md border bg-background px-2 py-1 text-sm text-center text-2xl font-mono tracking-widest"
+                maxLength={4}
+              />
+              {(teamPreview || previewError) && (
+                <div aria-live="polite" className="flex items-center gap-3 rounded-lg border bg-muted/30 px-3 py-2">
+                  <div className="bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg">
+                    <Users className="size-4" />
+                  </div>
+                  <div className="grid flex-1 text-left text-sm leading-tight">
+                    {teamPreview ? (
+                      <>
+                        <span className="truncate font-medium">{teamPreview.name}</span>
+                        <span className="truncate text-xs text-muted-foreground">{teamPreview.type}</span>
+                      </>
+                    ) : (
+                      <span className="truncate text-xs text-destructive">{previewError}</span>
+                    )}
+                  </div>
+                  <ChevronRight className="ml-auto size-4 text-muted-foreground" />
+                </div>
+              )}
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setJoinOpen(false)}>Cancel</Button>
+              <Button onClick={joinTeam} disabled={joinCode.length !== 4 || !teamPreview}>Join</Button>
+            </div>
+          </div>
+        </div>
+      )}
 
             {/* Delete team confirmation modal */}
       {manageTeam && deleteConfirmText !== null && typeof document !== "undefined" &&
