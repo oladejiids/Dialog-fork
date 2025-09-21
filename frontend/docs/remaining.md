@@ -1,0 +1,128 @@
+# Frontend audit: remaining work (API integrations)
+
+Status as of 2025-09-22. Frontend is React/TypeScript/Vite with shadcn/ui. Below lists API endpoints that are available but not yet integrated into the UI. Team management is fully hooked up; focus shifts to projects, videos, and shares.
+
+Legend
+- Implemented: API calls exist in components and UI reflects data.
+- Not Implemented: Endpoints exist but no frontend integration.
+- Partial: Some endpoints hooked but incomplete.
+
+## Auth & Identity
+
+Implemented
+- GET /auth/me — Used in AuthContext for profile and teamId; updates on team switch.
+- POST /auth/logout — Used in AuthContext for logout flow.
+
+Remaining
+- Enrich profile UI: display avatar, full name, email from /auth/me response (backend needs to provide enriched data).
+- Persist user data locally or in context beyond basic profile.
+
+## Team context & membership
+
+Implemented
+- All team endpoints fully integrated:
+  - GET /teams — Lists teams in team-switcher.
+  - POST /teams — Create team modal in team-switcher.
+  - PATCH /teams/:teamId — Edit team modal.
+  - DELETE /teams/:teamId — Delete team with confirmation.
+  - POST /teams/:teamId/members — Invite members (generates QR/code).
+  - GET /teams/:teamId/members — Lists members with roles.
+  - DELETE /teams/:teamId/members/:userId — Remove member (owner-only).
+  - POST /teams/switch — Switches active team; auto-switches on leave/delete.
+  - GET /teams/invitecode/:teamId — Generates invite code for QR.
+  - POST /teams/join/:code — Joins team via code.
+  - GET /teams/info/:code — Previews team info in join modal.
+- UI includes modals for create/edit/delete, join with preview, member management, QR invites.
+
+Remaining
+- Email invites: UI for resend/revoke if backend adds email delivery.
+- Team settings page: expand beyond modal for advanced config.
+
+## Projects
+
+Not Implemented
+- GET /projects — Fetch and display project list in projects.tsx (currently static/mock).
+- POST /projects — Add create project form/modal in projects.tsx.
+- GET /projects/:slug — Project detail page (need to create or enhance existing).
+- PATCH /projects/:slug — Edit project details.
+- DELETE /projects/:slug — Delete project with confirmation.
+- GET /projects/:slug/members — List project members.
+- POST /projects/:slug/members — Add members to project.
+- DELETE /projects/:slug/members/:userId — Remove member from project.
+
+Remaining
+- Full projects page: list, create, edit, delete, member management.
+- Permissions: hide/show UI elements based on user role (owner/admin).
+- Validation: client-side for slug uniqueness, required fields.
+- Navigation: routing to project detail, back to list.
+
+## Videos
+
+Not Implemented
+- GET /videos — List all videos (or per project: GET /projects/:slug/videos).
+- POST /videos — Create/upload video (need upload UI with progress).
+- GET /videos/:id — Video detail in video-detail.tsx (currently static).
+- PATCH /videos/:id — Edit video metadata.
+- DELETE /videos/:id — Delete video.
+- GET /videos/:id/comments — List comments.
+- POST /videos/:id/comments — Add comment.
+- DELETE /videos/:id/comments/:commentId — Delete comment.
+- GET /videos/:id/captions — List captions.
+- POST /videos/:id/captions — Add caption.
+- DELETE /videos/:id/captions/:captionId — Delete caption.
+- GET /videos/:id/transcript — Get transcript.
+
+### Upload & Processing
+- POST /videos/:id/upload/initiate — Initiate multipart upload.
+- PUT /videos/:id/upload/parts/:part — Upload parts.
+- POST /videos/:id/upload/complete — Complete upload.
+- DELETE /videos/:id/upload/abort — Abort upload.
+- GET /videos/:id/upload/status — Upload progress (polling or websocket).
+
+### Streaming & Delivery
+- GET /videos/:id/stream — Video streaming (player integration).
+- GET /videos/:id/download — Download video.
+- GET /videos/:id/thumbnail — Display thumbnail.
+
+### Interactions & Metrics
+- POST /videos/:id/views — Track views (on play?).
+- GET /videos/:id/metrics — Display metrics (views, etc.).
+
+Remaining
+- Video gallery: fetch and display videos in video-gallery-page.tsx and video-grid.tsx.
+- Video detail: full page with player, metadata, comments, captions.
+- Upload UI: drag-drop, progress bar, multipart handling.
+- Player: integrate streaming, controls, captions.
+- Comments/captions UI: add/edit/delete in video detail.
+- Permissions: restrict actions based on project membership/role.
+
+## Share Links
+
+Partial
+- Public share pages: shared.tsx fetches GET /share/:id/videos and GET /share/:id/video for public access.
+
+Not Implemented
+- POST /share — Create share link (UI in video/project detail).
+- GET /share — List user's share links.
+- DELETE /share/:id — Revoke share link.
+- Public media: /share/:id/video/(thumbnail|stream|download) — Used in shared.tsx.
+
+Remaining
+- Share management UI: create, list, revoke links.
+- Permissions: only owners/admins can create/manage shares.
+- Embed share links in video/project pages.
+
+## Other UI Integrations
+
+Not Implemented
+- Quota/metrics: nav-quota.tsx uses demo values; integrate with backend metrics API (if added).
+- Analytics: UI for aggregated metrics (videos, storage, usage).
+- Notifications: for invites, processing completion, etc. (if backend adds).
+
+## Cross-cutting Concerns
+
+- Error handling: consistent error messages from API responses.
+- Loading states: spinners/skeletons during fetches.
+- Offline/cache: local storage for teams, recent projects/videos.
+- Real-time: websockets for upload progress, notifications.
+- Testing: unit tests for API calls, integration tests for flows.
