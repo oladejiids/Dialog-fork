@@ -30,15 +30,8 @@ func (h *Handler) ListTeamMembers(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
-	// Group by user_id, preferring admin role over member
-	userMap := make(map[string]models.TeamMember)
+	out := make([]gin.H, 0, len(members))
 	for _, m := range members {
-		if existing, exists := userMap[m.UserID]; !exists || (m.Role == "admin" && existing.Role != "admin") {
-			userMap[m.UserID] = m
-		}
-	}
-	out := make([]gin.H, 0, len(userMap))
-	for _, m := range userMap {
 		out = append(out, gin.H{"userId": m.UserID, "email": m.Email, "name": m.Name, "role": m.Role})
 	}
 	c.JSON(http.StatusOK, out)
@@ -95,12 +88,12 @@ func (h *Handler) ListMyTeams(c *gin.Context) {
 func (h *Handler) UpdateTeam(c *gin.Context) {
 	teamID := c.Param("teamId")
 
-	// Only admins can edit team properties
+	// Only owners can edit team properties
 	uid := currentUserID(c)
 	emailAny, _ := c.Get("user.email")
 	email, _ := emailAny.(string)
 	var cnt int64
-	q := h.DB.Model(&models.TeamMember{}).Where("team_id = ? AND role = 'admin'", teamID)
+	q := h.DB.Model(&models.TeamMember{}).Where("team_id = ? AND role = 'owner'", teamID)
 	if email != "" {
 		q = q.Where("(user_id = ? OR email = ?)", uid, email)
 	} else {
@@ -161,6 +154,57 @@ func (h *Handler) UpdateTeam(c *gin.Context) {
 	})
 }
 
+// DeleteTeam godoc
+//
+//	@Summary	Delete a team
+//	@Tags		teams
+//	@Param		teamId	path		string	true	"Team ID"
+//	@Success	204		{string}	string	"No Content"
+//	@Failure	403		{object}	ErrorEnvelope
+//	@Failure	404		{object}	ErrorEnvelope
+//	@Failure	500		{object}	ErrorEnvelope
+//	@Router		/teams/{teamId} [delete]
+func (h *Handler) DeleteTeam(c *gin.Context) {
+	teamID := c.Param("teamId")
+
+	// Only owners can delete teams
+	uid := currentUserID(c)
+	emailAny, _ := c.Get("user.email")
+	email, _ := emailAny.(string)
+	var cnt int64
+	q := h.DB.Model(&models.TeamMember{}).Where("team_id = ? AND role = 'owner'", teamID)
+	if email != "" {
+		q = q.Where("(user_id = ? OR email = ?)", uid, email)
+	} else {
+		q = q.Where("user_id = ?", uid)
+	}
+	if err := q.Count(&cnt).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+	if cnt == 0 {
+		respondError(c, http.StatusForbidden, "forbidden")
+		return
+	}
+
+	// Delete all team members first
+	if err := h.DB.Where("team_id = ?", teamID).Delete(&models.TeamMember{}).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	// Delete the team
+	if err := h.DB.Delete(&models.Team{}, "id = ?", teamID).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	// Clear any user current team selections for this team
+	_ = h.DB.Where("team_id = ?", teamID).Delete(&models.UserCurrentTeam{}).Error
+
+	c.Status(http.StatusNoContent)
+}
+
 // CreateTeam godoc
 //
 //	@Summary	Create a team
@@ -195,10 +239,8 @@ func (h *Handler) CreateTeam(c *gin.Context) {
 	if name == "" {
 		name = email // fallback to email if name not available
 	}
-	// Add creator as admin (metadata)
-	_ = h.DB.Create(&models.TeamMember{TeamID: t.ID, UserID: uid, Email: email, Name: name, Role: "admin"}).Error
-	// Add creator as regular member
-	_ = h.DB.Create(&models.TeamMember{TeamID: t.ID, UserID: uid, Email: email, Name: name, Role: "member"}).Error
+	// Add creator as owner
+	_ = h.DB.Create(&models.TeamMember{TeamID: t.ID, UserID: uid, Email: email, Name: name, Role: "owner"}).Error
 	c.JSON(http.StatusCreated, gin.H{
 		"id":        t.ID,
 		"name":      t.Name,
@@ -236,12 +278,12 @@ func (h *Handler) InviteTeamMembers(c *gin.Context) {
 	}
 	teamID := c.Param("teamId")
 
-	// Only admins can add members
+	// Only owners can add members
 	uid := currentUserID(c)
 	emailAny, _ := c.Get("user.email")
 	email, _ := emailAny.(string)
 	var cnt int64
-	q := h.DB.Model(&models.TeamMember{}).Where("team_id = ? AND role = 'admin'", teamID)
+	q := h.DB.Model(&models.TeamMember{}).Where("team_id = ? AND role = 'owner'", teamID)
 	if email != "" {
 		q = q.Where("(user_id = ? OR email = ?)", uid, email)
 	} else {
@@ -550,13 +592,13 @@ func (h *Handler) RemoveTeamMember(c *gin.Context) {
 	teamID := c.Param("teamId")
 	targetUserID := c.Param("userId")
 
-	// Allow self-removal; otherwise require admin
+	// Allow self-removal; otherwise require owner
 	uid := currentUserID(c)
 	if uid != targetUserID {
 		emailAny, _ := c.Get("user.email")
 		email, _ := emailAny.(string)
 		var cnt int64
-		q := h.DB.Model(&models.TeamMember{}).Where("team_id = ? AND role = 'admin'", teamID)
+		q := h.DB.Model(&models.TeamMember{}).Where("team_id = ? AND role = 'owner'", teamID)
 		if email != "" {
 			q = q.Where("(user_id = ? OR email = ?)", uid, email)
 		} else {
@@ -572,14 +614,14 @@ func (h *Handler) RemoveTeamMember(c *gin.Context) {
 		}
 	}
 
-	// Ensure membership exists (only remove member entries, not admin metadata)
+	// Ensure membership exists
 	var tm models.TeamMember
-	if err := h.DB.First(&tm, "team_id = ? AND user_id = ? AND role != 'admin'", teamID, targetUserID).Error; err != nil {
+	if err := h.DB.First(&tm, "team_id = ? AND user_id = ?", teamID, targetUserID).Error; err != nil {
 		respondError(c, http.StatusNotFound, "member not found")
 		return
 	}
 
-	if err := h.DB.Where("team_id = ? AND user_id = ? AND role = ?", tm.TeamID, tm.UserID, tm.Role).Delete(&models.TeamMember{}).Error; err != nil {
+	if err := h.DB.Where("team_id = ? AND user_id = ?", tm.TeamID, tm.UserID).Delete(&models.TeamMember{}).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}

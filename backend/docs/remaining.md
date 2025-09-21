@@ -24,7 +24,7 @@ Cross-cutting
 Implemented
 - Hanko session middleware and TeamScope middleware enforce an active team for protected routes (except `/auth/me`).
 - GET /teams — List teams for current user.
-- POST /teams — Create team (adds creator as admin member).
+- POST /teams — Create team (adds creator as owner member).
 - POST /teams/:teamId/members — Invite by email (Minimal: creates TeamInvite with token + 24h expiry; no email delivery).
 - GET /teams/:teamId/members — List members (Minimal: no permission checks, paging, or roles filtering).
 - POST /teams/switch — Switch active team (validates team exists and membership).

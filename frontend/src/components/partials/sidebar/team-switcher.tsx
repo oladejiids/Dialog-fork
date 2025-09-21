@@ -77,6 +77,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetFooter } from "@/components/ui/sheet"
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog"
 import { EllipsisVertical } from "lucide-react"
 
 type BackendTeam = {
@@ -100,6 +101,9 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
   const [loading, setLoading] = React.useState(false)
   const [manageOpen, setManageOpen] = React.useState(false)
   const [manageTeam, setManageTeam] = React.useState<BackendTeam | null>(null)
+  const [createMode, setCreateMode] = React.useState(false)
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = React.useState(false)
+  const [deleteConfirmText, setDeleteConfirmText] = React.useState("")
   const [formName, setFormName] = React.useState("")
   const [formType, setFormType] = React.useState("company")
   const [formIcon, setFormIcon] = React.useState("briefcase")
@@ -239,6 +243,7 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
     setFormName(team.name)
     setFormType(team.type || "company")
     setFormIcon((team.icon || "briefcase").toLowerCase())
+    setCreateMode(false)
     setManageOpen(true)
     // Clear any previous invite data
     setInviteCode("")
@@ -257,7 +262,29 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
     }
   }
 
+  async function openCreate() {
+    setManageTeam(null)
+    setFormName("")
+    setFormType("company")
+    setFormIcon("briefcase")
+    setCreateMode(true)
+    setManageOpen(true)
+    // Clear any previous invite data
+    setInviteCode("")
+    setInviteURL("")
+    setQrDataURL(null)
+    setMembers([])
+  }
+
   async function saveChanges() {
+    if (createMode) {
+      await createTeamFromForm()
+    } else {
+      await updateTeam()
+    }
+  }
+
+  async function updateTeam() {
     if (!manageTeam) return
     setSaving(true)
     try {
@@ -289,6 +316,34 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
     }
   }
 
+  async function createTeamFromForm() {
+    const name = formName.trim()
+    if (!name) return
+    setSaving(true)
+    try {
+      const payload = { name, type: formType, icon: formIcon }
+      const res = await fetch(`${API_BASE}/teams`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(payload),
+      })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(err?.error?.message || "Failed to create team")
+      }
+      const team: BackendTeam = await res.json()
+      // Refresh list and set active
+      setTeams((prev) => [team, ...prev.filter((t) => t.id !== team.id)])
+      await switchTeam(team)
+      setManageOpen(false)
+    } catch (e: any) {
+      alert(e?.message || "Failed to create team")
+    } finally {
+      setSaving(false)
+    }
+  }
+
   async function removeMember(team: BackendTeam, userId?: string) {
     if (!team?.id || !userId) return
     try {
@@ -306,6 +361,31 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
     }
   }
 
+  async function deleteTeam(team: BackendTeam) {
+    if (!team?.id) return
+    try {
+      const res = await fetch(`${API_BASE}/teams/${team.id}`, {
+        method: "DELETE",
+        credentials: "include",
+      })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(err?.error?.message || "Failed to delete team")
+      }
+      // Remove from teams list
+      setTeams((prev) => prev.filter((t) => t.id !== team.id))
+      // Clear active team if it was the deleted one
+      if (activeTeam?.id === team.id) {
+        setActiveTeam(null)
+        localStorage.removeItem('currentTeam')
+      }
+      setManageOpen(false)
+      setDeleteConfirmOpen(false)
+    } catch (e: any) {
+      alert(e?.message || "Failed to delete team")
+    }
+  }
+
   const copyQR = async () => {
     if (!qrDataURL) return
     const response = await fetch(qrDataURL)
@@ -317,6 +397,18 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
 
   React.useEffect(() => {
     let ignore = false
+    
+    // Load cached team immediately
+    try {
+      const cachedTeam = localStorage.getItem('currentTeam')
+      if (cachedTeam) {
+        const parsed = JSON.parse(cachedTeam) as BackendTeam
+        setActiveTeam(parsed)
+      }
+    } catch (e) {
+      // Ignore localStorage errors
+    }
+    
     async function load() {
       setLoading(true)
       try {
@@ -330,6 +422,12 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
           setTeams(list)
           const current = me?.team as BackendTeam | null
           setActiveTeam(current ?? null)
+          // Cache the current team
+          if (current) {
+            localStorage.setItem('currentTeam', JSON.stringify(current))
+          } else {
+            localStorage.removeItem('currentTeam')
+          }
         }
       } catch (e) {
         // Fallback to prop teams if provided
@@ -369,36 +467,18 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
   // Refresh current team from /auth/me to ensure source of truth
   const meRes = await fetch(`${API_BASE}/auth/me`, { credentials: "include" })
   const me = meRes.ok ? await meRes.json() : null
-  setActiveTeam((me?.team as BackendTeam | null) ?? null)
+  const currentTeam = (me?.team as BackendTeam | null) ?? null
+  setActiveTeam(currentTeam)
+  // Cache the current team
+  if (currentTeam) {
+    localStorage.setItem('currentTeam', JSON.stringify(currentTeam))
+  } else {
+    localStorage.removeItem('currentTeam')
+  }
       // Optional: emit event so the app can react
       window.dispatchEvent(new CustomEvent("team:switched", { detail: team }))
     } catch (e: any) {
       alert(e?.message || "Failed to switch team")
-    }
-  }
-
-  async function createTeam() {
-    const name = prompt("Team name")?.trim()
-    if (!name) return
-    const type = "company"
-    const icon = "briefcase"
-    try {
-  const res = await fetch(`${API_BASE}/teams`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ name, type, icon }),
-      })
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}))
-        throw new Error(err?.error?.message || "Failed to create team")
-      }
-      const team: BackendTeam = await res.json()
-      // Refresh list and set active
-      setTeams((prev) => [team, ...prev.filter((t) => t.id !== team.id)])
-      await switchTeam(team)
-    } catch (e: any) {
-      alert(e?.message || "Failed to create team")
     }
   }
 
@@ -485,7 +565,7 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
               </DropdownMenuItem>
             ))}
             <DropdownMenuSeparator />
-            <DropdownMenuItem className="gap-2 p-2" onClick={createTeam}>
+            <DropdownMenuItem className="gap-2 p-2" onClick={openCreate}>
               <div className="flex size-6 items-center justify-center rounded-md border bg-transparent">
                 <Plus className="size-4" />
               </div>
@@ -497,18 +577,20 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
       <Sheet open={manageOpen} onOpenChange={setManageOpen}>
         <SheetContent side="right" className="sm:max-w-md">
           <SheetHeader>
-            <SheetTitle>Manage Team</SheetTitle>
+            <SheetTitle>{createMode ? "Create Team" : "Manage Team"}</SheetTitle>
           </SheetHeader>
-          <div className="flex items-center gap-2 px-4">
-            <div className="bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg">
-              {(() => {
-                const key = (formIcon || '').toLowerCase()
-                const Icon = iconMap[key] || Folder
-                return <Icon className="size-4" />
-              })()}
+          {!createMode && (
+            <div className="flex items-center gap-2 px-4">
+              <div className="bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg">
+                {(() => {
+                  const key = (formIcon || '').toLowerCase()
+                  const Icon = iconMap[key] || Folder
+                  return <Icon className="size-4" />
+                })()}
+              </div>
+              <div className="text-sm font-medium">{manageTeam?.name}</div>
             </div>
-            <div className="text-sm font-medium">{manageTeam?.name}</div>
-          </div>
+          )}
           <div className="space-y-4 px-4 py-2">
             <div className="space-y-2">
               <Label htmlFor="tm-name">Name</Label>
@@ -557,84 +639,142 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
-            <div className="space-y-2">
-              <Label>Members</Label>
-              <div className="border rounded-md divide-y">
-                {members.map((m) => (
-                  <div key={m.userId || m.email} className="flex items-center gap-2 p-2 text-sm">
-                    <div className="flex size-6 items-center justify-center rounded-md border">
-                      <span className="text-[10px] font-semibold">{(m.name || m.email || "?").slice(0, 1).toUpperCase()}</span>
+            {!createMode && (
+              <div className="space-y-2">
+                <Label>Members</Label>
+                <div className="border rounded-md divide-y">
+                  {members.map((m) => (
+                    <div key={m.userId || m.email} className="flex items-center gap-2 p-2 text-sm">
+                      <div className="flex size-6 items-center justify-center rounded-md border">
+                        <span className="text-[10px] font-semibold">{(m.name || m.email || "?").slice(0, 1).toUpperCase()}</span>
+                      </div>
+                      <div className="flex-1">
+                        <div className="font-medium">{m.name || m.email}</div>
+                        <div className="text-xs text-muted-foreground">{m.role ? m.role.charAt(0).toUpperCase() + m.role.slice(1) : ''}</div>
+                      </div>
+                      {m.role === 'owner' ? (
+                        <Button
+                          variant="destructive"
+                          size="sm"
+                          onClick={() => setDeleteConfirmOpen(true)}
+                        >
+                          Delete Team
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => removeMember(manageTeam!, m.userId)}
+                        >
+                          Remove
+                        </Button>
+                      )}
                     </div>
-                    <div className="flex-1">
-                      <div className="font-medium">{m.name || m.email}</div>
-                      <div className="text-xs text-muted-foreground">{m.role}</div>
+                  ))}
+                  {members.length === 0 && (
+                    <div className="p-3 text-muted-foreground text-sm">No members found.</div>
+                  )}
+                </div>
+                <div className="pt-2">
+                  <Button
+                    variant="secondary"
+                    onClick={async () => {
+                      const res = await fetch(`${API_BASE}/teams/invitecode/${manageTeam?.id}`, { credentials: "include" })
+                      if (res.ok) {
+                        const data = await res.json()
+                        setInviteCode(data.code)
+                        const url = `${window.location.origin}/invite/${data.code}`
+                        setInviteURL(url)
+                        // Generate QR
+                        const dataURL = await QRCode.toDataURL(url, { width: 160 })
+                        setQrDataURL(dataURL)
+                      }
+                    }}
+                  >
+                    Create invite
+                  </Button>
+                </div>
+                {inviteCode && (
+                  <div className="pt-4">
+                    <div className="flex items-start gap-4">
+                      <div className="flex-1 space-y-4">
+                        <div>
+                          <div className="text-sm text-muted-foreground">Invite code</div>
+                          <div className="text-3xl font-mono tracking-widest">{inviteCode}</div>
+                        </div>
+                        <div>
+                          <div className="text-sm text-muted-foreground">Share link</div>
+                          <a href={inviteURL} className="text-sm break-all text-blue-500 hover:underline" target="_blank" rel="noopener noreferrer">{inviteURL}</a>
+                        </div>
+                      </div>
+                      <div className="relative h-40 w-40 rounded-md bg-muted flex items-center justify-center group cursor-pointer" onClick={copyQR}>
+                        {qrDataURL ? (
+                          <img src={qrDataURL} className="rounded-md" />
+                        ) : (
+                          <span className="text-xs text-muted-foreground">QR</span>
+                        )}
+                        <div className="absolute inset-0 bg-black/50 opacity-100 md:opacity-0 md:group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                          {copied ? <Check className="size-8 text-white transition-all duration-300" /> : <Copy className="size-8 text-white transition-all duration-300" />}
+                        </div>
+                      </div>
                     </div>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => removeMember(manageTeam!, m.userId)}
-                    >
-                      Remove
-                    </Button>
                   </div>
-                ))}
-                {members.length === 0 && (
-                  <div className="p-3 text-muted-foreground text-sm">No members found.</div>
                 )}
               </div>
-              <div className="pt-2">
-                <Button
-                  variant="secondary"
-                  onClick={async () => {
-                    const res = await fetch(`${API_BASE}/teams/invitecode/${manageTeam?.id}`, { credentials: "include" })
-                    if (res.ok) {
-                      const data = await res.json()
-                      setInviteCode(data.code)
-                      const url = `${window.location.origin}/invite/${data.code}`
-                      setInviteURL(url)
-                      // Generate QR
-                      const dataURL = await QRCode.toDataURL(url, { width: 160 })
-                      setQrDataURL(dataURL)
-                    }
-                  }}
-                >
-                  Create invite
-                </Button>
-              </div>
-              {inviteCode && (
-                <div className="pt-4">
-                  <div className="flex items-start gap-4">
-                    <div className="flex-1 space-y-4">
-                      <div>
-                        <div className="text-sm text-muted-foreground">Invite code</div>
-                        <div className="text-3xl font-mono tracking-widest">{inviteCode}</div>
-                      </div>
-                      <div>
-                        <div className="text-sm text-muted-foreground">Share link</div>
-                        <a href={inviteURL} className="text-sm break-all text-blue-500 hover:underline" target="_blank" rel="noopener noreferrer">{inviteURL}</a>
-                      </div>
-                    </div>
-                    <div className="relative h-40 w-40 rounded-md bg-muted flex items-center justify-center group cursor-pointer" onClick={copyQR}>
-                      {qrDataURL ? (
-                        <img src={qrDataURL} className="rounded-md" />
-                      ) : (
-                        <span className="text-xs text-muted-foreground">QR</span>
-                      )}
-                      <div className="absolute inset-0 bg-black/50 opacity-100 md:opacity-0 md:group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                        {copied ? <Check className="size-8 text-white transition-all duration-300" /> : <Copy className="size-8 text-white transition-all duration-300" />}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
+            )}
           </div>
           <SheetFooter>
-            <Button variant="outline" onClick={() => setManageOpen(false)}>Close</Button>
-            <Button onClick={saveChanges} disabled={saving || !formName.trim()}>Save changes</Button>
+            <Button variant="outline" onClick={() => setManageOpen(false)}>Cancel</Button>
+            <Button onClick={saveChanges} disabled={saving || !formName.trim()}>
+              {createMode ? "Create team" : "Save changes"}
+            </Button>
           </SheetFooter>
         </SheetContent>
       </Sheet>
+
+      {/* Delete Team Confirmation Dialog */}
+      <Dialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="text-red-600">Delete Team</DialogTitle>
+            <DialogDescription>
+              This action cannot be undone. This will permanently delete the team "{manageTeam?.name}" and remove all members.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="confirm-delete">
+                Type <strong>{manageTeam?.name}</strong> to confirm:
+              </Label>
+              <Input
+                id="confirm-delete"
+                value={deleteConfirmText}
+                onChange={(e) => setDeleteConfirmText(e.target.value)}
+                placeholder={`Type "${manageTeam?.name}" here`}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => {
+              setDeleteConfirmOpen(false)
+              setDeleteConfirmText("")
+            }}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                if (deleteConfirmText === manageTeam?.name) {
+                  deleteTeam(manageTeam!)
+                }
+              }}
+              disabled={deleteConfirmText !== manageTeam?.name}
+            >
+              Delete Team
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </SidebarMenu>
   )
 }
