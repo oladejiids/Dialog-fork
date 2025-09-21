@@ -392,17 +392,14 @@ func (h *Handler) JoinTeam(c *gin.Context) {
 
 	// Upsert membership by user or email
 	tm := models.TeamMember{TeamID: inv.TeamID, UserID: uid, Email: email, Name: name, Role: inv.Role, AddedAt: time.Now().UTC()}
-	if err := h.DB.Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "team_id"}, {Name: "user_id"}},
-		DoNothing: true,
-	}).Create(&tm).Error; err != nil {
-		respondError(c, http.StatusInternalServerError, "db error")
+	if err := h.DB.Create(&tm).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, err.Error())
 		return
 	}
 	// Load full team to return
 	var team models.Team
 	if err := h.DB.First(&team, "id = ?", inv.TeamID).Error; err != nil {
-		respondError(c, http.StatusInternalServerError, "db error")
+		respondError(c, http.StatusInternalServerError, err.Error())
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{

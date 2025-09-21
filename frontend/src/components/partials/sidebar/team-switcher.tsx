@@ -112,6 +112,8 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
   const [inviteURL, setInviteURL] = React.useState<string>("")
   const [qrDataURL, setQrDataURL] = React.useState<string | null>(null)
   const [copied, setCopied] = React.useState(false)
+  const [currentUserId, setCurrentUserId] = React.useState<string>("")
+  const [isOwner, setIsOwner] = React.useState(false)
   const [deleteConfirmText, setDeleteConfirmText] = React.useState<string | null>(null)
 
   const inputRef = React.useRef<HTMLInputElement>(null)
@@ -256,8 +258,10 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
       if (res.ok) {
         const data = await res.json()
         setMembers(Array.isArray(data) ? data : [])
+        setIsOwner(data.some((m: any) => m.role === "owner" && m.userId === currentUserId))
       } else {
         setMembers([])
+        setIsOwner(false)
       }
     } catch {
       setMembers([])
@@ -358,6 +362,14 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
         throw new Error(err?.error?.message || "Failed to remove member")
       }
       setMembers((prev) => prev.filter((m) => m.userId !== userId))
+      // If the user left their active team, switch to another team
+      if (userId === currentUserId && team.id === activeTeam?.id) {
+        const otherTeams = teams.filter(t => t.id !== team.id)
+        if (otherTeams.length > 0) {
+          await switchTeam(otherTeams[0])
+        }
+        window.location.reload()
+      }
     } catch (e: any) {
       alert(e?.message || "Failed to remove member")
     }
@@ -432,6 +444,7 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
           setTeams(list)
           const current = me?.team as BackendTeam | null
           setActiveTeam(current ?? null)
+          setCurrentUserId(me?.id || "")
           // Cache the current team
           if (current) {
             localStorage.setItem('currentTeam', JSON.stringify(current))
@@ -668,13 +681,17 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
                         <div className="font-medium">{m.name || m.email}</div>
                         <div className="text-xs text-muted-foreground">{m.role ? m.role.charAt(0).toUpperCase() + m.role.slice(1) : ''}</div>
                       </div>
-                      <Button
-                        variant={m.role === "owner" ? "destructive" : "ghost"}
-                        size="sm"
-                        onClick={() => m.role === "owner" ? setDeleteConfirmText("") : removeMember(manageTeam!, m.userId)}
-                      >
-                        {m.role === "owner" ? "Delete Team" : "Remove"}
-                      </Button>
+                      {(() => {
+                        if (m.role === "owner" && isOwner) {
+                          return <Button variant="destructive" size="sm" onClick={() => setDeleteConfirmText("")}>Delete Team</Button>
+                        } else if (isOwner && m.userId !== currentUserId) {
+                          return <Button variant="ghost" size="sm" onClick={() => removeMember(manageTeam!, m.userId)}>Remove</Button>
+                        } else if (!isOwner && m.userId === currentUserId) {
+                          return <Button variant="ghost" size="sm" onClick={() => removeMember(manageTeam!, m.userId)}>Leave Team</Button>
+                        } else {
+                          return null
+                        }
+                      })()}
                     </div>
                   ))}
                   {members.length === 0 && (
