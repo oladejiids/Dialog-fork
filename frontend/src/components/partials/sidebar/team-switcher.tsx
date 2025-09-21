@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { createPortal } from "react-dom"
 import {
   ChevronsUpDown,
   Plus,
@@ -55,6 +56,7 @@ import {
   Calculator,
   Copy,
   Check,
+  X,
 } from "lucide-react"
 
 import QRCode from 'qrcode'
@@ -77,7 +79,6 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetFooter } from "@/components/ui/sheet"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog"
 import { EllipsisVertical } from "lucide-react"
 
 type BackendTeam = {
@@ -90,7 +91,7 @@ type BackendTeam = {
 type PropTeam = {
   name: string
   logo: React.ElementType
-  type: string
+  type?: string
 }
 
 export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
@@ -102,8 +103,6 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
   const [manageOpen, setManageOpen] = React.useState(false)
   const [manageTeam, setManageTeam] = React.useState<BackendTeam | null>(null)
   const [createMode, setCreateMode] = React.useState(false)
-  const [deleteConfirmOpen, setDeleteConfirmOpen] = React.useState(false)
-  const [deleteConfirmText, setDeleteConfirmText] = React.useState("")
   const [formName, setFormName] = React.useState("")
   const [formType, setFormType] = React.useState("company")
   const [formIcon, setFormIcon] = React.useState("briefcase")
@@ -113,6 +112,9 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
   const [inviteURL, setInviteURL] = React.useState<string>("")
   const [qrDataURL, setQrDataURL] = React.useState<string | null>(null)
   const [copied, setCopied] = React.useState(false)
+  const [deleteConfirmText, setDeleteConfirmText] = React.useState<string | null>(null)
+
+  const inputRef = React.useRef<HTMLInputElement>(null)
 
   const iconMap = React.useMemo<Record<string, React.ElementType>>(
     () => ({
@@ -363,6 +365,13 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
 
   async function deleteTeam(team: BackendTeam) {
     if (!team?.id) return
+    // If deleting the active team, switch to another one first
+    if (activeTeam?.id === team.id) {
+      const otherTeams = teams.filter(t => t.id !== team.id);
+      if (otherTeams.length > 0) {
+        await switchTeam(otherTeams[0]);
+      }
+    }
     try {
       const res = await fetch(`${API_BASE}/teams/${team.id}`, {
         method: "DELETE",
@@ -380,7 +389,8 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
         localStorage.removeItem('currentTeam')
       }
       setManageOpen(false)
-      setDeleteConfirmOpen(false)
+      // Reload the page to ensure all state is fresh
+      window.location.reload()
     } catch (e: any) {
       alert(e?.message || "Failed to delete team")
     }
@@ -436,7 +446,7 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
             id: `local-${i}`,
             name: t.name,
             icon: t.name.slice(0, 1).toUpperCase(),
-            type: t.type,
+            type: t.type || "company",
           }))
           setTeams(mapped)
           setActiveTeam(mapped[0] ?? null)
@@ -450,6 +460,12 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
       ignore = true
     }
   }, [propTeams])
+
+  React.useEffect(() => {
+    if (deleteConfirmText !== null && inputRef.current) {
+      inputRef.current.focus();
+    }
+  }, [deleteConfirmText])
 
   async function switchTeam(team: BackendTeam) {
     if (!team?.id) return
@@ -492,7 +508,7 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
         id: `local-${i}`,
         name: t.name,
         icon: t.name.slice(0, 1).toUpperCase(),
-        type: t.type,
+        type: t.type || "company",
       }))
 
   return (
@@ -652,23 +668,13 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
                         <div className="font-medium">{m.name || m.email}</div>
                         <div className="text-xs text-muted-foreground">{m.role ? m.role.charAt(0).toUpperCase() + m.role.slice(1) : ''}</div>
                       </div>
-                      {m.role === 'owner' ? (
-                        <Button
-                          variant="destructive"
-                          size="sm"
-                          onClick={() => setDeleteConfirmOpen(true)}
-                        >
-                          Delete Team
-                        </Button>
-                      ) : (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => removeMember(manageTeam!, m.userId)}
-                        >
-                          Remove
-                        </Button>
-                      )}
+                      <Button
+                        variant={m.role === "owner" ? "destructive" : "ghost"}
+                        size="sm"
+                        onClick={() => m.role === "owner" ? setDeleteConfirmText("") : removeMember(manageTeam!, m.userId)}
+                      >
+                        {m.role === "owner" ? "Delete Team" : "Remove"}
+                      </Button>
                     </div>
                   ))}
                   {members.length === 0 && (
@@ -732,49 +738,47 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
         </SheetContent>
       </Sheet>
 
-      {/* Delete Team Confirmation Dialog */}
-      <Dialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="text-red-600">Delete Team</DialogTitle>
-            <DialogDescription>
-              This action cannot be undone. This will permanently delete the team "{manageTeam?.name}" and remove all members.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="confirm-delete">
-                Type <strong>{manageTeam?.name}</strong> to confirm:
-              </Label>
-              <Input
-                id="confirm-delete"
-                value={deleteConfirmText}
-                onChange={(e) => setDeleteConfirmText(e.target.value)}
-                placeholder={`Type "${manageTeam?.name}" here`}
-              />
+            {/* Delete team confirmation modal */}
+      {manageTeam && deleteConfirmText !== null && typeof document !== "undefined" &&
+        createPortal(
+          <div className="fixed inset-0 z-[100] flex items-center justify-center" role="dialog" aria-modal="true">
+            <div className="absolute inset-0 bg-black/50" onClick={() => setDeleteConfirmText(null)} />
+            <div className="relative z-10 w-full max-w-md rounded-lg border bg-background p-4 shadow-lg">
+              <div className="mb-3 flex items-center justify-between">
+                <div className="text-base font-medium">Delete team</div>
+                <button onClick={() => setDeleteConfirmText(null)} className="text-muted-foreground hover:text-foreground">
+                  <X className="size-4" />
+                </button>
+              </div>
+              <div className="space-y-3 text-sm">
+                <p className="text-muted-foreground">This action is irreversible. To confirm, type:</p>
+                <p><code className="rounded bg-muted px-1.5 py-0.5">DELETE {manageTeam.name}</code></p>
+                <input
+                  ref={inputRef}
+                  value={deleteConfirmText || ""}
+                  onChange={(e) => setDeleteConfirmText(e.target.value)}
+                  placeholder={`DELETE ${manageTeam.name}`}
+                  className="w-full rounded-md border bg-background px-2 py-1 text-sm"
+                />
+              </div>
+              <div className="mt-4 flex justify-end gap-2">
+                <Button variant="outline" onClick={() => setDeleteConfirmText(null)}>Cancel</Button>
+                <Button
+                  variant="destructive"
+                  disabled={deleteConfirmText !== `DELETE ${manageTeam.name}`}
+                  onClick={() => {
+                    deleteTeam(manageTeam)
+                    setDeleteConfirmText(null)
+                  }}
+                >
+                  Delete
+                </Button>
+              </div>
             </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => {
-              setDeleteConfirmOpen(false)
-              setDeleteConfirmText("")
-            }}>
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => {
-                if (deleteConfirmText === manageTeam?.name) {
-                  deleteTeam(manageTeam!)
-                }
-              }}
-              disabled={deleteConfirmText !== manageTeam?.name}
-            >
-              Delete Team
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </div>,
+          document.body
+        )}
+
     </SidebarMenu>
   )
 }

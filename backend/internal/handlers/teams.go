@@ -154,57 +154,6 @@ func (h *Handler) UpdateTeam(c *gin.Context) {
 	})
 }
 
-// DeleteTeam godoc
-//
-//	@Summary	Delete a team
-//	@Tags		teams
-//	@Param		teamId	path		string	true	"Team ID"
-//	@Success	204		{string}	string	"No Content"
-//	@Failure	403		{object}	ErrorEnvelope
-//	@Failure	404		{object}	ErrorEnvelope
-//	@Failure	500		{object}	ErrorEnvelope
-//	@Router		/teams/{teamId} [delete]
-func (h *Handler) DeleteTeam(c *gin.Context) {
-	teamID := c.Param("teamId")
-
-	// Only owners can delete teams
-	uid := currentUserID(c)
-	emailAny, _ := c.Get("user.email")
-	email, _ := emailAny.(string)
-	var cnt int64
-	q := h.DB.Model(&models.TeamMember{}).Where("team_id = ? AND role = 'owner'", teamID)
-	if email != "" {
-		q = q.Where("(user_id = ? OR email = ?)", uid, email)
-	} else {
-		q = q.Where("user_id = ?", uid)
-	}
-	if err := q.Count(&cnt).Error; err != nil {
-		respondError(c, http.StatusInternalServerError, "db error")
-		return
-	}
-	if cnt == 0 {
-		respondError(c, http.StatusForbidden, "forbidden")
-		return
-	}
-
-	// Delete all team members first
-	if err := h.DB.Where("team_id = ?", teamID).Delete(&models.TeamMember{}).Error; err != nil {
-		respondError(c, http.StatusInternalServerError, "db error")
-		return
-	}
-
-	// Delete the team
-	if err := h.DB.Delete(&models.Team{}, "id = ?", teamID).Error; err != nil {
-		respondError(c, http.StatusInternalServerError, "db error")
-		return
-	}
-
-	// Clear any user current team selections for this team
-	_ = h.DB.Where("team_id = ?", teamID).Delete(&models.UserCurrentTeam{}).Error
-
-	c.Status(http.StatusNoContent)
-}
-
 // CreateTeam godoc
 //
 //	@Summary	Create a team
@@ -628,6 +577,81 @@ func (h *Handler) RemoveTeamMember(c *gin.Context) {
 
 	// If the removed member had this team selected, clear selection
 	_ = h.DB.Where("user_id = ? AND team_id = ?", targetUserID, teamID).Delete(&models.UserCurrentTeam{}).Error
+
+	c.Status(http.StatusNoContent)
+}
+
+// DeleteTeam godoc
+//
+//	@Summary	Delete a team
+//	@Tags		teams
+//	@Produce	json
+//	@Param		teamId	path		string	true	"Team ID"
+//	@Success	204		{string}	string	"No Content"
+//	@Failure	403		{object}	ErrorEnvelope
+//	@Failure	404		{object}	ErrorEnvelope
+//	@Failure	500		{object}	ErrorEnvelope
+//	@Router		/teams/{teamId} [delete]
+func (h *Handler) DeleteTeam(c *gin.Context) {
+	teamID := c.Param("teamId")
+
+	// Only owners can delete teams
+	uid := currentUserID(c)
+	emailAny, _ := c.Get("user.email")
+	email, _ := emailAny.(string)
+	var cnt int64
+	q := h.DB.Model(&models.TeamMember{}).Where("team_id = ? AND role = 'owner'", teamID)
+	if email != "" {
+		q = q.Where("(user_id = ? OR email = ?)", uid, email)
+	} else {
+		q = q.Where("user_id = ?", uid)
+	}
+	if err := q.Count(&cnt).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+	if cnt == 0 {
+		respondError(c, http.StatusForbidden, "forbidden")
+		return
+	}
+
+	// Verify team exists
+	var team models.Team
+	if err := h.DB.First(&team, "id = ?", teamID).Error; err != nil {
+		respondError(c, http.StatusNotFound, "team not found")
+		return
+	}
+
+	// Delete all related data in correct order
+	// Delete team members
+	if err := h.DB.Where("team_id = ?", teamID).Delete(&models.TeamMember{}).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	// Delete user current team selections
+	if err := h.DB.Where("team_id = ?", teamID).Delete(&models.UserCurrentTeam{}).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	// Delete team invites
+	if err := h.DB.Where("team_id = ?", teamID).Delete(&models.TeamInvite{}).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	// Delete projects (this will cascade to videos)
+	if err := h.DB.Where("team_id = ?", teamID).Delete(&models.Project{}).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	// Finally delete the team
+	if err := h.DB.Delete(&team).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
 
 	c.Status(http.StatusNoContent)
 }
