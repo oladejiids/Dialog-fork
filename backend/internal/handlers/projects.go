@@ -9,6 +9,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -104,7 +105,15 @@ func (h *Handler) CreateProject(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "invalid request")
 		return
 	}
-	p := models.Project{Slug: slugify(req.Name), Name: strings.TrimSpace(req.Name), Description: req.Description, TeamID: c.GetString("team.id")}
+
+	// Debug logging
+	slog.Info("Creating project", "name", req.Name, "name_len", len(req.Name))
+
+	slug := slugify(req.Name)
+	slog.Info("Generated slug", "slug", slug, "slug_len", len(slug))
+
+	p := models.Project{Slug: slug, Name: strings.TrimSpace(req.Name), Description: req.Description, TeamID: c.GetString("team.id")}
+	slog.Info("Created project struct", "p.Slug", p.Slug, "p.Name", p.Name)
 	if req.Icon != nil {
 		p.Icon = req.Icon
 	}
@@ -115,6 +124,8 @@ func (h *Handler) CreateProject(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "could not create project")
 		return
 	}
+
+	slog.Info("Saved project to database", "p.Slug", p.Slug, "p.Name", p.Name)
 
 	// Add creator as owner member
 	userID := c.GetString("user.subject")
@@ -211,7 +222,23 @@ func (h *Handler) UpdateProject(c *gin.Context) {
 	}
 
 	if body.Name != nil {
-		p.Name = *body.Name
+		oldSlug := p.Slug
+		newSlug := slugify(*body.Name)
+		// Check if the new slug conflicts with another project
+		var existing models.Project
+		if err := h.DB.Where("slug = ? AND team_id = ? AND slug != ?", newSlug, p.TeamID, p.Slug).First(&existing).Error; err == nil {
+			// Conflict - don't update slug
+			p.Name = *body.Name
+		} else {
+			// No conflict - update both name and slug
+			p.Name = *body.Name
+			p.Slug = newSlug
+			// Update all project members to use the new slug
+			if err := h.DB.Model(&models.ProjectMember{}).Where("project_slug = ?", oldSlug).Update("project_slug", newSlug).Error; err != nil {
+				respondError(c, http.StatusInternalServerError, "failed to update project members")
+				return
+			}
+		}
 	}
 	if body.Description != nil {
 		p.Description = body.Description
@@ -235,10 +262,18 @@ func (h *Handler) UpdateProject(c *gin.Context) {
 //	@Failure	500		{object}	ErrorEnvelope
 //	@Router		/projects/{slug} [delete]
 func (h *Handler) DeleteProject(c *gin.Context) {
-	if err := h.DB.Delete(&models.Project{}, "slug = ? AND team_id = ?", c.Param("slug"), c.GetString("team.id")).Error; err != nil {
+	slug := c.Param("slug")
+	teamID := c.GetString("team.id")
+
+	slog.Info("Deleting project", "slug", slug, "teamID", teamID)
+
+	if err := h.DB.Delete(&models.Project{}, "slug = ? AND team_id = ?", slug, teamID).Error; err != nil {
+		slog.Error("Failed to delete project", "slug", slug, "teamID", teamID, "error", err)
 		respondError(c, http.StatusInternalServerError, "delete failed")
 		return
 	}
+
+	slog.Info("Successfully deleted project", "slug", slug, "teamID", teamID)
 	c.Status(http.StatusNoContent)
 }
 

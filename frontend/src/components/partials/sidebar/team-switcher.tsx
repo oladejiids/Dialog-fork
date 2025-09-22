@@ -567,6 +567,9 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
   }
       // Optional: emit event so the app can react
       window.dispatchEvent(new CustomEvent("team:switched", { detail: team }))
+      
+      // Reload the page to refresh all data for the new team
+      window.location.reload()
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : "Failed to switch team"
       alert(message)

@@ -209,21 +209,37 @@ function ProjectVideosPage() {
   const [items, setItems] = useState<VideoItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [projectNotFound, setProjectNotFound] = useState(false)
   const projectName = (slug || '').charAt(0).toUpperCase() + (slug || '').slice(1)
 
   useEffect(() => {
-    const fetchVideos = async () => {
+    const fetchProjectAndVideos = async () => {
       if (!slug) return
       
       setLoading(true)
       setError(null)
+      setProjectNotFound(false)
+      
       try {
         const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
-        const response = await fetch(`${apiBase}projects/${slug}/videos`, { credentials: 'include' })
-        if (!response.ok) {
+        
+        // First check if project exists for current team
+        const projectResponse = await fetch(`${apiBase}projects/${slug}`, { credentials: 'include' })
+        if (projectResponse.status === 404) {
+          setProjectNotFound(true)
+          setLoading(false)
+          return
+        }
+        if (!projectResponse.ok) {
+          throw new Error('Failed to fetch project')
+        }
+        
+        // If project exists, fetch videos
+        const videosResponse = await fetch(`${apiBase}projects/${slug}/videos`, { credentials: 'include' })
+        if (!videosResponse.ok) {
           throw new Error('Failed to fetch videos')
         }
-        const data: VideoApiResponse[] = await response.json()
+        const data: VideoApiResponse[] = await videosResponse.json()
         const transformedItems = data.map((v: VideoApiResponse) => ({
           id: v.id,
           title: v.title,
@@ -244,8 +260,12 @@ function ProjectVideosPage() {
       }
     }
 
-    fetchVideos()
+    fetchProjectAndVideos()
   }, [slug])
+
+  if (projectNotFound) {
+    return <NotFound />
+  }
 
   if (loading) {
     return (
