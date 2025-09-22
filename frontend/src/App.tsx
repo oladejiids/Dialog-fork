@@ -6,7 +6,7 @@ import Home from '@/components/pages/home';
 import OnboardingPage from '@/components/pages/onboarding';
 import SharedPage from '@/components/pages/shared';
 import { useAuth } from '@/context/AuthContext';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import AppHeader from '@/components/partials/app-header';
@@ -130,37 +130,125 @@ export default App;
 
 // Simple pages using demo data from Home for now
 function MyVideosPage() {
-  // For demo, reuse Home's data shape with projectName shown instead of uploader
   const { profile } = useAuth()
-  const me = (profile?.name as string) || 'You'
-  const avatar = (typeof profile?.picture === 'string') ? profile?.picture : undefined
-  const items: VideoItem[] = [
-    { id: '1', title: 'Onboarding Walkthrough', duration: '03:21', createdAt: '2025-04-12', views: 1234, comments: 12, shares: 6, projectSlug: 'compass', projectName: 'Compass', uploadedBy: me, uploadedByAvatar: avatar },
-    { id: '2', title: 'Release Demo v2', duration: '07:05', createdAt: '2025-04-20', views: 892, comments: 4, shares: 3, projectSlug: 'booking', projectName: 'Booking', uploadedBy: me, uploadedByAvatar: avatar },
-    { id: '3', title: 'Stakeholder Update', duration: '12:42', createdAt: '2025-05-01', views: 2010, comments: 31, shares: 14, projectSlug: 'crypto', projectName: 'Crypto', uploadedBy: me, uploadedByAvatar: avatar },
-  ]
+  const [items, setItems] = useState<VideoItem[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    const fetchVideos = async () => {
+      setLoading(true)
+      setError(null)
+      try {
+        const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+        const response = await fetch(`${apiBase}videos`, { credentials: 'include' })
+        if (!response.ok) {
+          throw new Error('Failed to fetch videos')
+        }
+        const data = await response.json()
+        const transformedItems = data.map((v: any) => ({
+          id: v.id,
+          title: v.title,
+          duration: v.duration,
+          createdAt: v.createdAt,
+          views: v.views,
+          comments: v.comments,
+          shares: v.shares,
+          projectSlug: v.projectSlug,
+          projectName: v.projectName,
+          thumbnailUrl: v.thumbnailUrl,
+          uploadedBy: (profile?.name as string) || 'You',
+          uploadedByAvatar: (typeof profile?.picture === 'string') ? profile.picture : undefined,
+        }))
+        setItems(transformedItems)
+      } catch (err: any) {
+        setError(err.message || 'Failed to load videos')
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    fetchVideos()
+  }, [profile])
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-8">
+        <div className="text-muted-foreground">Loading videos...</div>
+      </div>
+    )
+  }
+
+  if (error) {
+    return (
+      <div className="flex items-center justify-center py-8">
+        <div className="text-destructive">Error: {error}</div>
+      </div>
+    )
+  }
+
   return <VideoGalleryPage title="My Videos" items={items} showProjectInsteadOfUploader allowUpload />
 }
 
 function ProjectVideosPage() {
   const { slug } = useParams()
+  const [items, setItems] = useState<VideoItem[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const projectName = (slug || '').charAt(0).toUpperCase() + (slug || '').slice(1)
-  // Demo items per project
-  const itemsByProject: Record<string, VideoItem[]> = {
-    compass: [
-      { id: 'c1', title: 'Compass Sprint Demo', duration: '06:40', uploadedBy: 'Alex Chen', createdAt: '2025-05-02', views: 1500, comments: 23, shares: 12, projectSlug: 'compass' },
-      { id: 'c2', title: 'Compass Feature Tour', duration: '09:17', uploadedBy: 'Priya Singh', createdAt: '2025-05-06', views: 876, comments: 11, shares: 6, projectSlug: 'compass' },
-    ],
-    crypto: [
-      { id: 'x1', title: 'Crypto Trading Bot Overview', duration: '05:33', uploadedBy: 'Ravi Kumar', createdAt: '2025-05-03', views: 1987, comments: 45, shares: 20, projectSlug: 'crypto' },
-      { id: 'x2', title: 'Crypto Risk Controls', duration: '10:44', uploadedBy: 'Nina Petrova', createdAt: '2025-05-07', views: 742, comments: 8, shares: 5, projectSlug: 'crypto' },
-    ],
-    booking: [
-      { id: 'b1', title: 'Booking Flow v3', duration: '04:22', uploadedBy: 'Aisha Bello', createdAt: '2025-05-04', views: 902, comments: 12, shares: 4, projectSlug: 'booking' },
-      { id: 'b2', title: 'Booking Calendar UX', duration: '07:38', uploadedBy: 'Morgan Lee', createdAt: '2025-05-08', views: 1440, comments: 29, shares: 11, projectSlug: 'booking' },
-    ],
+
+  useEffect(() => {
+    const fetchVideos = async () => {
+      if (!slug) return
+      
+      setLoading(true)
+      setError(null)
+      try {
+        const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+        const response = await fetch(`${apiBase}projects/${slug}/videos`, { credentials: 'include' })
+        if (!response.ok) {
+          throw new Error('Failed to fetch videos')
+        }
+        const data = await response.json()
+        const transformedItems = data.map((v: any) => ({
+          id: v.id,
+          title: v.title,
+          duration: v.duration,
+          createdAt: v.createdAt,
+          views: v.views,
+          comments: v.comments,
+          shares: v.shares,
+          projectSlug: v.projectSlug,
+          projectName: v.projectName,
+          thumbnailUrl: v.thumbnailUrl,
+        }))
+        setItems(transformedItems)
+      } catch (err: any) {
+        setError(err.message || 'Failed to load videos')
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    fetchVideos()
+  }, [slug])
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-8">
+        <div className="text-muted-foreground">Loading videos...</div>
+      </div>
+    )
   }
-  const items = itemsByProject[slug || ''] || []
+
+  if (error) {
+    return (
+      <div className="flex items-center justify-center py-8">
+        <div className="text-destructive">Error: {error}</div>
+      </div>
+    )
+  }
+
   const descriptions: Record<string, string> = {
     compass: 'Internal product direction and roadmap discussions.',
     crypto: 'Explorations of blockchain features, wallets, and integrations.',

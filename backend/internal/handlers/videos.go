@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/base64"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -79,6 +80,13 @@ func (h *Handler) ListVideos(c *gin.Context) {
 			t := defaultThumbDataURL
 			thumb = &t
 		}
+		// Format duration as MM:SS
+		duration := ""
+		if v.DurationSec != nil && *v.DurationSec > 0 {
+			minutes := int(*v.DurationSec) / 60
+			seconds := int(*v.DurationSec) % 60
+			duration = fmt.Sprintf("%02d:%02d", minutes, seconds)
+		}
 		out = append(out, gin.H{
 			"id":           v.ID,
 			"title":        v.Title,
@@ -90,6 +98,7 @@ func (h *Handler) ListVideos(c *gin.Context) {
 			"views":        v.Views,
 			"comments":     v.CommentsN,
 			"shares":       v.Shares,
+			"duration":     duration,
 		})
 	}
 	c.JSON(http.StatusOK, out)

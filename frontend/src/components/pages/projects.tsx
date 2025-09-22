@@ -186,21 +186,42 @@ export default function ProjectsIndexPage() {
         if (!response.ok) {
           throw new Error('Failed to fetch projects')
         }
-        const data = await response.json()
-        // Transform backend data to match our Project type
-        const transformedProjects: Project[] = data.map((p: any) => ({
-          name: p.name,
-          slug: p.slug,
-          startedAt: p.createdAt || new Date().toISOString(),
-          updatedAt: p.updatedAt || new Date().toISOString(),
-          videoDurations: [], // Will need to fetch videos separately or add to backend response
-          thumbnailUrl: p.thumbnailUrl,
-          iconKey: p.icon,
-          description: p.description,
-          ownerId: p.ownerId,
-          ownerName: p.ownerName,
-        }))
-        setProjectList(transformedProjects)
+        const projectsData = await response.json()
+        
+        // Fetch videos for each project to populate videoDurations
+        const projectsWithVideos = await Promise.all(
+          projectsData.map(async (p: any) => {
+            let videoDurations: string[] = []
+            try {
+              const videosResponse = await fetch(`${apiBase}projects/${p.slug}/videos`, { credentials: 'include' })
+              if (videosResponse.ok) {
+                const videosData = await videosResponse.json()
+                // Extract durations from videos, filter out empty ones
+                videoDurations = videosData
+                  .map((v: any) => v.duration)
+                  .filter((d: string) => d && d.trim() !== '')
+              } else {
+                console.warn(`Failed to fetch videos for project ${p.slug}`)
+              }
+            } catch (error) {
+              console.warn(`Error fetching videos for project ${p.slug}:`, error)
+            }
+            return {
+              name: p.name,
+              slug: p.slug,
+              startedAt: p.createdAt || new Date().toISOString(),
+              updatedAt: p.updatedAt || new Date().toISOString(),
+              videoDurations,
+              thumbnailUrl: p.thumbnailUrl,
+              iconKey: p.icon,
+              description: p.description,
+              ownerId: p.ownerId,
+              ownerName: p.ownerName,
+            }
+          })
+        )
+        
+        setProjectList(projectsWithVideos)
       } catch (err: any) {
         setError(err.message || 'Failed to load projects')
       } finally {
