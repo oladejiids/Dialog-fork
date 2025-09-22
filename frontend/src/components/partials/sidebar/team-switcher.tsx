@@ -90,6 +90,13 @@ type BackendTeam = {
   type: string
 }
 
+type TeamMember = {
+  userId: string
+  email: string
+  name: string
+  role: string
+}
+
 type PropTeam = {
   name: string
   logo: React.ElementType
@@ -98,7 +105,7 @@ type PropTeam = {
 
 export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
   const { isMobile } = useSidebar()
-  const API_BASE = (import.meta as any).env?.VITE_API_BASE_URL?.replace(/\/+$/, "") || ""
+  const API_BASE = (import.meta.env?.VITE_API_BASE_URL?.replace(/\/+$/, "") || "")
   const [teams, setTeams] = React.useState<BackendTeam[]>([])
   const [activeTeam, setActiveTeam] = React.useState<BackendTeam | null>(null)
   const [loading, setLoading] = React.useState(false)
@@ -262,9 +269,9 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
     try {
       const res = await fetch(`${API_BASE}/teams/${team.id}/members`, { credentials: "include" })
       if (res.ok) {
-        const data = await res.json()
+        const data: TeamMember[] = await res.json()
         setMembers(Array.isArray(data) ? data : [])
-        setIsOwner(data.some((m: any) => m.role === "owner" && m.userId === currentUserId))
+        setIsOwner(data.some((m: TeamMember) => m.role === "owner" && m.userId === currentUserId))
       } else {
         setMembers([])
         setIsOwner(false)
@@ -322,8 +329,8 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
         setActiveTeam({ ...activeTeam, ...updated })
       }
       setManageOpen(false)
-    } catch (e: any) {
-      alert(e?.message || "Failed to save changes")
+    } catch (e: unknown) {
+      alert(e instanceof Error ? e.message : "Failed to save changes")
     } finally {
       setSaving(false)
     }
@@ -350,8 +357,8 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
       setTeams((prev) => [team, ...prev.filter((t) => t.id !== team.id)])
       await switchTeam(team)
       setManageOpen(false)
-    } catch (e: any) {
-      alert(e?.message || "Failed to create team")
+    } catch (e: unknown) {
+      alert(e instanceof Error ? e.message : "Failed to create team")
     } finally {
       setSaving(false)
     }
@@ -371,7 +378,7 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
         const err = await res.json().catch(() => ({}))
         alert(err?.error || "Failed to join team")
       }
-    } catch (e) {
+    } catch {
       alert("Failed to join team")
     }
   }
@@ -396,8 +403,8 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
         }
         window.location.reload()
       }
-    } catch (e: any) {
-      alert(e?.message || "Failed to remove member")
+    } catch (e: unknown) {
+      alert(e instanceof Error ? e.message : "Failed to remove member")
     }
   }
 
@@ -429,8 +436,8 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
       setManageOpen(false)
       // Reload the page to ensure all state is fresh
       window.location.reload()
-    } catch (e: any) {
-      alert(e?.message || "Failed to delete team")
+    } catch (e: unknown) {
+      alert(e instanceof Error ? e.message : "Failed to delete team")
     }
   }
 
@@ -453,7 +460,7 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
         const parsed = JSON.parse(cachedTeam) as BackendTeam
         setActiveTeam(parsed)
       }
-    } catch (e) {
+    } catch {
       // Ignore localStorage errors
     }
     
@@ -478,7 +485,7 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
             localStorage.removeItem('currentTeam')
           }
         }
-      } catch (e) {
+      } catch {
         // Fallback to prop teams if provided
         if (!ignore && propTeams?.length) {
           const mapped = propTeams.map((t, i) => ({
@@ -498,7 +505,7 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
     return () => {
       ignore = true
     }
-  }, [propTeams])
+  }, [propTeams, API_BASE])
 
   React.useEffect(() => {
     if (deleteConfirmText !== null && inputRef.current) {
@@ -560,8 +567,9 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
   }
       // Optional: emit event so the app can react
       window.dispatchEvent(new CustomEvent("team:switched", { detail: team }))
-    } catch (e: any) {
-      alert(e?.message || "Failed to switch team")
+    } catch (e: unknown) {
+      const message = e instanceof Error ? e.message : "Failed to switch team"
+      alert(message)
     }
   }
 

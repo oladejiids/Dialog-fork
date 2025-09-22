@@ -60,6 +60,12 @@ import ShareLinksModal from "@/components/partials/share-links-modal"
 import { useAuth } from "@/context/AuthContext"
 import { useState, useEffect } from "react"
 
+type ProjectListResponse = {
+  name: string;
+  slug: string;
+  icon?: string;
+}
+
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -150,10 +156,10 @@ export function NavProjects() {
         if (response.ok) {
           const data = await response.json()
           
-          const memberProjects = data.slice(0, 10).map((project: any) => ({
+          const memberProjects = data.slice(0, 10).map((project: ProjectListResponse) => ({
             name: project.name,
             url: `/projects/${project.slug}`,
-            icon: iconMap[project.icon?.toLowerCase()] || Folder,
+            icon: iconMap[(project.icon || '').toLowerCase()] || Folder,
           }))
           
           setProjects(memberProjects.slice(0, 4)) // Limit to 4 for sidebar
@@ -183,10 +189,10 @@ export function NavProjects() {
         if (response.ok) {
           const data = await response.json()
           
-          const memberProjects = data.slice(0, 10).map((project: any) => ({
+          const memberProjects = data.slice(0, 10).map((project: ProjectListResponse) => ({
             name: project.name,
             url: `/projects/${project.slug}`,
-            icon: iconMap[project.icon?.toLowerCase()] || Folder,
+            icon: iconMap[(project.icon || '').toLowerCase()] || Folder,
           }))
           
           setProjects(memberProjects.slice(0, 4))

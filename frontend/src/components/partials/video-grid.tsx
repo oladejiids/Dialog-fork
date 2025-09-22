@@ -66,7 +66,7 @@ export function VideoGrid({ items, className, onSelect, showProjectInsteadOfUplo
                 )}
               </div>
               <div className="mt-2 space-y-1">
-                <div className="line-clamp-1 text-sm font-medium group-hover:underline">{v.title}</div>
+                <div className="line-clamp-2 text-sm font-medium group-hover:underline">{v.title}</div>
                 <div className="text-xs text-muted-foreground space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     {v.createdAt && <span>{formatDate(v.createdAt)}</span>}

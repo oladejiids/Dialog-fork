@@ -12,6 +12,11 @@ import { useAuth } from "@/context/AuthContext"
 
 type SortKey = "date" | "views" | "comments" | "shares" | "title"
 
+type ProjectListResponse = {
+  slug: string;
+  name: string;
+}
+
 export type VideoGalleryPageProps = {
   title?: string
   items: VideoItem[]
@@ -106,8 +111,8 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
           const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
           const response = await fetch(`${apiBase}projects`, { credentials: 'include' })
           if (response.ok) {
-            const data = await response.json()
-            setProjects(data.map((p: any) => ({ slug: p.slug, name: p.name })))
+            const data: ProjectListResponse[] = await response.json()
+            setProjects(data.map((p: ProjectListResponse) => ({ slug: p.slug, name: p.name })))
           }
         } catch (error) {
           console.error('Failed to fetch projects:', error)
@@ -201,7 +206,7 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
     <div className="flex flex-1 flex-col gap-4 p-4">
       <div className="rounded-md border bg-card p-3">
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-          <div className="text-base font-medium">{title} <span className="text-muted-foreground">({filtered.length})</span></div>
+          <div className="text-base font-medium leading-tight">{title} <span className="text-muted-foreground">({filtered.length})</span></div>
           <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
           <input
             placeholder="Search videos… Use @user to filter by uploader"

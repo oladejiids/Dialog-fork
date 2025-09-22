@@ -15,7 +15,7 @@ export default function OnboardingPage() {
   useEffect(() => {
     // If user already has a team selected, go home
     if (profile?.team) navigate('/')
-  }, [profile?.team])
+  }, [profile?.team, navigate])
 
   // join team inputs handled inside JoinTeamCard component
 

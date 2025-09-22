@@ -17,6 +17,11 @@ import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
 import Progress from '@/components/ui/progress'
 
+type ProjectListResponse = {
+  slug: string;
+  name: string;
+}
+
 export default function AppHeader() {
   const location = useLocation()
   const segments = location.pathname.split('/').filter(Boolean)
@@ -92,8 +97,8 @@ export default function AppHeader() {
           const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
           const response = await fetch(`${apiBase}projects`, { credentials: 'include' })
           if (response.ok) {
-            const data = await response.json()
-            setProjects(data.map((p: any) => ({ slug: p.slug, name: p.name })))
+            const data: ProjectListResponse[] = await response.json()
+            setProjects(data.map((p: ProjectListResponse) => ({ slug: p.slug, name: p.name })))
           }
         } catch (error) {
           console.error('Failed to fetch projects:', error)

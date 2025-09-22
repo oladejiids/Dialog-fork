@@ -10,9 +10,6 @@ export function NavQuota() {
   const { isAuthenticated } = useAuth()
   const [quota, setQuota] = useState<{ videosUsed: number; videoLimit: number; storageUsedGB: number } | null>(null)
 
-  // Hide entirely if signed out
-  if (!isAuthenticated) return null
-
   useEffect(() => {
     const fetchQuota = async () => {
       try {
@@ -58,6 +55,9 @@ export function NavQuota() {
   const { videosUsed, videoLimit, storageUsedGB } = quota
   const pct = Math.min(100, Math.round((videosUsed / videoLimit) * 100))
   const formatGB = (gb: number) => `${gb.toFixed(1)} GB used`
+
+  // Hide entirely if signed out
+  if (!isAuthenticated) return null
 
   return (
     <SidebarMenu className="px-2 pb-2">

@@ -1,5 +1,5 @@
 "use client"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import {
@@ -86,6 +86,52 @@ type Project = {
   ownerName?: string
 }
 
+type ProjectMemberApiResponse = {
+  userId: string
+  name: string
+  email: string
+  role: string
+}
+
+type TeamMemberApiResponse = {
+  userId: string
+  name: string
+  email: string
+}
+
+type ProjectApiResponse = {
+  name: string
+  slug: string
+  createdAt: string
+  updatedAt: string
+  thumbnailUrl?: string
+  icon?: string
+  description?: string
+  ownerId?: string
+  ownerName?: string
+}
+
+type VideoApiResponse = {
+  id: string;
+  title: string;
+  projectSlug: string;
+  projectName: string;
+  state: string;
+  createdAt: string;
+  thumbnailUrl: string;
+  views: number;
+  comments: number;
+  shares: number;
+  duration: string;
+}
+
+type ProjectPayload = {
+  name: string;
+  description?: string;
+  icon?: string;
+  thumbnailUrl?: string | null;
+}
+
 function parseDurationToSeconds(s: string): number {
   const parts = s.split(":").map(Number)
   if (parts.length === 3) {
@@ -137,8 +183,8 @@ export default function ProjectsIndexPage() {
       const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
       const response = await fetch(`${apiBase}projects/${projectSlug}/members`, { credentials: 'include' })
       if (response.ok) {
-        const data = await response.json()
-        const transformedMembers = data.map((m: any) => ({
+        const data: ProjectMemberApiResponse[] = await response.json()
+        const transformedMembers = data.map((m: ProjectMemberApiResponse) => ({
           id: m.userId,
           name: m.name,
           avatar: `https://i.pravatar.cc/48?u=${m.email}`, // Generate avatar from email
@@ -155,14 +201,14 @@ export default function ProjectsIndexPage() {
   }
 
   // Fetch team members
-  const fetchTeamMembers = async () => {
+  const fetchTeamMembers = useCallback(async () => {
     if (!profile?.team?.id) return
     try {
       const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
       const response = await fetch(`${apiBase}teams/${profile.team.id}/members`, { credentials: 'include' })
       if (response.ok) {
-        const data = await response.json()
-        const transformedMembers = data.map((m: any) => ({
+        const data: TeamMemberApiResponse[] = await response.json()
+        const transformedMembers = data.map((m: TeamMemberApiResponse) => ({
           id: m.userId,
           name: m.name,
           avatar: `https://i.pravatar.cc/48?u=${m.email}`,
@@ -173,7 +219,7 @@ export default function ProjectsIndexPage() {
     } catch (error) {
       console.error('Failed to fetch team members:', error)
     }
-  }
+  }, [profile?.team?.id])
 
   // Fetch projects on mount
   useEffect(() => {
@@ -186,19 +232,19 @@ export default function ProjectsIndexPage() {
         if (!response.ok) {
           throw new Error('Failed to fetch projects')
         }
-        const projectsData = await response.json()
+        const projectsData: ProjectApiResponse[] = await response.json()
         
         // Fetch videos for each project to populate videoDurations
         const projectsWithVideos = await Promise.all(
-          projectsData.map(async (p: any) => {
+          projectsData.map(async (p: ProjectApiResponse) => {
             let videoDurations: string[] = []
             try {
               const videosResponse = await fetch(`${apiBase}projects/${p.slug}/videos`, { credentials: 'include' })
               if (videosResponse.ok) {
-                const videosData = await videosResponse.json()
+                const videosData: VideoApiResponse[] = await videosResponse.json()
                 // Extract durations from videos, filter out empty ones
                 videoDurations = videosData
-                  .map((v: any) => v.duration)
+                  .map((v: VideoApiResponse) => v.duration)
                   .filter((d: string) => d && d.trim() !== '')
               } else {
                 console.warn(`Failed to fetch videos for project ${p.slug}`)
@@ -222,8 +268,8 @@ export default function ProjectsIndexPage() {
         )
         
         setProjectList(projectsWithVideos)
-      } catch (err: any) {
-        setError(err.message || 'Failed to load projects')
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : 'Failed to load projects')
       } finally {
         setLoading(false)
       }
@@ -232,14 +278,14 @@ export default function ProjectsIndexPage() {
     // Fetch team members for user selection
     fetchTeamMembers()
     fetchProjects()
-  }, [])
+  }, [fetchTeamMembers])
 
   // Fetch team members when profile changes
   useEffect(() => {
     if (profile?.team?.id) {
       fetchTeamMembers()
     }
-  }, [profile?.team?.id])
+  }, [profile?.team?.id, fetchTeamMembers])
   const iconOptions = useMemo(() => ([
     { key: 'folder', label: 'Folder', icon: Folder },
     { key: 'compass', label: 'Compass', icon: Compass },
@@ -292,7 +338,6 @@ export default function ProjectsIndexPage() {
     { key: 'calculator', label: 'Calculator', icon: Calculator },
   ] as const), [])
   const [newIcon, setNewIcon] = useState<typeof iconOptions[number]['key']>('folder')
-  const [selectedUserIds, setSelectedUserIds] = useState<string[]>([])
   const [iconQuery, setIconQuery] = useState("")
   const [newThumbUrl, setNewThumbUrl] = useState<string | undefined>(undefined)
   const [newThumbFile, setNewThumbFile] = useState<File | undefined>(undefined)
@@ -417,7 +462,7 @@ export default function ProjectsIndexPage() {
                       {p.thumbnailUrl ? (
                         <img src={p.thumbnailUrl} alt={p.name} className="h-full w-full object-cover" />
                       ) : (
-                        <span className="text-sm font-medium">{p.name}</span>
+                        <span className="text-sm font-medium leading-tight px-2">{p.name}</span>
                       )}
                     </div>
                   </Link>
@@ -463,10 +508,10 @@ export default function ProjectsIndexPage() {
                   </div>
                 </div>
                 <CardContent className="px-3 py-2">
-                  <h3 className="mb-2 font-medium text-sm">{p.name}</h3>
-                  {p.description ? (
-                    <p className="mb-2 line-clamp-2 text-xs text-muted-foreground">{p.description}</p>
-                  ) : null}
+                  <h3 className="mb-1 font-medium text-sm leading-tight">{p.name}</h3>
+                  <p className="mb-2 line-clamp-2 text-xs text-muted-foreground min-h-[2rem]">
+                    {p.description || "No description"}
+                  </p>
                   <dl className="grid grid-cols-1 gap-2 text-xs">
                     <div className="flex items-center justify-between gap-2">
                       <dt className="text-muted-foreground">Videos</dt>
@@ -610,55 +655,6 @@ export default function ProjectsIndexPage() {
                       onChange={(e) => setNewDesc(e.target.value)}
                     />
                   </div>
-                  {!editFor && (
-                  <div className="grid gap-1">
-                    <label className="text-xs text-muted-foreground">Members</label>
-                    <div className="w-full rounded-md border bg-background p-1">
-                      <div className="flex flex-wrap items-center gap-1">
-                        {selectedUserIds.map(id => {
-                          const u = potentialUsers.find(x => x.id === id)
-                          if (!u) return null
-                          return (
-                            <span key={id} className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs">
-                              <Avatar className="h-4 w-4">
-                                <AvatarImage src={u.avatar} alt={u.name} />
-                                <AvatarFallback className="text-[10px]">{u.name.slice(0,2).toUpperCase()}</AvatarFallback>
-                              </Avatar>
-                              {u.name}
-                              <button className="ml-1 text-muted-foreground hover:text-foreground" onClick={() => setSelectedUserIds(prev => prev.filter(x => x !== id))}>
-                                <X className="size-3" />
-                              </button>
-                            </span>
-                          )
-                        })}
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="sm" className="h-7 px-2">
-                              + Add
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="start" className="w-64">
-                            {potentialUsers.map(u => {
-                              const selected = selectedUserIds.includes(u.id)
-                              return (
-                                <DropdownMenuItem key={u.id} className="gap-2" onClick={() => {
-                                  setSelectedUserIds(prev => selected ? prev.filter(x => x !== u.id) : [...prev, u.id])
-                                }}>
-                                  <Avatar className="h-5 w-5">
-                                    <AvatarImage src={u.avatar} alt={u.name} />
-                                    <AvatarFallback className="text-[10px]">{u.name.slice(0,2).toUpperCase()}</AvatarFallback>
-                                  </Avatar>
-                                  <span className="flex-1 text-sm">{u.name}</span>
-                                  {selected ? <Check className="ml-auto size-4" /> : null}
-                                </DropdownMenuItem>
-                              )
-                            })}
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </div>
-                    </div>
-                  </div>
-                  )}
                 </div>
                 <div className="mt-4 flex justify-end gap-2">
                   <Button variant="outline" onClick={() => { setNewOpen(false); setEditFor(null) }}>Cancel</Button>
@@ -669,7 +665,7 @@ export default function ProjectsIndexPage() {
                       setSaving(true)
                       try {
                         const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
-                        const payload: any = {
+                        const payload: ProjectPayload = {
                           name: newName.trim(),
                           description: newDesc,
                           icon: newIcon,
@@ -773,8 +769,8 @@ export default function ProjectsIndexPage() {
                         setIconQuery("")
                         setNewThumbUrl(undefined)
                         setNewThumbFile(undefined)
-                      } catch (err: any) {
-                        alert(err.message || 'Failed to save project')
+                      } catch (err: unknown) {
+                        alert(err instanceof Error ? err.message : 'Failed to save project')
                       } finally {
                         setSaving(false)
                       }
@@ -832,8 +828,8 @@ export default function ProjectsIndexPage() {
                     // Notify other components that projects have changed
                     window.dispatchEvent(new CustomEvent('projects:changed'))
                     setDeleteFor(null)
-                  } catch (err: any) {
-                    alert(err.message || 'Failed to delete project')
+                  } catch (err: unknown) {
+                    alert(err instanceof Error ? err.message : 'Failed to delete project')
                   }
                 }}
               >

@@ -20,7 +20,8 @@ export default function HankoAuthInline() {
     ;(async () => {
       try {
         const mod = await import('@teamhanko/hanko-elements')
-        const hanko = new (mod as any).Hanko(hankoApi)
+        const HankoClass = (mod as { Hanko: new (api: string) => { onSessionCreated: (callback: () => void) => () => void } }).Hanko
+        const hanko = new HankoClass(hankoApi)
         off = hanko.onSessionCreated(() => {
           if (mounted) navigate('/', { replace: true })
         })

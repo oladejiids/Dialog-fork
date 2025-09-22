@@ -2,6 +2,20 @@ import { VideoGallery } from "@/components/partials/video-gallery"
 import { useEffect, useState } from "react"
 import type { VideoItem } from "@/components/partials/video-gallery"
 
+type VideoApiResponse = {
+  id: string;
+  title: string;
+  projectSlug: string;
+  projectName: string;
+  state: string;
+  createdAt: string;
+  thumbnailUrl: string;
+  views: number;
+  comments: number;
+  shares: number;
+  duration: string;
+}
+
 export default function Home() {
   const myLimit = Number(import.meta.env.VITE_HOME_MY_VIDEOS_LIMIT) || 8
   const projectLimit = Number(import.meta.env.VITE_HOME_PROJECT_VIDEOS_LIMIT) || 8
@@ -21,8 +35,8 @@ export default function Home() {
         // Fetch my videos
         const myVideosResponse = await fetch(`${apiBase}videos?limit=${myLimit}`, { credentials: 'include' })
         if (myVideosResponse.ok) {
-          const myVideosData = await myVideosResponse.json()
-          const transformedMyVideos = myVideosData.map((v: any) => ({
+          const myVideosData: VideoApiResponse[] = await myVideosResponse.json()
+          const transformedMyVideos = myVideosData.map((v: VideoApiResponse) => ({
             id: v.id,
             title: v.title,
             duration: v.duration,
@@ -43,8 +57,8 @@ export default function Home() {
           try {
             const response = await fetch(`${apiBase}projects/${slug}/videos?limit=${projectLimit}`, { credentials: 'include' })
             if (response.ok) {
-              const data = await response.json()
-              return { slug, videos: data.map((v: any) => ({
+              const data: VideoApiResponse[] = await response.json()
+              return { slug, videos: data.map((v: VideoApiResponse) => ({
                 id: v.id,
                 title: v.title,
                 duration: v.duration,

@@ -13,6 +13,20 @@ import AppHeader from '@/components/partials/app-header';
 import VideoGalleryPage from '@/components/pages/video-gallery-page';
 import ProjectsIndexPage from '@/components/pages/projects';
 import type { VideoItem } from '@/components/partials/video-gallery';
+
+type VideoApiResponse = {
+  id: string;
+  title: string;
+  projectSlug: string;
+  projectName: string;
+  state: string;
+  createdAt: string;
+  thumbnailUrl: string;
+  views: number;
+  comments: number;
+  shares: number;
+  duration: string;
+}
 import ComingSoon from '@/components/pages/coming-soon';
 import SettingsPage from '@/components/pages/settings';
 import VideoDetailPage from '@/components/pages/video-detail';
@@ -145,8 +159,8 @@ function MyVideosPage() {
         if (!response.ok) {
           throw new Error('Failed to fetch videos')
         }
-        const data = await response.json()
-        const transformedItems = data.map((v: any) => ({
+        const data: VideoApiResponse[] = await response.json()
+        const transformedItems = data.map((v: VideoApiResponse) => ({
           id: v.id,
           title: v.title,
           duration: v.duration,
@@ -161,8 +175,8 @@ function MyVideosPage() {
           uploadedByAvatar: (typeof profile?.picture === 'string') ? profile.picture : undefined,
         }))
         setItems(transformedItems)
-      } catch (err: any) {
-        setError(err.message || 'Failed to load videos')
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : 'Failed to load videos')
       } finally {
         setLoading(false)
       }
@@ -209,8 +223,8 @@ function ProjectVideosPage() {
         if (!response.ok) {
           throw new Error('Failed to fetch videos')
         }
-        const data = await response.json()
-        const transformedItems = data.map((v: any) => ({
+        const data: VideoApiResponse[] = await response.json()
+        const transformedItems = data.map((v: VideoApiResponse) => ({
           id: v.id,
           title: v.title,
           duration: v.duration,
@@ -223,8 +237,8 @@ function ProjectVideosPage() {
           thumbnailUrl: v.thumbnailUrl,
         }))
         setItems(transformedItems)
-      } catch (err: any) {
-        setError(err.message || 'Failed to load videos')
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : 'Failed to load videos')
       } finally {
         setLoading(false)
       }

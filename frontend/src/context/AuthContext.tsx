@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 // Minimal user shape we expose to the app
@@ -89,7 +89,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             if (!hankoApi) return;
             try {
                 const mod = await import('@teamhanko/hanko-elements');
-                const hanko = new (mod as any).Hanko(hankoApi);
+                const HankoClass = (mod as unknown as { Hanko: new (api: string) => { onSessionCreated: (callback: () => void) => () => void; onSessionTerminated: (callback: () => void) => () => void } }).Hanko
+                const hanko = new HankoClass(hankoApi);
                 offCreated = hanko.onSessionCreated(() => {
                     refreshProfile();
                 });
@@ -113,7 +114,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         else localStorage.removeItem('auth_profile');
     }, [profile]);
 
-    const signOut = async () => {
+    const signOut = useCallback(async () => {
         // 1) Call backend API logout first
         const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/';
         try {
@@ -130,7 +131,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const hankoApi = import.meta.env.VITE_HANKO_API_URL as string | undefined;
             if (hankoApi) {
                 const mod = await import('@teamhanko/hanko-elements');
-                const hanko = new (mod as any).Hanko(hankoApi);
+                const HankoClass = (mod as unknown as { Hanko: new (api: string) => { logout: () => Promise<void> } }).Hanko
+                const hanko = new HankoClass(hankoApi);
                 await hanko.logout();
             }
         } catch {
@@ -141,12 +143,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setProfile(null);
         localStorage.removeItem('auth_profile');
         navigate('/');
-    };
+    }, [navigate]);
 
-    const startSignIn = () => {
+    const startSignIn = useCallback(() => {
         // We render HankoAuth on /login; just navigate there
         navigate('/login');
-    };
+    }, [navigate]);
 
     const value = useMemo<AuthContextType>(
         () => ({
@@ -157,7 +159,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             signIn: startSignIn,
             signOut,
         }),
-        [profile, loading, error]
+        [profile, loading, error, startSignIn, signOut]
     );
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

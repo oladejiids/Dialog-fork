@@ -17,8 +17,8 @@ export default function AuthCallbackPage() {
     const el = ref.current?.querySelector('hanko-auth') as HTMLElement | null
     if (!el) return
     const handler = () => navigate('/', { replace: true })
-    el.addEventListener('onSessionCreated', handler as any)
-    return () => el.removeEventListener('onSessionCreated', handler as any)
+    el.addEventListener('onSessionCreated', handler as EventListener)
+    return () => el.removeEventListener('onSessionCreated', handler as EventListener)
   }, [navigate])
 
   return (

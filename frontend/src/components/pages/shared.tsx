@@ -4,6 +4,19 @@ import { Link, useLocation } from 'react-router-dom'
 import VideoGrid from '@/components/partials/video-grid'
 import type { VideoItem } from '@/components/partials/video-gallery'
 
+type SharedVideoResponse = {
+  id: string;
+  title?: string;
+  projectSlug: string;
+  createdAt: string;
+  thumbnailUrl?: string;
+  streamUrl: string;
+  downloadUrl: string;
+  views?: number;
+  comments?: number;
+  shares?: number;
+}
+
 export default function SharedPage() {
   const { search } = useLocation()
   const [items, setItems] = useState<VideoItem[] | null>(null)
@@ -18,7 +31,7 @@ export default function SharedPage() {
         if (r.ok) {
           const arr = await r.json()
           // Map minimal fields to VideoItem
-          const mapped: VideoItem[] = (arr as any[]).map(v => ({
+          const mapped: VideoItem[] = (arr as SharedVideoResponse[]).map(v => ({
             id: v.id,
             title: v.title || 'Untitled',
             projectSlug: v.projectSlug,
