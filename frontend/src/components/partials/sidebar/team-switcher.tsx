@@ -280,6 +280,7 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
     setFormType("company")
     setFormIcon("briefcase")
     setCreateMode(true)
+    setIsOwner(true) // User will be the owner of the new team
     setManageOpen(true)
     // Clear any previous invite data
     setInviteCode("")
@@ -662,7 +663,22 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
           </DropdownMenuContent>
         </DropdownMenu>
       </SidebarMenuItem>
-      <Sheet open={manageOpen} onOpenChange={setManageOpen}>
+      <Sheet open={manageOpen} onOpenChange={(open) => {
+        setManageOpen(open)
+        if (!open) {
+          // Reset form state when closing
+          setManageTeam(null)
+          setFormName("")
+          setFormType("company")
+          setFormIcon("briefcase")
+          setCreateMode(false)
+          setIsOwner(false)
+          setMembers([])
+          setInviteCode("")
+          setInviteURL("")
+          setQrDataURL(null)
+        }
+      }}>
         <SheetContent side="right" className="sm:max-w-md">
           <SheetHeader>
             <SheetTitle>{createMode ? "Create Team" : "Manage Team"}</SheetTitle>
