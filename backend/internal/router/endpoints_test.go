@@ -130,8 +130,8 @@ func TestProjectsAndMembers(t *testing.T) {
 	}
 	var ms []map[string]any
 	_ = json.Unmarshal(w.Body.Bytes(), &ms)
-	if len(ms) != 1 {
-		t.Fatalf("expected 1 member, got %d", len(ms))
+	if len(ms) != 2 {
+		t.Fatalf("expected 2 members (creator + added member), got %d", len(ms))
 	}
 	// remove member (userId empty string in our stub, still route must 204)
 	w = doJSON(t, r, http.MethodDelete, "/api/v1/projects/"+slug+"/members/", nil)
