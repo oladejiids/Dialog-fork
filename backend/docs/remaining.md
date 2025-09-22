@@ -1,6 +1,6 @@
 # Backend audit: remaining work (API `/api/v1`)
 
-Status as of 2025-09-22. Auth is Hanko-based via middleware; protected routes are team-scoped. Below lists mocked, placeholder, or missing behaviors. Document reflects latest changes: comprehensive team management (CRUD, invites, join, switching, delete with cascades), owner role enforcement, project member management with roles, owner information in project listings, and frontend permission-based UI.
+Status as of 2025-09-22. Auth is Hanko-based via middleware; protected routes are team-scoped. Below lists mocked, placeholder, or missing behaviors. Document reflects latest changes: comprehensive team management (CRUD, invites, join, switching, delete with cascades), owner role enforcement, project member management with roles, owner information in project listings, frontend permission-based UI, and team-based access control for project URLs.
 
 Legend
 - Mocked: synthetic data or hard-coded behavior
@@ -50,6 +50,7 @@ Implemented (team-scoped)
 - Thumbnails: POST /projects/:slug/thumbnail — Upload project thumbnail with automatic resizing (400x400px max) and JPEG compression; stores as base64 data URL.
 - PATCH /projects/:slug — Supports thumbnailUrl: null for removal.
 - Role enforcement: UI prevents non-owners from editing/deleting; backend validation pending.
+- Team-based access control: GET /projects/:slug returns 404 when project doesn't exist in current team context.
 
 Remaining / Improvements
 - Ownership/role enforcement: backend validation for owner-only operations.

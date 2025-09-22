@@ -1,6 +1,6 @@
 # Frontend audit: remaining work (API integrations)
 
-Status as of 2025-09-22. Frontend is React/TypeScript/Vite with shadcn/ui. Below lists API endpoints that are available but not yet integrated into the UI. Team management is fully hooked up; project member management with roles and permissions is implemented; focus shifts to videos, shares, and remaining project features.
+Status as of 2025-09-22. Frontend is React/TypeScript/Vite with shadcn/ui. Below lists API endpoints that are available but not yet integrated into the UI. Team management is fully hooked up; project member management with roles and permissions is implemented; team-based access control for project URLs is now enforced; focus shifts to videos, shares, and remaining project features.
 
 Legend
 - Implemented: API calls exist in components and UI reflects data.
@@ -53,6 +53,7 @@ Implemented
 - Member role display: shows "owner" or "member" for each project member.
 - Thumbnails: Upload, display, and remove project thumbnails with preview and persistence across page refreshes.
 - Dynamic project loading: Video upload modals load projects from API instead of using hardcoded options.
+- Team-based access control: Project URLs (/projects/:slug) return 404 when accessed in wrong team context.
 
 Remaining
 - Full projects page: list, create, edit, delete, member management - mostly implemented.
