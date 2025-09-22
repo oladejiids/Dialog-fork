@@ -1,6 +1,9 @@
 package handlers
 
 import (
+	"encoding/base64"
+	"fmt"
+	"io"
 	"net/http"
 	"strings"
 
@@ -86,9 +89,10 @@ func (h *Handler) ListProjects(c *gin.Context) {
 //	@Router		/projects [post]
 func (h *Handler) CreateProject(c *gin.Context) {
 	var req struct {
-		Name        string  `json:"name"`
-		Description *string `json:"description"`
-		Icon        *string `json:"icon"`
+		Name         string  `json:"name"`
+		Description  *string `json:"description"`
+		Icon         *string `json:"icon"`
+		ThumbnailURL *string `json:"thumbnailUrl"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Name) == "" {
 		respondError(c, http.StatusBadRequest, "invalid request")
@@ -97,6 +101,9 @@ func (h *Handler) CreateProject(c *gin.Context) {
 	p := models.Project{Slug: slugify(req.Name), Name: strings.TrimSpace(req.Name), Description: req.Description, TeamID: c.GetString("team.id")}
 	if req.Icon != nil {
 		p.Icon = req.Icon
+	}
+	if req.ThumbnailURL != nil {
+		p.ThumbnailURL = req.ThumbnailURL
 	}
 	if err := h.DB.Create(&p).Error; err != nil {
 		respondError(c, http.StatusBadRequest, "could not create project")
@@ -344,4 +351,95 @@ func (h *Handler) RemoveMember(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+
+// UploadProjectThumbnail godoc
+//
+//	@Summary	Upload project thumbnail
+//	@Tags		projects
+//	@Accept		multipart/form-data
+//	@Produce	json
+//	@Param		slug	path		string	true	"Project slug"
+//	@Param		file	formData	file	true	"Image file"
+//	@Success	200		{object}	map[string]string
+//	@Failure	400		{object}	ErrorEnvelope
+//	@Failure	404		{object}	ErrorEnvelope
+//	@Failure	500		{object}	ErrorEnvelope
+//	@Router		/projects/{slug}/thumbnail [post]
+func (h *Handler) UploadProjectThumbnail(c *gin.Context) {
+	slug := c.Param("slug")
+
+	// Ensure project belongs to team
+	var p models.Project
+	if err := h.DB.First(&p, "slug = ? AND team_id = ?", slug, c.GetString("team.id")).Error; err != nil {
+		respondError(c, http.StatusNotFound, "project not found")
+		return
+	}
+
+	file, header, err := c.Request.FormFile("file")
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "no file provided")
+		return
+	}
+	defer file.Close()
+
+	// Validate file type
+	contentType := header.Header.Get("Content-Type")
+	if !strings.HasPrefix(contentType, "image/") {
+		respondError(c, http.StatusBadRequest, "file must be an image")
+		return
+	}
+
+	// Validate file size (max 5MB)
+	if header.Size > 5*1024*1024 {
+		respondError(c, http.StatusBadRequest, "file too large (max 5MB)")
+		return
+	}
+
+	// For now, store as data URL (base64 encoded)
+	data, err := io.ReadAll(file)
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "failed to read file")
+		return
+	}
+
+	dataURL := fmt.Sprintf("data:%s;base64,%s", contentType, base64.StdEncoding.EncodeToString(data))
+
+	// Update project thumbnail URL
+	p.ThumbnailURL = &dataURL
+	if err := h.DB.Save(&p).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "failed to update project")
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"thumbnailUrl": dataURL})
+}
+
+// GetProjectThumbnail godoc
+//
+//	@Summary	Get project thumbnail image
+//	@Tags		projects
+//	@Produce	octet-stream
+//	@Param		slug	path		string	true	"Project slug"
+//	@Success	200		{string}	binary	"Image bytes"
+//	@Failure	404		{object}	ErrorEnvelope
+//	@Failure	500		{object}	ErrorEnvelope
+//	@Router		/projects/{slug}/thumbnail [get]
+func (h *Handler) GetProjectThumbnail(c *gin.Context) {
+	slug := c.Param("slug")
+
+	// Ensure project belongs to team
+	var p models.Project
+	if err := h.DB.First(&p, "slug = ? AND team_id = ?", slug, c.GetString("team.id")).Error; err != nil {
+		respondError(c, http.StatusNotFound, "project not found")
+		return
+	}
+
+	if p.ThumbnailURL == nil {
+		respondError(c, http.StatusNotFound, "no thumbnail")
+		return
+	}
+
+	// For data URLs, return the URL directly
+	c.JSON(http.StatusOK, gin.H{"thumbnailUrl": *p.ThumbnailURL})
 }

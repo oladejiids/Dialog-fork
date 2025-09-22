@@ -69,6 +69,9 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.GET("/projects/:slug", h.GetProject)
 	protected.PATCH("/projects/:slug", h.UpdateProject)
 	protected.DELETE("/projects/:slug", h.DeleteProject)
+	// Project thumbnails
+	protected.POST("/projects/:slug/thumbnail", h.UploadProjectThumbnail)
+	protected.GET("/projects/:slug/thumbnail", h.GetProjectThumbnail)
 	// Project share links
 	protected.POST("/projects/:slug/sharelinks", h.CreateProjectShare)
 	protected.GET("/projects/:slug/sharelinks", h.ListProjectShares)

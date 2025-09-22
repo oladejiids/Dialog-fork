@@ -274,6 +274,7 @@ export default function ProjectsIndexPage() {
   const [selectedUserIds, setSelectedUserIds] = useState<string[]>([])
   const [iconQuery, setIconQuery] = useState("")
   const [newThumbUrl, setNewThumbUrl] = useState<string | undefined>(undefined)
+  const [newThumbFile, setNewThumbFile] = useState<File | undefined>(undefined)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const potentialUsers = useMemo(() => {
     const me = profile ? [{ id: profile.id || 'me', name: String(profile.name || 'You'), avatar: String(profile.picture || 'https://i.pravatar.cc/48?u=me'), email: profile.email || '' }] : []
@@ -331,6 +332,26 @@ export default function ProjectsIndexPage() {
     }
   }, [editFor, isProjectOwner])
 
+  // Upload project thumbnail
+  const uploadProjectThumbnail = async (projectSlug: string, file: File) => {
+    const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+    const formData = new FormData()
+    formData.append('file', file)
+    
+    const response = await fetch(`${apiBase}projects/${projectSlug}/thumbnail`, {
+      method: 'POST',
+      credentials: 'include',
+      body: formData,
+    })
+    
+    if (!response.ok) {
+      throw new Error('Failed to upload thumbnail')
+    }
+    
+    const result = await response.json()
+    return result.thumbnailUrl
+  }
+
   const SelectedIcon = useMemo(() => iconOptions.find(i => i.key === newIcon)?.icon || Folder, [newIcon, iconOptions])
 
   const closeMembersModal = () => {
@@ -346,7 +367,7 @@ export default function ProjectsIndexPage() {
   <div className="flex flex-1 flex-col gap-4 p-4">
       <div className="flex items-center justify-between">
   <div className="text-base font-medium">Projects <span className="text-muted-foreground">({projectList.length})</span></div>
-  <Button onClick={() => { setEditFor(null); setNewName(""); setNewDesc(""); setNewIcon('folder'); setIconQuery(""); setNewThumbUrl(undefined); setNewOpen(true) }}>
+  <Button onClick={() => { setEditFor(null); setNewName(""); setNewDesc(""); setNewIcon('folder'); setIconQuery(""); setNewThumbUrl(undefined); setNewThumbFile(undefined); setNewOpen(true) }}>
           <Plus className="mr-2 size-4" /> New Project
         </Button>
       </div>
@@ -518,6 +539,7 @@ export default function ProjectsIndexPage() {
                             if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev)
                             return url
                           })
+                          setNewThumbFile(f)
                         }
                       }}
                     />
@@ -533,6 +555,7 @@ export default function ProjectsIndexPage() {
                             if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev)
                             return url
                           })
+                          setNewThumbFile(f)
                         }
                       }}
                     >
@@ -545,7 +568,7 @@ export default function ProjectsIndexPage() {
                           </div>
                           <div className="flex items-center gap-2">
                             <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>Change image</Button>
-                            <Button variant="ghost" size="sm" onClick={() => { if (newThumbUrl && newThumbUrl.startsWith('blob:')) URL.revokeObjectURL(newThumbUrl); setNewThumbUrl(undefined) }}>Remove</Button>
+                            <Button variant="ghost" size="sm" onClick={() => { if (newThumbUrl && newThumbUrl.startsWith('blob:')) URL.revokeObjectURL(newThumbUrl); setNewThumbUrl(undefined); setNewThumbFile(undefined) }}>Remove</Button>
                           </div>
                         </>
                       ) : (
@@ -650,6 +673,17 @@ export default function ProjectsIndexPage() {
                             iconKey: updated.icon,
                             updatedAt: updated.updatedAt,
                           } : p))
+                          
+                          // Upload thumbnail if one was selected
+                          if (newThumbFile) {
+                            try {
+                              const thumbnailUrl = await uploadProjectThumbnail(editFor.slug, newThumbFile)
+                              setProjectList(prev => prev.map(p => p.slug === editFor.slug ? { ...p, thumbnailUrl } : p))
+                            } catch (thumbError) {
+                              console.warn('Failed to upload thumbnail:', thumbError)
+                            }
+                          }
+                          
                           // Notify other components that projects have changed
                           window.dispatchEvent(new CustomEvent('projects:changed'))
                         } else {
@@ -676,6 +710,16 @@ export default function ProjectsIndexPage() {
                           }
                           setProjectList(prev => [transformedCreated, ...prev])
                           
+                          // Upload thumbnail if one was selected
+                          if (newThumbFile) {
+                            try {
+                              const thumbnailUrl = await uploadProjectThumbnail(created.slug, newThumbFile)
+                              setProjectList(prev => prev.map(p => p.slug === created.slug ? { ...p, thumbnailUrl } : p))
+                            } catch (thumbError) {
+                              console.warn('Failed to upload thumbnail:', thumbError)
+                            }
+                          }
+                          
                           // Add creator as project member
                           try {
                             await fetch(`${apiBase}projects/${created.slug}/members`, {
@@ -699,6 +743,7 @@ export default function ProjectsIndexPage() {
                         setNewIcon('folder')
                         setIconQuery("")
                         setNewThumbUrl(undefined)
+                        setNewThumbFile(undefined)
                       } catch (err: any) {
                         alert(err.message || 'Failed to save project')
                       } finally {
