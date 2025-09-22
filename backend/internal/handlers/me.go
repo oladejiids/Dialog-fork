@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
@@ -71,14 +70,8 @@ func (h *Handler) MyProjects(c *gin.Context) {
 				return
 			}
 			projects = teamOwnerProjects
-			c.Header("X-Debug-Fallback", "team_owner")
-		} else {
-			c.Header("X-Debug-Fallback", "none")
 		}
-	} else {
-		c.Header("X-Debug-Fallback", "member")
 	}
 
-	c.Header("X-Debug-MemberSlugs", strings.Join(memberSlugs, ","))
 	c.JSON(http.StatusOK, projects)
 }

@@ -272,11 +272,21 @@ export default function ProjectsIndexPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const potentialUsers = useMemo(() => {
     const me = profile ? [{ id: profile.id || 'me', name: String(profile.name || 'You'), avatar: String(profile.picture || 'https://i.pravatar.cc/48?u=me'), email: profile.email || '' }] : []
-    return [...me, ...teamMembers]
+    // Filter out current user from team members to avoid duplicates
+    const otherTeamMembers = teamMembers.filter(member => member.id !== profile?.id)
+    return [...me, ...otherTeamMembers]
   }, [profile, teamMembers])
   const [selectedUserId, setSelectedUserId] = useState<string | undefined>(undefined)
 
   const isMembersRoute = pathname.endsWith('/members') && typeof params.slug === 'string' && params.slug.length > 0
+
+  // Available users to add to the current project (excluding existing members)
+  const availableUsersToAdd = useMemo(() => {
+    if (!membersFor) return potentialUsers
+    const currentMembers = members[membersFor.slug] || []
+    const memberIds = new Set(currentMembers.map(m => m.id))
+    return potentialUsers.filter(user => !memberIds.has(user.id))
+  }, [membersFor, members, potentialUsers])
 
   // Open/close the members modal based on the URL (/projects/:slug/members)
   useMemo(() => {
@@ -295,18 +305,13 @@ export default function ProjectsIndexPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isMembersRoute, params.slug, projectList])
 
-  // Default selected user to current user (or first option) when opening the modal
+  // Default selected user to first available user when opening the modal
   useEffect(() => {
     if (membersFor) {
-      const defaultId = potentialUsers[0]?.id
+      const defaultId = availableUsersToAdd[0]?.id
       setSelectedUserId(defaultId)
     }
-  }, [membersFor, potentialUsers])
-  // Default new project member selection includes current user if available
-  useEffect(() => {
-    const me = potentialUsers[0]?.id
-    if (me) setSelectedUserIds([me])
-  }, [potentialUsers])
+  }, [membersFor, availableUsersToAdd])
 
   const SelectedIcon = useMemo(() => iconOptions.find(i => i.key === newIcon)?.icon || Folder, [newIcon, iconOptions])
 
@@ -538,6 +543,7 @@ export default function ProjectsIndexPage() {
                       onChange={(e) => setNewDesc(e.target.value)}
                     />
                   </div>
+                  {!editFor && (
                   <div className="grid gap-1">
                     <label className="text-xs text-muted-foreground">Members</label>
                     <div className="w-full rounded-md border bg-background p-1">
@@ -585,6 +591,7 @@ export default function ProjectsIndexPage() {
                       </div>
                     </div>
                   </div>
+                  )}
                 </div>
                 <div className="mt-4 flex justify-end gap-2">
                   <Button variant="outline" onClick={() => { setNewOpen(false); setEditFor(null) }}>Cancel</Button>
@@ -773,66 +780,70 @@ export default function ProjectsIndexPage() {
               </ul>
             </div>
             <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="outline" size="sm" className="h-8">
-                    {(() => {
-                      const u = potentialUsers.find(x => x.id === selectedUserId)
-                      return (
-                        <>
-                          <Avatar className="mr-2 h-5 w-5">
-                            <AvatarImage src={u?.avatar} alt={u?.name || "User"} />
-                            <AvatarFallback className="text-[10px]">{(u?.name || 'U').slice(0,2).toUpperCase()}</AvatarFallback>
+              {availableUsersToAdd.length > 0 && (
+                <>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="outline" size="sm" className="h-8">
+                        {(() => {
+                          const u = availableUsersToAdd.find(x => x.id === selectedUserId)
+                          return (
+                            <>
+                              <Avatar className="mr-2 h-5 w-5">
+                                <AvatarImage src={u?.avatar} alt={u?.name || "User"} />
+                                <AvatarFallback className="text-[10px]">{(u?.name || 'U').slice(0,2).toUpperCase()}</AvatarFallback>
+                              </Avatar>
+                              <span className="text-xs">{u?.name || 'Select user'}</span>
+                            </>
+                          )
+                        })()}
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-56">
+                      {availableUsersToAdd.map(u => (
+                        <DropdownMenuItem key={u.id} className="gap-2" onClick={() => setSelectedUserId(u.id)}>
+                          <Avatar className="h-5 w-5">
+                            <AvatarImage src={u.avatar} alt={u.name} />
+                            <AvatarFallback className="text-[10px]">{u.name.slice(0,2).toUpperCase()}</AvatarFallback>
                           </Avatar>
-                          <span className="text-xs">{u?.name || 'Select user'}</span>
-                        </>
-                      )
-                    })()}
+                          <span className="flex-1 text-sm">{u.name}</span>
+                          {selectedUserId === u.id ? <Check className="ml-auto size-4" /> : null}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                  <Button
+                    disabled={!selectedUserId}
+                    onClick={async () => {
+                      if (!selectedUserId || !membersFor) return
+                      
+                      const user = availableUsersToAdd.find(u => u.id === selectedUserId)
+                      if (!user) return
+                      
+                      try {
+                        const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+                        const response = await fetch(`${apiBase}projects/${membersFor.slug}/members`, {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          credentials: 'include',
+                          body: JSON.stringify({ userIds: [selectedUserId], role: 'member' }),
+                        })
+                        
+                        if (response.ok) {
+                          // Refresh members list
+                          await fetchProjectMembers(membersFor.slug)
+                        } else {
+                          console.error('Failed to add member')
+                        }
+                      } catch (error) {
+                        console.error('Failed to add member:', error)
+                      }
+                    }}
+                  >
+                    Add
                   </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-56">
-                  {potentialUsers.map(u => (
-                    <DropdownMenuItem key={u.id} className="gap-2" onClick={() => setSelectedUserId(u.id)}>
-                      <Avatar className="h-5 w-5">
-                        <AvatarImage src={u.avatar} alt={u.name} />
-                        <AvatarFallback className="text-[10px]">{u.name.slice(0,2).toUpperCase()}</AvatarFallback>
-                      </Avatar>
-                      <span className="flex-1 text-sm">{u.name}</span>
-                      {selectedUserId === u.id ? <Check className="ml-auto size-4" /> : null}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-              <Button
-                disabled={!selectedUserId}
-                onClick={async () => {
-                  if (!selectedUserId || !membersFor) return
-                  
-                  const user = potentialUsers.find(u => u.id === selectedUserId)
-                  if (!user) return
-                  
-                  try {
-                    const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
-                    const response = await fetch(`${apiBase}projects/${membersFor.slug}/members`, {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      credentials: 'include',
-                      body: JSON.stringify({ userIds: [selectedUserId], role: 'member' }),
-                    })
-                    
-                    if (response.ok) {
-                      // Refresh members list
-                      await fetchProjectMembers(membersFor.slug)
-                    } else {
-                      console.error('Failed to add member')
-                    }
-                  } catch (error) {
-                    console.error('Failed to add member:', error)
-                  }
-                }}
-              >
-                Add
-              </Button>
+                </>
+              )}
             </div>
           </div>
         </div>

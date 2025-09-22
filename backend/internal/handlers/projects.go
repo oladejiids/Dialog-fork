@@ -228,17 +228,12 @@ func (h *Handler) AddMembers(c *gin.Context) {
 	teamID := c.GetString("team.id")
 
 	// Debug logging
-	c.Header("X-Debug-TeamID", teamID)
-	c.Header("X-Debug-ProjectSlug", c.Param("slug"))
-	c.Header("X-Debug-UserIDs", strings.Join(body.UserIDs, ","))
-	c.Header("X-Debug-Emails", strings.Join(body.Emails, ","))
 
 	added := []gin.H{}
 	skipped := []gin.H{}
 
 	// Handle user IDs directly
 	for _, userID := range body.UserIDs {
-		c.Header("X-Debug-Processing-UserID", userID)
 
 		// Check if already a member (by user ID)
 		var existing models.ProjectMember
@@ -250,12 +245,9 @@ func (h *Handler) AddMembers(c *gin.Context) {
 		// Get user details from team members
 		var tm models.TeamMember
 		if err := h.DB.Where("team_id = ? AND user_id = ?", teamID, userID).First(&tm).Error; err != nil {
-			c.Header("X-Debug-TeamMember-Error", err.Error())
 			skipped = append(skipped, gin.H{"userId": userID, "reason": "not_team_member"})
 			continue
 		}
-
-		c.Header("X-Debug-TeamMember-Found", tm.Email)
 
 		pm := models.ProjectMember{
 			ProjectSlug: c.Param("slug"),
@@ -265,7 +257,6 @@ func (h *Handler) AddMembers(c *gin.Context) {
 			Role:        body.Role,
 		}
 		if err := h.DB.Create(&pm).Error; err != nil {
-			c.Header("X-Debug-Create-Error", err.Error())
 			skipped = append(skipped, gin.H{"userId": userID, "reason": "db"})
 			continue
 		}
