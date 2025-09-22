@@ -30,7 +30,47 @@ func (h *Handler) ListProjects(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
-	c.JSON(http.StatusOK, items)
+
+	// Load members for each project to determine ownership
+	projectSlugs := make([]string, len(items))
+	for i, p := range items {
+		projectSlugs[i] = p.Slug
+	}
+
+	var members []models.ProjectMember
+	if err := h.DB.Where("project_slug IN ?", projectSlugs).Find(&members).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	// Group members by project and find owners
+	memberMap := make(map[string][]models.ProjectMember)
+	for _, m := range members {
+		memberMap[m.ProjectSlug] = append(memberMap[m.ProjectSlug], m)
+	}
+
+	// Add owner info to response
+	type ProjectWithOwner struct {
+		models.Project
+		OwnerID   *string `json:"ownerId,omitempty"`
+		OwnerName *string `json:"ownerName,omitempty"`
+	}
+
+	result := make([]ProjectWithOwner, len(items))
+	for i, p := range items {
+		result[i] = ProjectWithOwner{Project: p}
+		if projectMembers, exists := memberMap[p.Slug]; exists {
+			for _, m := range projectMembers {
+				if m.Role == "owner" {
+					result[i].OwnerID = &m.UserID
+					result[i].OwnerName = &m.Name
+					break
+				}
+			}
+		}
+	}
+
+	c.JSON(http.StatusOK, result)
 }
 
 // CreateProject godoc

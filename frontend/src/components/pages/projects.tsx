@@ -82,6 +82,8 @@ type Project = {
   thumbnailUrl?: string
   iconKey?: string
   description?: string
+  ownerId?: string
+  ownerName?: string
 }
 
 function parseDurationToSeconds(s: string): number {
@@ -115,9 +117,9 @@ export default function ProjectsIndexPage() {
   const [membersFor, setMembersFor] = useState<Project | null>(null)
   const [removeConfirm, setRemoveConfirm] = useState<{
     project: Project
-    member: { id: string; name: string; avatar: string }
+    member: { id: string; name: string; avatar: string; role: string }
   } | null>(null)
-  const [members, setMembers] = useState<Record<string, {id:string; name:string; avatar:string}[]>>({})
+  const [members, setMembers] = useState<Record<string, {id:string; name:string; avatar:string; role:string}[]>>({})
   const [teamMembers, setTeamMembers] = useState<Array<{id:string; name:string; avatar:string; email:string}>>([])
   const [projectList, setProjectList] = useState<Project[]>([])
   const [loading, setLoading] = useState(true)
@@ -139,7 +141,8 @@ export default function ProjectsIndexPage() {
         const transformedMembers = data.map((m: any) => ({
           id: m.userId,
           name: m.name,
-          avatar: `https://i.pravatar.cc/48?u=${m.email}` // Generate avatar from email
+          avatar: `https://i.pravatar.cc/48?u=${m.email}`, // Generate avatar from email
+          role: m.role || 'member' // Default to 'member' if no role specified
         }))
         setMembers(prev => ({
           ...prev,
@@ -194,6 +197,8 @@ export default function ProjectsIndexPage() {
           thumbnailUrl: p.thumbnailUrl,
           iconKey: p.icon,
           description: p.description,
+          ownerId: p.ownerId,
+          ownerName: p.ownerName,
         }))
         setProjectList(transformedProjects)
       } catch (err: any) {
@@ -313,6 +318,19 @@ export default function ProjectsIndexPage() {
     }
   }, [membersFor, availableUsersToAdd])
 
+  // Check if current user is owner of a project
+  const isProjectOwner = useMemo(() => (project: Project) => {
+    return project.ownerId === profile?.id
+  }, [profile?.id])
+
+  // Close edit modal if user doesn't have permission
+  useEffect(() => {
+    if (editFor && !isProjectOwner(editFor)) {
+      setNewOpen(false)
+      setEditFor(null)
+    }
+  }, [editFor, isProjectOwner])
+
   const SelectedIcon = useMemo(() => iconOptions.find(i => i.key === newIcon)?.icon || Folder, [newIcon, iconOptions])
 
   const closeMembersModal = () => {
@@ -377,23 +395,27 @@ export default function ProjectsIndexPage() {
                           <Users className="size-4 text-muted-foreground" />
                           <span>Members</span>
                         </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem onClick={() => {
-                          setEditFor(p)
-                          setNewOpen(true)
-                          setNewName(p.name)
-                          setNewDesc(p.description || "")
-                          setNewIcon((p.iconKey as typeof iconOptions[number]['key']) || 'folder')
-                          setNewThumbUrl(p.thumbnailUrl)
-                        }}>
-                          <PenTool className="size-4 text-muted-foreground" />
-                          <span>Edit</span>
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem className="text-destructive" onClick={() => { setDeleteFor(p); setConfirmText("") }}>
-                          <Trash2 className="size-4" />
-                          <span>Delete</span>
-                        </DropdownMenuItem>
+                        {isProjectOwner(p) && (
+                          <>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem onClick={() => {
+                              setEditFor(p)
+                              setNewOpen(true)
+                              setNewName(p.name)
+                              setNewDesc(p.description || "")
+                              setNewIcon((p.iconKey as typeof iconOptions[number]['key']) || 'folder')
+                              setNewThumbUrl(p.thumbnailUrl)
+                            }}>
+                              <PenTool className="size-4 text-muted-foreground" />
+                              <span>Edit</span>
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem className="text-destructive" onClick={() => { setDeleteFor(p); setConfirmText("") }}>
+                              <Trash2 className="size-4" />
+                              <span>Delete</span>
+                            </DropdownMenuItem>
+                          </>
+                        )}
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </div>
@@ -426,7 +448,7 @@ export default function ProjectsIndexPage() {
           )
         })}
     {/* New/Edit Project modal */}
-          {newOpen && (
+          {newOpen && (!editFor || isProjectOwner(editFor)) && (
             <div className="fixed inset-0 z-50 flex items-center justify-center">
               <div className="absolute inset-0 bg-black/50" onClick={() => { setNewOpen(false); setEditFor(null) }} />
               <div className="relative z-10 w-full max-w-lg rounded-lg border bg-background p-4 shadow-lg">
@@ -761,22 +783,32 @@ export default function ProjectsIndexPage() {
             </div>
             <div className="max-h-[50vh] overflow-auto">
               <ul className="divide-y">
-                {(members[membersFor!.slug] || []).map((m) => (
-                  <li key={m.id} className="flex items-center justify-between gap-3 py-2">
-                    <div className="flex items-center gap-2">
-                      <img src={m.avatar} alt={m.name} className="h-6 w-6 rounded-full" />
-                      <span className="text-sm">{m.name}</span>
-                    </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="text-destructive hover:text-destructive"
-                      onClick={() => setRemoveConfirm({ project: membersFor!, member: m })}
-                    >
-                      <UserMinus className="mr-1 size-3" /> Remove
-                    </Button>
-                  </li>
-                ))}
+                {(members[membersFor!.slug] || []).map((m) => {
+                  const isOwner = m.role === 'owner'
+                  const canRemove = !isOwner // Only allow removing non-owners
+                  
+                  return (
+                    <li key={m.id} className="flex items-center justify-between gap-3 py-2">
+                      <div className="flex items-center gap-2">
+                        <img src={m.avatar} alt={m.name} className="h-6 w-6 rounded-full" />
+                        <div className="flex flex-col">
+                          <span className="text-sm">{m.name}</span>
+                          <span className="text-xs text-muted-foreground capitalize">{m.role}</span>
+                        </div>
+                      </div>
+                      {canRemove && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="text-destructive hover:text-destructive"
+                          onClick={() => setRemoveConfirm({ project: membersFor!, member: m })}
+                        >
+                          <UserMinus className="mr-1 size-3" /> Remove
+                        </Button>
+                      )}
+                    </li>
+                  )
+                })}
               </ul>
             </div>
             <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
