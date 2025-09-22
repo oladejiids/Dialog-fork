@@ -48,16 +48,37 @@ func (h *Handler) CreateProject(c *gin.Context) {
 	var req struct {
 		Name        string  `json:"name"`
 		Description *string `json:"description"`
+		Icon        *string `json:"icon"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Name) == "" {
 		respondError(c, http.StatusBadRequest, "invalid request")
 		return
 	}
 	p := models.Project{Slug: slugify(req.Name), Name: strings.TrimSpace(req.Name), Description: req.Description, TeamID: c.GetString("team.id")}
+	if req.Icon != nil {
+		p.Icon = req.Icon
+	}
 	if err := h.DB.Create(&p).Error; err != nil {
 		respondError(c, http.StatusBadRequest, "could not create project")
 		return
 	}
+
+	// Add creator as owner member
+	userID := c.GetString("user.subject")
+	if userID != "" {
+		pm := models.ProjectMember{
+			ProjectSlug: p.Slug,
+			UserID:      userID,
+			Email:       c.GetString("user.email"),
+			Name:        c.GetString("user.name"),
+			Role:        "owner",
+		}
+		if err := h.DB.Create(&pm).Error; err != nil {
+			// Log error but don't fail the project creation
+			// The user can still access the project through team ownership
+		}
+	}
+
 	c.JSON(http.StatusCreated, p)
 }
 

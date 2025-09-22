@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
@@ -36,16 +37,48 @@ func (h *Handler) Quota(c *gin.Context) {
 func (h *Handler) MyProjects(c *gin.Context) {
 	uid := currentUserID(c)
 	teamID := c.GetString("team.id")
+
 	var projects []models.Project
-	// Join ProjectMember -> Project by slug
-	if err := h.DB.
-		Model(&models.Project{}).
-		Joins("JOIN project_members pm ON pm.project_slug = projects.slug").
-		Where("pm.user_id = ? AND projects.team_id = ?", uid, teamID).
-		Order("projects.created_at DESC").
-		Find(&projects).Error; err != nil {
+
+	// Get project slugs where user is a member
+	var memberSlugs []string
+	if err := h.DB.Model(&models.ProjectMember{}).
+		Where("user_id = ?", uid).
+		Pluck("project_slug", &memberSlugs).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
+
+	// Get projects by slugs and team
+	if len(memberSlugs) > 0 {
+		if err := h.DB.Where("slug IN ? AND team_id = ?", memberSlugs, teamID).
+			Order("created_at DESC").
+			Find(&projects).Error; err != nil {
+			respondError(c, http.StatusInternalServerError, "db error")
+			return
+		}
+	}
+
+	// If no projects found via membership, also include projects where user is team owner
+	if len(projects) == 0 {
+		var teamOwnerProjects []models.Project
+		// Check if user is a team owner
+		var teamMember models.TeamMember
+		if err := h.DB.Where("team_id = ? AND user_id = ? AND role = ?", teamID, uid, "owner").First(&teamMember).Error; err == nil {
+			// User is team owner, return all projects in the team
+			if err := h.DB.Where("team_id = ?", teamID).Order("created_at DESC").Find(&teamOwnerProjects).Error; err != nil {
+				respondError(c, http.StatusInternalServerError, "db error")
+				return
+			}
+			projects = teamOwnerProjects
+			c.Header("X-Debug-Fallback", "team_owner")
+		} else {
+			c.Header("X-Debug-Fallback", "none")
+		}
+	} else {
+		c.Header("X-Debug-Fallback", "member")
+	}
+
+	c.Header("X-Debug-MemberSlugs", strings.Join(memberSlugs, ","))
 	c.JSON(http.StatusOK, projects)
 }

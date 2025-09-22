@@ -10,14 +10,10 @@ import {
   Home as HomeIcon,
   Activity as ActivityIcon,
   BarChart3 as BarChartIcon,
-  Compass,
-  Coins,
-  CalendarDays,
   VideoIcon,
   Folder,
   Target,
   Bot,
-  CalendarCheck,
 } from "lucide-react"
 
 import { NavMain } from "@/components/partials/sidebar/nav-main"
@@ -112,28 +108,6 @@ const data = {
       icon: Send,
     },
   ],
-  projects: [
-    {
-      name: "Daily Updates",
-      url: "/projects/daily-updates",
-      icon: CalendarCheck,
-    },
-    {
-      name: "Compass",
-      url: "/projects/compass",
-      icon: Compass,
-    },
-    {
-      name: "Crypto",
-      url: "/projects/crypto",
-      icon: Coins,
-    },
-    {
-      name: "Booking",
-      url: "/projects/booking",
-      icon: CalendarDays,
-    },
-  ],
 }
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
@@ -146,7 +120,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         {/* Ungrouped: Home, My Videos, Projects (button) */}
         <NavMain items={data.navMain} mode="home-only" />
         {/* Projects group */}
-        <NavProjects projects={data.projects} />
+        <NavProjects />
         {/* Insights below */}
         <NavMain items={data.navMain} mode="insights-only" />
         <NavSecondary items={data.navSecondary} className="mt-auto" />

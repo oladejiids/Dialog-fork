@@ -622,6 +622,8 @@ export default function ProjectsIndexPage() {
                             iconKey: updated.icon,
                             updatedAt: updated.updatedAt,
                           } : p))
+                          // Notify other components that projects have changed
+                          window.dispatchEvent(new CustomEvent('projects:changed'))
                         } else {
                           // Create new project
                           const response = await fetch(`${apiBase}projects`, {
@@ -645,6 +647,21 @@ export default function ProjectsIndexPage() {
                             description: created.description,
                           }
                           setProjectList(prev => [transformedCreated, ...prev])
+                          
+                          // Add creator as project member
+                          try {
+                            await fetch(`${apiBase}projects/${created.slug}/members`, {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              credentials: 'include',
+                              body: JSON.stringify({ emails: [profile?.email], role: 'owner' }),
+                            })
+                          } catch (memberError) {
+                            console.warn('Failed to add creator as project member:', memberError)
+                          }
+                          
+                          // Notify other components that projects have changed
+                          window.dispatchEvent(new CustomEvent('projects:changed'))
                         }
 
                         setNewOpen(false)
@@ -698,10 +715,24 @@ export default function ProjectsIndexPage() {
               <Button
                 variant="destructive"
                 disabled={confirmText !== `DELETE ${deleteFor!.name}`}
-                onClick={() => {
-                  // TODO: integrate API deletion
-                  console.log("Deleted", deleteFor!.slug)
-                  setDeleteFor(null)
+                onClick={async () => {
+                  if (!deleteFor) return
+                  try {
+                    const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+                    const response = await fetch(`${apiBase}projects/${deleteFor.slug}`, {
+                      method: 'DELETE',
+                      credentials: 'include',
+                    })
+                    if (!response.ok) {
+                      throw new Error('Failed to delete project')
+                    }
+                    setProjectList(prev => prev.filter(p => p.slug !== deleteFor.slug))
+                    // Notify other components that projects have changed
+                    window.dispatchEvent(new CustomEvent('projects:changed'))
+                    setDeleteFor(null)
+                  } catch (err: any) {
+                    alert(err.message || 'Failed to delete project')
+                  }
                 }}
               >
                 Delete
