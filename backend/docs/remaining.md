@@ -47,6 +47,8 @@ Implemented (team-scoped)
 - CRUD: /projects (list/create), /projects/:slug (get/patch/delete).
 - Members: list/add/remove with role support (owner/member).
 - GET /projects — Returns projects with owner information (ownerId, ownerName) for permission checks.
+- Thumbnails: POST /projects/:slug/thumbnail — Upload project thumbnail with automatic resizing (400x400px max) and JPEG compression; stores as base64 data URL.
+- PATCH /projects/:slug — Supports thumbnailUrl: null for removal.
 - Role enforcement: UI prevents non-owners from editing/deleting; backend validation pending.
 
 Remaining / Improvements

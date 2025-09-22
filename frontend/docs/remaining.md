@@ -51,6 +51,8 @@ Implemented
 - DELETE /projects/:slug/members/:userId — Remove member from project (owner cannot be removed).
 - Role-based permissions: hide/show edit/delete UI based on ownership.
 - Member role display: shows "owner" or "member" for each project member.
+- Thumbnails: Upload, display, and remove project thumbnails with preview and persistence across page refreshes.
+- Dynamic project loading: Video upload modals load projects from API instead of using hardcoded options.
 
 Remaining
 - Full projects page: list, create, edit, delete, member management - mostly implemented.
