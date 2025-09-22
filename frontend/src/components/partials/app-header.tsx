@@ -51,6 +51,8 @@ export default function AppHeader() {
   const [dragActive, setDragActive] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [progress, setProgress] = useState(0)
+  const [projects, setProjects] = useState<Array<{slug: string, name: string}>>([])
+  const [loadingProjects, setLoadingProjects] = useState(false)
   const uploadTimerRef = useRef<number | null>(null)
   const canUpload = Boolean(uploadTitle.trim() && uploadProject && uploadFile)
 
@@ -82,6 +84,25 @@ export default function AppHeader() {
       setUploadFile(null)
       setUploading(false)
       setProgress(0)
+      
+      // Fetch projects for the dropdown
+      const fetchProjects = async () => {
+        setLoadingProjects(true)
+        try {
+          const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+          const response = await fetch(`${apiBase}projects`, { credentials: 'include' })
+          if (response.ok) {
+            const data = await response.json()
+            setProjects(data.map((p: any) => ({ slug: p.slug, name: p.name })))
+          }
+        } catch (error) {
+          console.error('Failed to fetch projects:', error)
+        } finally {
+          setLoadingProjects(false)
+        }
+      }
+      
+      fetchProjects()
     } else {
       if (uploadTimerRef.current) {
         window.clearInterval(uploadTimerRef.current)
@@ -197,12 +218,14 @@ export default function AppHeader() {
                   value={uploadProject}
                   onChange={(e) => setUploadProject(e.target.value)}
                 >
-                  {/* Demo projects; in real app, populate from API */}
-                  <option value="">Select a project</option>
-                  <option value="compass">Compass</option>
-                  <option value="crypto">Crypto</option>
-                  <option value="booking">Booking</option>
-                  <option value="daily-updates">Daily Updates</option>
+                  <option value="">
+                    {loadingProjects ? 'Loading projects...' : 'Select a project'}
+                  </option>
+                  {projects.map((project) => (
+                    <option key={project.slug} value={project.slug}>
+                      {project.name}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>
