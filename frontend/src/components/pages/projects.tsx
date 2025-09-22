@@ -442,6 +442,7 @@ export default function ProjectsIndexPage() {
                   </div>
                 </div>
                 <CardContent className="px-3 py-2">
+                  <h3 className="mb-2 font-medium text-sm">{p.name}</h3>
                   {p.description ? (
                     <p className="mb-2 line-clamp-2 text-xs text-muted-foreground">{p.description}</p>
                   ) : null}
@@ -647,11 +648,17 @@ export default function ProjectsIndexPage() {
                       setSaving(true)
                       try {
                         const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
-                        const payload = {
+                        const payload: any = {
                           name: newName.trim(),
                           description: newDesc,
                           icon: newIcon,
-                          // thumbnailUrl: newThumbUrl, // Add when backend supports
+                        }
+
+                        // Handle thumbnail changes
+                        const hadThumbnail = editFor?.thumbnailUrl
+                        const thumbnailRemoved = hadThumbnail && !newThumbUrl && !newThumbFile
+                        if (thumbnailRemoved) {
+                          payload.thumbnailUrl = null
                         }
 
                         if (editFor) {
@@ -672,6 +679,7 @@ export default function ProjectsIndexPage() {
                             description: updated.description,
                             iconKey: updated.icon,
                             updatedAt: updated.updatedAt,
+                            thumbnailUrl: thumbnailRemoved ? undefined : p.thumbnailUrl,
                           } : p))
                           
                           // Upload thumbnail if one was selected

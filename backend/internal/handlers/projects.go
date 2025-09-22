@@ -3,6 +3,7 @@ package handlers
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"image"
 	"image/jpeg"
@@ -171,16 +172,44 @@ func (h *Handler) UpdateProject(c *gin.Context) {
 		respondError(c, http.StatusNotFound, "project not found")
 		return
 	}
+
+	// Read the raw request body
+	bodyBytes, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "failed to read request body")
+		return
+	}
+
+	// Parse as JSON
+	var rawBody map[string]interface{}
+	if err := json.Unmarshal(bodyBytes, &rawBody); err != nil {
+		respondError(c, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+
+	// Parse into structured body
 	var body struct {
 		Name         *string `json:"name"`
 		Description  *string `json:"description"`
 		Icon         *string `json:"icon"`
 		ThumbnailURL *string `json:"thumbnailUrl"`
 	}
-	if err := c.ShouldBindJSON(&body); err != nil {
+	if err := json.Unmarshal(bodyBytes, &body); err != nil {
 		respondError(c, http.StatusBadRequest, "invalid body")
 		return
 	}
+
+	// Handle thumbnailUrl - check if it was explicitly provided
+	if _, hasThumbnail := rawBody["thumbnailUrl"]; hasThumbnail {
+		thumbnailVal := rawBody["thumbnailUrl"]
+		if thumbnailVal == nil {
+			// Explicitly set to null - clear the thumbnail
+			p.ThumbnailURL = nil
+		} else if strVal, ok := thumbnailVal.(string); ok {
+			p.ThumbnailURL = &strVal
+		}
+	}
+
 	if body.Name != nil {
 		p.Name = *body.Name
 	}
@@ -189,9 +218,6 @@ func (h *Handler) UpdateProject(c *gin.Context) {
 	}
 	if body.Icon != nil {
 		p.Icon = body.Icon
-	}
-	if body.ThumbnailURL != nil {
-		p.ThumbnailURL = body.ThumbnailURL
 	}
 	if err := h.DB.Save(&p).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "update failed")
