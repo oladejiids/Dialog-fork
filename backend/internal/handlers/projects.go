@@ -1,14 +1,19 @@
 package handlers
 
 import (
+	"bytes"
 	"encoding/base64"
 	"fmt"
+	"image"
+	"image/jpeg"
+	"image/png"
 	"io"
 	"net/http"
 	"strings"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
+	"github.com/nfnt/resize"
 )
 
 // ListProjects godoc
@@ -403,7 +408,49 @@ func (h *Handler) UploadProjectThumbnail(c *gin.Context) {
 		return
 	}
 
-	dataURL := fmt.Sprintf("data:%s;base64,%s", contentType, base64.StdEncoding.EncodeToString(data))
+	// Decode image
+	img, format, err := image.Decode(strings.NewReader(string(data)))
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "invalid image format")
+		return
+	}
+
+	// Resize image to max 400x400 pixels while maintaining aspect ratio
+	const maxSize = 400
+	bounds := img.Bounds()
+	width := uint(bounds.Dx())
+	height := uint(bounds.Dy())
+
+	var resized image.Image
+	if width > maxSize || height > maxSize {
+		if width > height {
+			resized = resize.Resize(maxSize, 0, img, resize.Lanczos3)
+		} else {
+			resized = resize.Resize(0, maxSize, img, resize.Lanczos3)
+		}
+	} else {
+		resized = img
+	}
+
+	// Encode resized image back to bytes
+	var buf bytes.Buffer
+	switch format {
+	case "jpeg", "jpg":
+		err = jpeg.Encode(&buf, resized, &jpeg.Options{Quality: 85})
+	case "png":
+		err = png.Encode(&buf, resized)
+	default:
+		// For other formats, encode as JPEG
+		err = jpeg.Encode(&buf, resized, &jpeg.Options{Quality: 85})
+		contentType = "image/jpeg"
+	}
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "failed to encode image")
+		return
+	}
+
+	resizedData := buf.Bytes()
+	dataURL := fmt.Sprintf("data:%s;base64,%s", contentType, base64.StdEncoding.EncodeToString(resizedData))
 
 	// Update project thumbnail URL
 	p.ThumbnailURL = &dataURL
