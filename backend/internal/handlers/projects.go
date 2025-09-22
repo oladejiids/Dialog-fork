@@ -213,19 +213,74 @@ func (h *Handler) AddMembers(c *gin.Context) {
 		return
 	}
 	var body struct {
-		Emails []string `json:"emails"`
-		Role   string   `json:"role"`
+		Emails  []string `json:"emails,omitempty"`
+		UserIDs []string `json:"userIds,omitempty"`
+		Role    string   `json:"role"`
 	}
-	if err := c.ShouldBindJSON(&body); err != nil || len(body.Emails) == 0 {
+	if err := c.ShouldBindJSON(&body); err != nil || (len(body.Emails) == 0 && len(body.UserIDs) == 0) {
 		respondError(c, http.StatusBadRequest, "invalid request")
 		return
 	}
 	if body.Role == "" {
 		body.Role = "member"
 	}
+
+	teamID := c.GetString("team.id")
+
+	// Debug logging
+	c.Header("X-Debug-TeamID", teamID)
+	c.Header("X-Debug-ProjectSlug", c.Param("slug"))
+	c.Header("X-Debug-UserIDs", strings.Join(body.UserIDs, ","))
+	c.Header("X-Debug-Emails", strings.Join(body.Emails, ","))
+
 	added := []gin.H{}
 	skipped := []gin.H{}
+
+	// Handle user IDs directly
+	for _, userID := range body.UserIDs {
+		c.Header("X-Debug-Processing-UserID", userID)
+
+		// Check if already a member (by user ID)
+		var existing models.ProjectMember
+		if err := h.DB.Where("project_slug = ? AND user_id = ?", c.Param("slug"), userID).First(&existing).Error; err == nil {
+			skipped = append(skipped, gin.H{"userId": userID, "reason": "already_member"})
+			continue
+		}
+
+		// Get user details from team members
+		var tm models.TeamMember
+		if err := h.DB.Where("team_id = ? AND user_id = ?", teamID, userID).First(&tm).Error; err != nil {
+			c.Header("X-Debug-TeamMember-Error", err.Error())
+			skipped = append(skipped, gin.H{"userId": userID, "reason": "not_team_member"})
+			continue
+		}
+
+		c.Header("X-Debug-TeamMember-Found", tm.Email)
+
+		pm := models.ProjectMember{
+			ProjectSlug: c.Param("slug"),
+			UserID:      userID,
+			Email:       tm.Email,
+			Name:        tm.Name,
+			Role:        body.Role,
+		}
+		if err := h.DB.Create(&pm).Error; err != nil {
+			c.Header("X-Debug-Create-Error", err.Error())
+			skipped = append(skipped, gin.H{"userId": userID, "reason": "db"})
+			continue
+		}
+		added = append(added, gin.H{"userId": pm.UserID, "email": pm.Email})
+	}
+
+	// Handle emails (for inviting new users)
 	for _, e := range body.Emails {
+		// Check if already invited
+		var existing models.ProjectMember
+		if err := h.DB.Where("project_slug = ? AND email = ?", c.Param("slug"), e).First(&existing).Error; err == nil {
+			skipped = append(skipped, gin.H{"email": e, "reason": "already_invited"})
+			continue
+		}
+
 		pm := models.ProjectMember{ProjectSlug: c.Param("slug"), UserID: "", Email: e, Name: e, Role: body.Role}
 		if err := h.DB.Create(&pm).Error; err != nil {
 			skipped = append(skipped, gin.H{"email": e, "reason": "db"})
@@ -233,6 +288,7 @@ func (h *Handler) AddMembers(c *gin.Context) {
 		}
 		added = append(added, gin.H{"userId": pm.UserID, "email": pm.Email})
 	}
+
 	c.JSON(http.StatusOK, gin.H{"added": added, "skipped": skipped})
 }
 

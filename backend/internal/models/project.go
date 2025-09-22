@@ -18,10 +18,11 @@ type Project struct {
 }
 
 type ProjectMember struct {
-	ProjectSlug string `gorm:"size:255;primaryKey" json:"projectSlug"`
-	UserID      string `gorm:"type:char(36);primaryKey" json:"userId"`
+	ID          uint   `gorm:"primaryKey;autoIncrement" json:"id"`
+	ProjectSlug string `gorm:"size:255;not null;index" json:"projectSlug"`
+	UserID      string `gorm:"type:char(36);index" json:"userId"`
 	Role        string `gorm:"size:32;not null;default:member" json:"role"`
 	// Denormalized for faster member lists
-	Email string `gorm:"size:255" json:"email"`
-	Name  string `gorm:"size:255" json:"name"`
+	Email string `gorm:"size:255;not null" json:"email"`
+	Name  string `gorm:"size:255;not null" json:"name"`
 }

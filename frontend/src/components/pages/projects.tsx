@@ -105,41 +105,6 @@ function formatSeconds(total: number): string {
   return `${m}:${String(s).padStart(2, "0")}`
 }
 
-const projects: Project[] = [
-  {
-    name: "Daily Updates",
-    slug: "daily-updates",
-    startedAt: "2025-03-15",
-    updatedAt: "2025-08-20",
-  videoDurations: ["04:10", "12:45", "09:00", "00:55"],
-  description: "Short standups and daily progress snapshots across teams.",
-  },
-  {
-    name: "Compass",
-    slug: "compass",
-    startedAt: "2025-02-01",
-    updatedAt: "2025-08-18",
-  videoDurations: ["06:40", "09:17", "12:09", "14:54"],
-  description: "Internal product direction and roadmap discussions.",
-  },
-  {
-    name: "Crypto",
-    slug: "crypto",
-    startedAt: "2025-01-22",
-    updatedAt: "2025-08-19",
-  videoDurations: ["05:33", "10:44", "03:58", "18:20"],
-  description: "Explorations of blockchain features, wallets, and integrations.",
-  },
-  {
-    name: "Booking",
-    slug: "booking",
-    startedAt: "2025-04-02",
-    updatedAt: "2025-08-21",
-  videoDurations: ["04:22", "07:38", "11:51", "09:07"],
-  description: "End-to-end booking flow, payments, and partner onboarding.",
-  },
-]
-
 export default function ProjectsIndexPage() {
   const navigate = useNavigate()
   const { pathname, state } = useLocation() as { pathname: string; state?: { from?: string } }
@@ -152,26 +117,8 @@ export default function ProjectsIndexPage() {
     project: Project
     member: { id: string; name: string; avatar: string }
   } | null>(null)
-  const initialMembers = useMemo(() => ({
-    "daily-updates": [
-      { id: "u1", name: "Alex Chen", avatar: "https://i.pravatar.cc/48?img=1" },
-      { id: "u2", name: "Priya Singh", avatar: "https://i.pravatar.cc/48?img=4" },
-      { id: "u3", name: "Chris Park", avatar: "https://i.pravatar.cc/48?img=8" },
-    ],
-    "compass": [
-      { id: "u4", name: "Jordan Kim", avatar: "https://i.pravatar.cc/48?img=9" },
-      { id: "u5", name: "Taylor Brooks", avatar: "https://i.pravatar.cc/48?img=6" },
-    ],
-    "crypto": [
-      { id: "u6", name: "Ravi Kumar", avatar: "https://i.pravatar.cc/48?img=11" },
-      { id: "u7", name: "Nina Petrova", avatar: "https://i.pravatar.cc/48?img=12" },
-    ],
-    "booking": [
-      { id: "u8", name: "Aisha Bello", avatar: "https://i.pravatar.cc/48?img=10" },
-      { id: "u9", name: "Morgan Lee", avatar: "https://i.pravatar.cc/48?img=3" },
-    ],
-  } as Record<string, {id:string; name:string; avatar:string}[]>), [])
-  const [members, setMembers] = useState(initialMembers)
+  const [members, setMembers] = useState<Record<string, {id:string; name:string; avatar:string}[]>>({})
+  const [teamMembers, setTeamMembers] = useState<Array<{id:string; name:string; avatar:string; email:string}>>([])
   const [projectList, setProjectList] = useState<Project[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -181,6 +128,49 @@ export default function ProjectsIndexPage() {
   const [newName, setNewName] = useState("")
   const [newDesc, setNewDesc] = useState("")
   const [saving, setSaving] = useState(false)
+
+  // Fetch project members
+  const fetchProjectMembers = async (projectSlug: string) => {
+    try {
+      const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+      const response = await fetch(`${apiBase}projects/${projectSlug}/members`, { credentials: 'include' })
+      if (response.ok) {
+        const data = await response.json()
+        const transformedMembers = data.map((m: any) => ({
+          id: m.userId,
+          name: m.name,
+          avatar: `https://i.pravatar.cc/48?u=${m.email}` // Generate avatar from email
+        }))
+        setMembers(prev => ({
+          ...prev,
+          [projectSlug]: transformedMembers
+        }))
+      }
+    } catch (error) {
+      console.error('Failed to fetch project members:', error)
+    }
+  }
+
+  // Fetch team members
+  const fetchTeamMembers = async () => {
+    if (!profile?.team?.id) return
+    try {
+      const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+      const response = await fetch(`${apiBase}teams/${profile.team.id}/members`, { credentials: 'include' })
+      if (response.ok) {
+        const data = await response.json()
+        const transformedMembers = data.map((m: any) => ({
+          id: m.userId,
+          name: m.name,
+          avatar: `https://i.pravatar.cc/48?u=${m.email}`,
+          email: m.email
+        }))
+        setTeamMembers(transformedMembers)
+      }
+    } catch (error) {
+      console.error('Failed to fetch team members:', error)
+    }
+  }
 
   // Fetch projects on mount
   useEffect(() => {
@@ -212,8 +202,18 @@ export default function ProjectsIndexPage() {
         setLoading(false)
       }
     }
+    
+    // Fetch team members for user selection
+    fetchTeamMembers()
     fetchProjects()
   }, [])
+
+  // Fetch team members when profile changes
+  useEffect(() => {
+    if (profile?.team?.id) {
+      fetchTeamMembers()
+    }
+  }, [profile?.team?.id])
   const iconOptions = useMemo(() => ([
     { key: 'folder', label: 'Folder', icon: Folder },
     { key: 'compass', label: 'Compass', icon: Compass },
@@ -271,14 +271,9 @@ export default function ProjectsIndexPage() {
   const [newThumbUrl, setNewThumbUrl] = useState<string | undefined>(undefined)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const potentialUsers = useMemo(() => {
-    const me = profile ? [{ id: 'me', name: String(profile.name || 'You'), avatar: String(profile.picture || 'https://i.pravatar.cc/48?u=me') }] : []
-    return [
-      ...me,
-      { id: 'u10', name: 'Jamie Rivera', avatar: 'https://i.pravatar.cc/48?img=14' },
-      { id: 'u11', name: 'Sam Patel', avatar: 'https://i.pravatar.cc/48?img=15' },
-      { id: 'u12', name: 'Lee Wong', avatar: 'https://i.pravatar.cc/48?img=16' },
-    ]
-  }, [profile])
+    const me = profile ? [{ id: profile.id || 'me', name: String(profile.name || 'You'), avatar: String(profile.picture || 'https://i.pravatar.cc/48?u=me'), email: profile.email || '' }] : []
+    return [...me, ...teamMembers]
+  }, [profile, teamMembers])
   const [selectedUserId, setSelectedUserId] = useState<string | undefined>(undefined)
 
   const isMembersRoute = pathname.endsWith('/members') && typeof params.slug === 'string' && params.slug.length > 0
@@ -286,15 +281,19 @@ export default function ProjectsIndexPage() {
   // Open/close the members modal based on the URL (/projects/:slug/members)
   useMemo(() => {
     if (isMembersRoute) {
-      const proj = projects.find(p => p.slug === params.slug)
-      if (proj) setMembersFor(proj)
+      const proj = projectList.find(p => p.slug === params.slug)
+      if (proj) {
+        setMembersFor(proj)
+        // Fetch members when opening the modal
+        fetchProjectMembers(proj.slug)
+      }
     } else {
       // Only auto-close if the URL is not the members route
       // Keep manual control otherwise
       if (membersFor) setMembersFor(null)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isMembersRoute, params.slug])
+  }, [isMembersRoute, params.slug, projectList])
 
   // Default selected user to current user (or first option) when opening the modal
   useEffect(() => {
@@ -806,18 +805,30 @@ export default function ProjectsIndexPage() {
               </DropdownMenu>
               <Button
                 disabled={!selectedUserId}
-                onClick={() => {
-                  const slug = membersFor!.slug
+                onClick={async () => {
+                  if (!selectedUserId || !membersFor) return
+                  
                   const user = potentialUsers.find(u => u.id === selectedUserId)
                   if (!user) return
-                  setMembers(prev => {
-                    const list = prev[slug] || []
-                    if (list.some(m => m.id === user.id)) return prev
-                    return {
-                      ...prev,
-                      [slug]: [...list, { id: user.id, name: user.name, avatar: user.avatar }]
+                  
+                  try {
+                    const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+                    const response = await fetch(`${apiBase}projects/${membersFor.slug}/members`, {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      credentials: 'include',
+                      body: JSON.stringify({ userIds: [selectedUserId], role: 'member' }),
+                    })
+                    
+                    if (response.ok) {
+                      // Refresh members list
+                      await fetchProjectMembers(membersFor.slug)
+                    } else {
+                      console.error('Failed to add member')
                     }
-                  })
+                  } catch (error) {
+                    console.error('Failed to add member:', error)
+                  }
                 }}
               >
                 Add
@@ -857,14 +868,26 @@ export default function ProjectsIndexPage() {
               <Button variant="outline" onClick={() => setRemoveConfirm(null)}>Cancel</Button>
               <Button
                 variant="destructive"
-                onClick={() => {
-                  const slug = removeConfirm.project.slug
-                  const id = removeConfirm.member.id
-                  setMembers((prev) => ({
-                    ...prev,
-                    [slug]: (prev[slug] || []).filter(x => x.id !== id)
-                  }))
-                  setRemoveConfirm(null)
+                onClick={async () => {
+                  if (!removeConfirm) return
+                  
+                  try {
+                    const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+                    const response = await fetch(`${apiBase}projects/${removeConfirm.project.slug}/members/${removeConfirm.member.id}`, {
+                      method: 'DELETE',
+                      credentials: 'include',
+                    })
+                    
+                    if (response.ok) {
+                      // Refresh members list
+                      await fetchProjectMembers(removeConfirm.project.slug)
+                      setRemoveConfirm(null)
+                    } else {
+                      console.error('Failed to remove member')
+                    }
+                  } catch (error) {
+                    console.error('Failed to remove member:', error)
+                  }
                 }}
               >
                 Remove
