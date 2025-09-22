@@ -1,6 +1,6 @@
 # Frontend audit: remaining work (API integrations)
 
-Status as of 2025-09-22. Frontend is React/TypeScript/Vite with shadcn/ui. Below lists API endpoints that are available but not yet integrated into the UI. Team management is fully hooked up; focus shifts to projects, videos, and shares.
+Status as of 2025-09-22. Frontend is React/TypeScript/Vite with shadcn/ui. Below lists API endpoints that are available but not yet integrated into the UI. Team management is fully hooked up; project member management with roles and permissions is implemented; focus shifts to videos, shares, and remaining project features.
 
 Legend
 - Implemented: API calls exist in components and UI reflects data.
@@ -40,21 +40,23 @@ Remaining
 
 ## Projects
 
-Not Implemented
-- GET /projects — Fetch and display project list in projects.tsx (currently static/mock).
-- POST /projects — Add create project form/modal in projects.tsx.
-- GET /projects/:slug — Project detail page (need to create or enhance existing).
-- PATCH /projects/:slug — Edit project details.
-- DELETE /projects/:slug — Delete project with confirmation.
-- GET /projects/:slug/members — List project members.
+Implemented
+- GET /projects — Fetch and display project list with owner information (ownerId, ownerName).
+- POST /projects — Create project form/modal with member selection.
+- GET /projects/:slug — Project detail page (members modal).
+- PATCH /projects/:slug — Edit project details (owner-only).
+- DELETE /projects/:slug — Delete project with confirmation (owner-only).
+- GET /projects/:slug/members — List project members with roles.
 - POST /projects/:slug/members — Add members to project.
-- DELETE /projects/:slug/members/:userId — Remove member from project.
+- DELETE /projects/:slug/members/:userId — Remove member from project (owner cannot be removed).
+- Role-based permissions: hide/show edit/delete UI based on ownership.
+- Member role display: shows "owner" or "member" for each project member.
 
 Remaining
-- Full projects page: list, create, edit, delete, member management.
-- Permissions: hide/show UI elements based on user role (owner/admin).
-- Validation: client-side for slug uniqueness, required fields.
-- Navigation: routing to project detail, back to list.
+- Full projects page: list, create, edit, delete, member management - mostly implemented.
+- Permissions: backend validation for owner-only operations.
+- Validation: client-side for slug uniqueness, required fields - partially implemented.
+- Navigation: routing to project detail, back to list - members modal implemented.
 
 ## Videos
 

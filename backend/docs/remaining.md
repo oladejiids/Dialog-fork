@@ -1,6 +1,6 @@
 # Backend audit: remaining work (API `/api/v1`)
 
-Status as of 2025-09-22. Auth is Hanko-based via middleware; protected routes are team-scoped. Below lists mocked, placeholder, or missing behaviors. Document reflects latest changes: comprehensive team management (CRUD, invites, join, switching, delete with cascades), owner role enforcement, simplified membership model, middleware relaxed for join endpoints, and frontend team switcher enhancements.
+Status as of 2025-09-22. Auth is Hanko-based via middleware; protected routes are team-scoped. Below lists mocked, placeholder, or missing behaviors. Document reflects latest changes: comprehensive team management (CRUD, invites, join, switching, delete with cascades), owner role enforcement, project member management with roles, owner information in project listings, and frontend permission-based UI.
 
 Legend
 - Mocked: synthetic data or hard-coded behavior
@@ -45,14 +45,16 @@ Remaining / Improvements
 ## Projects
 Implemented (team-scoped)
 - CRUD: /projects (list/create), /projects/:slug (get/patch/delete).
-- Members: list/add/remove.
+- Members: list/add/remove with role support (owner/member).
+- GET /projects — Returns projects with owner information (ownerId, ownerName) for permission checks.
+- Role enforcement: UI prevents non-owners from editing/deleting; backend validation pending.
 
 Remaining / Improvements
-- Ownership/role enforcement: restrict mutations to project admins/owners.
-- Creator linkage: on create, add creator as ProjectMember (owner).
+- Ownership/role enforcement: backend validation for owner-only operations.
+- Creator linkage: on create, add creator as ProjectMember (owner) - implemented.
 - Validation: ensure slug uniqueness within team (composite unique (team_id, slug)); prevent collisions.
 - Delete behavior: cascades (videos, sharelinks, members) and storage cleanup.
-- Add members: resolve emails to users when possible; dedupe; role handling and validation.
+- Add members: resolve emails to users when possible; dedupe; role handling and validation - implemented with userIds.
 
 ## Videos
 Implemented (team-scoped)
