@@ -1,0 +1,50 @@
+@startuml
+<style>
+package {
+    LineStyle 5-5
+}
+</style>
+actor User
+
+package Frontend {
+    agent "Web Interface"
+}
+
+package Backend {
+    frame API {
+        agent "API Server"
+        database "Postgres DB (Vector)"
+    }
+    frame "Caching Layer" {
+        node "NGINX Cache Proxy"
+    }
+}
+
+frame "OpenAI API" {
+    cloud "Whisper API"
+}
+
+frame "Google Cloud Services" {
+    storage "GCP S3 Buckets"
+    cloud "GCP Transcoder"
+    cloud "Gemini LLM API"
+}
+
+frame "Productivity Integrations" {
+    cloud "Linear Tasks API"
+}
+
+User <-> "Web Interface" : "React+ShadCN"
+"Web Interface" <-> "API Server" : "REST API"
+
+"API Server" <--> "Postgres DB (Vector)"
+"API Server" <--> "Whisper API"
+"API Server" <--> "GCP S3 Buckets"
+"API Server" <--> "Gemini LLM API"
+"API Server" <--> "NGINX Cache Proxy"
+"API Server" <--> "GCP Transcoder"
+"API Server" <--> "Linear Tasks API"
+"NGINX Cache Proxy" <--> "GCP S3 Buckets"
+"GCP Transcoder" <--> "GCP S3 Buckets"
+
+@enduml

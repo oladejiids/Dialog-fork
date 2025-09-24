@@ -1,0 +1,117 @@
+@startuml
+|||
+group Video Upload
+autonumber 01
+"User" -> "Web UI": Video Uploaded
+"Web UI" -> "Backend API": Video Processing
+"Backend API" -> "Postgres DB": Register Video
+"Backend API" -> "GCP S3 Buckets": Original Video Storage
+"Backend API" -> "GCP Transcoder": Video Transcode Request
+"GCP Transcoder" <- "GCP S3 Buckets": Fetch Video
+"GCP Transcoder" -> "GCP S3 Buckets": Store Transcoded Video
+"GCP Transcoder" -> "Backend API": Transcode Complete
+"Backend API" -> "Postgres DB": Update Video URI
+"Backend API" -> "GCP S3 Buckets": Delete Original Video
+"Backend API" -> "Web UI": Upload Success
+"Web UI" -> "User": Video Processing State
+"Backend API" -> "Whisper API": Transcription Request
+"Whisper API" -> "Backend API": Subtitles
+"Backend API" -> "Gemini LLM API": Summary Request
+"Gemini LLM API" -> "Backend API": Video Summary
+"Backend API" -> "Postgres DB": Update Video State
+"Backend API" -> "Postgres DB": Update Video Summary Embedding Vector
+note right
+    The embeddings allow for fast vector search of words said
+    by meaning to be done by a RAG-capable LLM.
+end note
+"Backend API" -> "Web UI": Processing Success
+"Web UI" -> "User": Video Upload Complete
+end
+|||
+group Video Streaming
+autonumber 01
+"User" -> "Web UI": Request Video
+"Web UI" -> "Backend API": Request Video
+"Backend API" -> "Postgres DB": Fetch Details
+"Postgres DB" -> "Backend API": Return Details
+"Backend API" -> "Web UI": Populate Metadata, Subtitles, Summary
+"Web UI" -> "User": Video Loaded
+"Backend API" -> "NGINX Cache Proxy": Fetch Video
+alt "Cache Miss"
+"GCP S3 Buckets" <- "NGINX Cache Proxy": Fetch Video
+"GCP S3 Buckets" -> "NGINX Cache Proxy": Cache Video
+"NGINX Cache Proxy" -> "Backend API": Return Video
+else "Cache Hit"
+"NGINX Cache Proxy" -> "Backend API": Return Video
+end
+"Backend API" -> "Web UI": Stream Video
+"Web UI" -> "User": Video Playback Starts
+loop Until Video Ends
+"Web UI" -> "Backend API": Fetch next video chunk
+"NGINX Cache Proxy" <- "Backend API": Fetch next video chunk
+"NGINX Cache Proxy" -> "Backend API": Return next video chunk
+"Web UI" <- "Backend API": Stream next video chunk
+end
+"Web UI"-> "User": Video Playback Ends
+end
+|||
+group Target Analysis
+autonumber 01
+loop Every hour
+loop for every user
+"Backend API" -> "Linear Tasks API": Fetch user tasks
+"Linear Tasks API" -> "Backend API": Return user tasks
+"Backend API" -> "Postgres DB": Update User tasks
+"Backend API" -> "Postgres DB": Fetch Transcript Vector Embeddings
+"Backend API" <- "Postgres DB": Return Vector Embeddings
+"Backend API" -> "Gemini LLM API": Query with Context Embeddings
+note right
+    This is the agentic flow, using a custom system prompt
+    and passing transcript, tasks, time context
+    for an evaluation which returns JSON format
+    through tool calling.
+end note
+"Backend API" <- "Gemini LLM API": Response with JSON Tool Use
+"Backend API" -> "Postgres DB": Update user targets
+end
+end
+|||
+autonumber 01
+"User" -> "Web UI": Request Target Analysis
+note right
+    Note here that a user may request their own target analysis
+    or other user's targets, or a whole team's.
+    In cases such as performance evaluation by an administrator.
+end note
+"Backend API" <- "Web UI": Request Target Analysis
+"Backend API" -> "Postgres DB": Fetch User's Target Analysis
+"Backend API" <- "Postgres DB": Return User's Target Analysis
+"Backend API" -> "Web UI": Return Target Analysis
+"User" <- "Web UI": Return Target Analysis
+end
+|||
+group Qi Self-Reflection
+autonumber 01
+"User" -> "Web UI": Start of Qi Session
+"Web UI" -> "Backend API": Start of Qi Session
+"Backend API" -> "Postgres DB": Fetch user context embeddings
+"Backend API" <- "Postgres DB": Return user context embeddings
+"Backend API" -> "Gemini LLM API": Initialize new chat with context
+loop For every chat message
+"User" -> "Web UI": New Chat Message
+"Backend API" <- "Web UI": New Chat Message
+"Backend API" -> "Gemini LLM API": New Chat Message
+"Backend API" <- "Gemini LLM API": New Response Message
+"Backend API" -> "Web UI": New Response Message
+"User" <- "Web UI": New Response Message
+end
+"User" -> "Web UI": End of Qi Session
+"Web UI" -> "Backend API": End of Qi Session
+"Backend API" -> "Gemini LLM API": End session and store history
+note right
+    Note here that Gemini can remember session histories for each user,
+    therefore also being aware of previous chats and reflections.
+end note
+end
+|||
+@enduml
