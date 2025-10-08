@@ -3,11 +3,13 @@ package router
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
@@ -73,6 +75,38 @@ func doJSON(t *testing.T, r http.Handler, method, path string, body any) *httpte
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 	return w
+}
+
+func doMultipart(t *testing.T, r http.Handler, method, path string, fields map[string]string, fileField, fileName string, fileContent []byte) *httptest.ResponseRecorder {
+	var b bytes.Buffer
+	boundary := "boundary123"
+	b.WriteString("--" + boundary + "\r\n")
+	for k, v := range fields {
+		b.WriteString(fmt.Sprintf("Content-Disposition: form-data; name=\"%s\"\r\n\r\n%s\r\n", k, v))
+		b.WriteString("--" + boundary + "\r\n")
+	}
+	if fileField != "" {
+		contentType := "application/octet-stream"
+		if strings.HasSuffix(fileName, ".png") {
+			contentType = "image/png"
+		} else if strings.HasSuffix(fileName, ".jpg") || strings.HasSuffix(fileName, ".jpeg") {
+			contentType = "image/jpeg"
+		}
+		b.WriteString(fmt.Sprintf("Content-Disposition: form-data; name=\"%s\"; filename=\"%s\"\r\n", fileField, fileName))
+		b.WriteString(fmt.Sprintf("Content-Type: %s\r\n\r\n", contentType))
+		b.Write(fileContent)
+		b.WriteString("\r\n")
+	}
+	b.WriteString("--" + boundary + "--\r\n")
+	req := httptest.NewRequest(method, path, &b)
+	req.Header.Set("Content-Type", "multipart/form-data; boundary="+boundary)
+	// Attach mock hanko cookie for protected routes
+	if tok := os.Getenv("TEST_HANKO_TOKEN"); tok != "" {
+		req.AddCookie(&http.Cookie{Name: "hanko", Value: tok})
+	}
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	return rec
 }
 
 func TestAuthEndpoints(t *testing.T) {
@@ -164,6 +198,27 @@ func TestProjectsAndMembers(t *testing.T) {
 	w = doJSON(t, r, http.MethodDelete, "/api/v1/projects/"+slug+"/members/", nil)
 	if w.Code != http.StatusNotFound && w.Code != http.StatusNoContent {
 		// Since userId is required, we can skip this, but ensure route exists
+	}
+
+	// create share link
+	w = doJSON(t, r, http.MethodPost, "/api/v1/projects/"+slug+"/sharelinks", map[string]any{"expiresAt": "2025-01-01T00:00:00Z"})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create share link %d %s", w.Code, w.Body.String())
+	}
+	var share map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &share)
+	shareID := share["id"].(string)
+
+	// list share links
+	w = doJSON(t, r, http.MethodGet, "/api/v1/projects/"+slug+"/sharelinks", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("list share links %d", w.Code)
+	}
+
+	// revoke share link
+	w = doJSON(t, r, http.MethodDelete, "/api/v1/sharelinks/"+shareID, nil)
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("revoke share link %d", w.Code)
 	}
 
 	// delete project
@@ -422,6 +477,27 @@ func TestVideosFlow(t *testing.T) {
 		t.Fatalf("thumbnail %d", w.Code)
 	}
 
+	// create video share link
+	w = doJSON(t, r, http.MethodPost, "/api/v1/videos/"+id+"/sharelinks", map[string]any{"expiresAt": "2025-01-01T00:00:00Z"})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create video share link %d %s", w.Code, w.Body.String())
+	}
+	var vshare map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &vshare)
+	vshareID := vshare["id"].(string)
+
+	// list video share links
+	w = doJSON(t, r, http.MethodGet, "/api/v1/videos/"+id+"/sharelinks", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("list video share links %d", w.Code)
+	}
+
+	// revoke video share link
+	w = doJSON(t, r, http.MethodDelete, "/api/v1/sharelinks/"+vshareID, nil)
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("revoke video share link %d", w.Code)
+	}
+
 	// delete video
 	w = doJSON(t, r, http.MethodDelete, "/api/v1/videos/"+id, nil)
 	if w.Code != http.StatusNoContent {
@@ -448,5 +524,127 @@ func TestMeProjects(t *testing.T) {
 	w = doJSON(t, r, http.MethodGet, "/api/v1/me/projects", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("me/projects %d", w.Code)
+	}
+}
+
+func TestTeamsFlow(t *testing.T) {
+	r, db := setupRouter(t)
+	// list teams (should have the seeded team)
+	w := doJSON(t, r, http.MethodGet, "/api/v1/teams", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("list teams %d", w.Code)
+	}
+	var teams []map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &teams)
+	if len(teams) != 1 {
+		t.Fatalf("expected 1 team, got %d", len(teams))
+	}
+
+	// create team
+	w = doJSON(t, r, http.MethodPost, "/api/v1/teams", map[string]any{"name": "New Team"})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create team %d %s", w.Code, w.Body.String())
+	}
+	var newTeam map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &newTeam)
+	newTeamID := newTeam["id"].(string)
+
+	// update team
+	w = doJSON(t, r, http.MethodPatch, "/api/v1/teams/"+newTeamID, map[string]any{"name": "Updated Team"})
+	if w.Code != http.StatusOK {
+		t.Fatalf("update team %d", w.Code)
+	}
+
+	// list team members
+	w = doJSON(t, r, http.MethodGet, "/api/v1/teams/"+newTeamID+"/members", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("list team members %d", w.Code)
+	}
+
+	// invite members
+	w = doJSON(t, r, http.MethodPost, "/api/v1/teams/"+newTeamID+"/members", map[string]any{"userIds": []string{"invite-user-id"}, "role": "member"})
+	if w.Code != http.StatusOK {
+		t.Fatalf("invite members %d %s", w.Code, w.Body.String())
+	}
+
+	// generate invite code
+	w = doJSON(t, r, http.MethodGet, "/api/v1/teams/invitecode/"+newTeamID, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("generate invite code %d", w.Code)
+	}
+	var codeResp map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &codeResp)
+	code := codeResp["code"].(string)
+
+	// get team info by code
+	w = doJSON(t, r, http.MethodGet, "/api/v1/teams/info/"+code, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("get team info %d", w.Code)
+	}
+
+	// switch team
+	w = doJSON(t, r, http.MethodPost, "/api/v1/teams/switch", map[string]any{"teamId": newTeamID})
+	if w.Code != http.StatusOK {
+		t.Fatalf("switch team %d", w.Code)
+	}
+
+	// verify switch
+	var current models.UserCurrentTeam
+	if err := db.First(&current, "user_id = ?", "u-1").Error; err != nil {
+		t.Fatalf("check current team: %v", err)
+	}
+	if current.TeamID != newTeamID {
+		t.Fatalf("expected switched to %s, got %s", newTeamID, current.TeamID)
+	}
+
+	// delete team
+	w = doJSON(t, r, http.MethodDelete, "/api/v1/teams/"+newTeamID, nil)
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("delete team %d", w.Code)
+	}
+}
+
+func TestMeQuota(t *testing.T) {
+	r, _ := setupRouter(t)
+	w := doJSON(t, r, http.MethodGet, "/api/v1/me/quota", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("me/quota %d", w.Code)
+	}
+	var quota map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &quota)
+	if quota["storageBytesUsed"] == nil || quota["storageBytesLimit"] == nil {
+		t.Fatalf("expected storageBytesUsed and storageBytesLimit in quota response: %v", quota)
+	}
+}
+
+func TestProjectThumbnails(t *testing.T) {
+	r, _ := setupRouter(t)
+	// create project
+	w := doJSON(t, r, http.MethodPost, "/api/v1/projects", map[string]any{"name": "Thumb Test"})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create project %d %s", w.Code, w.Body.String())
+	}
+	var proj map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &proj)
+	slug := proj["slug"].(string)
+
+	// minimal 1x1 PNG
+	pngData := []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+		0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+		0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00,
+		0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0x64, 0x60, 0xf8, 0x5f,
+		0x0f, 0x00, 0x02, 0x87, 0x01, 0x80, 0xeb, 0x47, 0xba, 0x92, 0x00, 0x00,
+		0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82}
+
+	// upload thumbnail
+	w = doMultipart(t, r, http.MethodPost, "/api/v1/projects/"+slug+"/thumbnail", nil, "file", "thumb.png", pngData)
+	if w.Code != http.StatusOK {
+		t.Fatalf("upload thumbnail %d %s", w.Code, w.Body.String())
+	}
+
+	// get thumbnail
+	w = doJSON(t, r, http.MethodGet, "/api/v1/projects/"+slug+"/thumbnail", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("get thumbnail %d", w.Code)
 	}
 }
