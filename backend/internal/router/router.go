@@ -113,6 +113,8 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.POST("/videos/:id/uploads/multipart/parts", h.MultipartParts)
 	protected.POST("/videos/:id/uploads/multipart/complete", h.CompleteMultipart)
 	protected.POST("/videos/:id/uploads/multipart/abort", h.AbortMultipart)
+	protected.PUT("/uploads/parts/:uploadId/:partNumber", h.UploadPart)
+	protected.GET("/uploads/parts/:uploadId/:partNumber", h.GetPart)
 
 	// Status
 	protected.GET("/videos/:id/status", h.VideoStatus)

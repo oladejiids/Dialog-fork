@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"crypto/md5"
 	"encoding/base64"
 	"fmt"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -751,4 +753,106 @@ func (h *Handler) Thumbnail(c *gin.Context) {
 	}
 	c.Header("Cache-Control", h.ThumbMaxAge)
 	c.Data(http.StatusOK, ctype, data)
+}
+
+// UploadPart godoc
+//
+//	@Summary	Upload a multipart part (for local storage)
+//	@Tags		uploads
+//	@Accept		octet-stream
+//	@Param		uploadId	path		string	true	"Upload ID"
+//	@Param		partNumber	path		int		true	"Part number"
+//	@Success	200			{string}	string	"OK"
+//	@Failure	400			{object}	ErrorEnvelope
+//	@Failure	500			{object}	ErrorEnvelope
+//	@Router		/uploads/parts/{uploadId}/{partNumber} [put]
+func (h *Handler) UploadPart(c *gin.Context) {
+	uploadID := c.Param("uploadId")
+	partNumberStr := c.Param("partNumber")
+
+	partNumber, err := strconv.Atoi(partNumberStr)
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "invalid part number")
+		return
+	}
+
+	// For local storage, we need to save the part to the temporary directory
+	// We assume local storage for this endpoint
+	localStore, ok := h.Store.(*buckets.LocalStore)
+	if !ok {
+		respondError(c, http.StatusInternalServerError, "endpoint only supported for local storage")
+		return
+	}
+
+	tempDir := path.Join(localStore.Root, ".uploads", uploadID)
+	partPath := path.Join(tempDir, fmt.Sprintf("part-%d", partNumber))
+
+	// Ensure the temp directory exists
+	if err := os.MkdirAll(tempDir, 0755); err != nil {
+		respondError(c, http.StatusInternalServerError, "failed to create temp directory")
+		return
+	}
+
+	// Read the request body and save it to the part file
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "failed to read request body")
+		return
+	}
+
+	if err := os.WriteFile(partPath, body, 0644); err != nil {
+		respondError(c, http.StatusInternalServerError, "failed to save part")
+		return
+	}
+
+	// Calculate MD5 hash for ETag (S3-compatible)
+	hash := md5.Sum(body)
+	etag := fmt.Sprintf("\"%x\"", hash)
+
+	c.Header("ETag", etag)
+	c.JSON(http.StatusOK, gin.H{"message": "part uploaded"})
+}
+
+// GetPart godoc
+//
+//	@Summary	Get a multipart part (for local storage)
+//	@Tags		uploads
+//	@Produce	octet-stream
+//	@Param		uploadId	path		string	true	"Upload ID"
+//	@Param		partNumber	path		int		true	"Part number"
+//	@Success	200			{string}	binary	"Part data"
+//	@Failure	400			{object}	ErrorEnvelope
+//	@Failure	404			{object}	ErrorEnvelope
+//	@Router		/uploads/parts/{uploadId}/{partNumber} [get]
+func (h *Handler) GetPart(c *gin.Context) {
+	uploadID := c.Param("uploadId")
+	partNumberStr := c.Param("partNumber")
+
+	partNumber, err := strconv.Atoi(partNumberStr)
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "invalid part number")
+		return
+	}
+
+	// For local storage, read the part from the temporary directory
+	localStore, ok := h.Store.(*buckets.LocalStore)
+	if !ok {
+		respondError(c, http.StatusInternalServerError, "endpoint only supported for local storage")
+		return
+	}
+
+	tempDir := path.Join(localStore.Root, ".uploads", uploadID)
+	partPath := path.Join(tempDir, fmt.Sprintf("part-%d", partNumber))
+
+	data, err := os.ReadFile(partPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			respondError(c, http.StatusNotFound, "part not found")
+		} else {
+			respondError(c, http.StatusInternalServerError, "failed to read part")
+		}
+		return
+	}
+
+	c.Data(http.StatusOK, "application/octet-stream", data)
 }

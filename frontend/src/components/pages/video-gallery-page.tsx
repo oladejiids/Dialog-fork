@@ -58,12 +58,14 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
     setUploadError(null)
     setUploadProgress(null)
 
+    let uploadedVideoId = ''
+
     const result = await uploadVideo(uploadFile!, uploadProject, uploadTitle.trim(), {
       onProgress: (progress) => {
         setUploadProgress(progress)
         if (progress.stage === 'done') {
           // Add the uploaded video to the pending items
-          const id = result.videoId || `new-${Date.now()}`
+          const id = uploadedVideoId || `new-${Date.now()}`
           const nameFromSlug = (slug: string) => slug
             .replace(/[-_]/g, ' ')
             .split(' ')
@@ -94,7 +96,9 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
       }
     })
 
-    if (!result.success && result.error) {
+    if (result.success) {
+      uploadedVideoId = result.videoId
+    } else if (result.error) {
       setUploadError(result.error)
     }
   }

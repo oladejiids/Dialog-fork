@@ -91,13 +91,11 @@ func (l *LocalStore) GetMultipartUploadParts(ctx context.Context, key, uploadID 
 
 	var partURLs []PartURL
 	for _, partNum := range parts {
-		partFile := fmt.Sprintf("part-%d", partNum)
-		partPath := path.Join(tempDir, partFile)
-
-		// For local storage, return a file:// URL (this would need to be served by the API)
+		// For local storage, return HTTP URL that points to our API endpoint
+		// This allows the frontend to upload parts via HTTP instead of file://
 		partURLs = append(partURLs, PartURL{
 			PartNumber: partNum,
-			URL:        fmt.Sprintf("file://%s", partPath),
+			URL:        fmt.Sprintf("/api/v1/uploads/parts/%s/%d", uploadID, partNum),
 			Headers:    map[string]string{},
 		})
 	}
