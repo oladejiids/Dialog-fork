@@ -11,10 +11,11 @@ Legend
 Implemented
 - GET /auth/me — Minimal: returns profile from Hanko claims and current `teamId` (nullable when not selected). TeamScope allows this endpoint without a selected team.
 - POST /auth/logout — Placeholder: returns 204; no session invalidation beyond Hanko cookie lifecycle.
+- Persist/lookup users in DB (upsert on first auth; map Hanko subject/email to user record). ✅ 2025-10-08
+- Enrich profile: avatar sync, display name derivation rules, additional fields returned by `/auth/me`. ✅ 2025-10-08
 
 Remaining
-- Persist/lookup users in DB (upsert on first auth; map Hanko subject/email to user record).
-- Enrich profile: avatar sync, display name derivation rules, additional fields.
+- (none)
 
 Cross-cutting
 - Roles/permissions model: Implemented for teams (owner checks); missing for projects/videos.

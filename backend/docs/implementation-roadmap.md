@@ -1,8 +1,8 @@
 # Backend Implementation Roadmap
 
-1. **Persist and enrich user profiles**
-   - Upsert Hanko users into the database on first auth.
-   - Populate avatar, display name, and other profile fields for `/auth/me` responses.
+1. **Persist and enrich user profiles** ✅ _(completed 2025-10-08)_
+   - ✅ Upsert Hanko users into the database on first auth.
+   - ✅ Populate avatar, display name, and other profile fields for `/auth/me` responses.
 2. **Extend roles and permissions beyond teams**
    - Define and enforce role checks for project and video operations.
    - Audit existing handlers to ensure owner/member rules are applied consistently.

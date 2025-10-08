@@ -33,7 +33,7 @@ func startMockHanko(t *testing.T) (*httptest.Server, string) {
 	return srv, token
 }
 
-func setupRouter(t *testing.T) *gin.Engine {
+func setupRouter(t *testing.T) (*gin.Engine, *gorm.DB) {
 	gin.SetMode(gin.TestMode)
 	// Mock Hanko
 	srv, token := startMockHanko(t)
@@ -53,7 +53,7 @@ func setupRouter(t *testing.T) *gin.Engine {
 
 	// Stash the mock token in env so doJSON can attach it as cookie
 	os.Setenv("TEST_HANKO_TOKEN", token)
-	return New(db)
+	return New(db), db
 }
 
 func doJSON(t *testing.T, r http.Handler, method, path string, body any) *httptest.ResponseRecorder {
@@ -76,11 +76,38 @@ func doJSON(t *testing.T, r http.Handler, method, path string, body any) *httpte
 }
 
 func TestAuthEndpoints(t *testing.T) {
-	r := setupRouter(t)
+	r, db := setupRouter(t)
 	// me
 	w := doJSON(t, r, http.MethodGet, "/api/v1/auth/me", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("me status=%d", w.Code)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	if body["avatarUrl"] == nil {
+		t.Fatalf("expected avatarUrl in response: %v", body)
+	}
+	if want := "Test"; body["name"] != want {
+		t.Fatalf("expected name %q got %v", want, body["name"])
+	}
+
+	var user models.User
+	if err := db.First(&user, "id = ?", "u-1").Error; err != nil {
+		t.Fatalf("expected user persisted: %v", err)
+	}
+	if user.Email != "test@example.com" {
+		t.Fatalf("unexpected email %q", user.Email)
+	}
+	if user.Name != "Test" {
+		t.Fatalf("unexpected name %q", user.Name)
+	}
+	if user.AvatarURL == nil {
+		t.Fatalf("expected avatar stored")
+	}
+	if want := "https://www.gravatar.com/avatar/55502f40dc8b7c769880b10874abc9d0?d=identicon"; *user.AvatarURL != want {
+		t.Fatalf("unexpected avatar url %q", *user.AvatarURL)
 	}
 	// logout
 	w = doJSON(t, r, http.MethodPost, "/api/v1/auth/logout", nil)
@@ -90,7 +117,7 @@ func TestAuthEndpoints(t *testing.T) {
 }
 
 func TestProjectsAndMembers(t *testing.T) {
-	r := setupRouter(t)
+	r, _ := setupRouter(t)
 	// create project
 	w := doJSON(t, r, http.MethodPost, "/api/v1/projects", map[string]any{"name": "Proj One"})
 	if w.Code != http.StatusCreated {
@@ -147,7 +174,7 @@ func TestProjectsAndMembers(t *testing.T) {
 }
 
 func TestVideosFlow(t *testing.T) {
-	r := setupRouter(t)
+	r, _ := setupRouter(t)
 	// create video
 	w := doJSON(t, r, http.MethodPost, "/api/v1/videos", map[string]any{"title": "V1", "projectSlug": "p1"})
 	if w.Code != http.StatusCreated {
@@ -313,7 +340,7 @@ func TestVideosFlow(t *testing.T) {
 }
 
 func TestMeProjects(t *testing.T) {
-	r := setupRouter(t)
+	r, _ := setupRouter(t)
 	// Create project directly via API
 	w := doJSON(t, r, http.MethodPost, "/api/v1/projects", map[string]any{"name": "Mine"})
 	if w.Code != http.StatusCreated {
