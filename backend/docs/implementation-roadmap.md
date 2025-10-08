@@ -14,9 +14,8 @@
    - ✅ Enforce owner-only mutations on projects and membership changes.
    - ✅ Guarantee slug uniqueness within a team and cascade deletes to dependent records and storage.
    - ✅ Ensure member additions deduplicate and resolve users correctly.
-5. **Polish team invite workflow**
-   - Support resending and revoking invites, including email hooks.
-   - Add optional invite messaging and stronger expiry handling.
+5. **Polish team invite workflow** ✅ _(completed 2025-10-08)_
+   - Add stronger expiry handling (expiry check on loading an invite link).
 6. **Validate video lifecycle basics**
    - Check project membership and quotas before creating videos.
    - Restrict updates and deletes to authorized project members.
