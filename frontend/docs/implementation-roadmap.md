@@ -15,9 +15,9 @@
 5. **Integrate streaming and playback**
    - Connect the video player to `/videos/:id/stream`, `/download`, and `/thumbnail` endpoints with range support.
    - Surface playback errors and fallbacks in the UI.
-6. **Deliver multipart upload workflow**
-   - Create drag-and-drop uploader that calls initiate/part/complete/abort endpoints with progress tracking.
-   - Display upload status, handle retries, and surface backend validation errors (e.g., quotas).
+6. ✅ **Deliver multipart upload workflow** _(Completed 2025-10-10)_
+   - ✅ Create drag-and-drop uploader that calls initiate/part/complete/abort endpoints with progress tracking.
+   - ✅ Display upload status, handle retries, and surface backend validation errors (e.g., quotas).
 7. **Enable video metadata management**
    - Hook PATCH/DELETE endpoints for renaming, updating descriptions, and removing videos with proper confirmations.
    - Implement permission checks in UI based on project roles.

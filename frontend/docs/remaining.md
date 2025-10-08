@@ -68,7 +68,7 @@ Implemented
 - Video gallery data flows with loading and empty states. ✅ 2025-10-08
 
 Not Implemented
-- POST /videos — Create/upload video (need upload UI with progress).
+- POST /videos — Create/upload video (need upload UI with progress). ✅ 2025-10-10
 - GET /videos/:id — Video detail in video-detail.tsx (currently static).
 - PATCH /videos/:id — Edit video metadata.
 - DELETE /videos/:id — Delete video.
@@ -81,10 +81,10 @@ Not Implemented
 - GET /videos/:id/transcript — Get transcript.
 
 ### Upload & Processing
-- POST /videos/:id/upload/initiate — Initiate multipart upload.
-- PUT /videos/:id/upload/parts/:part — Upload parts.
-- POST /videos/:id/upload/complete — Complete upload.
-- DELETE /videos/:id/upload/abort — Abort upload.
+- POST /videos/:id/upload/initiate — Initiate multipart upload. ✅ 2025-10-10
+- PUT /videos/:id/upload/parts/:part — Upload parts. ✅ 2025-10-10
+- POST /videos/:id/upload/complete — Complete upload. ✅ 2025-10-10
+- DELETE /videos/:id/upload/abort — Abort upload. ✅ 2025-10-10
 - GET /videos/:id/upload/status — Upload progress (polling or websocket).
 
 ### Streaming & Delivery

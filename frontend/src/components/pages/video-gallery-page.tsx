@@ -1,5 +1,5 @@
 "use client"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { VideoGrid } from "@/components/partials/video-grid"
 import type { VideoItem } from "@/components/partials/video-gallery"
 import { Button } from "@/components/ui/button"
@@ -7,8 +7,9 @@ import { useSearchParams } from "react-router-dom"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import Progress from "@/components/ui/progress"
-import { Upload, RotateCcw } from "lucide-react"
+import { Upload, RotateCcw, AlertCircle } from "lucide-react"
 import { useAuth } from "@/context/AuthContext"
+import { useMultipartUpload, type UploadProgress } from "@/hooks/use-multipart-upload"
 
 type SortKey = "date" | "views" | "comments" | "shares" | "title"
 
@@ -30,6 +31,7 @@ export type VideoGalleryPageProps = {
 
 export default function VideoGalleryPage({ title = "Videos", items, defaultSort = "date", showProjectInsteadOfUploader, description, currentProjectSlug, allowUpload, loading }: VideoGalleryPageProps) {
   const { profile } = useAuth()
+  const { uploadVideo, isUploading } = useMultipartUpload()
   const [searchParams, setSearchParams] = useSearchParams()
   const initialSort = (() => {
     const s = (searchParams.get("sort") || defaultSort) as SortKey
@@ -44,27 +46,24 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
   const [uploadProject, setUploadProject] = useState(currentProjectSlug || "")
   const [uploadFile, setUploadFile] = useState<File | null>(null)
   const [dragActive, setDragActive] = useState(false)
-  const [uploading, setUploading] = useState(false)
-  const [progress, setProgress] = useState(0)
+  const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null)
+  const [uploadError, setUploadError] = useState<string | null>(null)
   const [projects, setProjects] = useState<Array<{slug: string, name: string}>>([])
   const [loadingProjects, setLoadingProjects] = useState(false)
-  const uploadTimerRef = useRef<number | null>(null)
   const canUpload = Boolean(uploadTitle.trim() && uploadProject && uploadFile)
 
-  const startUpload = () => {
-    if (!canUpload || uploading) return
-    setUploading(true)
-    setProgress(0)
-    uploadTimerRef.current = window.setInterval(() => {
-      setProgress((p) => {
-        const next = p + 7
-        if (next >= 100) {
-          if (uploadTimerRef.current) {
-            window.clearInterval(uploadTimerRef.current)
-            uploadTimerRef.current = null
-          }
-          // Insert a processing item into the listing
-          const id = `new-${Date.now()}`
+  const startUpload = async () => {
+    if (!canUpload || isUploading) return
+
+    setUploadError(null)
+    setUploadProgress(null)
+
+    const result = await uploadVideo(uploadFile!, uploadProject, uploadTitle.trim(), {
+      onProgress: (progress) => {
+        setUploadProgress(progress)
+        if (progress.stage === 'done') {
+          // Add the uploaded video to the pending items
+          const id = result.videoId || `new-${Date.now()}`
           const nameFromSlug = (slug: string) => slug
             .replace(/[-_]/g, ' ')
             .split(' ')
@@ -87,13 +86,17 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
             },
             ...prev,
           ]))
-          // Simulate small delay then close
-          setTimeout(() => setUploadOpen(false), 400)
-          return 100
+          // Close modal after successful upload
+          setTimeout(() => setUploadOpen(false), 1000)
+        } else if (progress.stage === 'error') {
+          setUploadError(progress.error || 'Upload failed')
         }
-        return next
-      })
-    }, 200)
+      }
+    })
+
+    if (!result.success && result.error) {
+      setUploadError(result.error)
+    }
   }
 
   // Reset and default project when opening modal
@@ -102,8 +105,8 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
       setUploadProject(currentProjectSlug || "")
       setUploadTitle("")
       setUploadFile(null)
-      setUploading(false)
-      setProgress(0)
+      setUploadProgress(null)
+      setUploadError(null)
       
       // Fetch projects for the dropdown
       const fetchProjects = async () => {
@@ -123,11 +126,6 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
       }
       
       fetchProjects()
-    } else {
-      if (uploadTimerRef.current) {
-        window.clearInterval(uploadTimerRef.current)
-        uploadTimerRef.current = null
-      }
     }
   }, [uploadOpen, currentProjectSlug])
 
@@ -332,10 +330,20 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
                       </>
                     )}
                   </label>
-                  {uploading && (
+                  {(isUploading || uploadProgress) && (
                     <div className="mt-4 w-full">
-                      <Progress value={progress} />
-                      <div className="mt-1 text-xs text-muted-foreground">Uploading… {Math.round(progress)}%</div>
+                      <Progress value={uploadProgress?.progress || 0} />
+                      <div className="mt-1 text-xs text-muted-foreground">
+                        {uploadProgress?.message || 'Preparing upload...'}
+                      </div>
+                    </div>
+                  )}
+                  {uploadError && (
+                    <div className="mt-4 p-3 bg-destructive/10 border border-destructive/20 rounded-md">
+                      <div className="flex items-center gap-2 text-sm text-destructive">
+                        <AlertCircle className="size-4" />
+                        {uploadError}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -377,17 +385,22 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
               
             </div>
             <div className="mt-4 flex justify-end gap-2">
-              <Button variant="outline" onClick={() => {
-                if (uploadTimerRef.current) {
-                  window.clearInterval(uploadTimerRef.current)
-                  uploadTimerRef.current = null
-                }
-                setUploading(false)
-                setProgress(0)
-                setUploadOpen(false)
-              }}>Cancel</Button>
-              <Button onClick={startUpload} disabled={!canUpload}>
-                {uploading ? 'Uploading…' : 'Upload'}
+              <Button 
+                variant="outline" 
+                onClick={() => {
+                  setUploadOpen(false)
+                  setUploadProgress(null)
+                  setUploadError(null)
+                }}
+                disabled={isUploading}
+              >
+                Cancel
+              </Button>
+              <Button 
+                onClick={startUpload} 
+                disabled={!canUpload || isUploading || uploadProgress?.stage === 'done'}
+              >
+                {isUploading ? 'Uploading…' : uploadProgress?.stage === 'done' ? 'Done' : 'Upload'}
               </Button>
             </div>
           </div>
