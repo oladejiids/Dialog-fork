@@ -2673,8 +2673,25 @@ const docTemplate = `{
         "handlers.CompleteMultipartRequest": {
             "type": "object",
             "properties": {
+                "parts": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "eTag": {
+                                "type": "string",
+                                "example": "etag-123"
+                            },
+                            "partNumber": {
+                                "type": "integer",
+                                "example": 1
+                            }
+                        }
+                    }
+                },
                 "uploadId": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "upload-uuid-123"
                 }
             }
         },
@@ -2682,10 +2699,12 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "id": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "video-uuid"
                 },
                 "state": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "processing"
                 }
             }
         },
@@ -2814,7 +2833,7 @@ const docTemplate = `{
             "properties": {
                 "uploadId": {
                     "type": "string",
-                    "example": "upload-123"
+                    "example": "upload-uuid-123"
                 }
             }
         },
@@ -2946,7 +2965,7 @@ const docTemplate = `{
                 },
                 "url": {
                     "type": "string",
-                    "example": "https://upload.mock/part"
+                    "example": "https://storage.example.com/upload?partNumber=1\u0026uploadId=upload-uuid-123"
                 }
             }
         },
@@ -2957,11 +2976,16 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "type": "integer"
-                    }
+                    },
+                    "example": [
+                        1,
+                        2,
+                        3
+                    ]
                 },
                 "uploadId": {
                     "type": "string",
-                    "example": "upload-123"
+                    "example": "upload-uuid-123"
                 }
             }
         },
@@ -3310,16 +3334,20 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "id": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "video-uuid"
                 },
                 "progress": {
-                    "type": "number"
+                    "type": "number",
+                    "example": 45.5
                 },
                 "stage": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "transcoding"
                 },
                 "state": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "processing"
                 }
             }
         },

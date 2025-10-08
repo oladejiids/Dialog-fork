@@ -198,34 +198,38 @@ type CreateShareLinkResponse ShareLink
 
 // Uploads / multipart
 type InitiateMultipartResponse struct {
-	UploadID string `json:"uploadId" example:"upload-123"`
+	UploadID string `json:"uploadId" example:"upload-uuid-123"`
 }
 type MultipartPartsRequest struct {
-	UploadID string `json:"uploadId" example:"upload-123"`
-	Parts    []int  `json:"parts"`
+	UploadID string `json:"uploadId" example:"upload-uuid-123"`
+	Parts    []int  `json:"parts" example:"1,2,3"`
 }
 type MultipartPart struct {
 	PartNumber int               `json:"partNumber" example:"1"`
-	URL        string            `json:"url" example:"https://upload.mock/part"`
-	Headers    map[string]string `json:"headers"`
+	URL        string            `json:"url" example:"https://storage.example.com/upload?partNumber=1&uploadId=upload-uuid-123"`
+	Headers    map[string]string `json:"headers,omitempty"`
 }
 type MultipartPartsResponse struct {
 	Parts []MultipartPart `json:"parts"`
 }
 type CompleteMultipartRequest struct {
-	UploadID string `json:"uploadId"`
+	UploadID string `json:"uploadId" example:"upload-uuid-123"`
+	Parts    []struct {
+		PartNumber int    `json:"partNumber" example:"1"`
+		ETag       string `json:"eTag" example:"etag-123"`
+	} `json:"parts"`
 }
 type CompleteMultipartResponse struct {
-	ID    string `json:"id"`
-	State string `json:"state"`
+	ID    string `json:"id" example:"video-uuid"`
+	State string `json:"state" example:"processing"`
 }
 
 // Status
 type VideoStatus struct {
-	ID       string  `json:"id"`
-	State    string  `json:"state"`
-	Progress float64 `json:"progress"`
-	Stage    string  `json:"stage"`
+	ID       string  `json:"id" example:"video-uuid"`
+	State    string  `json:"state" example:"processing"`
+	Progress float64 `json:"progress" example:"45.5"`
+	Stage    string  `json:"stage" example:"transcoding"`
 }
 
 // Views ack

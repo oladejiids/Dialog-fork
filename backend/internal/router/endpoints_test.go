@@ -364,21 +364,24 @@ func TestVideosFlow(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("initiate %d", w.Code)
 	}
+	var initResp map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &initResp)
+	uploadID := initResp["uploadId"].(string)
 
 	// uploads parts
-	w = doJSON(t, r, http.MethodPost, "/api/v1/videos/"+id+"/uploads/multipart/parts", map[string]any{"uploadId": "u1", "parts": []int{1, 2}})
+	w = doJSON(t, r, http.MethodPost, "/api/v1/videos/"+id+"/uploads/multipart/parts", map[string]any{"uploadId": uploadID, "parts": []int{1, 2}})
 	if w.Code != http.StatusOK {
 		t.Fatalf("parts %d", w.Code)
 	}
 
 	// uploads complete
-	w = doJSON(t, r, http.MethodPost, "/api/v1/videos/"+id+"/uploads/multipart/complete", map[string]any{"uploadId": "u1", "parts": []map[string]any{{"partNumber": 1, "etag": "x"}}})
+	w = doJSON(t, r, http.MethodPost, "/api/v1/videos/"+id+"/uploads/multipart/complete", map[string]any{"uploadId": uploadID, "parts": []map[string]any{{"partNumber": 1, "etag": "x"}}})
 	if w.Code != http.StatusOK {
 		t.Fatalf("complete %d", w.Code)
 	}
 
 	// uploads abort
-	w = doJSON(t, r, http.MethodPost, "/api/v1/videos/"+id+"/uploads/multipart/abort", map[string]any{"uploadId": "u1"})
+	w = doJSON(t, r, http.MethodPost, "/api/v1/videos/"+id+"/uploads/multipart/abort", map[string]any{"uploadId": uploadID})
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("abort %d", w.Code)
 	}

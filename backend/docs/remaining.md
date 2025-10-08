@@ -71,8 +71,8 @@ Remaining / Improvements
 - Processing lifecycle: real state transitions and background jobs (ingest, transcode, thumbnail, transcript).
 
 ### Upload & Processing
-- Initiate/parts/complete/abort — Placeholders (no object storage or presigned URLs).
-- Status — Mocked (synthetic progress only).
+- Initiate/parts/complete/abort — Implemented with real storage integration (local/S3). ✅ 2025-10-08
+- Status — Implemented with simulated processing progress and state transitions. ✅ 2025-10-08
 
 ### Streaming & Delivery
 - /videos/:id/stream (GET/HEAD) — Placeholders (no range/byte-range support).

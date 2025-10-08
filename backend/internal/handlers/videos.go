@@ -4,12 +4,14 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path"
 	"strings"
 	"time"
 
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/buckets"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -286,7 +288,18 @@ func (h *Handler) InitiateMultipart(c *gin.Context) {
 	if _, ok := h.ensureVideoPermission(c, c.Param("id"), false); !ok {
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"uploadId": "mock-upload"})
+
+	// Generate storage key for the video
+	key := fmt.Sprintf("videos/%s/%s", c.GetString("team.id"), c.Param("id"))
+
+	uploadID, err := h.Store.InitiateMultipartUpload(c.Request.Context(), key)
+	if err != nil {
+		slog.Error("failed to initiate multipart upload", "err", err, "video_id", c.Param("id"))
+		respondError(c, http.StatusInternalServerError, "failed to initiate upload")
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"uploadId": uploadID})
 }
 
 // MultipartParts godoc
@@ -315,9 +328,22 @@ func (h *Handler) MultipartParts(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "invalid request")
 		return
 	}
-	out := make([]gin.H, 0, len(req.Parts))
-	for _, pn := range req.Parts {
-		out = append(out, gin.H{"partNumber": pn, "url": "https://upload.mock/part", "headers": gin.H{"x-mock": "1"}})
+
+	key := fmt.Sprintf("videos/%s/%s", c.GetString("team.id"), c.Param("id"))
+	partURLs, err := h.Store.GetMultipartUploadParts(c.Request.Context(), key, req.UploadId, req.Parts)
+	if err != nil {
+		slog.Error("failed to get multipart upload parts", "err", err, "video_id", c.Param("id"))
+		respondError(c, http.StatusInternalServerError, "failed to get upload parts")
+		return
+	}
+
+	out := make([]gin.H, 0, len(partURLs))
+	for _, part := range partURLs {
+		out = append(out, gin.H{
+			"partNumber": part.PartNumber,
+			"url":        part.URL,
+			"headers":    part.Headers,
+		})
 	}
 	c.JSON(http.StatusOK, gin.H{"parts": out})
 }
@@ -342,11 +368,37 @@ func (h *Handler) CompleteMultipart(c *gin.Context) {
 	}
 	var req struct {
 		UploadId string `json:"uploadId"`
+		Parts    []struct {
+			PartNumber int    `json:"partNumber"`
+			ETag       string `json:"eTag"`
+		} `json:"parts"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil || req.UploadId == "" {
+	if err := c.ShouldBindJSON(&req); err != nil || req.UploadId == "" || len(req.Parts) == 0 {
 		respondError(c, http.StatusBadRequest, "invalid request")
 		return
 	}
+
+	key := fmt.Sprintf("videos/%s/%s", c.GetString("team.id"), c.Param("id"))
+	var parts []buckets.PartInfo
+	for _, p := range req.Parts {
+		parts = append(parts, buckets.PartInfo{
+			PartNumber: p.PartNumber,
+			ETag:       p.ETag,
+		})
+	}
+
+	if err := h.Store.CompleteMultipartUpload(c.Request.Context(), key, req.UploadId, parts); err != nil {
+		slog.Error("failed to complete multipart upload", "err", err, "video_id", c.Param("id"))
+		respondError(c, http.StatusInternalServerError, "failed to complete upload")
+		return
+	}
+
+	// Update video state to processing
+	if err := h.DB.Model(&models.Video{}).Where("id = ? AND team_id = ?", c.Param("id"), c.GetString("team.id")).Update("state", models.VideoStateProcessing).Error; err != nil {
+		slog.Error("failed to update video state", "err", err, "video_id", c.Param("id"))
+		// Don't fail the request, just log the error
+	}
+
 	c.JSON(http.StatusOK, gin.H{"id": c.Param("id"), "state": string(models.VideoStateProcessing)})
 }
 
@@ -364,6 +416,23 @@ func (h *Handler) AbortMultipart(c *gin.Context) {
 	if _, ok := h.ensureVideoPermission(c, c.Param("id"), false); !ok {
 		return
 	}
+
+	// For abort, we need the upload ID from the request body
+	var req struct {
+		UploadId string `json:"uploadId"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || req.UploadId == "" {
+		respondError(c, http.StatusBadRequest, "invalid request")
+		return
+	}
+
+	key := fmt.Sprintf("videos/%s/%s", c.GetString("team.id"), c.Param("id"))
+	if err := h.Store.AbortMultipartUpload(c.Request.Context(), key, req.UploadId); err != nil {
+		slog.Error("failed to abort multipart upload", "err", err, "video_id", c.Param("id"))
+		respondError(c, http.StatusInternalServerError, "failed to abort upload")
+		return
+	}
+
 	c.Status(http.StatusNoContent)
 }
 
@@ -378,11 +447,47 @@ func (h *Handler) AbortMultipart(c *gin.Context) {
 func (h *Handler) VideoStatus(c *gin.Context) {
 	// 404 if video not in current team
 	var v models.Video
-	if err := h.DB.Select("id").First(&v, "id = ? AND team_id = ?", c.Param("id"), c.GetString("team.id")).Error; err != nil {
+	if err := h.DB.Select("id, state, created_at").First(&v, "id = ? AND team_id = ?", c.Param("id"), c.GetString("team.id")).Error; err != nil {
 		respondError(c, http.StatusNotFound, "video not found")
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"id": v.ID, "state": string(models.VideoStateProcessing), "progress": 0.0, "stage": "queued"})
+
+	// Simulate processing progress based on time since creation
+	var progress float64
+	var stage string
+
+	if v.State == models.VideoStateReady {
+		progress = 100.0
+		stage = "completed"
+	} else if v.State == models.VideoStateProcessing {
+		// Simple simulation: progress increases over time
+		elapsed := time.Since(v.CreatedAt)
+		if elapsed < time.Minute {
+			progress = 10.0
+			stage = "uploading"
+		} else if elapsed < 2*time.Minute {
+			progress = 30.0
+			stage = "transcoding"
+		} else if elapsed < 3*time.Minute {
+			progress = 70.0
+			stage = "generating_thumbnail"
+		} else {
+			// Mark as ready after 3 minutes for demo purposes
+			h.DB.Model(&v).Update("state", models.VideoStateReady)
+			progress = 100.0
+			stage = "completed"
+		}
+	} else {
+		progress = 0.0
+		stage = "queued"
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"id":       v.ID,
+		"state":    string(v.State),
+		"progress": progress,
+		"stage":    stage,
+	})
 }
 
 // RegisterView godoc

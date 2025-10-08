@@ -90,14 +90,28 @@ definitions:
     type: object
   handlers.CompleteMultipartRequest:
     properties:
+      parts:
+        items:
+          properties:
+            eTag:
+              example: etag-123
+              type: string
+            partNumber:
+              example: 1
+              type: integer
+          type: object
+        type: array
       uploadId:
+        example: upload-uuid-123
         type: string
     type: object
   handlers.CompleteMultipartResponse:
     properties:
       id:
+        example: video-uuid
         type: string
       state:
+        example: processing
         type: string
     type: object
   handlers.CreateProjectRequest:
@@ -187,7 +201,7 @@ definitions:
   handlers.InitiateMultipartResponse:
     properties:
       uploadId:
-        example: upload-123
+        example: upload-uuid-123
         type: string
     type: object
   handlers.InviteTeamMembersRequest:
@@ -278,17 +292,21 @@ definitions:
         example: 1
         type: integer
       url:
-        example: https://upload.mock/part
+        example: https://storage.example.com/upload?partNumber=1&uploadId=upload-uuid-123
         type: string
     type: object
   handlers.MultipartPartsRequest:
     properties:
       parts:
+        example:
+        - 1
+        - 2
+        - 3
         items:
           type: integer
         type: array
       uploadId:
-        example: upload-123
+        example: upload-uuid-123
         type: string
     type: object
   handlers.MultipartPartsResponse:
@@ -530,12 +548,16 @@ definitions:
   handlers.VideoStatus:
     properties:
       id:
+        example: video-uuid
         type: string
       progress:
+        example: 45.5
         type: number
       stage:
+        example: transcoding
         type: string
       state:
+        example: processing
         type: string
     type: object
   handlers.VideoSummary:

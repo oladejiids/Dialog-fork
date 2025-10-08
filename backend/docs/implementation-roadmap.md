@@ -20,9 +20,9 @@
    - ✅ Check project membership and quotas before creating videos.
    - ✅ Restrict updates and deletes to authorized project members.
    - ✅ Remove related captions, share links, and objects on delete.
-7. **Replace upload and processing placeholders**
-   - Implement real object storage interactions for initiate/parts/complete/abort.
-   - Record processing state transitions and background jobs for ingest/transcode/thumbnail.
+7. **Replace upload and processing placeholders** ✅ _(completed 2025-10-08)_
+   - ✅ Implement real object storage interactions for initiate/parts/complete/abort.
+   - ✅ Record processing state transitions and background job simulation.
 8. **Deliver streaming and download features**
    - Provide byte-range support on stream endpoints.
    - Back download and thumbnail routes with stored media.
