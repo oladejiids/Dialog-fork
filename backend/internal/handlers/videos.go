@@ -55,12 +55,16 @@ func (h *Handler) ListVideos(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
-	// Enrich with projectName and ensure thumbnailUrl is populated
-	// Collect unique project slugs
+	// Enrich with projectName, uploader info, and ensure thumbnailUrl is populated
+	// Collect unique project slugs and uploader IDs
 	slugs := make(map[string]struct{}, len(items))
+	uploaderIDs := make(map[string]struct{})
 	for _, v := range items {
 		if v.ProjectSlug != "" {
 			slugs[v.ProjectSlug] = struct{}{}
+		}
+		if v.UploadedByID != nil && *v.UploadedByID != "" {
+			uploaderIDs[*v.UploadedByID] = struct{}{}
 		}
 	}
 	names := map[string]string{}
@@ -77,12 +81,49 @@ func (h *Handler) ListVideos(c *gin.Context) {
 			}
 		}
 	}
+
+	uploaderNames := map[string]string{}
+	uploaderAvatars := map[string]*string{}
+	if len(uploaderIDs) > 0 {
+		idList := make([]string, 0, len(uploaderIDs))
+		for id := range uploaderIDs {
+			idList = append(idList, id)
+		}
+		var members []models.TeamMember
+		if err := h.DB.Where("team_id = ? AND user_id IN ?", teamID, idList).Find(&members).Error; err == nil {
+			for _, m := range members {
+				if strings.TrimSpace(m.Name) != "" {
+					uploaderNames[m.UserID] = m.Name
+				}
+				// TeamMember does not store avatars; keep map for future use if added
+			}
+		}
+		var users []models.User
+		if err := h.DB.Where("id IN ?", idList).Find(&users).Error; err == nil {
+			for _, u := range users {
+				if strings.TrimSpace(u.Name) != "" {
+					uploaderNames[u.ID] = u.Name
+				}
+				if u.AvatarURL != nil {
+					uploaderAvatars[u.ID] = u.AvatarURL
+				}
+			}
+		}
+	}
 	out := make([]gin.H, 0, len(items))
 	for _, v := range items {
 		thumb := v.ThumbnailURL
 		if thumb == nil || *thumb == "" {
 			t := defaultThumbDataURL
 			thumb = &t
+		}
+		uploaderID := ""
+		var uploaderName string
+		var uploaderAvatar *string
+		if v.UploadedByID != nil {
+			uploaderID = *v.UploadedByID
+			uploaderName = uploaderNames[uploaderID]
+			uploaderAvatar = uploaderAvatars[uploaderID]
 		}
 		// Format duration as MM:SS
 		duration := ""
@@ -103,6 +144,9 @@ func (h *Handler) ListVideos(c *gin.Context) {
 			"comments":     v.CommentsN,
 			"shares":       v.Shares,
 			"duration":     duration,
+			"uploadedById":     uploaderID,
+			"uploadedBy":       uploaderName,
+			"uploadedByAvatar": uploaderAvatar,
 		})
 	}
 	c.JSON(http.StatusOK, out)
@@ -160,7 +204,13 @@ func (h *Handler) CreateVideo(c *gin.Context) {
 		respondError(c, http.StatusForbidden, "video quota exceeded")
 		return
 	}
-	v := models.Video{ID: uuid.NewString(), Title: strings.TrimSpace(req.Title), ProjectSlug: req.ProjectSlug, Description: req.Description, State: models.VideoStateProcessing, TeamID: proj.TeamID}
+	uploaderID := currentUserID(c)
+	var uploadedByPtr *string
+	if strings.TrimSpace(uploaderID) != "" {
+		uploaderID = strings.TrimSpace(uploaderID)
+		uploadedByPtr = &uploaderID
+	}
+	v := models.Video{ID: uuid.NewString(), Title: strings.TrimSpace(req.Title), ProjectSlug: req.ProjectSlug, Description: req.Description, State: models.VideoStateProcessing, TeamID: proj.TeamID, UploadedByID: uploadedByPtr}
 	if err := h.DB.Create(&v).Error; err != nil {
 		respondError(c, http.StatusBadRequest, "could not create video")
 		return
@@ -187,6 +237,26 @@ func (h *Handler) GetVideo(c *gin.Context) {
 		respondError(c, http.StatusNotFound, "video not found")
 		return
 	}
+
+	uploaderID := ""
+	var uploaderName string
+	var uploaderAvatar *string
+	if v.UploadedByID != nil && *v.UploadedByID != "" {
+		uploaderID = *v.UploadedByID
+		var member models.TeamMember
+		if err := h.DB.Where("team_id = ? AND user_id = ?", c.GetString("team.id"), uploaderID).First(&member).Error; err == nil {
+			if strings.TrimSpace(member.Name) != "" {
+				uploaderName = member.Name
+			}
+		}
+		var user models.User
+		if err := h.DB.First(&user, "id = ?", uploaderID).Error; err == nil {
+			if strings.TrimSpace(user.Name) != "" {
+				uploaderName = user.Name
+			}
+			uploaderAvatar = user.AvatarURL
+		}
+	}
 	// sources placeholders
 	c.JSON(http.StatusOK, gin.H{
 		"id": v.ID, "title": v.Title, "description": v.Description,
@@ -195,7 +265,10 @@ func (h *Handler) GetVideo(c *gin.Context) {
 		"thumbnailUrl": "/api/videos/" + v.ID + "/thumbnail",
 		"views":        v.Views, "comments": v.CommentsN, "shares": v.Shares,
 		"metrics": gin.H{"views": v.Views, "comments": v.CommentsN, "shares": v.Shares},
-		"sources": gin.H{"streamUrl": "/api/videos/" + v.ID + "/stream", "downloadUrl": "/api/videos/" + v.ID + "/download"},
+		"sources":         gin.H{"streamUrl": "/api/videos/" + v.ID + "/stream", "downloadUrl": "/api/videos/" + v.ID + "/download"},
+		"uploadedById":     uploaderID,
+		"uploadedBy":       uploaderName,
+		"uploadedByAvatar": uploaderAvatar,
 	})
 }
 
@@ -400,6 +473,9 @@ func (h *Handler) CompleteMultipart(c *gin.Context) {
 		slog.Error("failed to update video state", "err", err, "video_id", c.Param("id"))
 		// Don't fail the request, just log the error
 	}
+
+	// Start video processing worker
+	h.VideoWorker.ProcessVideo(c.Param("id"), c.GetString("team.id"))
 
 	c.JSON(http.StatusOK, gin.H{"id": c.Param("id"), "state": string(models.VideoStateProcessing)})
 }

@@ -1,39 +1,15 @@
 "use client"
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useState } from "react"
 import { useLocation, useNavigate, useParams, Link, Navigate } from "react-router-dom"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import ShareLinksModal from "@/components/partials/share-links-modal"
 import { Button } from "@/components/ui/button"
 // removed Card imports as we redirect to 404 instead of inline message
-import { Eye, MessageSquare, Share2, CalendarDays, Clock, Captions, Gauge, MoreHorizontal, Trash2, ChevronDown, Check, X } from "lucide-react"
+import { Eye, MessageSquare, Share2, CalendarDays, Clock, Captions, Gauge, MoreHorizontal, Trash2, ChevronDown, Check, X, Loader2 } from "lucide-react"
 import { useAuth } from "@/context/AuthContext"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
-import type { VideoItem } from "@/components/partials/video-gallery"
-
-// Demo fallback items per project (for deep-linking without state)
-const FALLBACK_ITEMS: Record<string, VideoItem[]> = {
-  compass: [
-    { id: 'c1', title: 'Compass Sprint Demo', duration: '06:40', uploadedBy: 'Alex Chen', createdAt: '2025-05-02', views: 1500, comments: 23, shares: 12, projectSlug: 'compass' },
-    { id: 'c2', title: 'Compass Feature Tour', duration: '09:17', uploadedBy: 'Priya Singh', createdAt: '2025-05-06', views: 876, comments: 11, shares: 6, projectSlug: 'compass' },
-  ],
-  crypto: [
-    { id: 'x1', title: 'Crypto Trading Bot Overview', duration: '05:33', uploadedBy: 'Ravi Kumar', createdAt: '2025-05-03', views: 1987, comments: 45, shares: 20, projectSlug: 'crypto' },
-    { id: 'x2', title: 'Crypto Risk Controls', duration: '10:44', uploadedBy: 'Nina Petrova', createdAt: '2025-05-07', views: 742, comments: 8, shares: 5, projectSlug: 'crypto' },
-  ],
-  booking: [
-    { id: 'b1', title: 'Booking Flow v3', duration: '04:22', uploadedBy: 'Aisha Bello', createdAt: '2025-05-04', views: 902, comments: 12, shares: 4, projectSlug: 'booking' },
-    { id: 'b2', title: 'Booking Calendar UX', duration: '07:38', uploadedBy: 'Morgan Lee', createdAt: '2025-05-08', views: 1440, comments: 29, shares: 11, projectSlug: 'booking' },
-  ],
-}
-
-type Comment = {
-  id: string
-  author: string
-  avatar?: string
-  text: string
-  createdAt: string
-}
+import { useVideoDetail } from "@/hooks/use-video-detail"
 
 export default function VideoDetailPage() {
   const { slug = "", id = "" } = useParams()
@@ -41,12 +17,7 @@ export default function VideoDetailPage() {
   const navigate = useNavigate()
 
   const shareId = new URLSearchParams(location.search).get('share') || ''
-  const video: VideoItem | undefined = useMemo(() => {
-    const st = (location.state || {}) as { video?: VideoItem }
-    if (st.video) return st.video
-    const list = FALLBACK_ITEMS[slug] || []
-    return list.find(v => v.id === id)
-  }, [location.state, slug, id])
+  const { video, comments, captions, transcript, loading, error, addComment, deleteComment, updateVideo, deleteVideo, trackView } = useVideoDetail(id)
 
   // Local title state so owners can rename and breadcrumb follows
   const [title, setTitle] = useState("")
@@ -66,19 +37,16 @@ export default function VideoDetailPage() {
     // Only run when the path or title changes, not on state updates to avoid loops
   }, [location.pathname, location.state, title, navigate])
 
-  const [comments, setComments] = useState<Comment[]>([
-  { id: 'cm1', author: 'Alex Chen', avatar: 'https://i.pravatar.cc/48?img=1', text: 'Great demo, thanks for sharing!', createdAt: '2025-05-03T10:15:00Z' },
-  { id: 'cm2', author: 'Priya Singh', avatar: 'https://i.pravatar.cc/48?img=4', text: 'Can we iterate on the chart colors?', createdAt: '2025-05-04T15:45:00Z' },
-  ])
   const [newComment, setNewComment] = useState("")
   const { profile } = useAuth()
   const myName = (profile?.name as string) || 'You'
-  const isOwner = Boolean(video?.uploadedBy && profile?.name && video?.uploadedBy === profile?.name)
+  const isOwner = Boolean(video?.uploadedById && profile?.id && video.uploadedById === profile.id)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
 
   const [ccOn, setCcOn] = useState(true)
   const [playback, setPlayback] = useState<number>(1)
+  const isProcessing = Boolean(video?.processing ?? (video?.state && video.state.toLowerCase() === 'processing'))
 
   useEffect(() => {
     const el = document.querySelector('video') as HTMLVideoElement | null
@@ -91,7 +59,23 @@ export default function VideoDetailPage() {
     }
   }, [playback, ccOn])
 
-  if (!video) {
+  // Track view when video loads
+  useEffect(() => {
+    if (video && !loading && !isProcessing) {
+      trackView()
+    }
+  }, [video, loading, isProcessing, trackView])
+
+  if (loading) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-4 p-4">
+        <Loader2 className="size-8 animate-spin" />
+        <div className="text-sm text-muted-foreground">Loading video...</div>
+      </div>
+    )
+  }
+
+  if (error || !video) {
     // If a share token is present and we couldn't find local demo data, redirect to generic shared resolver
     if (shareId) {
       return <Navigate to={`/shared?share=${encodeURIComponent(shareId)}`} replace />
@@ -104,12 +88,30 @@ export default function VideoDetailPage() {
     <div className="flex flex-1 flex-col gap-4 p-4">
       {/* Video Player */}
       <div className="w-full overflow-hidden rounded-lg border bg-muted/40">
-        <div className="aspect-video bg-black">
-          <video className="h-full w-full" controls poster={video.thumbnailUrl}>
-            {/* Optionally set a source here if available */}
-            {/* Demo captions track */}
-            <track kind="captions" src="/captions/demo.vtt" srcLang="en" label="English" default={ccOn} />
+        <div className="relative aspect-video bg-black">
+          <video className="h-full w-full" controls={!isProcessing} poster={video.thumbnailUrl}>
+            {video.streamUrl && <source src={video.streamUrl} type="video/mp4" />}
+            {/* Add caption tracks from API */}
+            {captions.map(caption => (
+              <track
+                key={caption.id}
+                kind="captions"
+                src={caption.url}
+                srcLang={caption.language}
+                label={caption.label}
+                default={ccOn && caption.language === 'en'}
+              />
+            ))}
+            {/* Fallback demo captions if no API captions */}
+            {captions.length === 0 && <track kind="captions" src="/captions/demo.vtt" srcLang="en" label="English" default={ccOn} />}
           </video>
+          {isProcessing && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/70 text-center text-white">
+              <Loader2 className="size-10 animate-spin" />
+              <div className="text-sm font-medium">Processing video…</div>
+              <div className="text-xs text-white/80">We'll refresh every 5 seconds.</div>
+            </div>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2 border-t bg-card/60 p-2 text-xs">
           {/* Left: icon-only controls */}
@@ -173,7 +175,11 @@ export default function VideoDetailPage() {
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       const next = editTitle.trim()
-                      if (next) setTitle(next)
+                      if (next && next !== title) {
+                        updateVideo({ title: next }).then(success => {
+                          if (success) setTitle(next)
+                        })
+                      }
                       setIsEditingTitle(false)
                     } else if (e.key === 'Escape') {
                       setIsEditingTitle(false)
@@ -181,7 +187,11 @@ export default function VideoDetailPage() {
                   }}
                   onBlur={() => {
                     const next = editTitle.trim()
-                    if (next) setTitle(next)
+                    if (next && next !== title) {
+                      updateVideo({ title: next }).then(success => {
+                        if (success) setTitle(next)
+                      })
+                    }
                     setIsEditingTitle(false)
                   }}
                   className="w-full max-w-xl rounded-md border bg-background px-2 py-1 text-sm"
@@ -192,7 +202,11 @@ export default function VideoDetailPage() {
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => {
                     const next = editTitle.trim()
-                    if (next) setTitle(next)
+                    if (next && next !== title) {
+                      updateVideo({ title: next }).then(success => {
+                        if (success) setTitle(next)
+                      })
+                    }
                     setIsEditingTitle(false)
                   }}
                   title="Save"
@@ -227,6 +241,12 @@ export default function VideoDetailPage() {
           )}
         </div>
         <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+          {isProcessing && (
+            <span className="inline-flex items-center gap-1 text-amber-500">
+              <Loader2 className="size-3 animate-spin" />
+              Processing
+            </span>
+          )}
           {video.createdAt && (
             <span className="inline-flex items-center gap-1"><CalendarDays className="size-3" /> {new Date(video.createdAt).toLocaleDateString()}</span>
           )}
@@ -287,12 +307,7 @@ export default function VideoDetailPage() {
           </div>
           <CollapsibleContent>
             <div className="rounded-lg border p-3 text-sm text-muted-foreground max-h-56 overflow-auto whitespace-pre-wrap">
-00:00 — Host: Welcome to the demo video. Today we’ll walk through the latest updates.
-00:05 — Speaker 1: First, we’ll cover goals and outcomes from this sprint.
-00:12 — Speaker 2: Notice how the dashboard highlights key metrics.
-00:20 — Speaker 1: You can enable captions or adjust playback speed above.
-00:28 — Speaker 2: Let’s jump into the feature tour and look at the improvements.
-00:36 — Host: That wraps the overview. Feel free to review at 2x, 4x, or even 8x.
+              {transcript || "No transcript available for this video."}
             </div>
           </CollapsibleContent>
         </div>
@@ -312,15 +327,9 @@ export default function VideoDetailPage() {
                     e.preventDefault()
                     const txt = newComment.trim()
                     if (!txt) return
-                    setComments(prev => ([
-                      ...prev,
-                      { id: `cm${prev.length+1}`,
-                        author: 'You',
-                        avatar: 'https://i.pravatar.cc/48?u=me',
-                        text: txt,
-                        createdAt: new Date().toISOString() }
-                    ]))
-                    setNewComment("")
+                    addComment(txt).then(success => {
+                      if (success) setNewComment("")
+                    })
                   }
                 }}
                 placeholder="Add a comment"
@@ -331,11 +340,9 @@ export default function VideoDetailPage() {
         <Button size="sm" disabled={!newComment.trim()} onClick={() => {
                 const txt = newComment.trim()
                 if (!txt) return
-                setComments(prev => ([
-                  ...prev,
-          { id: `cm${prev.length+1}`, author: 'You', avatar: 'https://i.pravatar.cc/48?u=me', text: txt, createdAt: new Date().toISOString() }
-                ]))
-                setNewComment("")
+                addComment(txt).then(success => {
+                  if (success) setNewComment("")
+                })
               }}>Post</Button>
             </div>
           </div>
@@ -362,7 +369,7 @@ export default function VideoDetailPage() {
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="w-40">
-                        <DropdownMenuItem className="text-destructive" onClick={() => setComments(prev => prev.filter(x => x.id !== c.id))}>
+                        <DropdownMenuItem className="text-destructive" onClick={() => deleteComment(c.id)}>
                           <Trash2 className="size-4" />
                           <span>Delete</span>
                         </DropdownMenuItem>
@@ -391,7 +398,11 @@ export default function VideoDetailPage() {
                 variant="destructive"
                 onClick={() => {
                   setConfirmOpen(false)
-                  navigate(`/projects/${slug || ''}`)
+                  deleteVideo().then(success => {
+                    if (success) {
+                      navigate(`/projects/${slug || ''}`)
+                    }
+                  })
                 }}
               >
                 Delete

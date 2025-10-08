@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"path"
+	"strings"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/sharelinks"
@@ -150,12 +151,34 @@ func (h *Handler) ShareGetVideo(c *gin.Context) {
 		respondError(c, http.StatusNotFound, "not found")
 		return
 	}
+	uploaderID := ""
+	var uploaderName string
+	var uploaderAvatar *string
+	if v.UploadedByID != nil && *v.UploadedByID != "" {
+		uploaderID = *v.UploadedByID
+		var member models.TeamMember
+		if err := h.DB.Where("team_id = ? AND user_id = ?", sl.TeamID, uploaderID).First(&member).Error; err == nil {
+			if strings.TrimSpace(member.Name) != "" {
+				uploaderName = member.Name
+			}
+		}
+		var user models.User
+		if err := h.DB.First(&user, "id = ?", uploaderID).Error; err == nil {
+			if strings.TrimSpace(user.Name) != "" {
+				uploaderName = user.Name
+			}
+			uploaderAvatar = user.AvatarURL
+		}
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"id": v.ID, "title": v.Title, "description": v.Description,
 		"projectSlug": v.ProjectSlug, "state": string(v.State),
 		"createdAt": v.CreatedAt, "updatedAt": v.UpdatedAt,
 		"thumbnailUrl": "/api/share/" + id + "/video/thumbnail",
-		"sources":      gin.H{"streamUrl": "/api/share/" + id + "/video/stream", "downloadUrl": "/api/share/" + id + "/video/download"},
+		"sources":            gin.H{"streamUrl": "/api/share/" + id + "/video/stream", "downloadUrl": "/api/share/" + id + "/video/download"},
+		"uploadedById":       uploaderID,
+		"uploadedBy":         uploaderName,
+		"uploadedByAvatar":   uploaderAvatar,
 	})
 }
 
@@ -185,6 +208,25 @@ func (h *Handler) ShareProjectVideos(c *gin.Context) {
 	_ = h.DB.Select("slug", "name").First(&proj, "slug = ?", sl.ResourceID).Error
 	out := make([]gin.H, 0, len(items))
 	for _, v := range items {
+		uploaderID := ""
+		var uploaderName string
+		var uploaderAvatar *string
+		if v.UploadedByID != nil && *v.UploadedByID != "" {
+			uploaderID = *v.UploadedByID
+			var member models.TeamMember
+			if err := h.DB.Where("team_id = ? AND user_id = ?", sl.TeamID, uploaderID).First(&member).Error; err == nil {
+				if strings.TrimSpace(member.Name) != "" {
+					uploaderName = member.Name
+				}
+			}
+			var user models.User
+			if err := h.DB.First(&user, "id = ?", uploaderID).Error; err == nil {
+				if strings.TrimSpace(user.Name) != "" {
+					uploaderName = user.Name
+				}
+				uploaderAvatar = user.AvatarURL
+			}
+		}
 		out = append(out, gin.H{
 			"id":           v.ID,
 			"title":        v.Title,
@@ -196,7 +238,10 @@ func (h *Handler) ShareProjectVideos(c *gin.Context) {
 			"views":        v.Views,
 			"comments":     v.CommentsN,
 			"shares":       v.Shares,
-			"sources":      gin.H{"streamUrl": "/api/share/" + id + "/videos/" + v.ID + "/stream", "downloadUrl": "/api/share/" + id + "/videos/" + v.ID + "/download"},
+			"sources":            gin.H{"streamUrl": "/api/share/" + id + "/videos/" + v.ID + "/stream", "downloadUrl": "/api/share/" + id + "/videos/" + v.ID + "/download"},
+			"uploadedById":       uploaderID,
+			"uploadedBy":         uploaderName,
+			"uploadedByAvatar":   uploaderAvatar,
 		})
 	}
 	c.JSON(http.StatusOK, out)

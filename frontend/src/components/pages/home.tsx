@@ -43,6 +43,8 @@ export default function Home() {
             projectSlug: v.projectSlug,
             projectName: v.projectName,
             thumbnailUrl: v.thumbnailUrl,
+            state: v.state,
+            processing: v.state?.toLowerCase() === 'processing',
           }))
           setMyVideos(transformedMyVideos)
         }

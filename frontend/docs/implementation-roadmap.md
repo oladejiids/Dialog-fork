@@ -9,9 +9,9 @@
 3. **Implement video gallery data flows** ✅ _(completed 2025-10-08)_
    - ✅ Wire `video-gallery-page.tsx` and `video-grid.tsx` to fetch project/video lists via `/projects/:slug/videos` or `/videos`.
    - ✅ Add loading and empty states for gallery views.
-4. **Build video detail experience**
-   - Integrate `/videos/:id` to populate metadata in `video-detail.tsx`.
-   - Render captions, transcript placeholders, and related project context.
+4. **Build video detail experience** ✅ _(completed 2025-10-08)_
+   - ✅ Integrate `/videos/:id` to populate metadata in `video-detail.tsx`.
+   - ✅ Render captions, transcript placeholders, and related project context.
 5. **Integrate streaming and playback**
    - Connect the video player to `/videos/:id/stream`, `/download`, and `/thumbnail` endpoints with range support.
    - Surface playback errors and fallbacks in the UI.

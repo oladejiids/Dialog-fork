@@ -69,16 +69,16 @@ Implemented
 
 Not Implemented
 - POST /videos — Create/upload video (need upload UI with progress). ✅ 2025-10-10
-- GET /videos/:id — Video detail in video-detail.tsx (currently static).
+- GET /videos/:id — Video detail in video-detail.tsx (currently static). ✅ 2025-10-10
 - PATCH /videos/:id — Edit video metadata.
 - DELETE /videos/:id — Delete video.
-- GET /videos/:id/comments — List comments.
-- POST /videos/:id/comments — Add comment.
-- DELETE /videos/:id/comments/:commentId — Delete comment.
-- GET /videos/:id/captions — List captions.
+- GET /videos/:id/comments — List comments. ✅ 2025-10-10
+- POST /videos/:id/comments — Add comment. ✅ 2025-10-10
+- DELETE /videos/:id/comments/:commentId — Delete comment. ✅ 2025-10-10
+- GET /videos/:id/captions — List captions. ✅ 2025-10-10
 - POST /videos/:id/captions — Add caption.
 - DELETE /videos/:id/captions/:captionId — Delete caption.
-- GET /videos/:id/transcript — Get transcript.
+- GET /videos/:id/transcript — Get transcript. ✅ 2025-10-10
 
 ### Upload & Processing
 - POST /videos/:id/upload/initiate — Initiate multipart upload. ✅ 2025-10-10
@@ -86,6 +86,23 @@ Not Implemented
 - POST /videos/:id/upload/complete — Complete upload. ✅ 2025-10-10
 - DELETE /videos/:id/upload/abort — Abort upload. ✅ 2025-10-10
 - GET /videos/:id/upload/status — Upload progress (polling or websocket).
+
+### Streaming & Delivery
+- GET /videos/:id/stream — Video streaming (player integration).
+- GET /videos/:id/download — Download video.
+- GET /videos/:id/thumbnail — Display thumbnail.
+
+### Interactions & Metrics
+- POST /videos/:id/views — Track views (on play?).
+- GET /videos/:id/metrics — Display metrics (views, etc.).
+
+Remaining
+- Video gallery: fetch and display videos in video-gallery-page.tsx and video-grid.tsx. ✅ 2025-10-08
+- Video detail: full page with player, metadata, comments, captions. ✅ 2025-10-10
+- Upload UI: drag-drop, progress bar, multipart handling. ✅ 2025-10-10
+- Player: integrate streaming, controls, captions.
+- Comments/captions UI: add/edit/delete in video detail.
+- Permissions: restrict actions based on project membership/role.
 
 ### Streaming & Delivery
 - GET /videos/:id/stream — Video streaming (player integration).

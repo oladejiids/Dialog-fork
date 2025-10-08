@@ -11,6 +11,7 @@ import (
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/buckets"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/tcache"
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/workers"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
@@ -22,6 +23,7 @@ type Handler struct {
 	ThumbMaxAge  string
 	StorageLimit int64
 	VideosLimit  int64
+	VideoWorker  *workers.VideoWorker
 }
 
 func New(db *gorm.DB) *Handler {
@@ -60,6 +62,7 @@ func New(db *gorm.DB) *Handler {
 	}
 
 	h.Store = buckets.NewFromEnv()
+	h.VideoWorker = workers.NewVideoWorker(db)
 	return h
 }
 

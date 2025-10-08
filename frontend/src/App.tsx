@@ -26,6 +26,10 @@ type VideoApiResponse = {
   comments: number;
   shares: number;
   duration: string;
+  uploadedById?: string;
+  uploadedBy?: string;
+  uploadedByAvatar?: string;
+  processing?: boolean;
 }
 import ComingSoon from '@/components/pages/coming-soon';
 import SettingsPage from '@/components/pages/settings';
@@ -173,8 +177,11 @@ function MyVideosPage() {
           projectSlug: v.projectSlug,
           projectName: v.projectName,
           thumbnailUrl: v.thumbnailUrl,
-          uploadedBy: (profile?.name as string) || 'You',
-          uploadedByAvatar: (typeof profile?.picture === 'string') ? profile.picture : undefined,
+          state: v.state,
+          processing: typeof v.processing === 'boolean' ? v.processing : v.state?.toLowerCase() === 'processing',
+          uploadedById: v.uploadedById,
+          uploadedBy: v.uploadedBy ?? (profile?.name as string) ?? 'Unknown uploader',
+          uploadedByAvatar: v.uploadedByAvatar ?? (typeof profile?.picture === 'string' ? profile.picture : undefined),
         }))
         setItems(transformedItems)
       } catch (err: unknown) {
@@ -253,6 +260,8 @@ function ProjectVideosPage() {
           projectSlug: v.projectSlug,
           projectName: v.projectName,
           thumbnailUrl: v.thumbnailUrl,
+          state: v.state,
+          processing: v.state?.toLowerCase() === 'processing',
         }))
         setItems(transformedItems)
       } catch (err: unknown) {

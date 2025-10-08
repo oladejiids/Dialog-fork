@@ -11,6 +11,7 @@ export type VideoItem = {
   title: string
   thumbnailUrl?: string
   duration?: string // e.g. "03:21"
+  uploadedById?: string
   uploadedBy?: string
   uploadedByAvatar?: string
   createdAt?: string // ISO string
@@ -19,6 +20,7 @@ export type VideoItem = {
   shares?: number
   projectSlug?: string
   projectName?: string
+  state?: string
   processing?: boolean
 }
 
@@ -106,7 +108,7 @@ export function VideoGallery({ title = "Your Videos", items, className, onSelect
           <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {limited.map((v) => {
               const href = v.projectSlug ? `/projects/${encodeURIComponent(v.projectSlug)}/${encodeURIComponent(v.id)}` : undefined
-              const isDisabled = Boolean(v.processing)
+              const isDisabled = Boolean(v.processing ?? (typeof v.state === 'string' && v.state.toLowerCase() === 'processing'))
               const Wrapper: React.ElementType = href && !isDisabled ? Link : 'div'
               const wrapperProps = href && !isDisabled ? { to: href, state: { videoTitle: v.title, video: v } } : {}
               return (
