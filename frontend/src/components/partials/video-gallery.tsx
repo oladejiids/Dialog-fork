@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Eye, MessageSquare, Share2 } from "lucide-react"
 import { Link } from "react-router-dom"
+import { Skeleton } from "@/components/ui/skeleton"
 
 export type VideoItem = {
   id: string
@@ -29,6 +30,7 @@ export type VideoGalleryProps = {
   maxItems?: number
   seeMoreHref?: string
   showProjectInsteadOfUploader?: boolean
+  loading?: boolean
 }
 
 function formatDate(iso?: string) {
@@ -41,7 +43,36 @@ function formatDate(iso?: string) {
   }
 }
 
-export function VideoGallery({ title = "Your Videos", items, className, onSelect, maxItems, seeMoreHref, showProjectInsteadOfUploader }: VideoGalleryProps) {
+function VideoItemSkeleton() {
+  return (
+    <li>
+      <div className="group w-full text-left">
+        <div className="relative overflow-hidden rounded-lg border bg-muted/40">
+          <div className="aspect-video w-full bg-muted">
+            <Skeleton className="h-full w-full" />
+          </div>
+        </div>
+        <div className="mt-2 space-y-1">
+          <Skeleton className="h-4 w-3/4" />
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <Skeleton className="h-3 w-16" />
+              <Skeleton className="h-4 w-4 rounded-full" />
+              <Skeleton className="h-3 w-12" />
+            </div>
+            <div className="flex items-center gap-2">
+              <Skeleton className="h-3 w-8" />
+              <Skeleton className="h-3 w-8" />
+              <Skeleton className="h-3 w-8" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </li>
+  )
+}
+
+export function VideoGallery({ title = "Your Videos", items, className, onSelect, maxItems, seeMoreHref, showProjectInsteadOfUploader, loading }: VideoGalleryProps) {
   const initials = (name: string) => {
     const parts = name.trim().split(/\s+/)
     return (parts[0]?.[0] || "").concat(parts[1]?.[0] || "").toUpperCase() || "U"
@@ -63,7 +94,13 @@ export function VideoGallery({ title = "Your Videos", items, className, onSelect
         </CardTitle>
       </CardHeader>
       <CardContent>
-        {limited.length === 0 ? (
+        {loading ? (
+          <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {Array.from({ length: maxItems || 8 }).map((_, i) => (
+              <VideoItemSkeleton key={i} />
+            ))}
+          </ul>
+        ) : limited.length === 0 ? (
           <div className="text-sm text-muted-foreground">No videos yet.</div>
         ) : (
           <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">

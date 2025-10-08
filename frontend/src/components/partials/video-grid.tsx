@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils"
 import { Eye, MessageSquare, Share2 } from "lucide-react"
 import { Link } from "react-router-dom"
 import type { VideoItem } from "@/components/partials/video-gallery"
+import { Skeleton } from "@/components/ui/skeleton"
 
 function formatDate(iso?: string) {
   if (!iso) return ""
@@ -20,16 +21,51 @@ export type VideoGridProps = {
   className?: string
   onSelect?: (video: VideoItem) => void
   showProjectInsteadOfUploader?: boolean
+  loading?: boolean
 }
 
-export function VideoGrid({ items, className, onSelect, showProjectInsteadOfUploader }: VideoGridProps) {
+function VideoGridItemSkeleton() {
+  return (
+    <li>
+      <div className="group w-full text-left">
+        <div className="relative overflow-hidden rounded-lg border bg-muted/40">
+          <div className="aspect-video w-full bg-muted">
+            <Skeleton className="h-full w-full" />
+          </div>
+        </div>
+        <div className="mt-2 space-y-1">
+          <Skeleton className="h-4 w-3/4" />
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <Skeleton className="h-3 w-16" />
+              <Skeleton className="h-4 w-4 rounded-full" />
+              <Skeleton className="h-3 w-12" />
+            </div>
+            <div className="flex items-center gap-2">
+              <Skeleton className="h-3 w-8" />
+              <Skeleton className="h-3 w-8" />
+              <Skeleton className="h-3 w-8" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </li>
+  )
+}
+
+export function VideoGrid({ items, className, onSelect, showProjectInsteadOfUploader, loading }: VideoGridProps) {
   const initials = (name: string) => {
     const parts = name.trim().split(/\s+/)
     return (parts[0]?.[0] || "").concat(parts[1]?.[0] || "").toUpperCase() || "U"
   }
   return (
     <ul className={cn("grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4", className)}>
-      {items.map((v) => {
+      {loading ? (
+        Array.from({ length: 8 }).map((_, i) => (
+          <VideoGridItemSkeleton key={i} />
+        ))
+      ) : 
+        items.map((v) => {
         const href = v.projectSlug ? `/projects/${encodeURIComponent(v.projectSlug)}/${encodeURIComponent(v.id)}` : undefined
   const isDisabled = Boolean(v.processing)
         const Wrapper: React.ElementType = href && !isDisabled ? Link : 'div'
@@ -117,5 +153,3 @@ export function VideoGrid({ items, className, onSelect, showProjectInsteadOfUplo
     </ul>
   )
 }
-
-export default VideoGrid

@@ -203,7 +203,7 @@ function MyVideosPage() {
     )
   }
 
-  return <VideoGalleryPage title="My Videos" items={items} showProjectInsteadOfUploader allowUpload />
+  return <VideoGalleryPage title="My Videos" items={items} showProjectInsteadOfUploader allowUpload loading={loading} />
 }
 
 function ProjectVideosPage() {
@@ -291,5 +291,5 @@ function ProjectVideosPage() {
     booking: 'End-to-end booking flow, payments, and partner onboarding.',
     'daily-updates': 'Short standups and daily progress snapshots across teams.',
   }
-  return <VideoGalleryPage title={projectName} items={items} description={descriptions[slug || ''] || ''} currentProjectSlug={slug || ''} />
+  return <VideoGalleryPage title={projectName} items={items} description={descriptions[slug || ''] || ''} currentProjectSlug={slug || ''} loading={loading} />
 }

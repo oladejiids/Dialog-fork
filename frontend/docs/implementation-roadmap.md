@@ -6,9 +6,9 @@
 2. ✅ **Finalize project-level UX polish** _(Completed 2025-10-10)_
    - ✅ Projects index enforces required fields and slug uniqueness before calling the API, preventing duplicates client-side.
    - ✅ Owners manage existing projects at `/projects/:slug/settings` with full name, icon, description, and thumbnail controls.
-3. **Implement video gallery data flows**
-   - Wire `video-gallery-page.tsx` and `video-grid.tsx` to fetch project/video lists via `/projects/:slug/videos` or `/videos`.
-   - Add loading and empty states for gallery views.
+3. **Implement video gallery data flows** ✅ _(completed 2025-10-08)_
+   - ✅ Wire `video-gallery-page.tsx` and `video-grid.tsx` to fetch project/video lists via `/projects/:slug/videos` or `/videos`.
+   - ✅ Add loading and empty states for gallery views.
 4. **Build video detail experience**
    - Integrate `/videos/:id` to populate metadata in `video-detail.tsx`.
    - Render captions, transcript placeholders, and related project context.

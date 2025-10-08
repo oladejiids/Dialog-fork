@@ -62,8 +62,12 @@ Remaining
 
 ## Videos
 
+Implemented
+- GET /videos — List all videos (integrated in video gallery pages). ✅ 2025-10-08
+- GET /projects/:slug/videos — List project videos (integrated in project video pages). ✅ 2025-10-08
+- Video gallery data flows with loading and empty states. ✅ 2025-10-08
+
 Not Implemented
-- GET /videos — List all videos (or per project: GET /projects/:slug/videos).
 - POST /videos — Create/upload video (need upload UI with progress).
 - GET /videos/:id — Video detail in video-detail.tsx (currently static).
 - PATCH /videos/:id — Edit video metadata.

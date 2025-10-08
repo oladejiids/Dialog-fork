@@ -1,7 +1,7 @@
 "use client"
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import VideoGrid from '@/components/partials/video-grid'
+import { VideoGrid } from '@/components/partials/video-grid'
 import type { VideoItem } from '@/components/partials/video-gallery'
 
 type SharedVideoResponse = {

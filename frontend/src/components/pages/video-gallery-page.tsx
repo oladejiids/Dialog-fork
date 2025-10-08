@@ -1,6 +1,6 @@
 "use client"
 import { useEffect, useMemo, useRef, useState } from "react"
-import VideoGrid from "@/components/partials/video-grid"
+import { VideoGrid } from "@/components/partials/video-grid"
 import type { VideoItem } from "@/components/partials/video-gallery"
 import { Button } from "@/components/ui/button"
 import { useSearchParams } from "react-router-dom"
@@ -25,9 +25,10 @@ export type VideoGalleryPageProps = {
   description?: string
   currentProjectSlug?: string
   allowUpload?: boolean
+  loading?: boolean
 }
 
-export default function VideoGalleryPage({ title = "Videos", items, defaultSort = "date", showProjectInsteadOfUploader, description, currentProjectSlug, allowUpload }: VideoGalleryPageProps) {
+export default function VideoGalleryPage({ title = "Videos", items, defaultSort = "date", showProjectInsteadOfUploader, description, currentProjectSlug, allowUpload, loading }: VideoGalleryPageProps) {
   const { profile } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
   const initialSort = (() => {
@@ -268,7 +269,27 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
         ) : null}
       </div>
 
-      <VideoGrid items={filtered} showProjectInsteadOfUploader={showProjectInsteadOfUploader} />
+      <VideoGrid items={filtered} showProjectInsteadOfUploader={showProjectInsteadOfUploader} loading={loading} />
+
+      {filtered.length === 0 && (
+        <div className="flex flex-col items-center justify-center py-12 text-center">
+          <div className="text-muted-foreground">
+            {query || startDate || endDate ? (
+              <div>
+                <p className="text-lg font-medium">No videos match your filters</p>
+                <p className="text-sm">Try adjusting your search or date range</p>
+              </div>
+            ) : (
+              <div>
+                <p className="text-lg font-medium">No videos yet</p>
+                <p className="text-sm">
+                  {allowUpload ? "Upload your first video to get started" : "Videos will appear here when available"}
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {uploadOpen && (
         <div className="fixed inset-0 z-50">
