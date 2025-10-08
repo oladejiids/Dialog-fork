@@ -91,7 +91,7 @@ export default function ProjectSettingsPage() {
       setFetchError(null)
       setFormMessage(null)
       try {
-        const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
         const [detailRes, listRes] = await Promise.all([
           fetch(`${apiBase}projects/${slug}`, { credentials: 'include' }),
           fetch(`${apiBase}projects`, { credentials: 'include' }),
@@ -165,7 +165,7 @@ export default function ProjectSettingsPage() {
       }
       setMembersLoading(true)
       try {
-        const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
         const response = await fetch(`${apiBase}projects/${project.slug}/members`, { credentials: 'include' })
         if (!response.ok) {
           throw new Error('Failed to load members')
@@ -286,7 +286,7 @@ export default function ProjectSettingsPage() {
   }, [name, description, project, otherSlugs])
 
   const uploadProjectThumbnail = useCallback(async (projectSlug: string, file: File) => {
-    const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
     const formData = new FormData()
     formData.append('file', file)
 
@@ -321,7 +321,7 @@ export default function ProjectSettingsPage() {
     setFormMessage(null)
 
     try {
-      const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
       const payload: { name: string; description?: string; icon?: string; thumbnailUrl?: string | null } = {
         name: trimmedName,
         description: trimmedDesc || undefined,

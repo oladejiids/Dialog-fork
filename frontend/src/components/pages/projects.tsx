@@ -151,7 +151,7 @@ export default function ProjectsIndexPage() {
     }
     setMembersError(null)
     try {
-      const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
       const response = await fetch(`${apiBase}projects/${projectSlug}/members`, { credentials: 'include' })
       if (!response.ok) {
         throw new Error('Request failed')
@@ -190,7 +190,7 @@ export default function ProjectsIndexPage() {
   const fetchTeamMembers = useCallback(async () => {
     if (!profile?.team?.id) return
     try {
-      const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
       const response = await fetch(`${apiBase}teams/${profile.team.id}/members`, { credentials: 'include' })
       if (response.ok) {
         const data: TeamMemberApiResponse[] = await response.json()
@@ -213,7 +213,7 @@ export default function ProjectsIndexPage() {
       setLoading(true)
       setError(null)
       try {
-        const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
         const response = await fetch(`${apiBase}projects`, { credentials: 'include' })
         if (!response.ok) {
           throw new Error('Failed to fetch projects')
@@ -279,7 +279,7 @@ export default function ProjectsIndexPage() {
   const [newThumbFile, setNewThumbFile] = useState<File | undefined>(undefined)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const uploadProjectThumbnail = useCallback(async (projectSlug: string, file: File) => {
-    const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
     const formData = new FormData()
     formData.append('file', file)
 
@@ -353,7 +353,7 @@ export default function ProjectsIndexPage() {
     setFormError(null)
 
     try {
-      const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
       const payload: ProjectPayload = {
         name: trimmedName,
         description: trimmedDesc || undefined,
@@ -504,7 +504,7 @@ export default function ProjectsIndexPage() {
     setMembersError(null)
 
     try {
-      const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
       const response = await fetch(`${apiBase}projects/${membersFor.slug}/members`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -909,7 +909,7 @@ export default function ProjectsIndexPage() {
                 onClick={async () => {
                   if (!deleteFor) return
                   try {
-                    const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+                    const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
                     const response = await fetch(`${apiBase}projects/${deleteFor.slug}`, {
                       method: 'DELETE',
                       credentials: 'include',
@@ -1095,7 +1095,7 @@ export default function ProjectsIndexPage() {
                   setMembersError(null)
 
                   try {
-                    const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+                    const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
                     const response = await fetch(`${apiBase}projects/${project.slug}/members/${member.id}`, {
                       method: 'DELETE',
                       credentials: 'include',

@@ -3405,11 +3405,11 @@ const docTemplate = `{
                     "properties": {
                         "downloadUrl": {
                             "type": "string",
-                            "example": "/api/share/abc/videos/vid/download"
+                            "example": "/api/v1/share/abc/videos/vid/download"
                         },
                         "streamUrl": {
                             "type": "string",
-                            "example": "/api/share/abc/videos/vid/stream"
+                            "example": "/api/v1/share/abc/videos/vid/stream"
                         }
                     }
                 },

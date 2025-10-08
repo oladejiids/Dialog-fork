@@ -48,7 +48,7 @@ function App() {
   useEffect(() => {
     if (isAuthenticated && !profile?.team) {
       // First, fetch user's teams
-      const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/';
+  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/';
       fetch(`${apiBase}teams`, { credentials: 'include' })
         .then(res => res.ok ? res.json() : [])
         .then(userTeams => {
@@ -162,7 +162,7 @@ function MyVideosPage() {
     }
 
     try {
-      const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
       const response = await fetch(`${apiBase}videos`, { credentials: 'include', cache: 'no-store' })
       if (!response.ok) {
         throw new Error('Failed to fetch videos')
@@ -253,7 +253,7 @@ function ProjectVideosPage() {
     }
 
     try {
-      const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
 
       const projectResponse = await fetch(`${apiBase}projects/${slug}`, { credentials: 'include', cache: 'no-store' })
       if (projectResponse.status === 404) {

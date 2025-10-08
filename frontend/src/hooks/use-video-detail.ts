@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 
 export interface VideoDetail {
   id: string
@@ -38,48 +38,137 @@ export interface Caption {
   url: string
 }
 
-const normalizeVideoResponse = (raw: any, fallback?: VideoDetail | null): VideoDetail => {
+type JsonRecord = Record<string, unknown>
+
+const isJsonRecord = (value: unknown): value is JsonRecord => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const getString = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined)
+
+const getTrimmedString = (value: unknown): string | undefined => {
+  const str = getString(value)
+  if (!str) return undefined
+  const trimmed = str.trim()
+  return trimmed.length > 0 ? trimmed : undefined
+}
+
+const getNumber = (value: unknown): number | undefined => (typeof value === 'number' && !Number.isNaN(value) ? value : undefined)
+
+const getBoolean = (value: unknown): boolean | undefined => (typeof value === 'boolean' ? value : undefined)
+
+const normalizeVideoResponse = (rawInput: unknown, fallback?: VideoDetail | null): VideoDetail => {
+  const raw = isJsonRecord(rawInput) ? rawInput : {}
   const previous = fallback ?? null
 
-  const rawState = typeof raw?.state === 'string' ? raw.state : undefined
-  const state = rawState ?? previous?.state
-  const normalizedState = typeof state === 'string' ? state : undefined
+  const rawState = getString(raw.state)
+  const normalizedState = rawState ?? previous?.state
 
-  const sources = raw?.sources ?? {}
-  const streamUrl = raw?.streamUrl ?? sources?.streamUrl ?? previous?.streamUrl
-  const downloadUrl = raw?.downloadUrl ?? sources?.downloadUrl ?? previous?.downloadUrl
-  const thumbnailUrl = raw?.thumbnailUrl ?? previous?.thumbnailUrl
+  const sources = isJsonRecord(raw.sources) ? raw.sources : {}
 
-  const rawUploadedById = typeof raw?.uploadedById === 'string' && raw.uploadedById.trim().length > 0
-    ? raw.uploadedById.trim()
-    : undefined
-  const rawUploadedBy = typeof raw?.uploadedBy === 'string' && raw.uploadedBy.trim().length > 0
-    ? raw.uploadedBy.trim()
-    : undefined
-  const rawUploadedByAvatar = typeof raw?.uploadedByAvatar === 'string' && raw.uploadedByAvatar.trim().length > 0
-    ? raw.uploadedByAvatar.trim()
-    : undefined
+  const streamUrl = getTrimmedString(raw.streamUrl) ?? getTrimmedString(sources.streamUrl) ?? previous?.streamUrl
+  const downloadUrl = getTrimmedString(raw.downloadUrl) ?? getTrimmedString(sources.downloadUrl) ?? previous?.downloadUrl
+  const thumbnailUrl = getTrimmedString(raw.thumbnailUrl) ?? previous?.thumbnailUrl
 
-  const uploadedById = rawUploadedById ?? previous?.uploadedById
-  const uploadedBy = rawUploadedBy ?? previous?.uploadedBy
-  const uploadedByAvatar = rawUploadedByAvatar ?? previous?.uploadedByAvatar
+  const uploadedById = getTrimmedString(raw.uploadedById) ?? previous?.uploadedById
+  const uploadedBy = getTrimmedString(raw.uploadedBy) ?? previous?.uploadedBy
+  const uploadedByAvatar = getTrimmedString(raw.uploadedByAvatar) ?? previous?.uploadedByAvatar
 
-  const processing = typeof raw?.processing === 'boolean'
-    ? raw.processing
+  const processingFlag = getBoolean(raw.processing)
+  const computedProcessing = typeof processingFlag === 'boolean'
+    ? processingFlag
     : (normalizedState ? normalizedState.toLowerCase() === 'processing' : previous?.processing ?? false)
 
+  const createdAt = getString(raw.createdAt) ?? previous?.createdAt ?? new Date().toISOString()
+
   return {
-    ...(previous ?? {}),
-    ...raw,
-    streamUrl,
-    downloadUrl,
-    thumbnailUrl,
-    state: normalizedState,
-    processing,
+    id: getString(raw.id) ?? previous?.id ?? '',
+    title: getString(raw.title) ?? previous?.title ?? '',
+    description: getString(raw.description) ?? previous?.description,
+    duration: getString(raw.duration) ?? previous?.duration,
+    createdAt,
     uploadedById,
     uploadedBy,
     uploadedByAvatar,
+    projectSlug: getTrimmedString(raw.projectSlug) ?? previous?.projectSlug ?? '',
+    projectName: getString(raw.projectName) ?? previous?.projectName,
+    views: getNumber(raw.views) ?? previous?.views ?? 0,
+    comments: getNumber(raw.comments) ?? previous?.comments ?? 0,
+    shares: getNumber(raw.shares) ?? previous?.shares ?? 0,
+    thumbnailUrl,
+    streamUrl,
+    downloadUrl,
+    state: normalizedState,
+    processing: computedProcessing,
   }
+}
+
+const normalizeCommentRecord = (input: unknown): Comment | null => {
+  if (!isJsonRecord(input)) {
+    return null
+  }
+
+  const userInfo = isJsonRecord(input.user) ? input.user : {}
+  const fallbackId = `comment-${globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)}`
+
+  const author = getTrimmedString(input.author)
+    ?? getTrimmedString(input.userName)
+    ?? getTrimmedString(userInfo.name)
+    ?? getTrimmedString(userInfo.id)
+    ?? 'You'
+
+  const avatar = getTrimmedString(input.avatar)
+    ?? getTrimmedString(input.avatarUrl)
+    ?? getTrimmedString(userInfo.avatar)
+    ?? getTrimmedString(userInfo.avatarUrl)
+
+  const id = getTrimmedString(input.id)
+    ?? getTrimmedString(input.ID)
+    ?? getTrimmedString(input.commentId)
+    ?? fallbackId
+
+  const text = getString(input.text) ?? ''
+  const createdAt = getString(input.createdAt) ?? new Date().toISOString()
+
+  return {
+    id,
+    author,
+    avatar,
+    text,
+    createdAt,
+  }
+}
+
+const normalizeCaptionRecord = (input: unknown, toAbsoluteUrl: (value?: string | null) => string | undefined): Caption | null => {
+  if (!isJsonRecord(input)) {
+    return null
+  }
+
+  const id = getTrimmedString(input.id) ?? getTrimmedString(input.ID)
+  const language = getTrimmedString(input.language) ?? getTrimmedString(input.lang) ?? getTrimmedString(input.Lang)
+  const rawUrl = getTrimmedString(input.url) ?? getTrimmedString(input.URL)
+  const labelValue = getTrimmedString(input.label) ?? getTrimmedString(input.Label)
+
+  const url = rawUrl ? toAbsoluteUrl(rawUrl) : undefined
+
+  if (!id || !language || !url) {
+    return null
+  }
+
+  return {
+    id,
+    language,
+    label: labelValue ?? language.toUpperCase(),
+    url,
+  }
+}
+
+const normalizeTranscriptPayload = (input: unknown): string => {
+  if (typeof input === 'string') {
+    return input
+  }
+  if (isJsonRecord(input)) {
+    return getString(input.transcript) ?? getString(input.text) ?? ''
+  }
+  return ''
 }
 
 export function useVideoDetail(videoId: string) {
@@ -91,7 +180,58 @@ export function useVideoDetail(videoId: string) {
   const [error, setError] = useState<string | null>(null)
   const wasProcessingRef = useRef(false)
 
-  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
+  const resolvedApiBase = useMemo(() => {
+    const ensureTrailingSlash = (value: string) => (value.endsWith('/') ? value : `${value}/`)
+    const fallback = (() => {
+      if (typeof window !== 'undefined') {
+  return ensureTrailingSlash(`${window.location.origin}/api/v1/`)
+      }
+  return '/api/v1/'
+    })()
+
+    if (!apiBase) {
+      return fallback
+    }
+
+    const trimmed = apiBase.trim()
+    if (/^https?:\/\//i.test(trimmed)) {
+      return ensureTrailingSlash(trimmed)
+    }
+
+    if (typeof window !== 'undefined') {
+      const normalizedPath = trimmed.startsWith('/') ? trimmed : `/${trimmed}`
+      const withSlash = ensureTrailingSlash(normalizedPath)
+      const url = new URL(withSlash, window.location.origin)
+      return ensureTrailingSlash(url.toString())
+    }
+
+    return ensureTrailingSlash(trimmed)
+  }, [apiBase])
+
+  const makeAbsoluteUrl = useCallback((value?: string | null): string | undefined => {
+    const raw = value?.trim()
+    if (!raw) {
+      return undefined
+    }
+
+    if (/^https?:\/\//i.test(raw)) {
+      return raw
+    }
+
+    try {
+      return new URL(raw, resolvedApiBase).toString()
+    } catch {
+      if (typeof window !== 'undefined') {
+        try {
+          return new URL(raw, window.location.origin).toString()
+        } catch (innerErr) {
+          console.warn('Failed to resolve media URL', innerErr)
+        }
+      }
+      return raw
+    }
+  }, [resolvedApiBase])
 
   const fetchVideoDetail = useCallback(async (options: { silent?: boolean; includeAncillary?: boolean } = {}) => {
     const { silent = false, includeAncillary = !silent } = options
@@ -113,7 +253,15 @@ export function useVideoDetail(videoId: string) {
       }
 
       const videoData = await videoResponse.json()
-      setVideo(prev => normalizeVideoResponse(videoData, prev))
+      setVideo(prev => {
+        const normalized = normalizeVideoResponse(videoData, prev)
+        return {
+          ...normalized,
+          streamUrl: makeAbsoluteUrl(normalized.streamUrl),
+          downloadUrl: makeAbsoluteUrl(normalized.downloadUrl),
+          thumbnailUrl: makeAbsoluteUrl(normalized.thumbnailUrl),
+        }
+      })
 
       if (includeAncillary) {
         const [commentsResponse, captionsResponse, transcriptResponse] = await Promise.all([
@@ -124,17 +272,37 @@ export function useVideoDetail(videoId: string) {
 
         if (commentsResponse.ok) {
           const commentsData = await commentsResponse.json()
-          setComments(commentsData.comments || [])
+          const rawComments = Array.isArray(commentsData)
+            ? commentsData
+            : (isJsonRecord(commentsData) && Array.isArray(commentsData.comments)
+              ? (commentsData.comments as unknown[])
+              : [])
+
+          const normalizedComments = rawComments
+            .map(normalizeCommentRecord)
+            .filter((comment): comment is Comment => comment !== null)
+
+          setComments(normalizedComments)
         }
 
         if (captionsResponse.ok) {
           const captionsData = await captionsResponse.json()
-          setCaptions(captionsData.captions || [])
+          const rawCaptions = Array.isArray(captionsData)
+            ? captionsData
+            : (isJsonRecord(captionsData) && Array.isArray(captionsData.captions)
+              ? (captionsData.captions as unknown[])
+              : [])
+
+          const normalizedCaptions = rawCaptions
+            .map(item => normalizeCaptionRecord(item, makeAbsoluteUrl))
+            .filter((caption): caption is Caption => caption !== null)
+
+          setCaptions(normalizedCaptions)
         }
 
         if (transcriptResponse.ok) {
           const transcriptData = await transcriptResponse.json()
-          setTranscript(transcriptData.transcript || '')
+          setTranscript(normalizeTranscriptPayload(transcriptData))
         }
       }
     } catch (err) {
@@ -146,7 +314,7 @@ export function useVideoDetail(videoId: string) {
         setLoading(false)
       }
     }
-  }, [apiBase, videoId])
+  }, [apiBase, videoId, makeAbsoluteUrl])
 
   useEffect(() => {
     fetchVideoDetail()

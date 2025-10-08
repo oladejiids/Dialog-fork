@@ -1,11 +1,11 @@
 "use client"
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate, useParams, Link, Navigate } from "react-router-dom"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import ShareLinksModal from "@/components/partials/share-links-modal"
 import { Button } from "@/components/ui/button"
 // removed Card imports as we redirect to 404 instead of inline message
-import { Eye, MessageSquare, Share2, CalendarDays, Clock, Captions, Gauge, MoreHorizontal, Trash2, ChevronDown, Check, X, Loader2 } from "lucide-react"
+import { Eye, MessageSquare, Share2, CalendarDays, Clock, Captions, Gauge, MoreHorizontal, Trash2, ChevronDown, Check, X, Loader2, Download } from "lucide-react"
 import { useAuth } from "@/context/AuthContext"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
@@ -48,8 +48,12 @@ export default function VideoDetailPage() {
   const [playback, setPlayback] = useState<number>(1)
   const isProcessing = Boolean(video?.processing ?? (video?.state && video.state.toLowerCase() === 'processing'))
 
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const [playbackError, setPlaybackError] = useState<string | null>(null)
+  const [hasTrackedPlayback, setHasTrackedPlayback] = useState(false)
+
   useEffect(() => {
-    const el = document.querySelector('video') as HTMLVideoElement | null
+    const el = videoRef.current
     if (el) {
       el.playbackRate = playback
       const tracks = el.textTracks
@@ -57,14 +61,57 @@ export default function VideoDetailPage() {
         tracks[i].mode = ccOn ? 'showing' : 'disabled'
       }
     }
-  }, [playback, ccOn])
+  }, [playback, ccOn, captions.length])
 
-  // Track view when video loads
   useEffect(() => {
-    if (video && !loading && !isProcessing) {
+    setPlaybackError(null)
+    setHasTrackedPlayback(false)
+  }, [video?.id, video?.streamUrl])
+
+  const handlePlay = useCallback(() => {
+    if (!hasTrackedPlayback && !isProcessing) {
       trackView()
+      setHasTrackedPlayback(true)
     }
-  }, [video, loading, isProcessing, trackView])
+  }, [hasTrackedPlayback, isProcessing, trackView])
+
+  const handleVideoError = useCallback(() => {
+    const mediaError = videoRef.current?.error
+    let message = "We couldn't play this video."
+    if (mediaError) {
+      switch (mediaError.code) {
+        case mediaError.MEDIA_ERR_NETWORK:
+          message = "The connection was interrupted while streaming this video."
+          break
+        case mediaError.MEDIA_ERR_DECODE:
+          message = "The video file appears to be corrupted."
+          break
+        case mediaError.MEDIA_ERR_SRC_NOT_SUPPORTED:
+          message = "This video format isn't supported by your browser."
+          break
+        default:
+          message = "We couldn't play this video."
+      }
+    }
+    setPlaybackError(`${message} Try downloading the file instead.`)
+  }, [])
+
+  const handlePlaybackRecovered = useCallback(() => {
+    setPlaybackError(null)
+  }, [])
+
+  const handleStalled = useCallback(() => {
+    setPlaybackError('Playback stalled. Check your connection or download the file instead.')
+  }, [])
+
+  const hasStream = Boolean(video?.streamUrl)
+  const downloadUrl = video?.downloadUrl
+  const posterUrl = video?.thumbnailUrl
+
+  const videoCrossOrigin = useMemo(() => {
+    if (!video?.streamUrl) return undefined
+    return video.streamUrl.startsWith('http') ? 'use-credentials' : undefined
+  }, [video?.streamUrl])
 
   if (loading) {
     return (
@@ -89,8 +136,21 @@ export default function VideoDetailPage() {
       {/* Video Player */}
       <div className="w-full overflow-hidden rounded-lg border bg-muted/40">
         <div className="relative aspect-video bg-black">
-          <video className="h-full w-full" controls={!isProcessing} poster={video.thumbnailUrl}>
-            {video.streamUrl && <source src={video.streamUrl} type="video/mp4" />}
+          <video
+            ref={videoRef}
+            className="h-full w-full"
+            controls={!isProcessing && hasStream}
+            poster={posterUrl}
+            preload="metadata"
+            playsInline
+            onPlay={handlePlay}
+            onError={handleVideoError}
+            onLoadedData={handlePlaybackRecovered}
+            onCanPlay={handlePlaybackRecovered}
+            onStalled={handleStalled}
+            crossOrigin={videoCrossOrigin}
+          >
+            {hasStream && <source src={video.streamUrl} type="video/mp4" />}
             {/* Add caption tracks from API */}
             {captions.map(caption => (
               <track
@@ -104,12 +164,35 @@ export default function VideoDetailPage() {
             ))}
             {/* Fallback demo captions if no API captions */}
             {captions.length === 0 && <track kind="captions" src="/captions/demo.vtt" srcLang="en" label="English" default={ccOn} />}
+            Your browser does not support the video tag. You can download the video instead.
           </video>
+          {!isProcessing && !hasStream && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/70 p-4 text-center text-white">
+              <div className="text-sm font-semibold">Streaming isn't available yet.</div>
+              {downloadUrl && (
+                <div className="text-xs text-white/80">
+                  You can still download the video while we prepare the streaming version.
+                </div>
+              )}
+            </div>
+          )}
           {isProcessing && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/70 text-center text-white">
               <Loader2 className="size-10 animate-spin" />
               <div className="text-sm font-medium">Processing video…</div>
               <div className="text-xs text-white/80">We'll refresh every 5 seconds.</div>
+            </div>
+          )}
+          {!isProcessing && playbackError && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/80 p-4 text-center text-white">
+              <div className="text-sm font-semibold">{playbackError}</div>
+              {downloadUrl && (
+                <Button size="sm" variant="secondary" asChild>
+                  <a href={downloadUrl} download rel="noopener noreferrer">
+                    <Download className="mr-2 size-4" /> Download video
+                  </a>
+                </Button>
+              )}
             </div>
           )}
         </div>
@@ -144,6 +227,13 @@ export default function VideoDetailPage() {
 
           {/* Right: share and delete (if owner) */}
           <div className="ml-auto flex items-center gap-2">
+            {downloadUrl && (
+              <Button size="sm" variant="outline" asChild>
+                <a href={downloadUrl} download rel="noopener noreferrer">
+                  <Download className="mr-2 size-4" /> Download
+                </a>
+              </Button>
+            )}
             <Button size="sm" variant="outline" onClick={() => setShareOpen(true)} title="Share">
               <Share2 className="mr-2 size-4" /> Share
             </Button>

@@ -95,7 +95,7 @@ export default function AppHeader() {
       const fetchProjects = async () => {
         setLoadingProjects(true)
         try {
-          const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+          const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
           const response = await fetch(`${apiBase}projects`, { credentials: 'include' })
           if (response.ok) {
             const data: ProjectListResponse[] = await response.json()

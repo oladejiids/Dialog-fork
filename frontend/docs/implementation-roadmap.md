@@ -1,9 +1,9 @@
 # Frontend Implementation Roadmap
 
-1. ✅ **Enrich authenticated profile surfaces** _(Completed 2025-10-08)_
+1. **Enrich authenticated profile surfaces** ✅ _(Completed 2025-10-08)_
    - ✅ Auth header, sidebar, and settings screens now display the enriched `/auth/me` avatar, full name, and email.
    - ✅ Auth context persists the expanded payload (including last sync time and team) in local storage for instant reloads.
-2. ✅ **Finalize project-level UX polish** _(Completed 2025-10-10)_
+2. **Finalize project-level UX polish** ✅ _(Completed 2025-10-10)_
    - ✅ Projects index enforces required fields and slug uniqueness before calling the API, preventing duplicates client-side.
    - ✅ Owners manage existing projects at `/projects/:slug/settings` with full name, icon, description, and thumbnail controls.
 3. **Implement video gallery data flows** ✅ _(completed 2025-10-08)_
@@ -12,10 +12,10 @@
 4. **Build video detail experience** ✅ _(completed 2025-10-08)_
    - ✅ Integrate `/videos/:id` to populate metadata in `video-detail.tsx`.
    - ✅ Render captions, transcript placeholders, and related project context.
-5. **Integrate streaming and playback**
-   - Connect the video player to `/videos/:id/stream`, `/download`, and `/thumbnail` endpoints with range support.
-   - Surface playback errors and fallbacks in the UI.
-6. ✅ **Deliver multipart upload workflow** _(Completed 2025-10-10)_
+5. **Integrate streaming and playback** ✅ _(Completed 2025-10-10)_
+   - ✅ Connect the video player to `/videos/:id/stream`, `/download`, and `/thumbnail` endpoints with range support.
+   - ✅ Surface playback errors and fallbacks in the UI.
+6. **Deliver multipart upload workflow** ✅ _(Completed 2025-10-10)_
    - ✅ Create drag-and-drop uploader that calls initiate/part/complete/abort endpoints with progress tracking.
    - ✅ Display upload status, handle retries, and surface backend validation errors (e.g., quotas).
 7. **Enable video metadata management**
@@ -24,7 +24,7 @@
 8. **Activate comments and captions editing**
    - Fetch and render comment threads/captions, with create/delete flows and optimistic updates.
    - Enforce role-based visibility and anti-spam safeguards (basic rate limiting UI hints).
-9. **Track views and surface metrics** ✅ _(completed 2025-10-08)_
+9. **Track views and surface metrics**
    - Call `/videos/:id/views` on playback start and display counts/graphs via `/videos/:id/metrics` once available.
    - Integrate nav quota component with real metrics.
 10. **Add share link management interfaces**

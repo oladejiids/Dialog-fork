@@ -151,7 +151,7 @@ export function NavProjects() {
     const fetchProjects = async () => {
       setLoading(true)
       try {
-        const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
         const response = await fetch(`${apiBase}me/projects`, { credentials: 'include' })
         if (response.ok) {
           const data = await response.json()
@@ -184,7 +184,7 @@ export function NavProjects() {
       if (!profile?.team || !profile?.id) return
       
       try {
-        const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
         const response = await fetch(`${apiBase}me/projects`, { credentials: 'include' })
         if (response.ok) {
           const data = await response.json()

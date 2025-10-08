@@ -379,10 +379,10 @@ definitions:
       sources:
         properties:
           downloadUrl:
-            example: /api/share/abc/videos/vid/download
+            example: /api/v1/share/abc/videos/vid/download
             type: string
           streamUrl:
-            example: /api/share/abc/videos/vid/stream
+            example: /api/v1/share/abc/videos/vid/stream
             type: string
         type: object
       state:

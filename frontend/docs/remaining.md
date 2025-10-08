@@ -88,9 +88,9 @@ Not Implemented
 - GET /videos/:id/upload/status — Upload progress (polling or websocket).
 
 ### Streaming & Delivery
-- GET /videos/:id/stream — Video streaming (player integration).
-- GET /videos/:id/download — Download video.
-- GET /videos/:id/thumbnail — Display thumbnail.
+- GET /videos/:id/stream — Integrated HTML5 player with range-aware stream endpoint. ✅ 2025-10-10
+- GET /videos/:id/download — Download button wired to backend endpoint. ✅ 2025-10-10
+- GET /videos/:id/thumbnail — Player poster consumes live thumbnail endpoint. ✅ 2025-10-10
 
 ### Interactions & Metrics
 - POST /videos/:id/views — Track views (on play?).
@@ -100,14 +100,14 @@ Remaining
 - Video gallery: fetch and display videos in video-gallery-page.tsx and video-grid.tsx. ✅ 2025-10-08
 - Video detail: full page with player, metadata, comments, captions. ✅ 2025-10-10
 - Upload UI: drag-drop, progress bar, multipart handling. ✅ 2025-10-10
-- Player: integrate streaming, controls, captions.
+- Player: integrate streaming, controls, captions. ✅ 2025-10-10
 - Comments/captions UI: add/edit/delete in video detail.
 - Permissions: restrict actions based on project membership/role.
 
 ### Streaming & Delivery
-- GET /videos/:id/stream — Video streaming (player integration).
-- GET /videos/:id/download — Download video.
-- GET /videos/:id/thumbnail — Display thumbnail.
+- GET /videos/:id/stream — Integrated HTML5 player with range-aware stream endpoint. ✅ 2025-10-10
+- GET /videos/:id/download — Download button wired to backend endpoint. ✅ 2025-10-10
+- GET /videos/:id/thumbnail — Player poster consumes live thumbnail endpoint. ✅ 2025-10-10
 
 ### Interactions & Metrics
 - POST /videos/:id/views — Track views (on play?).
@@ -117,7 +117,7 @@ Remaining
 - Video gallery: fetch and display videos in video-gallery-page.tsx and video-grid.tsx.
 - Video detail: full page with player, metadata, comments, captions.
 - Upload UI: drag-drop, progress bar, multipart handling.
-- Player: integrate streaming, controls, captions.
+- Player: integrate streaming, controls, captions. ✅ 2025-10-10
 - Comments/captions UI: add/edit/delete in video detail.
 - Permissions: restrict actions based on project membership/role.
 

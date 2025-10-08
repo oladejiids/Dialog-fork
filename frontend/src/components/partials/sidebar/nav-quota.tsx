@@ -13,7 +13,7 @@ export function NavQuota() {
   useEffect(() => {
     const fetchQuota = async () => {
       try {
-        const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
         const response = await fetch(`${apiBase}me/quota`, { credentials: 'include' })
         if (response.ok) {
           const data = await response.json()

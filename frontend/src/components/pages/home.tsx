@@ -25,7 +25,7 @@ export default function Home() {
   useEffect(() => {
     const fetchVideos = async () => {
       setLoading(true)
-      const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
       
       try {
         // Fetch my videos

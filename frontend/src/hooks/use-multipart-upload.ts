@@ -45,7 +45,7 @@ export function useMultipartUpload() {
     setIsUploading(true)
 
     try {
-      const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
 
       // Stage 1: Create video
       onProgress?.({
@@ -241,7 +241,7 @@ export function useMultipartUpload() {
 
   const abortUpload = useCallback(async (videoId: string, uploadId: string): Promise<boolean> => {
     try {
-      const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
       const response = await fetch(`${apiBase}videos/${videoId}/uploads/multipart/abort`, {
         method: 'POST',
         credentials: 'include',

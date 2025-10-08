@@ -104,8 +104,8 @@ type PublicVideoSummary struct {
 	Comments     int64   `json:"comments" example:"0"`
 	Shares       int64   `json:"shares" example:"0"`
 	Sources      struct {
-		StreamURL   string `json:"streamUrl" example:"/api/share/abc/videos/vid/stream"`
-		DownloadURL string `json:"downloadUrl" example:"/api/share/abc/videos/vid/download"`
+		StreamURL   string `json:"streamUrl" example:"/api/v1/share/abc/videos/vid/stream"`
+		DownloadURL string `json:"downloadUrl" example:"/api/v1/share/abc/videos/vid/download"`
 	} `json:"sources"`
 }
 

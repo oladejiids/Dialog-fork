@@ -108,7 +108,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const navigate = useNavigate();
     const hankoApi = import.meta.env.VITE_HANKO_API_URL as string | undefined;
-    const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/';
+    const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/';
     const [profile, setProfile] = useState<UserProfile>(() => loadProfileFromStorage());
     const [loading, setLoading] = useState(() => !loadProfileFromStorage());
     const [error, setError] = useState<string | null>(null);
