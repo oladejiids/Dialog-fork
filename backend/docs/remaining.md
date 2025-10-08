@@ -18,7 +18,7 @@ Remaining
 - (none)
 
 Cross-cutting
-- Roles/permissions model: Implemented for teams (owner checks); missing for projects/videos.
+- Roles/permissions model: Implemented for teams and enforced on project/video mutations (owner/member rules). ✅ 2025-10-08
 - Auditing/analytics: Missing (no request-level or share-level analytics beyond logs).
 
 ## Team context & membership
@@ -50,11 +50,11 @@ Implemented (team-scoped)
 - GET /projects — Returns projects with owner information (ownerId, ownerName) for permission checks.
 - Thumbnails: POST /projects/:slug/thumbnail — Upload project thumbnail with automatic resizing (400x400px max) and JPEG compression; stores as base64 data URL.
 - PATCH /projects/:slug — Supports thumbnailUrl: null for removal.
-- Role enforcement: UI prevents non-owners from editing/deleting; backend validation pending.
+- Role enforcement: UI prevents non-owners from editing/deleting; backend validation enforced server-side. ✅ 2025-10-08
 - Team-based access control: GET /projects/:slug returns 404 when project doesn't exist in current team context.
+- Backend owner validation guards update/delete/member/thumbnail actions. ✅ 2025-10-08
 
 Remaining / Improvements
-- Ownership/role enforcement: backend validation for owner-only operations.
 - Creator linkage: on create, add creator as ProjectMember (owner) - implemented.
 - Validation: ensure slug uniqueness within team (composite unique (team_id, slug)); prevent collisions.
 - Delete behavior: cascades (videos, sharelinks, members) and storage cleanup.
@@ -64,10 +64,10 @@ Remaining / Improvements
 Implemented (team-scoped)
 - List, create, get, patch, delete.
 - Comments, captions, transcript endpoints exist.
+- Mutations enforce project membership (create/update) and owner deletes. ✅ 2025-10-08
 
 Remaining / Improvements
-- Create validation: verify target project exists in current team; enforce quota/limits.
-- Permissions: restrict updates/deletes to project members/roles.
+- Create validation: enforce quota/limits for uploads (project existence now verified).
 - Processing lifecycle: real state transitions and background jobs (ingest, transcode, thumbnail, transcript).
 - Cleanup on delete: remove captions, sharelinks, and storage objects.
 

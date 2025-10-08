@@ -178,9 +178,8 @@ func (h *Handler) GetProject(c *gin.Context) {
 //	@Failure	500		{object}	ErrorEnvelope
 //	@Router		/projects/{slug} [patch]
 func (h *Handler) UpdateProject(c *gin.Context) {
-	var p models.Project
-	if err := h.DB.First(&p, "slug = ? AND team_id = ?", c.Param("slug"), c.GetString("team.id")).Error; err != nil {
-		respondError(c, http.StatusNotFound, "project not found")
+	p, ok := h.ensureProjectPermission(c, c.Param("slug"), true)
+	if !ok {
 		return
 	}
 
@@ -246,7 +245,7 @@ func (h *Handler) UpdateProject(c *gin.Context) {
 	if body.Icon != nil {
 		p.Icon = body.Icon
 	}
-	if err := h.DB.Save(&p).Error; err != nil {
+	if err := h.DB.Save(p).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "update failed")
 		return
 	}
@@ -263,17 +262,20 @@ func (h *Handler) UpdateProject(c *gin.Context) {
 //	@Router		/projects/{slug} [delete]
 func (h *Handler) DeleteProject(c *gin.Context) {
 	slug := c.Param("slug")
-	teamID := c.GetString("team.id")
+	proj, ok := h.ensureProjectPermission(c, slug, true)
+	if !ok {
+		return
+	}
 
-	slog.Info("Deleting project", "slug", slug, "teamID", teamID)
+	slog.Info("Deleting project", "slug", slug, "teamID", proj.TeamID)
 
-	if err := h.DB.Delete(&models.Project{}, "slug = ? AND team_id = ?", slug, teamID).Error; err != nil {
-		slog.Error("Failed to delete project", "slug", slug, "teamID", teamID, "error", err)
+	if err := h.DB.Delete(&models.Project{}, "slug = ? AND team_id = ?", slug, proj.TeamID).Error; err != nil {
+		slog.Error("Failed to delete project", "slug", slug, "teamID", proj.TeamID, "error", err)
 		respondError(c, http.StatusInternalServerError, "delete failed")
 		return
 	}
 
-	slog.Info("Successfully deleted project", "slug", slug, "teamID", teamID)
+	slog.Info("Successfully deleted project", "slug", slug, "teamID", proj.TeamID)
 	c.Status(http.StatusNoContent)
 }
 
@@ -287,10 +289,7 @@ func (h *Handler) DeleteProject(c *gin.Context) {
 //	@Failure	500		{object}	ErrorEnvelope
 //	@Router		/projects/{slug}/members [get]
 func (h *Handler) ListMembers(c *gin.Context) {
-	// Ensure project belongs to team
-	var p models.Project
-	if err := h.DB.Select("slug").First(&p, "slug = ? AND team_id = ?", c.Param("slug"), c.GetString("team.id")).Error; err != nil {
-		respondError(c, http.StatusNotFound, "project not found")
+	if _, ok := h.ensureProjectPermission(c, c.Param("slug"), false); !ok {
 		return
 	}
 	var ms []models.ProjectMember
@@ -319,10 +318,8 @@ func (h *Handler) ListMembers(c *gin.Context) {
 //	@Failure	500		{object}	ErrorEnvelope
 //	@Router		/projects/{slug}/members [post]
 func (h *Handler) AddMembers(c *gin.Context) {
-	// Ensure project belongs to team
-	var p models.Project
-	if err := h.DB.Select("slug").First(&p, "slug = ? AND team_id = ?", c.Param("slug"), c.GetString("team.id")).Error; err != nil {
-		respondError(c, http.StatusNotFound, "project not found")
+	project, ok := h.ensureProjectPermission(c, c.Param("slug"), true)
+	if !ok {
 		return
 	}
 	var body struct {
@@ -338,7 +335,7 @@ func (h *Handler) AddMembers(c *gin.Context) {
 		body.Role = "member"
 	}
 
-	teamID := c.GetString("team.id")
+	teamID := project.TeamID
 
 	// Debug logging
 
@@ -406,10 +403,7 @@ func (h *Handler) AddMembers(c *gin.Context) {
 //	@Failure	500		{object}	ErrorEnvelope
 //	@Router		/projects/{slug}/members/{userId} [delete]
 func (h *Handler) RemoveMember(c *gin.Context) {
-	// Ensure project belongs to team
-	var p models.Project
-	if err := h.DB.Select("slug").First(&p, "slug = ? AND team_id = ?", c.Param("slug"), c.GetString("team.id")).Error; err != nil {
-		respondError(c, http.StatusNotFound, "project not found")
+	if _, ok := h.ensureProjectPermission(c, c.Param("slug"), true); !ok {
 		return
 	}
 	if err := h.DB.Delete(&models.ProjectMember{}, "project_slug = ? AND user_id = ?", c.Param("slug"), c.Param("userId")).Error; err != nil {
@@ -434,11 +428,8 @@ func (h *Handler) RemoveMember(c *gin.Context) {
 //	@Router		/projects/{slug}/thumbnail [post]
 func (h *Handler) UploadProjectThumbnail(c *gin.Context) {
 	slug := c.Param("slug")
-
-	// Ensure project belongs to team
-	var p models.Project
-	if err := h.DB.First(&p, "slug = ? AND team_id = ?", slug, c.GetString("team.id")).Error; err != nil {
-		respondError(c, http.StatusNotFound, "project not found")
+	project, ok := h.ensureProjectPermission(c, slug, true)
+	if !ok {
 		return
 	}
 
@@ -514,8 +505,8 @@ func (h *Handler) UploadProjectThumbnail(c *gin.Context) {
 	dataURL := fmt.Sprintf("data:%s;base64,%s", contentType, base64.StdEncoding.EncodeToString(resizedData))
 
 	// Update project thumbnail URL
-	p.ThumbnailURL = &dataURL
-	if err := h.DB.Save(&p).Error; err != nil {
+	project.ThumbnailURL = &dataURL
+	if err := h.DB.Save(project).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "failed to update project")
 		return
 	}

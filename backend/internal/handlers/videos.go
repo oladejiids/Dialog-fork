@@ -139,7 +139,11 @@ func (h *Handler) CreateVideo(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "invalid request")
 		return
 	}
-	v := models.Video{ID: uuid.NewString(), Title: strings.TrimSpace(req.Title), ProjectSlug: req.ProjectSlug, Description: req.Description, State: models.VideoStateProcessing, TeamID: c.GetString("team.id")}
+	proj, ok := h.ensureProjectPermission(c, req.ProjectSlug, false)
+	if !ok {
+		return
+	}
+	v := models.Video{ID: uuid.NewString(), Title: strings.TrimSpace(req.Title), ProjectSlug: req.ProjectSlug, Description: req.Description, State: models.VideoStateProcessing, TeamID: proj.TeamID}
 	if err := h.DB.Create(&v).Error; err != nil {
 		respondError(c, http.StatusBadRequest, "could not create video")
 		return
@@ -192,9 +196,8 @@ func (h *Handler) GetVideo(c *gin.Context) {
 //	@Failure	500		{object}	ErrorEnvelope
 //	@Router		/videos/{id} [patch]
 func (h *Handler) UpdateVideo(c *gin.Context) {
-	var v models.Video
-	if err := h.DB.First(&v, "id = ? AND team_id = ?", c.Param("id"), c.GetString("team.id")).Error; err != nil {
-		respondError(c, http.StatusNotFound, "video not found")
+	v, ok := h.ensureVideoPermission(c, c.Param("id"), false)
+	if !ok {
 		return
 	}
 	var body struct {
@@ -213,9 +216,12 @@ func (h *Handler) UpdateVideo(c *gin.Context) {
 		v.Description = body.Description
 	}
 	if body.ProjectSlug != nil {
+		if _, ok := h.ensureProjectPermission(c, *body.ProjectSlug, false); !ok {
+			return
+		}
 		v.ProjectSlug = *body.ProjectSlug
 	}
-	if err := h.DB.Save(&v).Error; err != nil {
+	if err := h.DB.Save(v).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "update failed")
 		return
 	}
@@ -231,7 +237,11 @@ func (h *Handler) UpdateVideo(c *gin.Context) {
 //	@Failure	500	{object}	ErrorEnvelope
 //	@Router		/videos/{id} [delete]
 func (h *Handler) DeleteVideo(c *gin.Context) {
-	if err := h.DB.Delete(&models.Video{}, "id = ? AND team_id = ?", c.Param("id"), c.GetString("team.id")).Error; err != nil {
+	v, ok := h.ensureVideoPermission(c, c.Param("id"), true)
+	if !ok {
+		return
+	}
+	if err := h.DB.Delete(&models.Video{}, "id = ? AND team_id = ?", v.ID, v.TeamID).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "delete failed")
 		return
 	}
@@ -247,6 +257,9 @@ func (h *Handler) DeleteVideo(c *gin.Context) {
 //	@Success	200	{object}	InitiateMultipartResponse
 //	@Router		/videos/{id}/uploads/multipart/initiate [post]
 func (h *Handler) InitiateMultipart(c *gin.Context) {
+	if _, ok := h.ensureVideoPermission(c, c.Param("id"), false); !ok {
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{"uploadId": "mock-upload"})
 }
 
@@ -262,6 +275,9 @@ func (h *Handler) InitiateMultipart(c *gin.Context) {
 //	@Failure	400		{object}	ErrorEnvelope
 //	@Router		/videos/{id}/uploads/multipart/parts [post]
 func (h *Handler) MultipartParts(c *gin.Context) {
+	if _, ok := h.ensureVideoPermission(c, c.Param("id"), false); !ok {
+		return
+	}
 	var req struct {
 		UploadId string `json:"uploadId"`
 		Parts    []int  `json:"parts"`
@@ -289,6 +305,9 @@ func (h *Handler) MultipartParts(c *gin.Context) {
 //	@Failure	400		{object}	ErrorEnvelope
 //	@Router		/videos/{id}/uploads/multipart/complete [post]
 func (h *Handler) CompleteMultipart(c *gin.Context) {
+	if _, ok := h.ensureVideoPermission(c, c.Param("id"), false); !ok {
+		return
+	}
 	var req struct {
 		UploadId string `json:"uploadId"`
 	}
@@ -306,7 +325,12 @@ func (h *Handler) CompleteMultipart(c *gin.Context) {
 //	@Param		id	path		string	true	"Video ID"
 //	@Success	204	{string}	string	"No Content"
 //	@Router		/videos/{id}/uploads/multipart/abort [post]
-func (h *Handler) AbortMultipart(c *gin.Context) { c.Status(http.StatusNoContent) }
+func (h *Handler) AbortMultipart(c *gin.Context) {
+	if _, ok := h.ensureVideoPermission(c, c.Param("id"), false); !ok {
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
 
 // VideoStatus godoc
 //

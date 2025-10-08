@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 	"os"
 	"strconv"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/buckets"
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/tcache"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -100,4 +102,59 @@ func currentUserID(c *gin.Context) string {
 		}
 	}
 	return "00000000-0000-0000-0000-000000000000"
+}
+
+func (h *Handler) ensureProjectPermission(c *gin.Context, slug string, requireOwner bool) (*models.Project, bool) {
+	teamID := c.GetString("team.id")
+	userID := c.GetString("user.subject")
+	if userID == "" {
+		respondError(c, http.StatusUnauthorized, "missing user")
+		return nil, false
+	}
+
+	var project models.Project
+	if err := h.DB.First(&project, "slug = ? AND team_id = ?", slug, teamID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			respondError(c, http.StatusNotFound, "project not found")
+		} else {
+			respondError(c, http.StatusInternalServerError, "db error")
+		}
+		return nil, false
+	}
+
+	var member models.ProjectMember
+	if err := h.DB.Select("role").First(&member, "project_slug = ? AND user_id = ?", slug, userID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			respondError(c, http.StatusForbidden, "not a project member")
+		} else {
+			respondError(c, http.StatusInternalServerError, "permission check failed")
+		}
+		return nil, false
+	}
+
+	if requireOwner && !strings.EqualFold(member.Role, "owner") {
+		respondError(c, http.StatusForbidden, "owner role required")
+		return nil, false
+	}
+
+	return &project, true
+}
+
+func (h *Handler) ensureVideoPermission(c *gin.Context, videoID string, requireOwner bool) (*models.Video, bool) {
+	teamID := c.GetString("team.id")
+	var video models.Video
+	if err := h.DB.First(&video, "id = ? AND team_id = ?", videoID, teamID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			respondError(c, http.StatusNotFound, "video not found")
+		} else {
+			respondError(c, http.StatusInternalServerError, "db error")
+		}
+		return nil, false
+	}
+
+	if _, ok := h.ensureProjectPermission(c, video.ProjectSlug, requireOwner); !ok {
+		return nil, false
+	}
+
+	return &video, true
 }

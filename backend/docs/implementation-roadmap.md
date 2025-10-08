@@ -3,9 +3,9 @@
 1. **Persist and enrich user profiles** ✅ _(completed 2025-10-08)_
    - ✅ Upsert Hanko users into the database on first auth.
    - ✅ Populate avatar, display name, and other profile fields for `/auth/me` responses.
-2. **Extend roles and permissions beyond teams**
-   - Define and enforce role checks for project and video operations.
-   - Audit existing handlers to ensure owner/member rules are applied consistently.
+2. **Extend roles and permissions beyond teams** ✅ _(completed 2025-10-08)_
+   - ✅ Define and enforce role checks for project and video operations.
+   - ✅ Audit existing handlers to ensure owner/member rules are applied consistently.
 3. **Harden the data model**
    - Add composite unique indexes (e.g., project `team_id + slug`, team member `team_id + user_id`).
    - Wire foreign keys and cascades for projects, videos, share links, and invites.

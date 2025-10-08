@@ -173,10 +173,100 @@ func TestProjectsAndMembers(t *testing.T) {
 	}
 }
 
+func TestProjectOwnerPermissions(t *testing.T) {
+	r, db := setupRouter(t)
+	w := doJSON(t, r, http.MethodPost, "/api/v1/projects", map[string]any{"name": "Secured"})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create %d %s", w.Code, w.Body.String())
+	}
+	var proj map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &proj)
+	slug := proj["slug"].(string)
+
+	if err := db.Model(&models.ProjectMember{}).Where("project_slug = ? AND user_id = ?", slug, "u-1").Update("role", "member").Error; err != nil {
+		t.Fatalf("demote member: %v", err)
+	}
+	if err := db.Create(&models.ProjectMember{ProjectSlug: slug, UserID: "owner-2", Email: "owner2@example.com", Name: "Owner Two", Role: "owner"}).Error; err != nil {
+		t.Fatalf("seed backup owner: %v", err)
+	}
+
+	w = doJSON(t, r, http.MethodPatch, "/api/v1/projects/"+slug, map[string]any{"description": "updated"})
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected patch forbidden, got %d", w.Code)
+	}
+
+	w = doJSON(t, r, http.MethodPost, "/api/v1/projects/"+slug+"/members", map[string]any{"emails": []string{"b@example.com"}, "role": "member"})
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected add member forbidden, got %d", w.Code)
+	}
+
+	w = doJSON(t, r, http.MethodDelete, "/api/v1/projects/"+slug, nil)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected delete forbidden, got %d", w.Code)
+	}
+}
+
+func TestVideoPermissions(t *testing.T) {
+	r, db := setupRouter(t)
+	w := doJSON(t, r, http.MethodPost, "/api/v1/projects", map[string]any{"name": "Video Perm"})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create project %d %s", w.Code, w.Body.String())
+	}
+	var proj map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &proj)
+	slug := proj["slug"].(string)
+
+	if err := db.Create(&models.ProjectMember{ProjectSlug: slug, UserID: "owner-2", Email: "owner2@example.com", Name: "Owner Two", Role: "owner"}).Error; err != nil {
+		t.Fatalf("seed backup owner: %v", err)
+	}
+	if err := db.Model(&models.ProjectMember{}).Where("project_slug = ? AND user_id = ?", slug, "u-1").Update("role", "member").Error; err != nil {
+		t.Fatalf("demote member: %v", err)
+	}
+
+	w = doJSON(t, r, http.MethodPost, "/api/v1/videos", map[string]any{"title": "Clip", "projectSlug": slug})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create video %d %s", w.Code, w.Body.String())
+	}
+	var video map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &video)
+	videoID := video["id"].(string)
+
+	w = doJSON(t, r, http.MethodPatch, "/api/v1/videos/"+videoID, map[string]any{"title": "Clip Updated"})
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected patch ok, got %d", w.Code)
+	}
+
+	w = doJSON(t, r, http.MethodDelete, "/api/v1/videos/"+videoID, nil)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected delete forbidden, got %d", w.Code)
+	}
+
+	if err := db.Where("project_slug = ? AND user_id = ?", slug, "u-1").Delete(&models.ProjectMember{}).Error; err != nil {
+		t.Fatalf("remove membership: %v", err)
+	}
+
+	w = doJSON(t, r, http.MethodPatch, "/api/v1/videos/"+videoID, map[string]any{"title": "No Access"})
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected patch forbidden after removal, got %d", w.Code)
+	}
+
+	w = doJSON(t, r, http.MethodPost, "/api/v1/videos", map[string]any{"title": "Another", "projectSlug": slug})
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected create forbidden without membership, got %d", w.Code)
+	}
+}
+
 func TestVideosFlow(t *testing.T) {
 	r, _ := setupRouter(t)
+	projResp := doJSON(t, r, http.MethodPost, "/api/v1/projects", map[string]any{"name": "Video Host"})
+	if projResp.Code != http.StatusCreated {
+		t.Fatalf("create project %d %s", projResp.Code, projResp.Body.String())
+	}
+	var proj map[string]any
+	_ = json.Unmarshal(projResp.Body.Bytes(), &proj)
+	projectSlug := proj["slug"].(string)
 	// create video
-	w := doJSON(t, r, http.MethodPost, "/api/v1/videos", map[string]any{"title": "V1", "projectSlug": "p1"})
+	w := doJSON(t, r, http.MethodPost, "/api/v1/videos", map[string]any{"title": "V1", "projectSlug": projectSlug})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create video %d %s", w.Code, w.Body.String())
 	}
