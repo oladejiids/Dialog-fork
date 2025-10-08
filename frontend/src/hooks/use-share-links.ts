@@ -75,9 +75,27 @@ export function useShareLinks(resourceKey: string) {
 
   const copy = useCallback(async (url: string) => {
     try {
-      await navigator.clipboard?.writeText(url)
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url)
+        return true
+      }
     } catch {
-      // ignore
+      // fall through to fallback
+    }
+
+    try {
+      const textarea = document.createElement('textarea')
+      textarea.value = url
+      textarea.setAttribute('readonly', '')
+      textarea.style.position = 'absolute'
+      textarea.style.left = '-9999px'
+      document.body.appendChild(textarea)
+      textarea.select()
+      const success = document.execCommand('copy')
+      document.body.removeChild(textarea)
+      return success
+    } catch {
+      return false
     }
   }, [])
 

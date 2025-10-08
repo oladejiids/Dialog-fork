@@ -321,6 +321,10 @@ definitions:
     type: object
   handlers.ProjectMember:
     properties:
+      avatarUrl:
+        description: AvatarURL optional gravatar link derived from email
+        example: https://www.gravatar.com/avatar/205e460b479e2e5b48aec07710c08d50
+        type: string
       email:
         example: user@example.com
         type: string

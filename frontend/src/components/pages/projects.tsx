@@ -18,60 +18,14 @@ import {
   X,
   UserMinus,
   Check,
-  Folder,
-  Compass,
-  CalendarDays,
-  Coins,
-  Target,
-  Briefcase,
-  Video,
-  Book,
-  BarChart3,
-  Clock,
-  Bug,
-  Flame,
-  GitBranch,
-  Globe,
-  Key,
-  Lightbulb,
-  Map,
-  Megaphone,
-  MessageSquare as MsgIcon,
-  Monitor,
-  Music,
-  Package,
   PenTool,
-  PieChart,
-  Rocket,
-  Server,
-  Shield,
-  ShoppingCart,
-  Star,
-  Sun,
-  Terminal,
-  ThumbsUp,
-  Wrench,
-  Trophy,
-  Truck,
-  User,
-  UsersRound,
-  Wand2,
-  Cpu,
-  Database,
-  Camera,
-  Code2,
-  Cloud,
-  Coffee,
-  Brain,
-  Bell,
-  Beaker,
-  Building2,
-  Calculator,
 } from "lucide-react"
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
 import { useAuth } from "@/context/AuthContext"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import ShareLinksModal from "@/components/partials/share-links-modal"
+import { slugify } from "@/lib/utils"
+import { projectIconOptions, type ProjectIconKey } from "@/components/partials/project-icon-options"
 
 type Project = {
   name: string
@@ -89,8 +43,9 @@ type Project = {
 type ProjectMemberApiResponse = {
   userId: string
   name: string
-  email: string
+  email?: string
   role: string
+  avatarUrl?: string
 }
 
 type TeamMemberApiResponse = {
@@ -132,6 +87,15 @@ type ProjectPayload = {
   thumbnailUrl?: string | null;
 }
 
+type ProjectFormErrors = {
+  name?: string
+  slug?: string
+  description?: string
+  thumbnail?: string
+}
+
+const PROJECT_DESCRIPTION_LIMIT = 280
+
 function parseDurationToSeconds(s: string): number {
   const parts = s.split(":").map(Number)
   if (parts.length === 3) {
@@ -171,34 +135,56 @@ export default function ProjectsIndexPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [newOpen, setNewOpen] = useState(false)
-  const [editFor, setEditFor] = useState<Project | null>(null)
   const [shareFor, setShareFor] = useState<Project | null>(null)
   const [newName, setNewName] = useState("")
   const [newDesc, setNewDesc] = useState("")
-  const [saving, setSaving] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const [fieldErrors, setFieldErrors] = useState<ProjectFormErrors>({})
+  const [formError, setFormError] = useState<string | null>(null)
 
   // Fetch project members
-  const fetchProjectMembers = async (projectSlug: string) => {
+  const fetchProjectMembers = useCallback(async (projectSlug: string, options: { silent?: boolean } = {}) => {
+    const { silent = false } = options
+    if (!projectSlug) return false
+    if (!silent) {
+      setMembersLoading(true)
+    }
+    setMembersError(null)
     try {
       const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
       const response = await fetch(`${apiBase}projects/${projectSlug}/members`, { credentials: 'include' })
-      if (response.ok) {
-        const data: ProjectMemberApiResponse[] = await response.json()
-        const transformedMembers = data.map((m: ProjectMemberApiResponse) => ({
+      if (!response.ok) {
+        throw new Error('Request failed')
+      }
+      const data: ProjectMemberApiResponse[] = await response.json()
+      const transformedMembers = data.map((m: ProjectMemberApiResponse) => {
+        const email = m.email?.trim() ?? ''
+        const fallbackAvatar = email
+          ? `https://i.pravatar.cc/48?u=${encodeURIComponent(email)}`
+          : `https://i.pravatar.cc/48?u=${m.userId}`
+        const avatar = (m.avatarUrl && m.avatarUrl.trim()) || fallbackAvatar
+        return {
           id: m.userId,
           name: m.name,
-          avatar: `https://i.pravatar.cc/48?u=${m.email}`, // Generate avatar from email
-          role: m.role || 'member' // Default to 'member' if no role specified
-        }))
-        setMembers(prev => ({
-          ...prev,
-          [projectSlug]: transformedMembers
-        }))
-      }
+          avatar,
+          role: m.role || 'member',
+        }
+      })
+      setMembers(prev => ({
+        ...prev,
+        [projectSlug]: transformedMembers
+      }))
+      return true
     } catch (error) {
       console.error('Failed to fetch project members:', error)
+      setMembersError('Failed to load project members. Please try again.')
+      return false
+    } finally {
+      if (!silent) {
+        setMembersLoading(false)
+      }
     }
-  }
+  }, [])
 
   // Fetch team members
   const fetchTeamMembers = useCallback(async () => {
@@ -286,62 +272,159 @@ export default function ProjectsIndexPage() {
       fetchTeamMembers()
     }
   }, [profile?.team?.id, fetchTeamMembers])
-  const iconOptions = useMemo(() => ([
-    { key: 'folder', label: 'Folder', icon: Folder },
-    { key: 'compass', label: 'Compass', icon: Compass },
-    { key: 'calendar', label: 'Calendar', icon: CalendarDays },
-    { key: 'coins', label: 'Coins', icon: Coins },
-    { key: 'target', label: 'Target', icon: Target },
-    { key: 'briefcase', label: 'Briefcase', icon: Briefcase },
-    { key: 'video', label: 'Video', icon: Video },
-    { key: 'book', label: 'Book', icon: Book },
-    { key: 'bar-chart', label: 'Bar Chart', icon: BarChart3 },
-    { key: 'clock', label: 'Clock', icon: Clock },
-    { key: 'bug', label: 'Bug', icon: Bug },
-    { key: 'flame', label: 'Flame', icon: Flame },
-    { key: 'git-branch', label: 'Git Branch', icon: GitBranch },
-    { key: 'globe', label: 'Globe', icon: Globe },
-    { key: 'key', label: 'Key', icon: Key },
-    { key: 'lightbulb', label: 'Lightbulb', icon: Lightbulb },
-    { key: 'map', label: 'Map', icon: Map },
-    { key: 'megaphone', label: 'Megaphone', icon: Megaphone },
-    { key: 'message', label: 'Message', icon: MsgIcon },
-    { key: 'monitor', label: 'Monitor', icon: Monitor },
-    { key: 'music', label: 'Music', icon: Music },
-    { key: 'package', label: 'Package', icon: Package },
-    { key: 'pen-tool', label: 'Pen Tool', icon: PenTool },
-    { key: 'pie-chart', label: 'Pie Chart', icon: PieChart },
-    { key: 'rocket', label: 'Rocket', icon: Rocket },
-    { key: 'server', label: 'Server', icon: Server },
-    { key: 'shield', label: 'Shield', icon: Shield },
-    { key: 'cart', label: 'Cart', icon: ShoppingCart },
-    { key: 'star', label: 'Star', icon: Star },
-    { key: 'sun', label: 'Sun', icon: Sun },
-    { key: 'terminal', label: 'Terminal', icon: Terminal },
-    { key: 'thumbs-up', label: 'Thumbs Up', icon: ThumbsUp },
-    { key: 'wrench', label: 'Wrench', icon: Wrench },
-    { key: 'trophy', label: 'Trophy', icon: Trophy },
-    { key: 'truck', label: 'Truck', icon: Truck },
-    { key: 'user', label: 'User', icon: User },
-    { key: 'users', label: 'Users', icon: UsersRound },
-    { key: 'wand', label: 'Wand', icon: Wand2 },
-    { key: 'cpu', label: 'CPU', icon: Cpu },
-    { key: 'database', label: 'Database', icon: Database },
-    { key: 'camera', label: 'Camera', icon: Camera },
-    { key: 'code', label: 'Code', icon: Code2 },
-    { key: 'cloud', label: 'Cloud', icon: Cloud },
-    { key: 'coffee', label: 'Coffee', icon: Coffee },
-    { key: 'brain', label: 'Brain', icon: Brain },
-    { key: 'bell', label: 'Bell', icon: Bell },
-    { key: 'beaker', label: 'Beaker', icon: Beaker },
-    { key: 'building', label: 'Building', icon: Building2 },
-    { key: 'calculator', label: 'Calculator', icon: Calculator },
-  ] as const), [])
-  const [newIcon, setNewIcon] = useState<typeof iconOptions[number]['key']>('folder')
+  const iconOptions = projectIconOptions
+  const [newIcon, setNewIcon] = useState<ProjectIconKey>('folder')
   const [iconQuery, setIconQuery] = useState("")
   const [newThumbUrl, setNewThumbUrl] = useState<string | undefined>(undefined)
   const [newThumbFile, setNewThumbFile] = useState<File | undefined>(undefined)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const uploadProjectThumbnail = useCallback(async (projectSlug: string, file: File) => {
+    const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+    const formData = new FormData()
+    formData.append('file', file)
+
+    const response = await fetch(`${apiBase}projects/${projectSlug}/thumbnail`, {
+      method: 'POST',
+      credentials: 'include',
+      body: formData,
+    })
+
+    if (!response.ok) {
+      throw new Error('Failed to upload thumbnail')
+    }
+
+    const result = await response.json()
+    return result.thumbnailUrl
+  }, [])
+  const clearThumbPreview = useCallback(() => {
+    setNewThumbUrl(prev => {
+      if (prev && prev.startsWith('blob:')) {
+        URL.revokeObjectURL(prev)
+      }
+      return undefined
+    })
+    setNewThumbFile(undefined)
+  }, [])
+  const slugPreview = useMemo(() => {
+    const trimmed = newName.trim()
+    return trimmed ? slugify(trimmed) : ''
+  }, [newName])
+  const validateNewProject = useCallback(() => {
+    const trimmedName = newName.trim()
+    const trimmedDesc = newDesc.trim()
+    const nextErrors: ProjectFormErrors = {}
+    const generatedSlug = trimmedName ? slugify(trimmedName) : ''
+
+    if (!trimmedName) {
+      nextErrors.name = 'Project name is required'
+    }
+    if (!generatedSlug) {
+      nextErrors.slug = 'Unable to generate a project slug'
+    } else if (projectList.some(project => project.slug === generatedSlug)) {
+      nextErrors.slug = 'A project with this slug already exists'
+    }
+    if (trimmedDesc.length > PROJECT_DESCRIPTION_LIMIT) {
+      nextErrors.description = `Description must be ${PROJECT_DESCRIPTION_LIMIT} characters or fewer`
+    }
+
+    return { nextErrors, generatedSlug, trimmedName, trimmedDesc }
+  }, [newName, newDesc, projectList])
+  const resetCreateForm = useCallback(() => {
+    setNewName('')
+    setNewDesc('')
+    setNewIcon('folder')
+    setIconQuery('')
+    clearThumbPreview()
+    setFieldErrors({})
+    setFormError(null)
+  }, [clearThumbPreview])
+  const handleCreateProject = useCallback(async () => {
+    if (creating) return
+
+    const { nextErrors, trimmedName, trimmedDesc } = validateNewProject()
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors)
+      setFormError(null)
+      return
+    }
+
+    setCreating(true)
+    setFieldErrors({})
+    setFormError(null)
+
+    try {
+      const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+      const payload: ProjectPayload = {
+        name: trimmedName,
+        description: trimmedDesc || undefined,
+        icon: newIcon,
+      }
+
+      const response = await fetch(`${apiBase}projects`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(payload),
+      })
+
+      if (!response.ok) {
+        let message = 'Failed to create project'
+        try {
+          const data = await response.json()
+          if (typeof data?.message === 'string') {
+            message = data.message
+          }
+        } catch (err) {
+          console.warn('Failed to parse project creation error response', err)
+        }
+        throw new Error(message)
+      }
+
+      const created = await response.json()
+      const createdProject: Project = {
+        name: created.name,
+        slug: created.slug,
+        startedAt: created.createdAt || new Date().toISOString(),
+        updatedAt: created.updatedAt || new Date().toISOString(),
+        videoDurations: [],
+        thumbnailUrl: created.thumbnailUrl,
+        iconKey: created.icon,
+        description: created.description,
+        ownerId: created.ownerId,
+        ownerName: created.ownerName,
+      }
+
+      setProjectList(prev => [createdProject, ...prev])
+
+      if (newThumbFile) {
+        try {
+          const thumbnailUrl = await uploadProjectThumbnail(created.slug, newThumbFile)
+          setProjectList(prev => prev.map(p => p.slug === created.slug ? { ...p, thumbnailUrl } : p))
+        } catch (thumbError) {
+          console.warn('Failed to upload thumbnail:', thumbError)
+        }
+      }
+
+      try {
+        await fetch(`${apiBase}projects/${created.slug}/members`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ emails: [profile?.email], role: 'owner' }),
+        })
+      } catch (memberError) {
+        console.warn('Failed to add creator as project member:', memberError)
+      }
+
+      window.dispatchEvent(new CustomEvent('projects:changed'))
+      setNewOpen(false)
+      resetCreateForm()
+    } catch (err: unknown) {
+      setFormError(err instanceof Error ? err.message : 'Failed to create project')
+    } finally {
+      setCreating(false)
+    }
+  }, [creating, newIcon, newThumbFile, profile?.email, resetCreateForm, uploadProjectThumbnail, validateNewProject])
   const potentialUsers = useMemo(() => {
     const me = profile ? [{ id: profile.id || 'me', name: String(profile.name || 'You'), avatar: String(profile.picture || 'https://i.pravatar.cc/48?u=me'), email: profile.email || '' }] : []
     // Filter out current user from team members to avoid duplicates
@@ -349,6 +432,18 @@ export default function ProjectsIndexPage() {
     return [...me, ...otherTeamMembers]
   }, [profile, teamMembers])
   const [selectedUserId, setSelectedUserId] = useState<string | undefined>(undefined)
+  const [membersLoading, setMembersLoading] = useState(false)
+  const [membersError, setMembersError] = useState<string | null>(null)
+  const [membersFeedback, setMembersFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
+  const [isAddingMember, setIsAddingMember] = useState(false)
+  const [removingMemberId, setRemovingMemberId] = useState<string | null>(null)
+  useEffect(() => {
+    return () => {
+      if (newThumbUrl && newThumbUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(newThumbUrl)
+      }
+    }
+  }, [newThumbUrl])
 
   const isMembersRoute = pathname.endsWith('/members') && typeof params.slug === 'string' && params.slug.length > 0
 
@@ -361,21 +456,23 @@ export default function ProjectsIndexPage() {
   }, [membersFor, members, potentialUsers])
 
   // Open/close the members modal based on the URL (/projects/:slug/members)
-  useMemo(() => {
+  useEffect(() => {
     if (isMembersRoute) {
-      const proj = projectList.find(p => p.slug === params.slug)
+      const slug = params.slug as string | undefined
+      if (!slug) return
+      const proj = projectList.find(p => p.slug === slug)
       if (proj) {
-        setMembersFor(proj)
-        // Fetch members when opening the modal
+        if (!membersFor || membersFor.slug !== proj.slug) {
+          setMembersFor(proj)
+        }
+        setMembersFeedback(null)
+        setMembersError(null)
         fetchProjectMembers(proj.slug)
       }
-    } else {
-      // Only auto-close if the URL is not the members route
-      // Keep manual control otherwise
-      if (membersFor) setMembersFor(null)
+    } else if (membersFor) {
+      setMembersFor(null)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isMembersRoute, params.slug, projectList])
+  }, [fetchProjectMembers, isMembersRoute, membersFor, params.slug, projectList])
 
   // Default selected user to first available user when opening the modal
   useEffect(() => {
@@ -385,47 +482,76 @@ export default function ProjectsIndexPage() {
     }
   }, [membersFor, availableUsersToAdd])
 
+  const readApiError = useCallback(async (response: Response) => {
+    try {
+      const data = await response.json()
+      if (typeof (data as { message?: string })?.message === 'string') {
+        return data.message
+      }
+    } catch {
+      // ignore
+    }
+    return response.statusText || 'Request failed'
+  }, [])
+
+  const handleAddExistingMember = useCallback(async () => {
+    if (!selectedUserId || !membersFor) return
+    const user = availableUsersToAdd.find(u => u.id === selectedUserId)
+    if (!user) return
+
+    setIsAddingMember(true)
+    setMembersFeedback(null)
+    setMembersError(null)
+
+    try {
+      const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+      const response = await fetch(`${apiBase}projects/${membersFor.slug}/members`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ userIds: [selectedUserId], role: 'member' }),
+      })
+
+      if (!response.ok) {
+        throw new Error(await readApiError(response))
+      }
+
+      await response.json().catch(() => null)
+
+      const refreshed = await fetchProjectMembers(membersFor.slug, { silent: true })
+      if (!refreshed) {
+        setMembersFeedback({ kind: 'error', text: 'Member added, but failed to refresh the list. Please reopen the modal.' })
+      } else {
+        setMembersFeedback({ kind: 'success', text: `${user.name} was added to ${membersFor.name}.` })
+      }
+    } catch (err: unknown) {
+      setMembersFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Failed to add member.' })
+    } finally {
+      setIsAddingMember(false)
+    }
+  }, [availableUsersToAdd, fetchProjectMembers, membersFor, readApiError, selectedUserId])
+
   // Check if current user is owner of a project
   const isProjectOwner = useMemo(() => (project: Project) => {
     return project.ownerId === profile?.id
   }, [profile?.id])
 
-  // Close edit modal if user doesn't have permission
-  useEffect(() => {
-    if (editFor && !isProjectOwner(editFor)) {
-      setNewOpen(false)
-      setEditFor(null)
-    }
-  }, [editFor, isProjectOwner])
-
-  // Upload project thumbnail
-  const uploadProjectThumbnail = async (projectSlug: string, file: File) => {
-    const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
-    const formData = new FormData()
-    formData.append('file', file)
-    
-    const response = await fetch(`${apiBase}projects/${projectSlug}/thumbnail`, {
-      method: 'POST',
-      credentials: 'include',
-      body: formData,
-    })
-    
-    if (!response.ok) {
-      throw new Error('Failed to upload thumbnail')
-    }
-    
-    const result = await response.json()
-    return result.thumbnailUrl
-  }
-
-  const SelectedIcon = useMemo(() => iconOptions.find(i => i.key === newIcon)?.icon || Folder, [newIcon, iconOptions])
+  const SelectedIcon = useMemo(() => {
+    return iconOptions.find(i => i.key === newIcon)?.icon ?? iconOptions[0].icon
+  }, [iconOptions, newIcon])
 
   const closeMembersModal = () => {
     setMembersFor(null)
+    setMembersFeedback(null)
+    setMembersError(null)
+    setSelectedUserId(undefined)
+    setRemoveConfirm(null)
+    setRemovingMemberId(null)
     if (isMembersRoute) {
       const slug = params.slug as string
-      if (state?.from === '/projects') navigate('/projects', { replace: true })
-      else navigate(`/projects/${slug}`, { replace: true })
+      if (state?.from) navigate(state.from, { replace: true })
+      else if (slug) navigate(`/projects/${slug}`, { replace: true })
+      else navigate('/projects', { replace: true })
     }
   }
   return (
@@ -433,7 +559,10 @@ export default function ProjectsIndexPage() {
   <div className="flex flex-1 flex-col gap-4 p-4">
       <div className="flex items-center justify-between">
   <div className="text-base font-medium">Projects <span className="text-muted-foreground">({projectList.length})</span></div>
-  <Button onClick={() => { setEditFor(null); setNewName(""); setNewDesc(""); setNewIcon('folder'); setIconQuery(""); setNewThumbUrl(undefined); setNewThumbFile(undefined); setNewOpen(true) }}>
+  <Button onClick={() => {
+          resetCreateForm()
+          setNewOpen(true)
+        }}>
           <Plus className="mr-2 size-4" /> New Project
         </Button>
       </div>
@@ -485,16 +614,9 @@ export default function ProjectsIndexPage() {
                         {isProjectOwner(p) && (
                           <>
                             <DropdownMenuSeparator />
-                            <DropdownMenuItem onClick={() => {
-                              setEditFor(p)
-                              setNewOpen(true)
-                              setNewName(p.name)
-                              setNewDesc(p.description || "")
-                              setNewIcon((p.iconKey as typeof iconOptions[number]['key']) || 'folder')
-                              setNewThumbUrl(p.thumbnailUrl)
-                            }}>
+                            <DropdownMenuItem onClick={() => navigate(`/projects/${p.slug}/settings`)}>
                               <PenTool className="size-4 text-muted-foreground" />
-                              <span>Edit</span>
+                              <span>Settings</span>
                             </DropdownMenuItem>
                             <DropdownMenuSeparator />
                             <DropdownMenuItem className="text-destructive" onClick={() => { setDeleteFor(p); setConfirmText("") }}>
@@ -535,26 +657,58 @@ export default function ProjectsIndexPage() {
             </li>
           )
         })}
-    {/* New/Edit Project modal */}
-          {newOpen && (!editFor || isProjectOwner(editFor)) && (
+    {/* New Project modal */}
+          {newOpen && (
             <div className="fixed inset-0 z-50 flex items-center justify-center">
-              <div className="absolute inset-0 bg-black/50" onClick={() => { setNewOpen(false); setEditFor(null) }} />
+              <div
+                className="absolute inset-0 bg-black/50"
+                onClick={() => {
+                  setNewOpen(false)
+                  resetCreateForm()
+                }}
+              />
               <div className="relative z-10 w-full max-w-lg rounded-lg border bg-background p-4 shadow-lg">
                 <div className="mb-3 flex items-center justify-between">
-      <div className="text-base font-medium">{editFor ? 'Edit project' : 'Create new project'}</div>
-                  <button onClick={() => setNewOpen(false)} className="text-muted-foreground hover:text-foreground">
+                  <div className="text-base font-medium">Create new project</div>
+                  <button
+                    onClick={() => {
+                      setNewOpen(false)
+                      resetCreateForm()
+                    }}
+                    className="text-muted-foreground transition hover:text-foreground"
+                  >
                     <X className="size-4" />
                   </button>
                 </div>
-                <div className="space-y-3">
+                <div className="space-y-4">
                   <div className="grid gap-1">
                     <label className="text-xs text-muted-foreground">Project name</label>
                     <input
                       className="w-full rounded-md border bg-background px-2 py-1.5 text-sm"
                       placeholder="Project name"
                       value={newName}
-                      onChange={(e) => setNewName(e.target.value)}
+                      onChange={(e) => {
+                        setNewName(e.target.value)
+                        setFieldErrors(prev => {
+                          if (!prev.name && !prev.slug) return prev
+                          const next = { ...prev }
+                          delete next.name
+                          delete next.slug
+                          return next
+                        })
+                      }}
                     />
+                    {fieldErrors.name ? (
+                      <p className="text-xs text-destructive">{fieldErrors.name}</p>
+                    ) : null}
+                    {slugPreview ? (
+                      <p className={`text-xs ${fieldErrors.slug ? 'text-destructive' : 'text-muted-foreground'}`}>
+                        Slug: <span className="font-medium">{slugPreview}</span>
+                      </p>
+                    ) : null}
+                    {fieldErrors.slug ? (
+                      <p className="text-xs text-destructive">{fieldErrors.slug}</p>
+                    ) : null}
                   </div>
                   <div className="grid gap-1">
                     <label className="text-xs text-muted-foreground">Icon</label>
@@ -566,7 +720,7 @@ export default function ProjectsIndexPage() {
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="start" className="w-[280px]">
-                        <div className="p-2 border-b">
+                        <div className="border-b p-2">
                           <input
                             className="h-8 w-full rounded-md border bg-background px-2 text-sm"
                             placeholder="Search icons..."
@@ -600,13 +754,21 @@ export default function ProjectsIndexPage() {
                       className="hidden"
                       onChange={(e) => {
                         const f = e.target.files?.[0]
-                        if (f) {
+                        if (f && f.type.startsWith('image/')) {
                           const url = URL.createObjectURL(f)
                           setNewThumbUrl(prev => {
                             if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev)
                             return url
                           })
                           setNewThumbFile(f)
+                          setFieldErrors(prev => {
+                            if (!prev.thumbnail) return prev
+                            const next = { ...prev }
+                            delete next.thumbnail
+                            return next
+                          })
+                        } else if (f) {
+                          setFieldErrors(prev => ({ ...prev, thumbnail: 'Please choose an image file' }))
                         }
                       }}
                     />
@@ -623,6 +785,14 @@ export default function ProjectsIndexPage() {
                             return url
                           })
                           setNewThumbFile(f)
+                          setFieldErrors(prev => {
+                            if (!prev.thumbnail) return prev
+                            const next = { ...prev }
+                            delete next.thumbnail
+                            return next
+                          })
+                        } else if (f) {
+                          setFieldErrors(prev => ({ ...prev, thumbnail: 'Please choose an image file' }))
                         }
                       }}
                     >
@@ -635,7 +805,16 @@ export default function ProjectsIndexPage() {
                           </div>
                           <div className="flex items-center gap-2">
                             <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>Change image</Button>
-                            <Button variant="ghost" size="sm" onClick={() => { if (newThumbUrl && newThumbUrl.startsWith('blob:')) URL.revokeObjectURL(newThumbUrl); setNewThumbUrl(undefined); setNewThumbFile(undefined) }}>Remove</Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => {
+                                clearThumbPreview()
+                                if (fileInputRef.current) fileInputRef.current.value = ''
+                              }}
+                            >
+                              Remove
+                            </Button>
                           </div>
                         </>
                       ) : (
@@ -645,6 +824,9 @@ export default function ProjectsIndexPage() {
                         </>
                       )}
                     </div>
+                    {fieldErrors.thumbnail ? (
+                      <p className="text-xs text-destructive">{fieldErrors.thumbnail}</p>
+                    ) : null}
                   </div>
                   <div className="grid gap-1">
                     <label className="text-xs text-muted-foreground">Description</label>
@@ -652,131 +834,42 @@ export default function ProjectsIndexPage() {
                       className="min-h-24 w-full rounded-md border bg-background px-2 py-1.5 text-sm"
                       placeholder="What is this project about?"
                       value={newDesc}
-                      onChange={(e) => setNewDesc(e.target.value)}
+                      onChange={(e) => {
+                        setNewDesc(e.target.value)
+                        setFieldErrors(prev => {
+                          if (!prev.description) return prev
+                          const next = { ...prev }
+                          delete next.description
+                          return next
+                        })
+                      }}
                     />
+                    <div className="flex justify-between text-xs text-muted-foreground">
+                      <span>Optional — max {PROJECT_DESCRIPTION_LIMIT} characters</span>
+                      <span>{newDesc.trim().length}/{PROJECT_DESCRIPTION_LIMIT}</span>
+                    </div>
+                    {fieldErrors.description ? (
+                      <p className="text-xs text-destructive">{fieldErrors.description}</p>
+                    ) : null}
                   </div>
+                  {formError ? (
+                    <div className="rounded-md border border-destructive/50 bg-destructive/10 px-2 py-1 text-xs text-destructive">
+                      {formError}
+                    </div>
+                  ) : null}
                 </div>
                 <div className="mt-4 flex justify-end gap-2">
-                  <Button variant="outline" onClick={() => { setNewOpen(false); setEditFor(null) }}>Cancel</Button>
                   <Button
-                    disabled={!newName.trim() || saving}
-                    onClick={async () => {
-                      if (!newName.trim()) return
-                      setSaving(true)
-                      try {
-                        const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
-                        const payload: ProjectPayload = {
-                          name: newName.trim(),
-                          description: newDesc,
-                          icon: newIcon,
-                        }
-
-                        // Handle thumbnail changes
-                        const hadThumbnail = editFor?.thumbnailUrl
-                        const thumbnailRemoved = hadThumbnail && !newThumbUrl && !newThumbFile
-                        if (thumbnailRemoved) {
-                          payload.thumbnailUrl = null
-                        }
-
-                        if (editFor) {
-                          // Update existing project
-                          const response = await fetch(`${apiBase}projects/${editFor.slug}`, {
-                            method: 'PATCH',
-                            headers: { 'Content-Type': 'application/json' },
-                            credentials: 'include',
-                            body: JSON.stringify(payload),
-                          })
-                          if (!response.ok) {
-                            throw new Error('Failed to update project')
-                          }
-                          const updated = await response.json()
-                          setProjectList(prev => prev.map(p => p.slug === editFor.slug ? {
-                            ...p,
-                            name: updated.name,
-                            description: updated.description,
-                            iconKey: updated.icon,
-                            updatedAt: updated.updatedAt,
-                            thumbnailUrl: thumbnailRemoved ? undefined : p.thumbnailUrl,
-                          } : p))
-                          
-                          // Upload thumbnail if one was selected
-                          if (newThumbFile) {
-                            try {
-                              const thumbnailUrl = await uploadProjectThumbnail(editFor.slug, newThumbFile)
-                              setProjectList(prev => prev.map(p => p.slug === editFor.slug ? { ...p, thumbnailUrl } : p))
-                            } catch (thumbError) {
-                              console.warn('Failed to upload thumbnail:', thumbError)
-                            }
-                          }
-                          
-                          // Notify other components that projects have changed
-                          window.dispatchEvent(new CustomEvent('projects:changed'))
-                        } else {
-                          // Create new project
-                          const response = await fetch(`${apiBase}projects`, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            credentials: 'include',
-                            body: JSON.stringify(payload),
-                          })
-                          if (!response.ok) {
-                            throw new Error('Failed to create project')
-                          }
-                          const created = await response.json()
-                          const transformedCreated: Project = {
-                            name: created.name,
-                            slug: created.slug,
-                            startedAt: created.createdAt || new Date().toISOString(),
-                            updatedAt: created.updatedAt || new Date().toISOString(),
-                            videoDurations: [], // New projects start with no videos
-                            thumbnailUrl: created.thumbnailUrl,
-                            iconKey: created.icon,
-                            description: created.description,
-                          }
-                          setProjectList(prev => [transformedCreated, ...prev])
-                          
-                          // Upload thumbnail if one was selected
-                          if (newThumbFile) {
-                            try {
-                              const thumbnailUrl = await uploadProjectThumbnail(created.slug, newThumbFile)
-                              setProjectList(prev => prev.map(p => p.slug === created.slug ? { ...p, thumbnailUrl } : p))
-                            } catch (thumbError) {
-                              console.warn('Failed to upload thumbnail:', thumbError)
-                            }
-                          }
-                          
-                          // Add creator as project member
-                          try {
-                            await fetch(`${apiBase}projects/${created.slug}/members`, {
-                              method: 'POST',
-                              headers: { 'Content-Type': 'application/json' },
-                              credentials: 'include',
-                              body: JSON.stringify({ emails: [profile?.email], role: 'owner' }),
-                            })
-                          } catch (memberError) {
-                            console.warn('Failed to add creator as project member:', memberError)
-                          }
-                          
-                          // Notify other components that projects have changed
-                          window.dispatchEvent(new CustomEvent('projects:changed'))
-                        }
-
-                        setNewOpen(false)
-                        setEditFor(null)
-                        setNewName("")
-                        setNewDesc("")
-                        setNewIcon('folder')
-                        setIconQuery("")
-                        setNewThumbUrl(undefined)
-                        setNewThumbFile(undefined)
-                      } catch (err: unknown) {
-                        alert(err instanceof Error ? err.message : 'Failed to save project')
-                      } finally {
-                        setSaving(false)
-                      }
+                    variant="outline"
+                    onClick={() => {
+                      setNewOpen(false)
+                      resetCreateForm()
                     }}
                   >
-                    {saving ? 'Saving...' : (editFor ? 'Save changes' : 'Create project')}
+                    Cancel
+                  </Button>
+                  <Button disabled={creating || !newName.trim()} onClick={handleCreateProject}>
+                    {creating ? 'Creating...' : 'Create project'}
                   </Button>
                 </div>
               </div>
@@ -851,9 +944,29 @@ export default function ProjectsIndexPage() {
                 <X className="size-4" />
               </button>
             </div>
+            {membersFeedback ? (
+              <div
+                className={`mb-3 rounded-md border px-3 py-2 text-xs ${
+                  membersFeedback.kind === 'success'
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                    : 'border-destructive/60 bg-destructive/10 text-destructive'
+                }`}
+              >
+                {membersFeedback.text}
+              </div>
+            ) : null}
+            {membersError ? (
+              <div className="mb-3 rounded-md border border-destructive/60 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                {membersError}
+              </div>
+            ) : null}
             <div className="max-h-[50vh] overflow-auto">
               <ul className="divide-y">
-                {(members[membersFor!.slug] || []).map((m) => {
+                {membersLoading ? (
+                  <li className="py-4 text-center text-sm text-muted-foreground">Loading members…</li>
+                ) : (members[membersFor!.slug] || []).length === 0 ? (
+                  <li className="py-4 text-center text-sm text-muted-foreground">No members yet.</li>
+                ) : (members[membersFor!.slug] || []).map((m) => {
                   const isOwner = m.role === 'owner'
                   const canRemove = !isOwner // Only allow removing non-owners
                   
@@ -871,7 +984,12 @@ export default function ProjectsIndexPage() {
                           variant="outline"
                           size="sm"
                           className="text-destructive hover:text-destructive"
-                          onClick={() => setRemoveConfirm({ project: membersFor!, member: m })}
+                          disabled={removingMemberId !== null}
+                          onClick={() => {
+                            setMembersFeedback(null)
+                            setMembersError(null)
+                            setRemoveConfirm({ project: membersFor!, member: m })
+                          }}
                         >
                           <UserMinus className="mr-1 size-3" /> Remove
                         </Button>
@@ -882,7 +1000,7 @@ export default function ProjectsIndexPage() {
               </ul>
             </div>
             <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
-              {availableUsersToAdd.length > 0 && (
+              {availableUsersToAdd.length > 0 ? (
                 <>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
@@ -915,36 +1033,14 @@ export default function ProjectsIndexPage() {
                     </DropdownMenuContent>
                   </DropdownMenu>
                   <Button
-                    disabled={!selectedUserId}
-                    onClick={async () => {
-                      if (!selectedUserId || !membersFor) return
-                      
-                      const user = availableUsersToAdd.find(u => u.id === selectedUserId)
-                      if (!user) return
-                      
-                      try {
-                        const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
-                        const response = await fetch(`${apiBase}projects/${membersFor.slug}/members`, {
-                          method: 'POST',
-                          headers: { 'Content-Type': 'application/json' },
-                          credentials: 'include',
-                          body: JSON.stringify({ userIds: [selectedUserId], role: 'member' }),
-                        })
-                        
-                        if (response.ok) {
-                          // Refresh members list
-                          await fetchProjectMembers(membersFor.slug)
-                        } else {
-                          console.error('Failed to add member')
-                        }
-                      } catch (error) {
-                        console.error('Failed to add member:', error)
-                      }
-                    }}
+                    disabled={!selectedUserId || isAddingMember}
+                    onClick={handleAddExistingMember}
                   >
-                    Add
+                    {isAddingMember ? 'Adding…' : 'Add member'}
                   </Button>
                 </>
+              ) : (
+                <p className="w-full text-right text-xs text-muted-foreground md:w-auto">Everyone on your team is already in this project.</p>
               )}
             </div>
           </div>
@@ -978,32 +1074,56 @@ export default function ProjectsIndexPage() {
               <p>Are you sure you want to remove <span className="font-medium">{removeConfirm.member.name}</span> from <span className="font-medium">{removeConfirm.project.name}</span>?</p>
             </div>
             <div className="mt-4 flex justify-end gap-2">
-              <Button variant="outline" onClick={() => setRemoveConfirm(null)}>Cancel</Button>
+              <Button
+                variant="outline"
+                disabled={removingMemberId !== null}
+                onClick={() => {
+                  if (removingMemberId !== null) return
+                  setRemoveConfirm(null)
+                }}
+              >
+                Cancel
+              </Button>
               <Button
                 variant="destructive"
+                disabled={!removeConfirm || removingMemberId === removeConfirm.member.id}
                 onClick={async () => {
                   if (!removeConfirm) return
-                  
+                  const { project, member } = removeConfirm
+                  setRemovingMemberId(member.id)
+                  setMembersFeedback(null)
+                  setMembersError(null)
+
                   try {
                     const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
-                    const response = await fetch(`${apiBase}projects/${removeConfirm.project.slug}/members/${removeConfirm.member.id}`, {
+                    const response = await fetch(`${apiBase}projects/${project.slug}/members/${member.id}`, {
                       method: 'DELETE',
                       credentials: 'include',
                     })
-                    
-                    if (response.ok) {
-                      // Refresh members list
-                      await fetchProjectMembers(removeConfirm.project.slug)
-                      setRemoveConfirm(null)
-                    } else {
-                      console.error('Failed to remove member')
+
+                    if (!response.ok) {
+                      throw new Error(await readApiError(response))
                     }
+
+                    await response.json().catch(() => null)
+
+                    const refreshed = await fetchProjectMembers(project.slug, { silent: true })
+                    if (!refreshed) {
+                      setMembersFeedback({ kind: 'error', text: 'Member removed, but failed to refresh the list. Please reopen the modal.' })
+                    } else {
+                      setMembersFeedback({ kind: 'success', text: `${member.name} was removed from ${project.name}.` })
+                    }
+                    setRemoveConfirm(null)
                   } catch (error) {
-                    console.error('Failed to remove member:', error)
+                    const message = error instanceof Error ? error.message : 'Failed to remove member.'
+                    setMembersFeedback({ kind: 'error', text: message })
+                    setRemoveConfirm(null)
+                  } finally {
+                    setRemovingMemberId(null)
                   }
                 }}
               >
-                Remove
+                {removeConfirm && removingMemberId === removeConfirm.member.id ? 'Removing…' : 'Remove'}
               </Button>
             </div>
           </div>

@@ -58,6 +58,8 @@ type ProjectMember struct {
 	Email  string `json:"email" example:"user@example.com"`
 	Name   string `json:"name" example:"Alice"`
 	Role   string `json:"role" example:"member"`
+	// AvatarURL optional gravatar link derived from email
+	AvatarURL *string `json:"avatarUrl,omitempty" example:"https://www.gravatar.com/avatar/205e460b479e2e5b48aec07710c08d50"`
 }
 
 type AddProjectMembersRequest struct {

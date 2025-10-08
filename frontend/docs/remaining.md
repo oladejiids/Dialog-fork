@@ -1,6 +1,6 @@
 # Frontend audit: remaining work (API integrations)
 
-Status as of 2025-10-08. Frontend is React/TypeScript/Vite with shadcn/ui. Below lists API endpoints that are available but not yet integrated into the UI. Team management is fully hooked up; project member management with roles and permissions is implemented; team-based access control for project URLs is now enforced; focus shifts to videos, shares, and remaining project features.
+Status as of 2025-10-10. Frontend is React/TypeScript/Vite with shadcn/ui. Below lists API endpoints that are available but not yet integrated into the UI. Team management is fully hooked up; project member management with roles and permissions is implemented; team-based access control for project URLs is now enforced; project creation and owner settings flows are complete; focus shifts to videos, shares, and remaining project features.
 
 Legend
 - Implemented: API calls exist in components and UI reflects data.
@@ -42,7 +42,7 @@ Remaining
 
 Implemented
 - GET /projects — Fetch and display project list with owner information (ownerId, ownerName).
-- POST /projects — Create project form/modal with member selection.
+- POST /projects — Create project modal with required-field checks, slug uniqueness validation, and thumbnail preview/upload.
 - GET /projects/:slug — Project detail page (members modal).
 - PATCH /projects/:slug — Edit project details (owner-only).
 - DELETE /projects/:slug — Delete project with confirmation (owner-only).
@@ -54,12 +54,11 @@ Implemented
 - Thumbnails: Upload, display, and remove project thumbnails with preview and persistence across page refreshes.
 - Dynamic project loading: Video upload modals load projects from API instead of using hardcoded options.
 - Team-based access control: Project URLs (/projects/:slug) return 404 when accessed in wrong team context.
+- Project settings route at `/projects/:slug/settings` lets owners edit name, description, icon, and thumbnails with the same validation rules.
 
 Remaining
-- Full projects page: list, create, edit, delete, member management - mostly implemented.
 - Permissions: backend validation for owner-only operations.
-- Validation: client-side for slug uniqueness, required fields - partially implemented.
-- Navigation: routing to project detail, back to list - members modal implemented.
+- Sorting & filtering: enhance projects index with search/sort controls once APIs are available.
 
 ## Videos
 

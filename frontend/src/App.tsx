@@ -33,6 +33,7 @@ import VideoDetailPage from '@/components/pages/video-detail';
 import NotFound from '@/components/pages/not-found';
 import AuthCallbackPage from '@/components/pages/auth-callback';
 import InvitePage from '@/components/pages/invite';
+import ProjectSettingsPage from '@/components/pages/project-settings';
 
 function App() {
   const { isAuthenticated, profile } = useAuth();
@@ -114,9 +115,10 @@ function App() {
           <Route path="/auth/callback" element={<AuthCallbackPage />} />
           <Route path="/projects" element={<ProjectsIndexPage />} />
           <Route path="/my" element={<MyVideosPage />} />
+          <Route path="/projects/:slug/settings" element={<ProjectSettingsPage />} />
+          <Route path="/projects/:slug/members" element={<ProjectsIndexPage />} />
           <Route path="/projects/:slug" element={<ProjectVideosPage />} />
           <Route path="/projects/:slug/:id" element={<VideoDetailPage />} />
-          <Route path="/projects/:slug/members" element={<ProjectsIndexPage />} />
           <Route path="/invite/:invitecode" element={<InvitePage />} />
           {/* Insights routes -> Coming Soon */}
           <Route path="/activity" element={<ComingSoon />} />

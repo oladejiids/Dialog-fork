@@ -308,7 +308,16 @@ func (h *Handler) ListMembers(c *gin.Context) {
 	// shape as in spec
 	out := make([]gin.H, 0, len(ms))
 	for _, m := range ms {
-		out = append(out, gin.H{"userId": m.UserID, "email": m.Email, "name": m.Name, "role": m.Role})
+		payload := gin.H{
+			"userId": m.UserID,
+			"email":  m.Email,
+			"name":   m.Name,
+			"role":   m.Role,
+		}
+		if avatar := gravatarURL(m.Email); avatar != nil && *avatar != "" {
+			payload["avatarUrl"] = *avatar
+		}
+		out = append(out, payload)
 	}
 	c.JSON(http.StatusOK, out)
 }
