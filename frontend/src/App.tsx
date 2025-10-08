@@ -6,7 +6,7 @@ import Home from '@/components/pages/home';
 import OnboardingPage from '@/components/pages/onboarding';
 import SharedPage from '@/components/pages/shared';
 import { useAuth } from '@/context/AuthContext';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import AppHeader from '@/components/partials/app-header';
@@ -155,44 +155,66 @@ function MyVideosPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    const fetchVideos = async () => {
+  const fetchVideos = useCallback(async ({ silent = false }: { silent?: boolean } = {}) => {
+    if (!silent) {
       setLoading(true)
       setError(null)
-      try {
-        const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
-        const response = await fetch(`${apiBase}videos`, { credentials: 'include' })
-        if (!response.ok) {
-          throw new Error('Failed to fetch videos')
-        }
-        const data: VideoApiResponse[] = await response.json()
-        const transformedItems = data.map((v: VideoApiResponse) => ({
-          id: v.id,
-          title: v.title,
-          duration: v.duration,
-          createdAt: v.createdAt,
-          views: v.views,
-          comments: v.comments,
-          shares: v.shares,
-          projectSlug: v.projectSlug,
-          projectName: v.projectName,
-          thumbnailUrl: v.thumbnailUrl,
-          state: v.state,
-          processing: typeof v.processing === 'boolean' ? v.processing : v.state?.toLowerCase() === 'processing',
-          uploadedById: v.uploadedById,
-          uploadedBy: v.uploadedBy ?? (profile?.name as string) ?? 'Unknown uploader',
-          uploadedByAvatar: v.uploadedByAvatar ?? (typeof profile?.picture === 'string' ? profile.picture : undefined),
-        }))
-        setItems(transformedItems)
-      } catch (err: unknown) {
+    }
+
+    try {
+      const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+      const response = await fetch(`${apiBase}videos`, { credentials: 'include', cache: 'no-store' })
+      if (!response.ok) {
+        throw new Error('Failed to fetch videos')
+      }
+      const data: VideoApiResponse[] = await response.json()
+      const transformedItems = data.map((v: VideoApiResponse) => ({
+        id: v.id,
+        title: v.title,
+        duration: v.duration,
+        createdAt: v.createdAt,
+        views: v.views,
+        comments: v.comments,
+        shares: v.shares,
+        projectSlug: v.projectSlug,
+        projectName: v.projectName,
+        thumbnailUrl: v.thumbnailUrl,
+        state: v.state,
+        processing: typeof v.processing === 'boolean' ? v.processing : v.state?.toLowerCase() === 'processing',
+        uploadedById: v.uploadedById,
+        uploadedBy: v.uploadedBy ?? (profile?.name as string) ?? 'Unknown uploader',
+        uploadedByAvatar: v.uploadedByAvatar ?? (typeof profile?.picture === 'string' ? profile.picture : undefined),
+      }))
+      setItems(transformedItems)
+    } catch (err: unknown) {
+      if (!silent) {
         setError(err instanceof Error ? err.message : 'Failed to load videos')
-      } finally {
+      }
+    } finally {
+      if (!silent) {
         setLoading(false)
       }
     }
+  }, [profile?.name, profile?.picture])
 
+  useEffect(() => {
     fetchVideos()
-  }, [profile])
+  }, [fetchVideos])
+
+  useEffect(() => {
+    const hasProcessing = items.some(item => item.processing || item.state?.toLowerCase() === 'processing')
+    if (!hasProcessing) {
+      return
+    }
+
+    const intervalId = window.setInterval(() => {
+      fetchVideos({ silent: true })
+    }, 5000)
+
+    return () => {
+      window.clearInterval(intervalId)
+    }
+  }, [items, fetchVideos])
 
   if (loading) {
     return (
@@ -221,58 +243,85 @@ function ProjectVideosPage() {
   const [projectNotFound, setProjectNotFound] = useState(false)
   const projectName = (slug || '').charAt(0).toUpperCase() + (slug || '').slice(1)
 
-  useEffect(() => {
-    const fetchProjectAndVideos = async () => {
-      if (!slug) return
-      
+  const fetchProjectAndVideos = useCallback(async ({ silent = false }: { silent?: boolean } = {}) => {
+    if (!slug) return
+
+    if (!silent) {
       setLoading(true)
       setError(null)
       setProjectNotFound(false)
-      
-      try {
-        const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
-        
-        // First check if project exists for current team
-        const projectResponse = await fetch(`${apiBase}projects/${slug}`, { credentials: 'include' })
-        if (projectResponse.status === 404) {
-          setProjectNotFound(true)
+    }
+
+    try {
+      const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/'
+
+      const projectResponse = await fetch(`${apiBase}projects/${slug}`, { credentials: 'include', cache: 'no-store' })
+      if (projectResponse.status === 404) {
+        setProjectNotFound(true)
+        if (!silent) {
           setLoading(false)
-          return
         }
-        if (!projectResponse.ok) {
-          throw new Error('Failed to fetch project')
-        }
-        
-        // If project exists, fetch videos
-        const videosResponse = await fetch(`${apiBase}projects/${slug}/videos`, { credentials: 'include' })
-        if (!videosResponse.ok) {
-          throw new Error('Failed to fetch videos')
-        }
-        const data: VideoApiResponse[] = await videosResponse.json()
-        const transformedItems = data.map((v: VideoApiResponse) => ({
-          id: v.id,
-          title: v.title,
-          duration: v.duration,
-          createdAt: v.createdAt,
-          views: v.views,
-          comments: v.comments,
-          shares: v.shares,
-          projectSlug: v.projectSlug,
-          projectName: v.projectName,
-          thumbnailUrl: v.thumbnailUrl,
-          state: v.state,
-          processing: v.state?.toLowerCase() === 'processing',
-        }))
-        setItems(transformedItems)
-      } catch (err: unknown) {
+        return
+      }
+      if (!projectResponse.ok) {
+        throw new Error('Failed to fetch project')
+      }
+
+      const videosResponse = await fetch(`${apiBase}projects/${slug}/videos`, { credentials: 'include', cache: 'no-store' })
+      if (!videosResponse.ok) {
+        throw new Error('Failed to fetch videos')
+      }
+      const data: VideoApiResponse[] = await videosResponse.json()
+      const transformedItems = data.map((v: VideoApiResponse) => ({
+        id: v.id,
+        title: v.title,
+        duration: v.duration,
+        createdAt: v.createdAt,
+        views: v.views,
+        comments: v.comments,
+        shares: v.shares,
+        projectSlug: v.projectSlug,
+        projectName: v.projectName,
+        thumbnailUrl: v.thumbnailUrl,
+        state: v.state,
+        processing: typeof v.processing === 'boolean' ? v.processing : v.state?.toLowerCase() === 'processing',
+        uploadedById: v.uploadedById,
+        uploadedBy: v.uploadedBy,
+        uploadedByAvatar: v.uploadedByAvatar,
+      }))
+      setItems(transformedItems)
+    } catch (err: unknown) {
+      if (!silent) {
         setError(err instanceof Error ? err.message : 'Failed to load videos')
-      } finally {
+      }
+    } finally {
+      if (!silent) {
         setLoading(false)
       }
     }
-
-    fetchProjectAndVideos()
   }, [slug])
+
+  useEffect(() => {
+    fetchProjectAndVideos()
+  }, [fetchProjectAndVideos])
+
+  useEffect(() => {
+    if (projectNotFound || !slug) {
+      return
+    }
+    const hasProcessing = items.some(item => item.processing || item.state?.toLowerCase() === 'processing')
+    if (!hasProcessing) {
+      return
+    }
+
+    const intervalId = window.setInterval(() => {
+      fetchProjectAndVideos({ silent: true })
+    }, 5000)
+
+    return () => {
+      window.clearInterval(intervalId)
+    }
+  }, [items, projectNotFound, slug, fetchProjectAndVideos])
 
   if (projectNotFound) {
     return <NotFound />

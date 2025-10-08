@@ -174,11 +174,11 @@ func (h *Handler) ShareGetVideo(c *gin.Context) {
 		"id": v.ID, "title": v.Title, "description": v.Description,
 		"projectSlug": v.ProjectSlug, "state": string(v.State),
 		"createdAt": v.CreatedAt, "updatedAt": v.UpdatedAt,
-		"thumbnailUrl": "/api/share/" + id + "/video/thumbnail",
-		"sources":            gin.H{"streamUrl": "/api/share/" + id + "/video/stream", "downloadUrl": "/api/share/" + id + "/video/download"},
-		"uploadedById":       uploaderID,
-		"uploadedBy":         uploaderName,
-		"uploadedByAvatar":   uploaderAvatar,
+		"thumbnailUrl":     "/api/share/" + id + "/video/thumbnail",
+		"sources":          gin.H{"streamUrl": "/api/share/" + id + "/video/stream", "downloadUrl": "/api/share/" + id + "/video/download"},
+		"uploadedById":     uploaderID,
+		"uploadedBy":       uploaderName,
+		"uploadedByAvatar": uploaderAvatar,
 	})
 }
 
@@ -228,20 +228,20 @@ func (h *Handler) ShareProjectVideos(c *gin.Context) {
 			}
 		}
 		out = append(out, gin.H{
-			"id":           v.ID,
-			"title":        v.Title,
-			"projectSlug":  v.ProjectSlug,
-			"projectName":  proj.Name,
-			"state":        string(v.State),
-			"createdAt":    v.CreatedAt,
-			"thumbnailUrl": "/api/share/" + id + "/videos/" + v.ID + "/thumbnail",
-			"views":        v.Views,
-			"comments":     v.CommentsN,
-			"shares":       v.Shares,
-			"sources":            gin.H{"streamUrl": "/api/share/" + id + "/videos/" + v.ID + "/stream", "downloadUrl": "/api/share/" + id + "/videos/" + v.ID + "/download"},
-			"uploadedById":       uploaderID,
-			"uploadedBy":         uploaderName,
-			"uploadedByAvatar":   uploaderAvatar,
+			"id":               v.ID,
+			"title":            v.Title,
+			"projectSlug":      v.ProjectSlug,
+			"projectName":      proj.Name,
+			"state":            string(v.State),
+			"createdAt":        v.CreatedAt,
+			"thumbnailUrl":     "/api/share/" + id + "/videos/" + v.ID + "/thumbnail",
+			"views":            v.Views,
+			"comments":         v.CommentsN,
+			"shares":           v.Shares,
+			"sources":          gin.H{"streamUrl": "/api/share/" + id + "/videos/" + v.ID + "/stream", "downloadUrl": "/api/share/" + id + "/videos/" + v.ID + "/download"},
+			"uploadedById":     uploaderID,
+			"uploadedBy":       uploaderName,
+			"uploadedByAvatar": uploaderAvatar,
 		})
 	}
 	c.JSON(http.StatusOK, out)

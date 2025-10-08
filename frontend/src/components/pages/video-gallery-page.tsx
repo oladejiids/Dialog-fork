@@ -153,6 +153,17 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
   // Local staging for newly uploaded items in processing
   const [pendingItems, setPendingItems] = useState<VideoItem[]>([])
 
+  useEffect(() => {
+    setPendingItems(prev => {
+      if (prev.length === 0 || items.length === 0) {
+        return prev
+      }
+      const liveIds = new Set(items.map(item => item.id))
+      const filtered = prev.filter(item => !liveIds.has(item.id))
+      return filtered.length === prev.length ? prev : filtered
+    })
+  }, [items])
+
   const filtered = useMemo(() => {
     const raw = query.trim()
     // Extract @mentions (e.g. @alex) to filter by uploader, remaining text for generic search
@@ -164,7 +175,7 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
       ? pendingItems.filter(p => p.projectSlug === currentProjectSlug)
       : (allowUpload ? pendingItems : [])
     // Merge and deduplicate by id to avoid doubles
-    const merged = [...localPending, ...items]
+  const merged = [...items, ...localPending]
     const seen = new Set<string>()
     let base = merged.filter(i => {
       if (seen.has(i.id)) return false
