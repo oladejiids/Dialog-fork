@@ -748,10 +748,13 @@ const docTemplate = `{
         },
         "/share/{id}/video/download": {
             "get": {
+                "produces": [
+                    "application/octet-stream"
+                ],
                 "tags": [
                     "public"
                 ],
-                "summary": "Download video via share link (public - stub)",
+                "summary": "Download video via share link",
                 "parameters": [
                     {
                         "type": "string",
@@ -763,7 +766,7 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "200": {
-                        "description": "OK",
+                        "description": "Video bytes",
                         "schema": {
                             "type": "string"
                         }
@@ -779,10 +782,13 @@ const docTemplate = `{
         },
         "/share/{id}/video/stream": {
             "get": {
+                "produces": [
+                    "application/octet-stream"
+                ],
                 "tags": [
                     "public"
                 ],
-                "summary": "Stream video via share link (public - stub)",
+                "summary": "Stream video via share link",
                 "parameters": [
                     {
                         "type": "string",
@@ -794,7 +800,13 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "200": {
-                        "description": "OK",
+                        "description": "Video bytes",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "206": {
+                        "description": "Video bytes (partial)",
                         "schema": {
                             "type": "string"
                         }
@@ -804,14 +816,23 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorEnvelope"
                         }
+                    },
+                    "416": {
+                        "description": "Requested Range Not Satisfiable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
                     }
                 }
             },
             "head": {
+                "produces": [
+                    "application/octet-stream"
+                ],
                 "tags": [
                     "public"
                 ],
-                "summary": "Stream video via share link (public - stub)",
+                "summary": "Stream video via share link",
                 "parameters": [
                     {
                         "type": "string",
@@ -823,13 +844,25 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "200": {
-                        "description": "OK",
+                        "description": "Video bytes",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "206": {
+                        "description": "Video bytes (partial)",
                         "schema": {
                             "type": "string"
                         }
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "416": {
+                        "description": "Requested Range Not Satisfiable",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorEnvelope"
                         }
@@ -910,10 +943,13 @@ const docTemplate = `{
         },
         "/share/{id}/videos/{videoId}/download": {
             "get": {
+                "produces": [
+                    "application/octet-stream"
+                ],
                 "tags": [
                     "public"
                 ],
-                "summary": "Download video via project share link (public - stub)",
+                "summary": "Download video via project share link",
                 "parameters": [
                     {
                         "type": "string",
@@ -932,7 +968,7 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "200": {
-                        "description": "OK",
+                        "description": "Video bytes",
                         "schema": {
                             "type": "string"
                         }
@@ -948,10 +984,13 @@ const docTemplate = `{
         },
         "/share/{id}/videos/{videoId}/stream": {
             "get": {
+                "produces": [
+                    "application/octet-stream"
+                ],
                 "tags": [
                     "public"
                 ],
-                "summary": "Stream video via project share link (public - stub)",
+                "summary": "Stream video via project share link",
                 "parameters": [
                     {
                         "type": "string",
@@ -970,7 +1009,13 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "200": {
-                        "description": "OK",
+                        "description": "Video bytes",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "206": {
+                        "description": "Video bytes (partial)",
                         "schema": {
                             "type": "string"
                         }
@@ -980,14 +1025,23 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorEnvelope"
                         }
+                    },
+                    "416": {
+                        "description": "Requested Range Not Satisfiable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
                     }
                 }
             },
             "head": {
+                "produces": [
+                    "application/octet-stream"
+                ],
                 "tags": [
                     "public"
                 ],
-                "summary": "Stream video via project share link (public - stub)",
+                "summary": "Stream video via project share link",
                 "parameters": [
                     {
                         "type": "string",
@@ -1006,13 +1060,25 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "200": {
-                        "description": "OK",
+                        "description": "Video bytes",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "206": {
+                        "description": "Video bytes (partial)",
                         "schema": {
                             "type": "string"
                         }
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "416": {
+                        "description": "Requested Range Not Satisfiable",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorEnvelope"
                         }
@@ -1604,6 +1670,98 @@ const docTemplate = `{
                 }
             }
         },
+        "/uploads/parts/{uploadId}/{partNumber}": {
+            "get": {
+                "produces": [
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "uploads"
+                ],
+                "summary": "Get a multipart part (for local storage)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Upload ID",
+                        "name": "uploadId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Part number",
+                        "name": "partNumber",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Part data",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "consumes": [
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "uploads"
+                ],
+                "summary": "Upload a multipart part (for local storage)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Upload ID",
+                        "name": "uploadId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Part number",
+                        "name": "partNumber",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
         "/videos": {
             "get": {
                 "description": "Returns recent videos with optional filters.",
@@ -2131,6 +2289,52 @@ const docTemplate = `{
                 }
             }
         },
+        "/videos/{id}/download": {
+            "get": {
+                "produces": [
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "videos"
+                ],
+                "summary": "Download a video file",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Video ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Video bytes",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
         "/videos/{id}/sharelinks": {
             "get": {
                 "produces": [
@@ -2223,6 +2427,120 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/handlers.VideoStatus"
+                        }
+                    }
+                }
+            }
+        },
+        "/videos/{id}/stream": {
+            "get": {
+                "produces": [
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "videos"
+                ],
+                "summary": "Stream a video with byte-range support",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Video ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Video bytes",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "206": {
+                        "description": "Video bytes (partial)",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "416": {
+                        "description": "Requested Range Not Satisfiable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            },
+            "head": {
+                "produces": [
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "videos"
+                ],
+                "summary": "Stream a video with byte-range support",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Video ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Video bytes",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "206": {
+                        "description": "Video bytes (partial)",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "416": {
+                        "description": "Requested Range Not Satisfiable",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
                         }
                     }
                 }

@@ -1090,16 +1090,18 @@ paths:
         name: id
         required: true
         type: string
+      produces:
+      - application/octet-stream
       responses:
         "200":
-          description: OK
+          description: Video bytes
           schema:
             type: string
         "404":
           description: Not Found
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
-      summary: Download video via share link (public - stub)
+      summary: Download video via share link
       tags:
       - public
   /share/{id}/video/stream:
@@ -1110,16 +1112,26 @@ paths:
         name: id
         required: true
         type: string
+      produces:
+      - application/octet-stream
       responses:
         "200":
-          description: OK
+          description: Video bytes
+          schema:
+            type: string
+        "206":
+          description: Video bytes (partial)
           schema:
             type: string
         "404":
           description: Not Found
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
-      summary: Stream video via share link (public - stub)
+        "416":
+          description: Requested Range Not Satisfiable
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Stream video via share link
       tags:
       - public
     head:
@@ -1129,16 +1141,26 @@ paths:
         name: id
         required: true
         type: string
+      produces:
+      - application/octet-stream
       responses:
         "200":
-          description: OK
+          description: Video bytes
+          schema:
+            type: string
+        "206":
+          description: Video bytes (partial)
           schema:
             type: string
         "404":
           description: Not Found
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
-      summary: Stream video via share link (public - stub)
+        "416":
+          description: Requested Range Not Satisfiable
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Stream video via share link
       tags:
       - public
   /share/{id}/video/thumbnail:
@@ -1200,16 +1222,18 @@ paths:
         name: videoId
         required: true
         type: string
+      produces:
+      - application/octet-stream
       responses:
         "200":
-          description: OK
+          description: Video bytes
           schema:
             type: string
         "404":
           description: Not Found
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
-      summary: Download video via project share link (public - stub)
+      summary: Download video via project share link
       tags:
       - public
   /share/{id}/videos/{videoId}/stream:
@@ -1225,16 +1249,26 @@ paths:
         name: videoId
         required: true
         type: string
+      produces:
+      - application/octet-stream
       responses:
         "200":
-          description: OK
+          description: Video bytes
+          schema:
+            type: string
+        "206":
+          description: Video bytes (partial)
           schema:
             type: string
         "404":
           description: Not Found
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
-      summary: Stream video via project share link (public - stub)
+        "416":
+          description: Requested Range Not Satisfiable
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Stream video via project share link
       tags:
       - public
     head:
@@ -1249,16 +1283,26 @@ paths:
         name: videoId
         required: true
         type: string
+      produces:
+      - application/octet-stream
       responses:
         "200":
-          description: OK
+          description: Video bytes
+          schema:
+            type: string
+        "206":
+          description: Video bytes (partial)
           schema:
             type: string
         "404":
           description: Not Found
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
-      summary: Stream video via project share link (public - stub)
+        "416":
+          description: Requested Range Not Satisfiable
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Stream video via project share link
       tags:
       - public
   /share/{id}/videos/{videoId}/thumbnail:
@@ -1643,6 +1687,67 @@ paths:
       summary: Switch current team
       tags:
       - teams
+  /uploads/parts/{uploadId}/{partNumber}:
+    get:
+      parameters:
+      - description: Upload ID
+        in: path
+        name: uploadId
+        required: true
+        type: string
+      - description: Part number
+        in: path
+        name: partNumber
+        required: true
+        type: integer
+      produces:
+      - application/octet-stream
+      responses:
+        "200":
+          description: Part data
+          schema:
+            type: string
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Get a multipart part (for local storage)
+      tags:
+      - uploads
+    put:
+      consumes:
+      - application/octet-stream
+      parameters:
+      - description: Upload ID
+        in: path
+        name: uploadId
+        required: true
+        type: string
+      - description: Part number
+        in: path
+        name: partNumber
+        required: true
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: string
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Upload a multipart part (for local storage)
+      tags:
+      - uploads
   /videos:
     get:
       description: Returns recent videos with optional filters.
@@ -1990,6 +2095,36 @@ paths:
       summary: Delete a comment
       tags:
       - comments
+  /videos/{id}/download:
+    get:
+      parameters:
+      - description: Video ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/octet-stream
+      responses:
+        "200":
+          description: Video bytes
+          schema:
+            type: string
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Download a video file
+      tags:
+      - videos
   /videos/{id}/sharelinks:
     get:
       parameters:
@@ -2051,6 +2186,81 @@ paths:
           schema:
             $ref: '#/definitions/handlers.VideoStatus'
       summary: Get video processing status
+      tags:
+      - videos
+  /videos/{id}/stream:
+    get:
+      parameters:
+      - description: Video ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/octet-stream
+      responses:
+        "200":
+          description: Video bytes
+          schema:
+            type: string
+        "206":
+          description: Video bytes (partial)
+          schema:
+            type: string
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "416":
+          description: Requested Range Not Satisfiable
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Stream a video with byte-range support
+      tags:
+      - videos
+    head:
+      parameters:
+      - description: Video ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/octet-stream
+      responses:
+        "200":
+          description: Video bytes
+          schema:
+            type: string
+        "206":
+          description: Video bytes (partial)
+          schema:
+            type: string
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "416":
+          description: Requested Range Not Satisfiable
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Stream a video with byte-range support
       tags:
       - videos
   /videos/{id}/thumbnail:

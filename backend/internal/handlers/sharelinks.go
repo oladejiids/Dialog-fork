@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"path"
@@ -288,11 +289,14 @@ func (h *Handler) ShareVideoThumbnail(c *gin.Context) {
 
 // ShareVideoStream godoc
 //
-//	@Summary	Stream video via share link (public - stub)
+//	@Summary	Stream video via share link
 //	@Tags		public
-//	@Param		id	path		string	true	"Share link ID"
-//	@Success	200	{string}	string	"OK"
-//	@Failure	404	{object}	ErrorEnvelope
+//	@Produce	octet-stream
+//	@Param		id	path	string	true	"Share link ID"
+//	@Success	200	{string}	binary	"Video bytes"
+//	@Success	206	{string}	binary	"Video bytes (partial)"
+//	@Failure	404	{object} ErrorEnvelope
+//	@Failure	416	{object} ErrorEnvelope
 //	@Router		/share/{id}/video/stream [get]
 //	@Router		/share/{id}/video/stream [head]
 func (h *Handler) ShareVideoStream(c *gin.Context) {
@@ -302,17 +306,29 @@ func (h *Handler) ShareVideoStream(c *gin.Context) {
 		respondError(c, http.StatusNotFound, "not found")
 		return
 	}
-	// Stub parity with protected stream handler
-	c.Status(http.StatusOK)
+	var v models.Video
+	if err := h.DB.First(&v, "id = ? AND team_id = ?", sl.ResourceID, sl.TeamID).Error; err != nil {
+		respondError(c, http.StatusNotFound, "not found")
+		return
+	}
+	filename := v.ID + ".mp4"
+	if t := strings.TrimSpace(v.Title); t != "" {
+		if base := slugify(t); base != "" {
+			filename = base + ".mp4"
+		}
+	}
+	key := fmt.Sprintf("videos/%s/%s", sl.TeamID, v.ID)
+	h.streamStoredVideo(c, key, filename)
 }
 
 // ShareVideoDownload godoc
 //
-//	@Summary	Download video via share link (public - stub)
+//	@Summary	Download video via share link
 //	@Tags		public
-//	@Param		id	path		string	true	"Share link ID"
-//	@Success	200	{string}	string	"OK"
-//	@Failure	404	{object}	ErrorEnvelope
+//	@Produce	octet-stream
+//	@Param		id	path	string	true	"Share link ID"
+//	@Success	200	{string}	binary	"Video bytes"
+//	@Failure	404	{object} ErrorEnvelope
 //	@Router		/share/{id}/video/download [get]
 func (h *Handler) ShareVideoDownload(c *gin.Context) {
 	id := c.Param("id")
@@ -321,8 +337,19 @@ func (h *Handler) ShareVideoDownload(c *gin.Context) {
 		respondError(c, http.StatusNotFound, "not found")
 		return
 	}
-	// Stub parity with protected download handler
-	c.Status(http.StatusOK)
+	var v models.Video
+	if err := h.DB.First(&v, "id = ? AND team_id = ?", sl.ResourceID, sl.TeamID).Error; err != nil {
+		respondError(c, http.StatusNotFound, "not found")
+		return
+	}
+	filename := v.ID + ".mp4"
+	if t := strings.TrimSpace(v.Title); t != "" {
+		if base := slugify(t); base != "" {
+			filename = base + ".mp4"
+		}
+	}
+	key := fmt.Sprintf("videos/%s/%s", sl.TeamID, v.ID)
+	h.sendStoredDownload(c, key, filename, "video/mp4")
 }
 
 // ShareProjectVideoThumbnail godoc
@@ -372,12 +399,15 @@ func (h *Handler) ShareProjectVideoThumbnail(c *gin.Context) {
 
 // ShareProjectVideoStream godoc
 //
-//	@Summary	Stream video via project share link (public - stub)
+//	@Summary	Stream video via project share link
 //	@Tags		public
-//	@Param		id		path		string	true	"Project share link ID"
-//	@Param		videoId	path		string	true	"Video ID"
-//	@Success	200		{string}	string	"OK"
-//	@Failure	404		{object}	ErrorEnvelope
+//	@Produce	octet-stream
+//	@Param		id	path	string	true	"Project share link ID"
+//	@Param		videoId	path	string	true	"Video ID"
+//	@Success	200		{string}	binary	"Video bytes"
+//	@Success	206		{string}	binary	"Video bytes (partial)"
+//	@Failure	404		{object} ErrorEnvelope
+//	@Failure	416		{object} ErrorEnvelope
 //	@Router		/share/{id}/videos/{videoId}/stream [get]
 //	@Router		/share/{id}/videos/{videoId}/stream [head]
 func (h *Handler) ShareProjectVideoStream(c *gin.Context) {
@@ -390,22 +420,29 @@ func (h *Handler) ShareProjectVideoStream(c *gin.Context) {
 	}
 	// Ensure video belongs to the project
 	var v models.Video
-	if err := h.DB.Select("id").First(&v, "id = ? AND project_slug = ?", videoID, sl.ResourceID).Error; err != nil {
+	if err := h.DB.First(&v, "id = ? AND project_slug = ? AND team_id = ?", videoID, sl.ResourceID, sl.TeamID).Error; err != nil {
 		respondError(c, http.StatusNotFound, "not found")
 		return
 	}
-	_ = v
-	c.Status(http.StatusOK)
+	filename := v.ID + ".mp4"
+	if t := strings.TrimSpace(v.Title); t != "" {
+		if base := slugify(t); base != "" {
+			filename = base + ".mp4"
+		}
+	}
+	key := fmt.Sprintf("videos/%s/%s", sl.TeamID, v.ID)
+	h.streamStoredVideo(c, key, filename)
 }
 
 // ShareProjectVideoDownload godoc
 //
-//	@Summary	Download video via project share link (public - stub)
+//	@Summary	Download video via project share link
 //	@Tags		public
-//	@Param		id		path		string	true	"Project share link ID"
-//	@Param		videoId	path		string	true	"Video ID"
-//	@Success	200		{string}	string	"OK"
-//	@Failure	404		{object}	ErrorEnvelope
+//	@Produce	octet-stream
+//	@Param		id	path	string	true	"Project share link ID"
+//	@Param		videoId	path	string	true	"Video ID"
+//	@Success	200		{string}	binary	"Video bytes"
+//	@Failure	404		{object} ErrorEnvelope
 //	@Router		/share/{id}/videos/{videoId}/download [get]
 func (h *Handler) ShareProjectVideoDownload(c *gin.Context) {
 	id := c.Param("id")
@@ -417,10 +454,16 @@ func (h *Handler) ShareProjectVideoDownload(c *gin.Context) {
 	}
 	// Ensure video belongs to the project
 	var v models.Video
-	if err := h.DB.Select("id").First(&v, "id = ? AND project_slug = ?", videoID, sl.ResourceID).Error; err != nil {
+	if err := h.DB.First(&v, "id = ? AND project_slug = ? AND team_id = ?", videoID, sl.ResourceID, sl.TeamID).Error; err != nil {
 		respondError(c, http.StatusNotFound, "not found")
 		return
 	}
-	_ = v
-	c.Status(http.StatusOK)
+	filename := v.ID + ".mp4"
+	if t := strings.TrimSpace(v.Title); t != "" {
+		if base := slugify(t); base != "" {
+			filename = base + ".mp4"
+		}
+	}
+	key := fmt.Sprintf("videos/%s/%s", sl.TeamID, v.ID)
+	h.sendStoredDownload(c, key, filename, "video/mp4")
 }

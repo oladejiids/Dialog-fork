@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"bytes"
 	"crypto/md5"
 	"encoding/base64"
 	"fmt"
@@ -931,4 +932,222 @@ func (h *Handler) GetPart(c *gin.Context) {
 	}
 
 	c.Data(http.StatusOK, "application/octet-stream", data)
+}
+
+// StreamVideo godoc
+//
+//	@Summary	Stream a video with byte-range support
+//	@Tags		videos
+//	@Produce	octet-stream
+//	@Param		id	path	string	true	"Video ID"
+//	@Success	200	{string}	binary	"Video bytes"
+//	@Success	206	{string}	binary	"Video bytes (partial)"
+//	@Failure	401	{object} ErrorEnvelope
+//	@Failure	403	{object} ErrorEnvelope
+//	@Failure	404	{object} ErrorEnvelope
+//	@Failure	416	{object} ErrorEnvelope
+//	@Router		/videos/{id}/stream [get]
+//	@Router		/videos/{id}/stream [head]
+func (h *Handler) StreamVideo(c *gin.Context) {
+	video, ok := h.ensureVideoPermission(c, c.Param("id"), false)
+	if !ok {
+		return
+	}
+	key := fmt.Sprintf("videos/%s/%s", video.TeamID, video.ID)
+	filename := video.ID + ".mp4"
+	if t := strings.TrimSpace(video.Title); t != "" {
+		base := slugify(t)
+		if base != "" {
+			filename = base + ".mp4"
+		}
+	}
+	h.streamStoredVideo(c, key, filename)
+}
+
+// DownloadVideo godoc
+//
+//	@Summary	Download a video file
+//	@Tags		videos
+//	@Produce	octet-stream
+//	@Param		id	path	string	true	"Video ID"
+//	@Success	200	{string}	binary	"Video bytes"
+//	@Failure	401	{object} ErrorEnvelope
+//	@Failure	403	{object} ErrorEnvelope
+//	@Failure	404	{object} ErrorEnvelope
+//	@Router		/videos/{id}/download [get]
+func (h *Handler) DownloadVideo(c *gin.Context) {
+	video, ok := h.ensureVideoPermission(c, c.Param("id"), false)
+	if !ok {
+		return
+	}
+	key := fmt.Sprintf("videos/%s/%s", video.TeamID, video.ID)
+	filename := video.ID + ".mp4"
+	if t := strings.TrimSpace(video.Title); t != "" {
+		base := slugify(t)
+		if base != "" {
+			filename = base + ".mp4"
+		}
+	}
+	h.sendStoredDownload(c, key, filename, "video/mp4")
+}
+
+func (h *Handler) streamStoredVideo(c *gin.Context, key, filename string) {
+	rc, size, lastMod, err := h.Store.Get(c.Request.Context(), key)
+	if err != nil {
+		slog.Warn("stream video: media not found", "key", key, "err", err)
+		respondError(c, http.StatusNotFound, "video media not found")
+		return
+	}
+	defer rc.Close()
+
+	status := http.StatusOK
+	contentType := guessVideoContentType(filename)
+	contentLength := size
+	reader := io.Reader(rc)
+	rangeHeader := c.GetHeader("Range")
+
+	if rangeHeader != "" {
+		start, end, err := parseByteRange(rangeHeader, size)
+		if err != nil {
+			c.Header("Accept-Ranges", "bytes")
+			respondError(c, http.StatusRequestedRangeNotSatisfiable, "invalid range")
+			return
+		}
+		status = http.StatusPartialContent
+		contentLength = end - start + 1
+		if seeker, ok := rc.(io.ReadSeeker); ok {
+			if _, err := seeker.Seek(start, io.SeekStart); err != nil {
+				slog.Warn("stream video: seek failed", "key", key, "err", err)
+				respondError(c, http.StatusInternalServerError, "seek failed")
+				return
+			}
+			reader = io.LimitReader(seeker, contentLength)
+		} else {
+			buf, err := io.ReadAll(rc)
+			if err != nil {
+				slog.Warn("stream video: read failed", "key", key, "err", err)
+				respondError(c, http.StatusInternalServerError, "read failed")
+				return
+			}
+			if start >= int64(len(buf)) {
+				respondError(c, http.StatusRequestedRangeNotSatisfiable, "invalid range")
+				return
+			}
+			if end >= int64(len(buf)) {
+				end = int64(len(buf)) - 1
+				contentLength = end - start + 1
+			}
+			reader = bytes.NewReader(buf[start : end+1])
+		}
+		c.Header("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, size))
+	}
+
+	if lastMod != "" {
+		c.Header("Last-Modified", lastMod)
+	}
+	c.Header("Accept-Ranges", "bytes")
+	c.Header("Content-Type", contentType)
+	c.Header("Content-Length", strconv.FormatInt(contentLength, 10))
+
+	c.Status(status)
+	if c.Request.Method == http.MethodHead {
+		return
+	}
+
+	if _, err := io.Copy(c.Writer, reader); err != nil {
+		slog.Warn("stream video: copy failed", "key", key, "err", err)
+	}
+}
+
+func (h *Handler) sendStoredDownload(c *gin.Context, key, filename, contentType string) {
+	rc, size, lastMod, err := h.Store.Get(c.Request.Context(), key)
+	if err != nil {
+		slog.Warn("download video: media not found", "key", key, "err", err)
+		respondError(c, http.StatusNotFound, "video media not found")
+		return
+	}
+	defer rc.Close()
+
+	if lastMod != "" {
+		c.Header("Last-Modified", lastMod)
+	}
+	c.Header("Content-Type", contentType)
+	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", filename))
+	c.Header("Content-Length", strconv.FormatInt(size, 10))
+
+	c.Status(http.StatusOK)
+	if _, err := io.Copy(c.Writer, rc); err != nil {
+		slog.Warn("download video: copy failed", "key", key, "err", err)
+	}
+}
+
+func parseByteRange(header string, size int64) (int64, int64, error) {
+	if size <= 0 {
+		return 0, 0, fmt.Errorf("invalid size")
+	}
+	header = strings.TrimSpace(header)
+	if !strings.HasPrefix(strings.ToLower(header), "bytes=") {
+		return 0, 0, fmt.Errorf("unsupported range")
+	}
+	spec := strings.TrimSpace(strings.TrimPrefix(header, "bytes="))
+	parts := strings.Split(spec, ",")
+	if len(parts) == 0 {
+		return 0, 0, fmt.Errorf("invalid range")
+	}
+	rangeSpec := strings.TrimSpace(parts[0])
+	if rangeSpec == "" {
+		return 0, 0, fmt.Errorf("invalid range")
+	}
+	segs := strings.Split(rangeSpec, "-")
+	if len(segs) != 2 {
+		return 0, 0, fmt.Errorf("invalid range")
+	}
+	var start, end int64
+	var err error
+	if segs[0] == "" {
+		// suffix range
+		length, err := strconv.ParseInt(segs[1], 10, 64)
+		if err != nil || length <= 0 {
+			return 0, 0, fmt.Errorf("invalid range")
+		}
+		if length > size {
+			length = size
+		}
+		start = size - length
+		end = size - 1
+	} else {
+		start, err = strconv.ParseInt(segs[0], 10, 64)
+		if err != nil || start < 0 {
+			return 0, 0, fmt.Errorf("invalid range")
+		}
+		if segs[1] == "" {
+			end = size - 1
+		} else {
+			end, err = strconv.ParseInt(segs[1], 10, 64)
+			if err != nil || end < start {
+				return 0, 0, fmt.Errorf("invalid range")
+			}
+		}
+	}
+	if start >= size {
+		return 0, 0, fmt.Errorf("range unsatisfied")
+	}
+	if end >= size {
+		end = size - 1
+	}
+	return start, end, nil
+}
+
+func guessVideoContentType(filename string) string {
+	ext := strings.ToLower(path.Ext(filename))
+	switch ext {
+	case ".mp4":
+		return "video/mp4"
+	case ".webm":
+		return "video/webm"
+	case ".mov":
+		return "video/quicktime"
+	default:
+		return "application/octet-stream"
+	}
 }

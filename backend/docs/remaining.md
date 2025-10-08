@@ -75,8 +75,8 @@ Remaining / Improvements
 - Status — Implemented with simulated processing progress and state transitions. ✅ 2025-10-08
 
 ### Streaming & Delivery
-- /videos/:id/stream (GET/HEAD) — Placeholders (no range/byte-range support).
-- /videos/:id/download — Placeholder.
+- /videos/:id/stream (GET/HEAD) — Implemented with byte-range support and storage-backed delivery. ✅ 2025-10-08
+- /videos/:id/download — Implemented with storage-backed attachment response. ✅ 2025-10-08
 - /videos/:id/thumbnail — Implemented (cache + fallback); real storage fetch works when present.
 
 ### Interactions & Metrics

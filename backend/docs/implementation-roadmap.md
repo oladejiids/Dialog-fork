@@ -23,9 +23,9 @@
 7. **Replace upload and processing placeholders** ✅ _(completed 2025-10-08)_
    - ✅ Implement real object storage interactions for initiate/parts/complete/abort.
    - ✅ Record processing state transitions and background job simulation.
-8. **Deliver streaming and download features**
-   - Provide byte-range support on stream endpoints.
-   - Back download and thumbnail routes with stored media.
+8. **Deliver streaming and download features** ✅ _(completed 2025-10-08)_
+   - ✅ Provide byte-range support on stream endpoints.
+   - ✅ Back download and thumbnail routes with stored media.
 9. **Track interactions and improve collaboration tools**
    - Persist view counters and build aggregated metrics endpoints.
    - Attribute comments to authors, add moderation/rate limits.

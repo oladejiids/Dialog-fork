@@ -119,10 +119,10 @@ func New(db *gorm.DB) *gin.Engine {
 	// Status
 	protected.GET("/videos/:id/status", h.VideoStatus)
 
-	// Streaming and download (can be public or protected; keep protected for now)
-	protected.GET("/videos/:id/stream", func(c *gin.Context) { c.Status(http.StatusOK) })
-	protected.HEAD("/videos/:id/stream", func(c *gin.Context) { c.Status(http.StatusOK) })
-	protected.GET("/videos/:id/download", func(c *gin.Context) { c.Status(http.StatusOK) })
+	// Streaming and download (protected)
+	protected.GET("/videos/:id/stream", h.StreamVideo)
+	protected.HEAD("/videos/:id/stream", h.StreamVideo)
+	protected.GET("/videos/:id/download", h.DownloadVideo)
 	protected.GET("/videos/:id/thumbnail", h.Thumbnail)
 
 	// Interactions
