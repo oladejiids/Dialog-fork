@@ -1,0 +1,41 @@
+# Frontend Implementation Roadmap
+
+1. **Enrich authenticated profile surfaces**
+   - Extend `AuthContext` consumers to render avatar, full name, and email once the backend supplies enriched `/auth/me` data.
+   - Cache expanded profile details in context/local storage for quicker reloads.
+2. **Finalize project-level UX polish**
+   - Tighten client-side validation for project creation/editing (slug uniqueness, required fields).
+   - Add dedicated project settings/navigation flows beyond modals.
+3. **Implement video gallery data flows**
+   - Wire `video-gallery-page.tsx` and `video-grid.tsx` to fetch project/video lists via `/projects/:slug/videos` or `/videos`.
+   - Add loading and empty states for gallery views.
+4. **Build video detail experience**
+   - Integrate `/videos/:id` to populate metadata in `video-detail.tsx`.
+   - Render captions, transcript placeholders, and related project context.
+5. **Integrate streaming and playback**
+   - Connect the video player to `/videos/:id/stream`, `/download`, and `/thumbnail` endpoints with range support.
+   - Surface playback errors and fallbacks in the UI.
+6. **Deliver multipart upload workflow**
+   - Create drag-and-drop uploader that calls initiate/part/complete/abort endpoints with progress tracking.
+   - Display upload status, handle retries, and surface backend validation errors (e.g., quotas).
+7. **Enable video metadata management**
+   - Hook PATCH/DELETE endpoints for renaming, updating descriptions, and removing videos with proper confirmations.
+   - Implement permission checks in UI based on project roles.
+8. **Activate comments and captions editing**
+   - Fetch and render comment threads/captions, with create/delete flows and optimistic updates.
+   - Enforce role-based visibility and anti-spam safeguards (basic rate limiting UI hints).
+9. **Track views and surface metrics**
+   - Call `/videos/:id/views` on playback start and display counts/graphs via `/videos/:id/metrics` once available.
+   - Integrate nav quota component with real metrics.
+10. **Add share link management interfaces**
+    - Provide controls in project/video detail pages to create, list, and revoke share links (owner-only).
+    - Embed generated public URLs and QR codes in the UI.
+11. **Enhance cross-cutting UX foundations**
+    - Standardize error/toast handling for all API calls and add skeletons for loading states.
+    - Layer in local caching for recently accessed teams/projects/videos and consider optimistic updates.
+12. **Introduce realtime and notification hooks**
+    - Listen for upload progress or processing updates via websockets/SSE (if backend supports).
+    - Notify users about invites, completed processing, or share activity.
+13. **Expand automated test coverage**
+    - Add unit tests for API hooks and component logic, plus integration tests for key flows (upload, playback, sharing).
+    - Set up mocking utilities for team/project/video APIs to keep tests reliable.

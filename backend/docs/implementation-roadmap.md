@@ -1,0 +1,47 @@
+# Backend Implementation Roadmap
+
+1. **Persist and enrich user profiles**
+   - Upsert Hanko users into the database on first auth.
+   - Populate avatar, display name, and other profile fields for `/auth/me` responses.
+2. **Extend roles and permissions beyond teams**
+   - Define and enforce role checks for project and video operations.
+   - Audit existing handlers to ensure owner/member rules are applied consistently.
+3. **Harden the data model**
+   - Add composite unique indexes (e.g., project `team_id + slug`, team member `team_id + user_id`).
+   - Wire foreign keys and cascades for projects, videos, share links, and invites.
+   - Schedule cleanup for expired invites and orphaned records.
+4. **Finalize project endpoints**
+   - Enforce owner-only mutations on projects and membership changes.
+   - Guarantee slug uniqueness within a team and cascade deletes to dependent records and storage.
+   - Ensure member additions deduplicate and resolve users correctly.
+5. **Polish team invite workflow**
+   - Support resending and revoking invites, including email hooks.
+   - Add optional invite messaging and stronger expiry handling.
+6. **Validate video lifecycle basics**
+   - Check project membership and quotas before creating videos.
+   - Restrict updates and deletes to authorized project members.
+   - Remove related captions, share links, and objects on delete.
+7. **Replace upload and processing placeholders**
+   - Implement real object storage interactions for initiate/parts/complete/abort.
+   - Record processing state transitions and background jobs for ingest/transcode/thumbnail.
+8. **Deliver streaming and download features**
+   - Provide byte-range support on stream endpoints.
+   - Back download and thumbnail routes with stored media.
+9. **Track interactions and improve collaboration tools**
+   - Persist view counters and build aggregated metrics endpoints.
+   - Attribute comments to authors, add moderation/rate limits.
+10. **Strengthen captions and transcript endpoints**
+    - Validate caption uploads (storage presence, language codes).
+    - Replace mocked transcript responses with generated or fetched content.
+11. **Secure and monitor share links**
+    - Restrict create/list/revoke to team owners.
+    - Scope revocations by team, add expiration/password options, and log analytics.
+12. **Enhance personal dashboards**
+    - Implement real quota calculations for `/me/quota`.
+    - Ensure `/me/projects` reflects membership with necessary details.
+13. **Improve observability and documentation**
+    - Replace `gin.H` responses with typed schemas in Swagger.
+    - Emit structured audit logs for key actions (invites, share events, create/delete).
+14. **Expand automated test coverage**
+    - Add unit and integration tests for team routes, invite flows, and share link scoping.
+    - Cover new permission rules for projects and videos.
