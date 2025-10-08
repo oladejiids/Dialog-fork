@@ -126,6 +126,8 @@ func (h *Handler) ListProjectVideos(c *gin.Context) {
 //	@Produce	json
 //	@Param		request	body		CreateVideoRequest	true	"Video payload"
 //	@Success	201		{object}	CreateVideoResponse
+//	@Failure	401	{object}	ErrorEnvelope
+//	@Failure	403	{object}	ErrorEnvelope
 //	@Failure	400		{object}	ErrorEnvelope
 //	@Failure	500		{object}	ErrorEnvelope
 //	@Router		/videos [post]
@@ -191,6 +193,8 @@ func (h *Handler) GetVideo(c *gin.Context) {
 //	@Param		id		path		string					true	"Video ID"
 //	@Param		request	body		map[string]interface{}	true	"Updatable fields (title, description, projectSlug)"
 //	@Success	200		{object}	VideoDetail
+//	@Failure	401	{object}	ErrorEnvelope
+//	@Failure	403	{object}	ErrorEnvelope
 //	@Failure	400		{object}	ErrorEnvelope
 //	@Failure	404		{object}	ErrorEnvelope
 //	@Failure	500		{object}	ErrorEnvelope
@@ -234,6 +238,9 @@ func (h *Handler) UpdateVideo(c *gin.Context) {
 //	@Tags		videos
 //	@Param		id	path		string	true	"Video ID"
 //	@Success	204	{string}	string	"No Content"
+//	@Failure	401	{object}	ErrorEnvelope
+//	@Failure	403	{object}	ErrorEnvelope
+//	@Failure	404	{object}	ErrorEnvelope
 //	@Failure	500	{object}	ErrorEnvelope
 //	@Router		/videos/{id} [delete]
 func (h *Handler) DeleteVideo(c *gin.Context) {
@@ -255,6 +262,9 @@ func (h *Handler) DeleteVideo(c *gin.Context) {
 //	@Produce	json
 //	@Param		id	path		string	true	"Video ID"
 //	@Success	200	{object}	InitiateMultipartResponse
+//	@Failure	401	{object}	ErrorEnvelope
+//	@Failure	403	{object}	ErrorEnvelope
+//	@Failure	404	{object}	ErrorEnvelope
 //	@Router		/videos/{id}/uploads/multipart/initiate [post]
 func (h *Handler) InitiateMultipart(c *gin.Context) {
 	if _, ok := h.ensureVideoPermission(c, c.Param("id"), false); !ok {
@@ -272,6 +282,9 @@ func (h *Handler) InitiateMultipart(c *gin.Context) {
 //	@Param		id		path		string					true	"Video ID"
 //	@Param		request	body		MultipartPartsRequest	true	"Upload parts request"
 //	@Success	200		{object}	MultipartPartsResponse
+//	@Failure	401	{object}	ErrorEnvelope
+//	@Failure	403	{object}	ErrorEnvelope
+//	@Failure	404	{object}	ErrorEnvelope
 //	@Failure	400		{object}	ErrorEnvelope
 //	@Router		/videos/{id}/uploads/multipart/parts [post]
 func (h *Handler) MultipartParts(c *gin.Context) {
@@ -302,6 +315,9 @@ func (h *Handler) MultipartParts(c *gin.Context) {
 //	@Param		id		path		string						true	"Video ID"
 //	@Param		request	body		CompleteMultipartRequest	true	"Completion request"
 //	@Success	200		{object}	CompleteMultipartResponse
+//	@Failure	401	{object}	ErrorEnvelope
+//	@Failure	403	{object}	ErrorEnvelope
+//	@Failure	404	{object}	ErrorEnvelope
 //	@Failure	400		{object}	ErrorEnvelope
 //	@Router		/videos/{id}/uploads/multipart/complete [post]
 func (h *Handler) CompleteMultipart(c *gin.Context) {
@@ -324,6 +340,9 @@ func (h *Handler) CompleteMultipart(c *gin.Context) {
 //	@Tags		uploads
 //	@Param		id	path		string	true	"Video ID"
 //	@Success	204	{string}	string	"No Content"
+//	@Failure	401	{object}	ErrorEnvelope
+//	@Failure	403	{object}	ErrorEnvelope
+//	@Failure	404	{object}	ErrorEnvelope
 //	@Router		/videos/{id}/uploads/multipart/abort [post]
 func (h *Handler) AbortMultipart(c *gin.Context) {
 	if _, ok := h.ensureVideoPermission(c, c.Param("id"), false); !ok {

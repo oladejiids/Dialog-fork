@@ -173,6 +173,8 @@ func (h *Handler) GetProject(c *gin.Context) {
 //	@Param		slug	path		string					true	"Project slug"
 //	@Param		request	body		UpdateProjectRequest	true	"Fields to update"
 //	@Success	200		{object}	Project
+//	@Failure	401	{object}	ErrorEnvelope
+//	@Failure	403	{object}	ErrorEnvelope
 //	@Failure	400		{object}	ErrorEnvelope
 //	@Failure	404		{object}	ErrorEnvelope
 //	@Failure	500		{object}	ErrorEnvelope
@@ -258,6 +260,9 @@ func (h *Handler) UpdateProject(c *gin.Context) {
 //	@Tags		projects
 //	@Param		slug	path		string	true	"Project slug"
 //	@Success	204		{string}	string	"No Content"
+//	@Failure	401	{object}	ErrorEnvelope
+//	@Failure	403	{object}	ErrorEnvelope
+//	@Failure	404	{object}	ErrorEnvelope
 //	@Failure	500		{object}	ErrorEnvelope
 //	@Router		/projects/{slug} [delete]
 func (h *Handler) DeleteProject(c *gin.Context) {
@@ -286,6 +291,9 @@ func (h *Handler) DeleteProject(c *gin.Context) {
 //	@Produce	json
 //	@Param		slug	path		string	true	"Project slug"
 //	@Success	200		{array}		ProjectMember
+//	@Failure	401	{object}	ErrorEnvelope
+//	@Failure	403	{object}	ErrorEnvelope
+//	@Failure	404	{object}	ErrorEnvelope
 //	@Failure	500		{object}	ErrorEnvelope
 //	@Router		/projects/{slug}/members [get]
 func (h *Handler) ListMembers(c *gin.Context) {
@@ -314,7 +322,10 @@ func (h *Handler) ListMembers(c *gin.Context) {
 //	@Param		slug	path		string						true	"Project slug"
 //	@Param		request	body		AddProjectMembersRequest	true	"Members payload"
 //	@Success	200		{object}	AddProjectMembersResponse
+//	@Failure	401	{object}	ErrorEnvelope
+//	@Failure	403	{object}	ErrorEnvelope
 //	@Failure	400		{object}	ErrorEnvelope
+//	@Failure	404	{object}	ErrorEnvelope
 //	@Failure	500		{object}	ErrorEnvelope
 //	@Router		/projects/{slug}/members [post]
 func (h *Handler) AddMembers(c *gin.Context) {
@@ -400,6 +411,9 @@ func (h *Handler) AddMembers(c *gin.Context) {
 //	@Param		slug	path		string	true	"Project slug"
 //	@Param		userId	path		string	true	"User ID"
 //	@Success	204		{string}	string	"No Content"
+//	@Failure	401	{object}	ErrorEnvelope
+//	@Failure	403	{object}	ErrorEnvelope
+//	@Failure	404	{object}	ErrorEnvelope
 //	@Failure	500		{object}	ErrorEnvelope
 //	@Router		/projects/{slug}/members/{userId} [delete]
 func (h *Handler) RemoveMember(c *gin.Context) {
@@ -422,6 +436,8 @@ func (h *Handler) RemoveMember(c *gin.Context) {
 //	@Param		slug	path		string	true	"Project slug"
 //	@Param		file	formData	file	true	"Image file"
 //	@Success	200		{object}	map[string]string
+//	@Failure	401	{object}	ErrorEnvelope
+//	@Failure	403	{object}	ErrorEnvelope
 //	@Failure	400		{object}	ErrorEnvelope
 //	@Failure	404		{object}	ErrorEnvelope
 //	@Failure	500		{object}	ErrorEnvelope
