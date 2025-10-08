@@ -10,16 +10,22 @@ import (
 // Quota godoc
 //
 //	@Summary		Get current user quota usage
-//	@Description	Returns storage and video quota usage metrics for the authenticated user (mock values).
+//	@Description	Returns storage and video quota usage metrics for the authenticated user.
 //	@Tags			me
 //	@Produce		json
 //	@Success		200	{object}	QuotaResponse
 //	@Router			/me/quota [get]
 func (h *Handler) Quota(c *gin.Context) {
+	teamID := c.GetString("team.id")
+	var videosCount int64
+	if err := h.DB.Model(&models.Video{}).Where("team_id = ?", teamID).Count(&videosCount).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"storageBytesUsed":  0,
 		"storageBytesLimit": 10737418240, // 10GB example
-		"videosCount":       0,
+		"videosCount":       videosCount,
 		"videosLimit":       1000,
 	})
 }

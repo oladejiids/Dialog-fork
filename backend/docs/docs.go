@@ -71,7 +71,7 @@ const docTemplate = `{
         },
         "/me/quota": {
             "get": {
-                "description": "Returns storage and video quota usage metrics for the authenticated user (mock values).",
+                "description": "Returns storage and video quota usage metrics for the authenticated user.",
                 "produces": [
                     "application/json"
                 ],

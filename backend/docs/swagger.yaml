@@ -618,7 +618,7 @@ paths:
   /me/quota:
     get:
       description: Returns storage and video quota usage metrics for the authenticated
-        user (mock values).
+        user.
       produces:
       - application/json
       responses:

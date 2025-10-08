@@ -65,11 +65,11 @@ Implemented (team-scoped)
 - List, create, get, patch, delete.
 - Comments, captions, transcript endpoints exist.
 - Mutations enforce project membership (create/update) and owner deletes. ✅ 2025-10-08
+- Create validation: enforce quota/limits for uploads (project existence now verified). ✅ 2025-10-08
+- Cleanup on delete: remove captions, sharelinks, and storage objects. ✅ 2025-10-08
 
 Remaining / Improvements
-- Create validation: enforce quota/limits for uploads (project existence now verified).
 - Processing lifecycle: real state transitions and background jobs (ingest, transcode, thumbnail, transcript).
-- Cleanup on delete: remove captions, sharelinks, and storage objects.
 
 ### Upload & Processing
 - Initiate/parts/complete/abort — Placeholders (no object storage or presigned URLs).

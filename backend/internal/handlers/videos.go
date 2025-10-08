@@ -145,6 +145,18 @@ func (h *Handler) CreateVideo(c *gin.Context) {
 	if !ok {
 		return
 	}
+	// Check quota
+	var videosCount int64
+	teamID := c.GetString("team.id")
+	if err := h.DB.Model(&models.Video{}).Where("team_id = ?", teamID).Count(&videosCount).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+	videosLimit := int64(1000) // TODO: make configurable
+	if videosCount >= videosLimit {
+		respondError(c, http.StatusForbidden, "video quota exceeded")
+		return
+	}
 	v := models.Video{ID: uuid.NewString(), Title: strings.TrimSpace(req.Title), ProjectSlug: req.ProjectSlug, Description: req.Description, State: models.VideoStateProcessing, TeamID: proj.TeamID}
 	if err := h.DB.Create(&v).Error; err != nil {
 		respondError(c, http.StatusBadRequest, "could not create video")
@@ -246,6 +258,11 @@ func (h *Handler) UpdateVideo(c *gin.Context) {
 func (h *Handler) DeleteVideo(c *gin.Context) {
 	v, ok := h.ensureVideoPermission(c, c.Param("id"), true)
 	if !ok {
+		return
+	}
+	// Delete associated share links
+	if err := h.DB.Delete(&models.ShareLink{}, "resource_type = ? AND resource_id = ?", "video", v.ID).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "delete share links failed")
 		return
 	}
 	if err := h.DB.Delete(&models.Video{}, "id = ? AND team_id = ?", v.ID, v.TeamID).Error; err != nil {
