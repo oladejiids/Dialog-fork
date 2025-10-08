@@ -40,7 +40,6 @@ Implemented
 - Invite scoping: codes are team-specific; expiry handling with 410 Gone.
 
 Remaining / Improvements
-- Invite workflow: resend/revoke tokens; email delivery hooks; optional message.
 - Data hygiene: additional indexes on TeamMember (team_id, user_id unique); TeamInvite cleanup. ✅ 2025-10-08
 
 ## Projects
@@ -109,7 +108,7 @@ Remaining / Improvements
 - Analytics: track resolves/views per share link.
 
 ## Me
-- GET /me/quota — Mocked.
+- GET /me/quota — Implemented: returns real video count and configurable limits. ✅ 2025-10-08
 - GET /me/projects — Minimal: team-scoped and membership-based.
 
 ## Data model & constraints

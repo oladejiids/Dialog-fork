@@ -35,8 +35,8 @@
 11. **Secure and monitor share links**
     - Restrict create/list/revoke to team owners.
     - Scope revocations by team, add expiration/password options, and log analytics.
-12. **Enhance personal dashboards**
-    - Implement real quota calculations for `/me/quota`.
+12. **Enhance personal dashboards** ✅ _(completed 2025-10-08)_
+    - ✅ Implement real quota calculations for `/me/quota`.
     - Ensure `/me/projects` reflects membership with necessary details.
 13. **Improve observability and documentation**
     - Replace `gin.H` responses with typed schemas in Swagger.

@@ -118,8 +118,10 @@ Remaining
 
 ## Other UI Integrations
 
+Implemented
+- Quota/metrics: nav-quota.tsx fetches real data from backend `/me/quota` API. ✅ 2025-10-08
+
 Not Implemented
-- Quota/metrics: nav-quota.tsx uses demo values; integrate with backend metrics API (if added).
 - Analytics: UI for aggregated metrics (videos, storage, usage).
 - Notifications: for invites, processing completion, etc. (if backend adds).
 

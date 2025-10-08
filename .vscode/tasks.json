@@ -10,8 +10,17 @@
 		{
 			"label": "Backend checks",
 			"type": "shell",
-			"command": "cd backend && swag init && go build . && go test ./... && go vet ./...",
+			"command": "cd backend && go test ./... && go build . && go vet ./... && go run github.com/swaggo/swag/cmd/swag@latest init",
 			"group": "test",
+			"presentation": {
+				"echo": true,
+				"reveal": "always",
+				"focus": false,
+				"panel": "shared"
+			}
+		}
+	]
+}
 			"presentation": {
 				"echo": true,
 				"reveal": "always",

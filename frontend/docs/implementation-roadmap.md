@@ -1,11 +1,11 @@
 # Frontend Implementation Roadmap
 
 1. ✅ **Enrich authenticated profile surfaces** _(Completed 2025-10-08)_
-   - Auth header, sidebar, and settings screens now display the enriched `/auth/me` avatar, full name, and email.
-   - Auth context persists the expanded payload (including last sync time and team) in local storage for instant reloads.
+   - ✅ Auth header, sidebar, and settings screens now display the enriched `/auth/me` avatar, full name, and email.
+   - ✅ Auth context persists the expanded payload (including last sync time and team) in local storage for instant reloads.
 2. ✅ **Finalize project-level UX polish** _(Completed 2025-10-10)_
-   - Projects index enforces required fields and slug uniqueness before calling the API, preventing duplicates client-side.
-   - Owners manage existing projects at `/projects/:slug/settings` with full name, icon, description, and thumbnail controls.
+   - ✅ Projects index enforces required fields and slug uniqueness before calling the API, preventing duplicates client-side.
+   - ✅ Owners manage existing projects at `/projects/:slug/settings` with full name, icon, description, and thumbnail controls.
 3. **Implement video gallery data flows**
    - Wire `video-gallery-page.tsx` and `video-grid.tsx` to fetch project/video lists via `/projects/:slug/videos` or `/videos`.
    - Add loading and empty states for gallery views.
@@ -24,7 +24,7 @@
 8. **Activate comments and captions editing**
    - Fetch and render comment threads/captions, with create/delete flows and optimistic updates.
    - Enforce role-based visibility and anti-spam safeguards (basic rate limiting UI hints).
-9. **Track views and surface metrics**
+9. **Track views and surface metrics** ✅ _(completed 2025-10-08)_
    - Call `/videos/:id/views` on playback start and display counts/graphs via `/videos/:id/metrics` once available.
    - Integrate nav quota component with real metrics.
 10. **Add share link management interfaces**
