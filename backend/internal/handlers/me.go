@@ -24,9 +24,9 @@ func (h *Handler) Quota(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"storageBytesUsed":  0,
-		"storageBytesLimit": 10737418240, // 10GB example
+		"storageBytesLimit": h.StorageLimit,
 		"videosCount":       videosCount,
-		"videosLimit":       1000,
+		"videosLimit":       h.VideosLimit,
 	})
 }
 

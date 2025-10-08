@@ -16,10 +16,12 @@ import (
 )
 
 type Handler struct {
-	DB          *gorm.DB
-	ThumbCache  *tcache.Cache
-	Store       buckets.ObjectStore
-	ThumbMaxAge string
+	DB           *gorm.DB
+	ThumbCache   *tcache.Cache
+	Store        buckets.ObjectStore
+	ThumbMaxAge  string
+	StorageLimit int64
+	VideosLimit  int64
 }
 
 func New(db *gorm.DB) *Handler {
@@ -42,6 +44,20 @@ func New(db *gorm.DB) *Handler {
 		h.ThumbMaxAge = "public, max-age=300"
 	}
 	h.ThumbCache = tcache.New(maxBytes, ttl)
+
+	// Quota defaults
+	h.StorageLimit = 10737418240 // 10GB
+	if v := strings.TrimSpace(os.Getenv("STORAGE_BYTES_LIMIT")); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
+			h.StorageLimit = n
+		}
+	}
+	h.VideosLimit = 1000
+	if v := strings.TrimSpace(os.Getenv("VIDEOS_LIMIT")); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
+			h.VideosLimit = n
+		}
+	}
 
 	h.Store = buckets.NewFromEnv()
 	return h

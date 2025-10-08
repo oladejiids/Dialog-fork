@@ -152,8 +152,7 @@ func (h *Handler) CreateVideo(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
-	videosLimit := int64(1000) // TODO: make configurable
-	if videosCount >= videosLimit {
+	if videosCount >= h.VideosLimit {
 		respondError(c, http.StatusForbidden, "video quota exceeded")
 		return
 	}

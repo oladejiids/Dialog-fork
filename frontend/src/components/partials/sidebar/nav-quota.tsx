@@ -8,7 +8,7 @@ import { useAuth } from "@/context/AuthContext"
 // Quota display component that fetches real usage metrics from backend.
 export function NavQuota() {
   const { isAuthenticated } = useAuth()
-  const [quota, setQuota] = useState<{ videosUsed: number; videoLimit: number; storageUsedGB: number } | null>(null)
+  const [quota, setQuota] = useState<{ videosUsed: number; videoLimit: number; storageUsedGB: number; storageLimitGB: number } | null>(null)
 
   useEffect(() => {
     const fetchQuota = async () => {
@@ -18,9 +18,10 @@ export function NavQuota() {
         if (response.ok) {
           const data = await response.json()
           setQuota({
-            videosUsed: data.videosUsed || 0,
-            videoLimit: data.videoLimit || 1000,
-            storageUsedGB: data.storageUsedGB || 0,
+            videosUsed: data.videosCount || 0,
+            videoLimit: data.videosLimit || 1000,
+            storageUsedGB: (data.storageBytesUsed || 0) / (1024 * 1024 * 1024), // Convert bytes to GB
+            storageLimitGB: (data.storageBytesLimit || 10737418240) / (1024 * 1024 * 1024), // Convert bytes to GB
           })
         } else {
           // Fallback to demo values if API fails
@@ -28,6 +29,7 @@ export function NavQuota() {
             videosUsed: 420,
             videoLimit: 1000,
             storageUsedGB: 12.6,
+            storageLimitGB: 10,
           })
         }
       } catch {
@@ -36,6 +38,7 @@ export function NavQuota() {
           videosUsed: 420,
           videoLimit: 1000,
           storageUsedGB: 12.6,
+          storageLimitGB: 10,
         })
       }
     }
@@ -52,9 +55,9 @@ export function NavQuota() {
     )
   }
 
-  const { videosUsed, videoLimit, storageUsedGB } = quota
+  const { videosUsed, videoLimit, storageUsedGB, storageLimitGB } = quota
   const pct = Math.min(100, Math.round((videosUsed / videoLimit) * 100))
-  const formatGB = (gb: number) => `${gb.toFixed(1)} GB used`
+  const formatGB = (gb: number) => `${gb.toFixed(1)} GB`
 
   // Hide entirely if signed out
   if (!isAuthenticated) return null
@@ -67,7 +70,9 @@ export function NavQuota() {
           <span>{videosUsed}/{videoLimit}</span>
         </div>
         <Progress value={pct} />
-        <div className="text-[10px] text-muted-foreground">{formatGB(storageUsedGB)}</div>
+        <div className="text-[10px] text-muted-foreground">
+          {formatGB(storageUsedGB)} / {formatGB(storageLimitGB)} used
+        </div>
       </SidebarMenuItem>
     </SidebarMenu>
   )
