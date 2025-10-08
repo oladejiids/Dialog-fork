@@ -1,8 +1,8 @@
 # Frontend Implementation Roadmap
 
-1. **Enrich authenticated profile surfaces**
-   - Extend `AuthContext` consumers to render avatar, full name, and email once the backend supplies enriched `/auth/me` data.
-   - Cache expanded profile details in context/local storage for quicker reloads.
+1. ✅ **Enrich authenticated profile surfaces** _(Completed 2025-10-08)_
+   - Auth header, sidebar, and settings screens now display the enriched `/auth/me` avatar, full name, and email.
+   - Auth context persists the expanded payload (including last sync time and team) in local storage for instant reloads.
 2. **Finalize project-level UX polish**
    - Tighten client-side validation for project creation/editing (slug uniqueness, required fields).
    - Add dedicated project settings/navigation flows beyond modals.

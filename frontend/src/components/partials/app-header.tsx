@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useLocation } from 'react-router-dom'
 import {
@@ -16,6 +16,9 @@ import { Upload } from 'lucide-react'
 import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
 import Progress from '@/components/ui/progress'
+import { useAuth } from '@/context/AuthContext'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Skeleton } from '@/components/ui/skeleton'
 
 type ProjectListResponse = {
   slug: string;
@@ -24,6 +27,7 @@ type ProjectListResponse = {
 
 export default function AppHeader() {
   const location = useLocation()
+  const { profile, loading } = useAuth()
   const segments = location.pathname.split('/').filter(Boolean)
   const st = (location.state || {}) as { videoTitle?: string }
   const isHome = location.pathname === '/'
@@ -60,6 +64,17 @@ export default function AppHeader() {
   const [loadingProjects, setLoadingProjects] = useState(false)
   const uploadTimerRef = useRef<number | null>(null)
   const canUpload = Boolean(uploadTitle.trim() && uploadProject && uploadFile)
+
+  const avatarUrl = profile?.avatarUrl ?? profile?.picture ?? ''
+  const fullName = profile?.displayName ?? profile?.name ?? 'You'
+  const email = profile?.email ?? ''
+  const initials = useMemo(() => {
+    const source = fullName?.trim() || email || 'U'
+    const parts = source.split(/\s+/).filter(Boolean)
+    if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase()
+    return source.substring(0, 2).toUpperCase()
+  }, [fullName, email])
+  const showSkeleton = loading || !profile
 
   const startUpload = () => {
     if (!canUpload || uploading) return
@@ -150,7 +165,6 @@ export default function AppHeader() {
           </div>
         )}
       </div>
-
       {uploadOpen && createPortal(
         <div className="fixed inset-0 z-[60]">
           <div className="absolute inset-0 bg-black/50" onClick={() => setUploadOpen(false)} />

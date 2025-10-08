@@ -1,6 +1,6 @@
 # Frontend audit: remaining work (API integrations)
 
-Status as of 2025-09-22. Frontend is React/TypeScript/Vite with shadcn/ui. Below lists API endpoints that are available but not yet integrated into the UI. Team management is fully hooked up; project member management with roles and permissions is implemented; team-based access control for project URLs is now enforced; focus shifts to videos, shares, and remaining project features.
+Status as of 2025-10-08. Frontend is React/TypeScript/Vite with shadcn/ui. Below lists API endpoints that are available but not yet integrated into the UI. Team management is fully hooked up; project member management with roles and permissions is implemented; team-based access control for project URLs is now enforced; focus shifts to videos, shares, and remaining project features.
 
 Legend
 - Implemented: API calls exist in components and UI reflects data.
@@ -12,10 +12,10 @@ Legend
 Implemented
 - GET /auth/me — Used in AuthContext for profile and teamId; updates on team switch.
 - POST /auth/logout — Used in AuthContext for logout flow.
+- Auth surfaces (header, sidebar, settings) render avatar, full name, and email from the enriched `/auth/me` payload and cache it locally for quick restores.
 
 Remaining
-- Enrich profile UI: display avatar, full name, email from /auth/me response (backend needs to provide enriched data).
-- Persist user data locally or in context beyond basic profile.
+- None — ready for next milestone.
 
 ## Team context & membership
 

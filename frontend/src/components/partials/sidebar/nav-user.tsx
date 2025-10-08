@@ -50,12 +50,9 @@ export function NavUser({
 }) {
     const { isMobile } = useSidebar()
     const { profile, isAuthenticated, signOut } = useAuth()
-
-    type MinimalProfile = { name?: string; email?: string; picture?: string } | null
-    const p = (profile ?? null) as unknown as MinimalProfile
-    const name = p?.name || user?.name || 'User'
-    const email = p?.email || user?.email || ''
-    const avatar = p?.picture || user?.avatar || ''
+    const name = profile?.displayName || profile?.name || user?.name || 'User'
+    const email = profile?.email || user?.email || ''
+    const avatar = profile?.avatarUrl || profile?.picture || user?.avatar || ''
 
     // If not signed in, show a login button styled like the sidebar items
     if (!isAuthenticated || !profile) {

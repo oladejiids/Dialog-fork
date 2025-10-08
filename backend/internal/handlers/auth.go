@@ -43,6 +43,7 @@ func (h *Handler) Me(c *gin.Context) {
 	email := canonicalEmail(rawEmail, subject)
 	displayName := deriveDisplayName(nameHint, email)
 	avatar := gravatarURL(email)
+	emailVerified, _ := contextBool(c, "user.email_verified")
 
 	user, err := h.upsertUserProfile(subject, email, displayName, avatar)
 	if err != nil {
@@ -51,9 +52,10 @@ func (h *Handler) Me(c *gin.Context) {
 	}
 
 	resp := gin.H{
-		"id":    user.ID,
-		"email": user.Email,
-		"name":  user.Name,
+		"id":            user.ID,
+		"email":         user.Email,
+		"name":          user.Name,
+		"emailVerified": emailVerified,
 	}
 	if user.AvatarURL != nil && *user.AvatarURL != "" {
 		resp["avatarUrl"] = *user.AvatarURL
@@ -170,4 +172,18 @@ func contextString(c *gin.Context, key string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+func contextBool(c *gin.Context, key string) (bool, bool) {
+	if v, ok := c.Get(key); ok {
+		switch b := v.(type) {
+		case bool:
+			return b, true
+		case *bool:
+			if b != nil {
+				return *b, true
+			}
+		}
+	}
+	return false, false
 }

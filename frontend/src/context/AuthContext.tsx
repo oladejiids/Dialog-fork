@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 // Minimal user shape we expose to the app
@@ -10,13 +10,89 @@ type TeamInfo = {
 };
 
 type UserProfile = {
-    id?: string;
-    email?: string;
-    name?: string;
+    id: string;
+    email: string;
+    name: string;
+    displayName: string;
+    avatarUrl?: string;
     picture?: string;
-    email_verified?: boolean;
-    team?: TeamInfo | null;
+    emailVerified?: boolean;
+    team: TeamInfo | null;
+    lastSyncedAt: number;
 } | null;
+
+type StoredProfileEnvelope = {
+    version: number;
+    cachedAt: number;
+    profile: NonNullable<UserProfile>;
+};
+
+const PROFILE_STORAGE_KEY = 'auth_profile_v2';
+const LEGACY_PROFILE_KEY = 'auth_profile';
+const PROFILE_STORAGE_VERSION = 2;
+
+const loadProfileFromStorage = (): UserProfile => {
+    if (typeof window === 'undefined') return null;
+    const readEnvelope = (raw: string | null): UserProfile => {
+        if (!raw) return null;
+        try {
+            const parsed = JSON.parse(raw) as StoredProfileEnvelope | NonNullable<UserProfile>;
+            if (parsed && typeof parsed === 'object' && 'profile' in parsed && parsed.profile) {
+                return parsed.profile as NonNullable<UserProfile>;
+            }
+            return parsed as NonNullable<UserProfile>;
+        } catch {
+            return null;
+        }
+    };
+
+    const envelope = readEnvelope(localStorage.getItem(PROFILE_STORAGE_KEY));
+    if (envelope) {
+        return envelope;
+    }
+    const legacy = readEnvelope(localStorage.getItem(LEGACY_PROFILE_KEY));
+    if (legacy) {
+        // Promote legacy payload to new envelope structure
+        localStorage.removeItem(LEGACY_PROFILE_KEY);
+        localStorage.setItem(
+            PROFILE_STORAGE_KEY,
+            JSON.stringify({ version: PROFILE_STORAGE_VERSION, cachedAt: Date.now(), profile: legacy })
+        );
+        return legacy;
+    }
+    return null;
+};
+
+const mapApiResponseToProfile = (payload: Record<string, unknown>): NonNullable<UserProfile> => {
+    const idCandidate = String(payload?.id ?? payload?.subject ?? '').trim();
+    const emailCandidate = String(payload?.email ?? '').trim();
+    const email = emailCandidate || 'user@example.com';
+    const emailVerified = Boolean(payload?.emailVerified ?? payload?.email_verified ?? false);
+    const rawName = String(payload?.name ?? payload?.fullName ?? '').trim();
+    const fallbackName = email ? email.split('@')[0] : 'User';
+    const name = rawName || fallbackName;
+    const avatarCandidate =
+        (typeof payload?.avatarUrl === 'string' && payload.avatarUrl) ||
+        (typeof payload?.avatar === 'string' && payload.avatar) ||
+        (typeof payload?.picture === 'string' && payload.picture) ||
+        undefined;
+    const teamPayload = payload?.team;
+    const team = (typeof teamPayload === 'object' && teamPayload !== null ? (teamPayload as TeamInfo) : null) ?? null;
+
+    const id = idCandidate || (team?.id ? `${team.id}:${email}` : email || 'anonymous-user');
+
+    return {
+        id,
+        email,
+        name,
+        displayName: rawName || name,
+        avatarUrl: avatarCandidate,
+        picture: avatarCandidate,
+        emailVerified,
+        team,
+        lastSyncedAt: Date.now(),
+    };
+};
 
 type AuthContextType = {
     isAuthenticated: boolean;
@@ -31,56 +107,66 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const navigate = useNavigate();
-    const [profile, setProfile] = useState<UserProfile>(() => {
-        try {
-            const raw = localStorage.getItem('auth_profile');
-            return raw ? (JSON.parse(raw) as UserProfile) : null;
-        } catch {
-            return null;
-        }
-    });
-    const [loading, setLoading] = useState(false);
+    const hankoApi = import.meta.env.VITE_HANKO_API_URL as string | undefined;
+    const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/';
+    const [profile, setProfile] = useState<UserProfile>(() => loadProfileFromStorage());
+    const [loading, setLoading] = useState(() => !loadProfileFromStorage());
     const [error, setError] = useState<string | null>(null);
+    const skipInitialLoadingRef = useRef(profile !== null);
+
+    const persistProfile = useCallback((next: UserProfile) => {
+        if (typeof window === 'undefined') return;
+        if (next) {
+            const envelope: StoredProfileEnvelope = {
+                version: PROFILE_STORAGE_VERSION,
+                cachedAt: Date.now(),
+                profile: next,
+            };
+            localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(envelope));
+        } else {
+            localStorage.removeItem(PROFILE_STORAGE_KEY);
+        }
+        localStorage.removeItem(LEGACY_PROFILE_KEY);
+    }, []);
+
+    const refreshProfile = useCallback(
+        async ({ skipLoading }: { skipLoading?: boolean } = {}) => {
+            if (!skipLoading) {
+                setLoading(true);
+            }
+            setError(null);
+            try {
+                const meResp = await fetch(new URL('auth/me', apiBase).toString(), { credentials: 'include' });
+                if (meResp.ok) {
+                    const me = (await meResp.json()) as Record<string, unknown>;
+                    const mapped = mapApiResponseToProfile(me);
+                    setProfile(mapped);
+                    persistProfile(mapped);
+                    setLoading(false);
+                    return true;
+                }
+                if (meResp.status === 401) {
+                    setProfile(null);
+                    persistProfile(null);
+                }
+                setLoading(false);
+                return false;
+            } catch (err) {
+                if (!skipLoading) {
+                    setError(err instanceof Error ? err.message : 'Failed to load profile');
+                }
+                setLoading(false);
+                return false;
+            }
+        },
+        [apiBase, persistProfile]
+    );
 
     // Helper: refresh user from backend (/auth/me) or Hanko SDK, and subscribe to session events
     useEffect(() => {
-    const hankoApi = import.meta.env.VITE_HANKO_API_URL as string | undefined;
-    const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/';
-        let cancelled = false;
-
-    const refreshProfile = async () => {
-            setLoading(true);
-            setError(null);
-            try {
-        const meResp = await fetch(new URL('auth/me', apiBase).toString(), { credentials: 'include' });
-                if (meResp.ok) {
-                    const me = await meResp.json();
-                    if (!cancelled) {
-                        setProfile({
-                            id: me?.id || me?.subject,
-                            email: me?.email,
-                            email_verified: me?.email_verified ?? me?.emailVerified,
-                            name: me?.name,
-                            picture: me?.avatar || me?.picture,
-                            team: me?.team ?? null,
-                        });
-                        setLoading(false);
-                    }
-                    return true;
-                }
-            } catch {
-                // ignore and fallback to Hanko SDK
-            }
-
-            if (!cancelled) {
-                setProfile(null);
-                setLoading(false);
-            }
-            return false;
-        };
-
-        // Initial load
-        refreshProfile();
+        const initialSkip = skipInitialLoadingRef.current;
+        skipInitialLoadingRef.current = false;
+        refreshProfile({ skipLoading: initialSkip });
 
         // Subscribe to Hanko session events so we refresh immediately after login/logout
         let offCreated: (() => void) | undefined;
@@ -96,6 +182,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 });
                 offTerminated = hanko.onSessionTerminated(() => {
                     setProfile(null);
+                    persistProfile(null);
                 });
             } catch {
                 // ignore
@@ -103,20 +190,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         })();
 
         return () => {
-            cancelled = true;
             offCreated?.();
             offTerminated?.();
         };
-    }, []);
+    }, [hankoApi, refreshProfile, persistProfile]);
 
     useEffect(() => {
-        if (profile) localStorage.setItem('auth_profile', JSON.stringify(profile));
-        else localStorage.removeItem('auth_profile');
-    }, [profile]);
+        persistProfile(profile);
+    }, [profile, persistProfile]);
 
     const signOut = useCallback(async () => {
         // 1) Call backend API logout first
-        const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/';
         try {
             await fetch(new URL('auth/logout', apiBase).toString(), {
                 method: 'POST',
@@ -141,9 +225,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         // 3) Clear local state and navigate home
         setProfile(null);
-        localStorage.removeItem('auth_profile');
+        persistProfile(null);
         navigate('/');
-    }, [navigate]);
+    }, [apiBase, navigate, persistProfile]);
 
     const startSignIn = useCallback(() => {
         // We render HankoAuth on /login; just navigate there
