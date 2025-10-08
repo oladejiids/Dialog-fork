@@ -6,10 +6,10 @@
 2. **Extend roles and permissions beyond teams** ✅ _(completed 2025-10-08)_
    - ✅ Define and enforce role checks for project and video operations.
    - ✅ Audit existing handlers to ensure owner/member rules are applied consistently.
-3. **Harden the data model**
-   - Add composite unique indexes (e.g., project `team_id + slug`, team member `team_id + user_id`).
-   - Wire foreign keys and cascades for projects, videos, share links, and invites.
-   - Schedule cleanup for expired invites and orphaned records.
+3. **Harden the data model** ✅ _(completed 2025-10-08)_
+   - ✅ Add composite unique indexes (e.g., project `team_id + slug`, team member `team_id + user_id`).
+   - ✅ Wire foreign keys and cascades for projects, videos, share links, and invites.
+   - ✅ Schedule cleanup for expired invites and orphaned records.
 4. **Finalize project endpoints**
    - Enforce owner-only mutations on projects and membership changes.
    - Guarantee slug uniqueness within a team and cascade deletes to dependent records and storage.

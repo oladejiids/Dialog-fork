@@ -1,8 +1,12 @@
 package main
 
 import (
+	"context"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
+	"time"
 
 	"log/slog"
 
@@ -11,20 +15,41 @@ import (
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/plogger"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/router"
 	"github.com/joho/godotenv"
+	"gorm.io/gorm"
 )
 
-//	@title			Ascents Dialog API
-//	@version		1.0
-//	@description	This is the API documentation for the Ascents Dialog backend service.
-//	@termsOfService	http://swagger.io/terms/
+//@title			Ascents Dialog API
+//@version			1.0
+//@description		This is the API documentation for the Ascents Dialog backend service.
+//@termsOfService	http://swagger.io/terms/
 
-//	@contact.name	Luigi Pizzolito
-//	@contact.url	http://ascents.ai
-//	@contact.email	luigi.pizzolito@hotmail.com
+//@contact.name		Luigi Pizzolito
+//@contact.url		http://ascents.ai
+//@contact.email	luigi.pizzolito@hotmail.com
 
-// @host		localhost:8080
-// @BasePath	/api/v1
-// @schemes	http
+// @host			localhost:8080
+// @BasePath		/api/v1
+
+// cleanupExpiredInvites runs in a goroutine to periodically delete expired team invites.
+func cleanupExpiredInvites(ctx context.Context, db *gorm.DB) {
+	ticker := time.NewTicker(1 * time.Hour)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			slog.Info("stopping cleanup of expired invites")
+			return
+		case <-ticker.C:
+			result := db.Where("expires_at < ? AND accepted_at IS NULL", time.Now()).Delete(&models.TeamInvite{})
+			if result.Error != nil {
+				slog.Error("failed to cleanup expired invites", "err", result.Error)
+			} else if result.RowsAffected > 0 {
+				slog.Info("cleaned up expired invites", "count", result.RowsAffected)
+			}
+		}
+	}
+}
+
 func main() {
 	// Load .env if present
 	_ = godotenv.Load()
@@ -67,13 +92,38 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Create context for graceful shutdown
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// Start cleanup of expired invites
+	go cleanupExpiredInvites(ctx, dbase)
+
+	// Start server in a goroutine
 	r := router.New(dbase)
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"
 	}
-	if err := r.Run(":" + port); err != nil {
-		slog.Error("server", "err", err)
-		os.Exit(1)
+	serverErr := make(chan error, 1)
+	go func() {
+		serverErr <- r.Run(":" + port)
+	}()
+
+	// Wait for interrupt signal
+	sigChan := make(chan os.Signal, 1)
+	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
+	select {
+	case sig := <-sigChan:
+		slog.Info("received signal, shutting down", "signal", sig)
+	case err := <-serverErr:
+		slog.Error("server error", "err", err)
 	}
+
+	// Cancel context to stop goroutines
+	cancel()
+
+	// Give some time for cleanup
+	time.Sleep(2 * time.Second)
+	slog.Info("shutdown complete")
 }

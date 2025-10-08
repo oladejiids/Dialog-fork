@@ -41,7 +41,7 @@ Implemented
 
 Remaining / Improvements
 - Invite workflow: resend/revoke tokens; email delivery hooks; optional message.
-- Data hygiene: additional indexes on TeamMember (team_id, user_id unique); TeamInvite cleanup.
+- Data hygiene: additional indexes on TeamMember (team_id, user_id unique); TeamInvite cleanup. ✅ 2025-10-08
 
 ## Projects
 Implemented (team-scoped)
@@ -118,13 +118,14 @@ Implemented
 - TeamInvite model with token, expiry, accepted timestamps.
 - TeamMember simplified to one record per user-team.
 - Cascades for team delete (members, selections, invites, projects, videos).
+- Composite keys and foreign keys:
+  - Project unique (team_id, slug). ✅ 2025-10-08
+  - Video.team_id FK to Team; Video.project_slug FK aligned to Project within same team. ✅ 2025-10-08
+  - ShareLink.team_id FK and owner scoping. ✅ 2025-10-08
+- Additional cascades for project/video deletes. ✅ 2025-10-08
 
 Remaining / Improvements
-- Composite keys and foreign keys:
-  - Project unique (team_id, slug).
-  - Video.team_id FK to Team; Video.project_slug FK aligned to Project within same team.
-  - ShareLink.team_id FK and owner scoping.
-- Additional cascades for project/video deletes.
+- (none)
 
 ## Observability & Docs
 Implemented

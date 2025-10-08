@@ -17,8 +17,8 @@ type Team struct {
 }
 
 type TeamMember struct {
-	TeamID  string    `gorm:"index;size:36;not null" json:"teamId"`
-	UserID  string    `gorm:"size:36" json:"userId"`
+	TeamID  string    `gorm:"uniqueIndex:idx_team_member_team_user;size:36;not null" json:"teamId"`
+	UserID  string    `gorm:"uniqueIndex:idx_team_member_team_user;size:36" json:"userId"`
 	Email   string    `gorm:"size:255" json:"email"`
 	Name    string    `gorm:"size:255" json:"name"`
 	Role    string    `gorm:"size:50" json:"role"`

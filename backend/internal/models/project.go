@@ -3,8 +3,8 @@ package models
 import "time"
 
 type Project struct {
-	TeamID       string    `gorm:"type:char(36);index;not null" json:"teamId"`
-	Slug         string    `gorm:"primaryKey;type:text" json:"slug"`
+	TeamID       string    `gorm:"uniqueIndex:idx_project_team_slug;type:char(36);not null" json:"teamId"`
+	Slug         string    `gorm:"uniqueIndex:idx_project_team_slug;primaryKey;type:text" json:"slug"`
 	Name         string    `gorm:"size:255;not null" json:"name"`
 	Description  *string   `gorm:"type:text" json:"description,omitempty"`
 	Icon         *string   `gorm:"size:255" json:"icon,omitempty"`
