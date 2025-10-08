@@ -2231,6 +2231,4 @@ paths:
       summary: Register a view
       tags:
       - videos
-schemes:
-- http
 swagger: "2.0"

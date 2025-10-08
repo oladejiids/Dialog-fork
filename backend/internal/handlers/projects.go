@@ -274,6 +274,13 @@ func (h *Handler) DeleteProject(c *gin.Context) {
 
 	slog.Info("Deleting project", "slug", slug, "teamID", proj.TeamID)
 
+	// Delete associated share links
+	if err := h.DB.Where("team_id = ? AND resource_type = ? AND resource_id = ?", proj.TeamID, "project", slug).Delete(&models.ShareLink{}).Error; err != nil {
+		slog.Error("Failed to delete project share links", "slug", slug, "teamID", proj.TeamID, "error", err)
+		respondError(c, http.StatusInternalServerError, "delete failed")
+		return
+	}
+
 	if err := h.DB.Delete(&models.Project{}, "slug = ? AND team_id = ?", slug, proj.TeamID).Error; err != nil {
 		slog.Error("Failed to delete project", "slug", slug, "teamID", proj.TeamID, "error", err)
 		respondError(c, http.StatusInternalServerError, "delete failed")
@@ -393,16 +400,42 @@ func (h *Handler) AddMembers(c *gin.Context) {
 		added = append(added, gin.H{"userId": pm.UserID, "email": pm.Email})
 	}
 
-	// Handle emails (for inviting new users)
+	// Handle emails (for inviting new users or resolving to existing)
 	for _, e := range body.Emails {
-		// Check if already invited
+		// Check if already invited/member by email
 		var existing models.ProjectMember
 		if err := h.DB.Where("project_slug = ? AND email = ?", c.Param("slug"), e).First(&existing).Error; err == nil {
 			skipped = append(skipped, gin.H{"email": e, "reason": "already_invited"})
 			continue
 		}
 
-		pm := models.ProjectMember{ProjectSlug: c.Param("slug"), UserID: "", Email: e, Name: e, Role: body.Role}
+		// Try to resolve email to existing user
+		var user models.User
+		userID := ""
+		name := e
+		if err := h.DB.Where("email = ?", e).First(&user).Error; err == nil {
+			userID = user.ID
+			name = user.Name
+			// Check if already member by userId
+			if err := h.DB.Where("project_slug = ? AND user_id = ?", c.Param("slug"), userID).First(&existing).Error; err == nil {
+				skipped = append(skipped, gin.H{"email": e, "reason": "already_member"})
+				continue
+			}
+			// Check if user is team member
+			var tm models.TeamMember
+			if err := h.DB.Where("team_id = ? AND user_id = ?", teamID, userID).First(&tm).Error; err != nil {
+				skipped = append(skipped, gin.H{"email": e, "reason": "user_not_team_member"})
+				continue
+			}
+		}
+
+		pm := models.ProjectMember{
+			ProjectSlug: c.Param("slug"),
+			UserID:      userID,
+			Email:       e,
+			Name:        name,
+			Role:        body.Role,
+		}
 		if err := h.DB.Create(&pm).Error; err != nil {
 			skipped = append(skipped, gin.H{"email": e, "reason": "db"})
 			continue

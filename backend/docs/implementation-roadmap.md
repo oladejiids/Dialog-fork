@@ -10,7 +10,7 @@
    - ✅ Add composite unique indexes (e.g., project `team_id + slug`, team member `team_id + user_id`).
    - ✅ Wire foreign keys and cascades for projects, videos, share links, and invites.
    - ✅ Schedule cleanup for expired invites and orphaned records.
-4. **Finalize project endpoints**
+4. **Finalize project endpoints** ✅ _(completed 2025-10-08)_
    - Enforce owner-only mutations on projects and membership changes.
    - Guarantee slug uniqueness within a team and cascade deletes to dependent records and storage.
    - Ensure member additions deduplicate and resolve users correctly.

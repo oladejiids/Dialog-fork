@@ -56,9 +56,9 @@ Implemented (team-scoped)
 
 Remaining / Improvements
 - Creator linkage: on create, add creator as ProjectMember (owner) - implemented.
-- Validation: ensure slug uniqueness within team (composite unique (team_id, slug)); prevent collisions.
-- Delete behavior: cascades (videos, sharelinks, members) and storage cleanup.
-- Add members: resolve emails to users when possible; dedupe; role handling and validation - implemented with userIds.
+- Validation: ensure slug uniqueness within team (composite unique (team_id, slug)); prevent collisions. ✅ 2025-10-08
+- Delete behavior: cascades (videos, sharelinks, members) and storage cleanup. ✅ 2025-10-08
+- Add members: resolve emails to users when possible; dedupe; role handling and validation - implemented with userIds. ✅ 2025-10-08
 
 ## Videos
 Implemented (team-scoped)
