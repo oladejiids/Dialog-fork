@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useCallback } from 'react'
+import { apiUrl } from '@/lib/api'
 
 export interface UploadProgress {
   stage: 'creating' | 'initiating' | 'uploading' | 'completing' | 'done' | 'error'
@@ -45,8 +46,6 @@ export function useMultipartUpload() {
     setIsUploading(true)
 
     try {
-  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
-
       // Stage 1: Create video
       onProgress?.({
         stage: 'creating',
@@ -54,7 +53,7 @@ export function useMultipartUpload() {
         message: 'Creating video record...'
       })
 
-      const createResponse = await fetch(`${apiBase}videos`, {
+  const createResponse = await fetch(apiUrl('videos'), {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -86,7 +85,7 @@ export function useMultipartUpload() {
         message: 'Initiating upload...'
       })
 
-      const initiateResponse = await fetch(`${apiBase}videos/${videoId}/uploads/multipart/initiate`, {
+  const initiateResponse = await fetch(apiUrl(`videos/${videoId}/uploads/multipart/initiate`), {
         method: 'POST',
         credentials: 'include'
       })
@@ -125,7 +124,7 @@ export function useMultipartUpload() {
       const uploadChunk = async (chunk: typeof chunks[0], retryCount = 0): Promise<void> => {
         try {
           // Get signed URL for this chunk
-          const partsResponse = await fetch(`${apiBase}videos/${videoId}/uploads/multipart/parts`, {
+          const partsResponse = await fetch(apiUrl(`videos/${videoId}/uploads/multipart/parts`), {
             method: 'POST',
             credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
@@ -202,7 +201,7 @@ export function useMultipartUpload() {
         message: 'Finalizing upload...'
       })
 
-      const completeResponse = await fetch(`${apiBase}videos/${videoId}/uploads/multipart/complete`, {
+  const completeResponse = await fetch(apiUrl(`videos/${videoId}/uploads/multipart/complete`), {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -241,8 +240,7 @@ export function useMultipartUpload() {
 
   const abortUpload = useCallback(async (videoId: string, uploadId: string): Promise<boolean> => {
     try {
-  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
-      const response = await fetch(`${apiBase}videos/${videoId}/uploads/multipart/abort`, {
+      const response = await fetch(apiUrl(`videos/${videoId}/uploads/multipart/abort`), {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },

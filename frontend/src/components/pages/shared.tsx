@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { VideoGrid } from '@/components/partials/video-grid'
 import type { VideoItem } from '@/components/partials/video-gallery'
+import { apiUrl } from '@/lib/api'
 
 type SharedVideoResponse = {
   id: string;
@@ -26,7 +27,7 @@ export default function SharedPage() {
   useEffect(() => {
     if (!share) return
     // Try resolving as a project listing first
-  fetch(`/api/v1/share/${encodeURIComponent(share)}/videos`)
+    fetch(apiUrl(`share/${encodeURIComponent(share)}/videos`))
       .then(async (r) => {
         if (r.ok) {
           const arr = await r.json()
@@ -36,7 +37,7 @@ export default function SharedPage() {
             title: v.title || 'Untitled',
             projectSlug: v.projectSlug,
             createdAt: v.createdAt,
-            thumbnailUrl: v.thumbnailUrl || (v.id ? `/api/v1/videos/${v.id}/thumbnail` : undefined),
+            thumbnailUrl: v.thumbnailUrl || (v.id ? apiUrl(`videos/${v.id}/thumbnail`) : undefined),
             views: v.views || 0,
             comments: v.comments || 0,
             shares: v.shares || 0,
@@ -46,7 +47,7 @@ export default function SharedPage() {
         }
         if (r.status === 404) {
           // try resolving as single video
-          return fetch(`/api/v1/share/${encodeURIComponent(share)}/video`)
+          return fetch(apiUrl(`share/${encodeURIComponent(share)}/video`))
         }
         throw new Error(`Request failed: ${r.status}`)
       })
@@ -59,7 +60,7 @@ export default function SharedPage() {
             title: v.title || 'Untitled',
             projectSlug: v.projectSlug,
             createdAt: v.createdAt,
-            thumbnailUrl: v.thumbnailUrl || (v.id ? `/api/v1/videos/${v.id}/thumbnail` : undefined),
+            thumbnailUrl: v.thumbnailUrl || (v.id ? apiUrl(`videos/${v.id}/thumbnail`) : undefined),
             views: (v.metrics?.views ?? 0),
             comments: (v.metrics?.comments ?? 0),
             shares: (v.metrics?.shares ?? 0),

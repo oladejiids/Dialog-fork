@@ -4,11 +4,11 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { ChevronRight, Users } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
+import { apiUrl } from '@/lib/api'
 
 export function JoinTeamCard() {
   const navigate = useNavigate()
   const [busy, setBusy] = useState(false)
-  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
 
   // 4-digit OTP-style invite code inputs
   const [inviteDigits, setInviteDigits] = useState<[string, string, string, string]>(['', '', '', ''])
@@ -76,7 +76,7 @@ export function JoinTeamCard() {
   useEffect(() => {
     if (canJoin) {
       const code = inviteDigits.join('')
-      fetch(new URL(`teams/info/${code}`, apiBase).toString(), {
+  fetch(apiUrl(`teams/info/${code}`), {
         credentials: 'include',
       })
         .then(res => {
@@ -102,20 +102,20 @@ export function JoinTeamCard() {
       setTeamPreview(null)
       setPreviewError(null)
     }
-  }, [canJoin, inviteDigits, apiBase])
+  }, [canJoin, inviteDigits])
 
   const joinTeam = async () => {
     if (!canJoin) return
     setBusy(true)
     try {
       const code = inviteDigits.join('')
-      const resp = await fetch(new URL(`teams/join/${code}`, apiBase).toString(), {
+  const resp = await fetch(apiUrl(`teams/join/${code}`), {
         method: 'POST',
         credentials: 'include',
       })
       if (resp.ok) {
         const team = await resp.json()
-        await fetch(new URL('teams/switch', apiBase).toString(), {
+  await fetch(apiUrl('teams/switch'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',

@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { apiUrl } from '@/lib/api';
 
 // Minimal user shape we expose to the app
 type TeamInfo = {
@@ -108,7 +109,6 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const navigate = useNavigate();
     const hankoApi = import.meta.env.VITE_HANKO_API_URL as string | undefined;
-    const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/';
     const [profile, setProfile] = useState<UserProfile>(() => loadProfileFromStorage());
     const [loading, setLoading] = useState(() => !loadProfileFromStorage());
     const [error, setError] = useState<string | null>(null);
@@ -136,7 +136,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
             setError(null);
             try {
-                const meResp = await fetch(new URL('auth/me', apiBase).toString(), { credentials: 'include' });
+                const meResp = await fetch(apiUrl('auth/me'), { credentials: 'include' });
                 if (meResp.ok) {
                     const me = (await meResp.json()) as Record<string, unknown>;
                     const mapped = mapApiResponseToProfile(me);
@@ -159,7 +159,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 return false;
             }
         },
-        [apiBase, persistProfile]
+    [persistProfile]
     );
 
     // Helper: refresh user from backend (/auth/me) or Hanko SDK, and subscribe to session events
@@ -202,7 +202,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const signOut = useCallback(async () => {
         // 1) Call backend API logout first
         try {
-            await fetch(new URL('auth/logout', apiBase).toString(), {
+            await fetch(apiUrl('auth/logout'), {
                 method: 'POST',
                 credentials: 'include',
             });
@@ -227,7 +227,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setProfile(null);
         persistProfile(null);
         navigate('/');
-    }, [apiBase, navigate, persistProfile]);
+    }, [navigate, persistProfile]);
 
     const startSignIn = useCallback(() => {
         // We render HankoAuth on /login; just navigate there

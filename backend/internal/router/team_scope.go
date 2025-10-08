@@ -11,10 +11,24 @@ import (
 
 // TeamScopeMiddleware ensures the user has a selected team and is a member of it.
 // On success, sets "team.id" in the request context.
-func TeamScopeMiddleware(db *gorm.DB) gin.HandlerFunc {
+func TeamScopeMiddleware(db *gorm.DB, apiBase string) gin.HandlerFunc {
+	join := func(suffix string) string {
+		if !strings.HasPrefix(suffix, "/") {
+			suffix = "/" + suffix
+		}
+		if apiBase == "/" || apiBase == "" {
+			return suffix
+		}
+		return apiBase + suffix
+	}
+	teamsJoinPrefix := join("/teams/join/")
+	authMePath := join("/auth/me")
+	teamsPath := join("/teams")
+	teamsInfoPrefix := join("/teams/info/")
+	teamsSwitchPrefix := join("/teams/switch")
 	return func(c *gin.Context) {
 		// Allow team join endpoints regardless of team selection status
-		if strings.HasPrefix(c.Request.URL.Path, "/api/v1/teams/join/") {
+		if strings.HasPrefix(c.Request.URL.Path, teamsJoinPrefix) {
 			c.Next()
 			return
 		}
@@ -36,10 +50,10 @@ func TeamScopeMiddleware(db *gorm.DB) gin.HandlerFunc {
 		if err := db.First(&sel, "user_id = ?", uid).Error; err != nil {
 			if err == gorm.ErrRecordNotFound {
 				// Allow /auth/me, /teams (create), /teams/info/*, and /teams/switch to proceed without a selected team
-				if c.Request.URL.Path == "/api/v1/auth/me" ||
-					c.Request.URL.Path == "/api/v1/teams" ||
-					strings.HasPrefix(c.Request.URL.Path, "/api/v1/teams/info/") ||
-					strings.HasPrefix(c.Request.URL.Path, "/api/v1/teams/switch") {
+				if c.Request.URL.Path == authMePath ||
+					c.Request.URL.Path == teamsPath ||
+					strings.HasPrefix(c.Request.URL.Path, teamsInfoPrefix) ||
+					strings.HasPrefix(c.Request.URL.Path, teamsSwitchPrefix) {
 					c.Next()
 					return
 				}

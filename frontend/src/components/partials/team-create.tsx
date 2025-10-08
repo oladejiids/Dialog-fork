@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { apiUrl } from '@/lib/api'
 import {
   Check,
   Folder,
@@ -58,7 +59,6 @@ import {
 } from 'lucide-react'
 
 type TeamCreateProps = {
-  apiBase: string
   onCreated?: (team: { id: string; name: string; icon?: string; type?: string }) => void | Promise<void>
 }
 
@@ -71,7 +71,7 @@ const categoryOptions = [
   { key: 'personal', label: 'Personal' },
 ] as const
 
-export function TeamCreateForm({ apiBase, onCreated }: TeamCreateProps) {
+export function TeamCreateForm({ onCreated }: TeamCreateProps) {
   const iconOptions = useMemo(() => ([
     { key: 'folder', label: 'Folder', icon: Folder },
     { key: 'compass', label: 'Compass', icon: Compass },
@@ -137,7 +137,7 @@ export function TeamCreateForm({ apiBase, onCreated }: TeamCreateProps) {
     if (!canSubmit) return
     setBusy(true)
     try {
-      const resp = await fetch(new URL('teams', apiBase).toString(), {
+  const resp = await fetch(apiUrl('teams'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',

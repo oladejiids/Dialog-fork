@@ -10,6 +10,7 @@ import Progress from "@/components/ui/progress"
 import { Upload, RotateCcw, AlertCircle } from "lucide-react"
 import { useAuth } from "@/context/AuthContext"
 import { useMultipartUpload, type UploadProgress } from "@/hooks/use-multipart-upload"
+import { apiUrl } from "@/lib/api"
 
 type SortKey = "date" | "views" | "comments" | "shares" | "title"
 
@@ -120,8 +121,7 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
       const fetchProjects = async () => {
         setLoadingProjects(true)
         try {
-          const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
-          const response = await fetch(`${apiBase}projects`, { credentials: 'include' })
+          const response = await fetch(apiUrl('/projects'), { credentials: 'include' })
           if (response.ok) {
             const data: ProjectListResponse[] = await response.json()
             setProjects(data.map((p: ProjectListResponse) => ({ slug: p.slug, name: p.name })))

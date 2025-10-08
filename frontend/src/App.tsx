@@ -1,4 +1,5 @@
 import { Routes, Route, useParams } from 'react-router-dom';
+import { apiUrl } from '@/lib/api';
 import LoginPage from './components/pages/login'; // Adjust path to your Login component
 import { AppSidebar } from '@/components/partials/sidebar/app-sidebar';
 import HomeAnon from '@/components/pages/home-anon';
@@ -48,14 +49,13 @@ function App() {
   useEffect(() => {
     if (isAuthenticated && !profile?.team) {
       // First, fetch user's teams
-  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/';
-      fetch(`${apiBase}teams`, { credentials: 'include' })
+      fetch(apiUrl('/teams'), { credentials: 'include' })
         .then(res => res.ok ? res.json() : [])
         .then(userTeams => {
           if (userTeams.length > 0) {
             // Switch to the first available team
             const firstTeam = userTeams[0];
-            fetch(`${apiBase}teams/switch`, {
+            fetch(apiUrl('/teams/switch'), {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               credentials: 'include',
@@ -162,8 +162,7 @@ function MyVideosPage() {
     }
 
     try {
-  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
-      const response = await fetch(`${apiBase}videos`, { credentials: 'include', cache: 'no-store' })
+      const response = await fetch(apiUrl('/videos'), { credentials: 'include', cache: 'no-store' })
       if (!response.ok) {
         throw new Error('Failed to fetch videos')
       }
@@ -253,9 +252,7 @@ function ProjectVideosPage() {
     }
 
     try {
-  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
-
-      const projectResponse = await fetch(`${apiBase}projects/${slug}`, { credentials: 'include', cache: 'no-store' })
+      const projectResponse = await fetch(apiUrl(`/projects/${slug}`), { credentials: 'include', cache: 'no-store' })
       if (projectResponse.status === 404) {
         setProjectNotFound(true)
         if (!silent) {
@@ -266,8 +263,7 @@ function ProjectVideosPage() {
       if (!projectResponse.ok) {
         throw new Error('Failed to fetch project')
       }
-
-      const videosResponse = await fetch(`${apiBase}projects/${slug}/videos`, { credentials: 'include', cache: 'no-store' })
+  const videosResponse = await fetch(apiUrl(`/projects/${slug}/videos`), { credentials: 'include', cache: 'no-store' })
       if (!videosResponse.ok) {
         throw new Error('Failed to fetch videos')
       }

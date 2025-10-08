@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/config"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
 	"gorm.io/driver/sqlite"
@@ -40,6 +41,7 @@ func setupRouter(t *testing.T) (*gin.Engine, *gorm.DB) {
 	// Mock Hanko
 	srv, token := startMockHanko(t)
 	t.Cleanup(srv.Close)
+	os.Setenv("API_BASE_URL", "/api/v1/")
 
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
@@ -58,13 +60,27 @@ func setupRouter(t *testing.T) (*gin.Engine, *gorm.DB) {
 	return New(db), db
 }
 
+func apiPath(p string) string {
+	base := config.APIBasePath()
+	if base == "/" || base == "" {
+		if strings.HasPrefix(p, "/") {
+			return p
+		}
+		return "/" + p
+	}
+	if strings.HasPrefix(p, base) {
+		return p
+	}
+	return config.JoinAPIPath(base, p)
+}
+
 func doJSON(t *testing.T, r http.Handler, method, path string, body any) *httptest.ResponseRecorder {
 	var reader io.Reader
 	if body != nil {
 		b, _ := json.Marshal(body)
 		reader = bytes.NewReader(b)
 	}
-	req := httptest.NewRequest(method, path, reader)
+	req := httptest.NewRequest(method, apiPath(path), reader)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -98,7 +114,7 @@ func doMultipart(t *testing.T, r http.Handler, method, path string, fields map[s
 		b.WriteString("\r\n")
 	}
 	b.WriteString("--" + boundary + "--\r\n")
-	req := httptest.NewRequest(method, path, &b)
+	req := httptest.NewRequest(method, apiPath(path), &b)
 	req.Header.Set("Content-Type", "multipart/form-data; boundary="+boundary)
 	// Attach mock hanko cookie for protected routes
 	if tok := os.Getenv("TEST_HANKO_TOKEN"); tok != "" {
@@ -427,7 +443,7 @@ func TestVideosFlow(t *testing.T) {
 	_ = mw.WriteField("lang", "en")
 	_ = mw.WriteField("label", "English")
 	mw.Close()
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/videos/"+id+"/captions", &mb)
+	req := httptest.NewRequest(http.MethodPost, apiPath("/videos/"+id+"/captions"), &mb)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	// include auth cookie
 	if tok := os.Getenv("TEST_HANKO_TOKEN"); tok != "" {
@@ -459,7 +475,7 @@ func TestVideosFlow(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("stream get %d", w.Code)
 	}
-	req = httptest.NewRequest(http.MethodHead, "/api/v1/videos/"+id+"/stream", nil)
+	req = httptest.NewRequest(http.MethodHead, apiPath("/videos/"+id+"/stream"), nil)
 	if tok := os.Getenv("TEST_HANKO_TOKEN"); tok != "" {
 		req.AddCookie(&http.Cookie{Name: "hanko", Value: tok})
 	}

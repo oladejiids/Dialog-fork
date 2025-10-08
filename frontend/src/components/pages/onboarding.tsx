@@ -6,11 +6,11 @@ import { useAuth } from '@/context/AuthContext'
 import { ChevronLeft, ChevronRight, Sparkles, Search, BarChart3, Lightbulb, FolderKanban, PlayCircle, Users } from 'lucide-react'
 import { TeamCreateForm } from '@/components/partials/team-create'
 import { JoinTeamCard } from '@/components/partials/join-team-card'
+import { apiUrl } from '@/lib/api'
 
 export default function OnboardingPage() {
   const navigate = useNavigate()
   const { profile } = useAuth()
-  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
 
   useEffect(() => {
     // If user already has a team selected, go home
@@ -28,7 +28,7 @@ export default function OnboardingPage() {
   const [stepIndex, setStepIndex] = useState(0)
 
   const onTeamCreated = async (team: { id: string }) => {
-    await fetch(new URL('teams/switch', apiBase).toString(), {
+  await fetch(apiUrl('teams/switch'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
@@ -153,7 +153,7 @@ export default function OnboardingPage() {
                 <h3 className="text-lg font-medium">Create a new team</h3>
                 <p className="text-muted-foreground text-sm">You’ll be the owner. You can invite others later.</p>
               </div>
-              <TeamCreateForm apiBase={apiBase} onCreated={onTeamCreated} />
+              <TeamCreateForm onCreated={onTeamCreated} />
             </Card>
   <JoinTeamCard />
           </div>

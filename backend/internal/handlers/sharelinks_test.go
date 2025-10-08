@@ -8,6 +8,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/config"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/handlers"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/router"
@@ -20,6 +21,7 @@ import (
 func newTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, string) {
 	t.Helper()
 	os.Setenv("HANKO_API_URL", "http://localhost")
+	os.Setenv("API_BASE_URL", "/api/v1/")
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("db: %v", err)
@@ -53,7 +55,8 @@ func TestShareResolveVideo_Public(t *testing.T) {
 	r, _, id := newTestRouter(t)
 
 	// Resolve publicly
-	req2 := httptest.NewRequest("GET", "/api/v1/share/"+id+"/video", nil)
+	path := config.JoinAPIPath(config.APIBasePath(), "/share/"+id+"/video")
+	req2 := httptest.NewRequest("GET", path, nil)
 	w2 := httptest.NewRecorder()
 	r.ServeHTTP(w2, req2)
 	if w2.Code != http.StatusOK {

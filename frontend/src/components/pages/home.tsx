@@ -1,6 +1,7 @@
 import { VideoGallery } from "@/components/partials/video-gallery"
 import { useEffect, useState } from "react"
 import type { VideoItem } from "@/components/partials/video-gallery"
+import { apiUrl } from "@/lib/api"
 
 type VideoApiResponse = {
   id: string;
@@ -25,11 +26,10 @@ export default function Home() {
   useEffect(() => {
     const fetchVideos = async () => {
       setLoading(true)
-  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
-      
+
       try {
         // Fetch my videos
-        const myVideosResponse = await fetch(`${apiBase}videos?limit=${myLimit}`, { credentials: 'include' })
+        const myVideosResponse = await fetch(apiUrl(`videos?limit=${myLimit}`), { credentials: 'include' })
         if (myVideosResponse.ok) {
           const myVideosData: VideoApiResponse[] = await myVideosResponse.json()
           const transformedMyVideos = myVideosData.map((v: VideoApiResponse) => ({

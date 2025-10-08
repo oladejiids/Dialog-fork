@@ -217,9 +217,12 @@ func (h *Handler) CreateVideo(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusCreated, gin.H{
-		"id":     v.ID,
-		"state":  string(v.State),
-		"upload": gin.H{"type": "multipart", "initiateUrl": "/api/v1/videos/" + v.ID + "/uploads/multipart/initiate"},
+		"id":    v.ID,
+		"state": string(v.State),
+		"upload": gin.H{
+			"type":        "multipart",
+			"initiateUrl": h.apiURL("/videos/" + v.ID + "/uploads/multipart/initiate"),
+		},
 	})
 }
 
@@ -263,10 +266,17 @@ func (h *Handler) GetVideo(c *gin.Context) {
 		"id": v.ID, "title": v.Title, "description": v.Description,
 		"projectSlug": v.ProjectSlug, "state": string(v.State),
 		"createdAt": v.CreatedAt, "updatedAt": v.UpdatedAt,
-		"thumbnailUrl": "/api/v1/videos/" + v.ID + "/thumbnail",
+		"thumbnailUrl": h.apiURL("/videos/" + v.ID + "/thumbnail"),
 		"views":        v.Views, "comments": v.CommentsN, "shares": v.Shares,
-		"metrics":          gin.H{"views": v.Views, "comments": v.CommentsN, "shares": v.Shares},
-		"sources":          gin.H{"streamUrl": "/api/v1/videos/" + v.ID + "/stream", "downloadUrl": "/api/v1/videos/" + v.ID + "/download"},
+		"metrics": gin.H{
+			"views":    v.Views,
+			"comments": v.CommentsN,
+			"shares":   v.Shares,
+		},
+		"sources": gin.H{
+			"streamUrl":   h.apiURL("/videos/" + v.ID + "/stream"),
+			"downloadUrl": h.apiURL("/videos/" + v.ID + "/download"),
+		},
 		"uploadedById":     uploaderID,
 		"uploadedBy":       uploaderName,
 		"uploadedByAvatar": uploaderAvatar,

@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
+import { apiUrl, getApiBase } from '@/lib/api'
 
 export interface VideoDetail {
   id: string
@@ -180,34 +181,16 @@ export function useVideoDetail(videoId: string) {
   const [error, setError] = useState<string | null>(null)
   const wasProcessingRef = useRef(false)
 
-  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
+  const rawApiBase = getApiBase()
   const resolvedApiBase = useMemo(() => {
-    const ensureTrailingSlash = (value: string) => (value.endsWith('/') ? value : `${value}/`)
-    const fallback = (() => {
-      if (typeof window !== 'undefined') {
-  return ensureTrailingSlash(`${window.location.origin}/api/v1/`)
-      }
-  return '/api/v1/'
-    })()
-
-    if (!apiBase) {
-      return fallback
+    if (/^https?:\/\//i.test(rawApiBase)) {
+      return rawApiBase
     }
-
-    const trimmed = apiBase.trim()
-    if (/^https?:\/\//i.test(trimmed)) {
-      return ensureTrailingSlash(trimmed)
-    }
-
     if (typeof window !== 'undefined') {
-      const normalizedPath = trimmed.startsWith('/') ? trimmed : `/${trimmed}`
-      const withSlash = ensureTrailingSlash(normalizedPath)
-      const url = new URL(withSlash, window.location.origin)
-      return ensureTrailingSlash(url.toString())
+      return new URL(rawApiBase, window.location.origin).toString()
     }
-
-    return ensureTrailingSlash(trimmed)
-  }, [apiBase])
+    return rawApiBase
+  }, [rawApiBase])
 
   const makeAbsoluteUrl = useCallback((value?: string | null): string | undefined => {
     const raw = value?.trim()
@@ -243,7 +226,7 @@ export function useVideoDetail(videoId: string) {
     }
 
     try {
-      const videoResponse = await fetch(`${apiBase}videos/${videoId}`, {
+  const videoResponse = await fetch(apiUrl(`videos/${videoId}`), {
         credentials: 'include',
         cache: 'no-store',
       })
@@ -265,9 +248,9 @@ export function useVideoDetail(videoId: string) {
 
       if (includeAncillary) {
         const [commentsResponse, captionsResponse, transcriptResponse] = await Promise.all([
-          fetch(`${apiBase}videos/${videoId}/comments`, { credentials: 'include', cache: 'no-store' }),
-          fetch(`${apiBase}videos/${videoId}/captions`, { credentials: 'include', cache: 'no-store' }),
-          fetch(`${apiBase}videos/${videoId}/transcript`, { credentials: 'include', cache: 'no-store' }),
+          fetch(apiUrl(`videos/${videoId}/comments`), { credentials: 'include', cache: 'no-store' }),
+          fetch(apiUrl(`videos/${videoId}/captions`), { credentials: 'include', cache: 'no-store' }),
+          fetch(apiUrl(`videos/${videoId}/transcript`), { credentials: 'include', cache: 'no-store' }),
         ])
 
         if (commentsResponse.ok) {
@@ -314,7 +297,7 @@ export function useVideoDetail(videoId: string) {
         setLoading(false)
       }
     }
-  }, [apiBase, videoId, makeAbsoluteUrl])
+  }, [videoId, makeAbsoluteUrl])
 
   useEffect(() => {
     fetchVideoDetail()
@@ -348,7 +331,7 @@ export function useVideoDetail(videoId: string) {
     if (!videoId) return false
 
     try {
-      const response = await fetch(`${apiBase}videos/${videoId}/comments`, {
+  const response = await fetch(apiUrl(`videos/${videoId}/comments`), {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -371,7 +354,7 @@ export function useVideoDetail(videoId: string) {
     if (!videoId) return false
 
     try {
-      const response = await fetch(`${apiBase}videos/${videoId}/comments/${commentId}`, {
+  const response = await fetch(apiUrl(`videos/${videoId}/comments/${commentId}`), {
         method: 'DELETE',
         credentials: 'include',
       })
@@ -391,7 +374,7 @@ export function useVideoDetail(videoId: string) {
     if (!videoId) return false
 
     try {
-      const response = await fetch(`${apiBase}videos/${videoId}`, {
+  const response = await fetch(apiUrl(`videos/${videoId}`), {
         method: 'PATCH',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -414,7 +397,7 @@ export function useVideoDetail(videoId: string) {
     if (!videoId) return false
 
     try {
-      const response = await fetch(`${apiBase}videos/${videoId}`, {
+  const response = await fetch(apiUrl(`videos/${videoId}`), {
         method: 'DELETE',
         credentials: 'include',
       })
@@ -429,14 +412,14 @@ export function useVideoDetail(videoId: string) {
     if (!videoId) return
 
     try {
-      await fetch(`${apiBase}videos/${videoId}/views`, {
+  await fetch(apiUrl(`videos/${videoId}/views`), {
         method: 'POST',
         credentials: 'include',
       })
     } catch {
       // Silently fail for view tracking
     }
-  }, [apiBase, videoId])
+  }, [videoId])
 
   return {
     video,

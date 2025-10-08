@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/buckets"
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/config"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/tcache"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/workers"
@@ -24,10 +25,11 @@ type Handler struct {
 	StorageLimit int64
 	VideosLimit  int64
 	VideoWorker  *workers.VideoWorker
+	APIBasePath  string
 }
 
 func New(db *gorm.DB) *Handler {
-	h := &Handler{DB: db}
+	h := &Handler{DB: db, APIBasePath: config.APIBasePath()}
 	// Defaults: local storage at ./data and 32MB cache with 5m TTL
 	maxBytes := 32 * 1024 * 1024
 	if v := strings.TrimSpace(os.Getenv("THUMBNAIL_CACHE_MAX_BYTES")); v != "" {
@@ -64,6 +66,10 @@ func New(db *gorm.DB) *Handler {
 	h.Store = buckets.NewFromEnv()
 	h.VideoWorker = workers.NewVideoWorker(db)
 	return h
+}
+
+func (h *Handler) apiURL(path string) string {
+	return config.JoinAPIPath(h.APIBasePath, path)
 }
 
 func respondError(c *gin.Context, code int, msg string) {

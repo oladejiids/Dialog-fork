@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { SidebarMenu, SidebarMenuItem } from "@/components/ui/sidebar"
 import { Progress } from "@/components/ui/progress"
 import { useAuth } from "@/context/AuthContext"
+import { apiUrl } from "@/lib/api"
 
 // Quota display component that fetches real usage metrics from backend.
 export function NavQuota() {
@@ -13,8 +14,7 @@ export function NavQuota() {
   useEffect(() => {
     const fetchQuota = async () => {
       try {
-  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
-        const response = await fetch(`${apiBase}me/quota`, { credentials: 'include' })
+        const response = await fetch(apiUrl('/me/quota'), { credentials: 'include' })
         if (response.ok) {
           const data = await response.json()
           setQuota({

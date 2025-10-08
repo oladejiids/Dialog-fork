@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/config"
 	"github.com/google/uuid"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -89,13 +90,14 @@ func (l *LocalStore) GetMultipartUploadParts(ctx context.Context, key, uploadID 
 		return nil, fmt.Errorf("upload not found")
 	}
 
+	basePath := config.APIBasePath()
 	var partURLs []PartURL
 	for _, partNum := range parts {
 		// For local storage, return HTTP URL that points to our API endpoint
 		// This allows the frontend to upload parts via HTTP instead of file://
 		partURLs = append(partURLs, PartURL{
 			PartNumber: partNum,
-			URL:        fmt.Sprintf("/api/v1/uploads/parts/%s/%d", uploadID, partNum),
+			URL:        config.JoinAPIPath(basePath, fmt.Sprintf("/uploads/parts/%s/%d", uploadID, partNum)),
 			Headers:    map[string]string{},
 		})
 	}

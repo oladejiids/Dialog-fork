@@ -63,6 +63,8 @@ import {
 
 import QRCode from 'qrcode'
 
+import { apiUrl } from '@/lib/api'
+
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -105,7 +107,6 @@ type PropTeam = {
 
 export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
   const { isMobile } = useSidebar()
-  const API_BASE = (import.meta.env?.VITE_API_BASE_URL?.replace(/\/+$/, "") || "")
   const [teams, setTeams] = React.useState<BackendTeam[]>([])
   const [activeTeam, setActiveTeam] = React.useState<BackendTeam | null>(null)
   const [loading, setLoading] = React.useState(false)
@@ -267,7 +268,7 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
     setInviteURL("")
     setQrDataURL(null)
     try {
-      const res = await fetch(`${API_BASE}/teams/${team.id}/members`, { credentials: "include" })
+      const res = await fetch(apiUrl(`teams/${team.id}/members`), { credentials: "include" })
       if (res.ok) {
         const data: TeamMember[] = await res.json()
         setMembers(Array.isArray(data) ? data : [])
@@ -313,7 +314,7 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
         type: formType,
         icon: formIcon,
       }
-      const res = await fetch(`${API_BASE}/teams/${manageTeam.id}`, {
+  const res = await fetch(apiUrl(`teams/${manageTeam.id}`), {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -342,7 +343,7 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
     setSaving(true)
     try {
       const payload = { name, type: formType, icon: formIcon }
-      const res = await fetch(`${API_BASE}/teams`, {
+  const res = await fetch(apiUrl('teams'), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -367,7 +368,7 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
   async function joinTeam() {
     if (joinCode.length !== 4) return
     try {
-      const res = await fetch(`${API_BASE}/teams/join/${joinCode}`, { method: "POST", credentials: "include" })
+  const res = await fetch(apiUrl(`teams/join/${joinCode}`), { method: "POST", credentials: "include" })
       if (res.ok) {
         const team = await res.json()
         setTeams(prev => [team, ...prev.filter(t => t.id !== team.id)])
@@ -386,7 +387,7 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
   async function removeMember(team: BackendTeam, userId?: string) {
     if (!team?.id || !userId) return
     try {
-      const res = await fetch(`${API_BASE}/teams/${team.id}/members/${userId}`, {
+  const res = await fetch(apiUrl(`teams/${team.id}/members/${userId}`), {
         method: "DELETE",
         credentials: "include",
       })
@@ -418,7 +419,7 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
       }
     }
     try {
-      const res = await fetch(`${API_BASE}/teams/${team.id}`, {
+  const res = await fetch(apiUrl(`teams/${team.id}`), {
         method: "DELETE",
         credentials: "include",
       })
@@ -468,8 +469,8 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
       setLoading(true)
       try {
         const [meRes, listRes] = await Promise.all([
-          fetch(`${API_BASE}/auth/me`, { credentials: "include" }),
-          fetch(`${API_BASE}/teams`, { credentials: "include" }),
+            fetch(apiUrl('auth/me'), { credentials: "include" }),
+            fetch(apiUrl('teams'), { credentials: "include" }),
         ])
         const me = meRes.ok ? await meRes.json() : null
         const list: BackendTeam[] = listRes.ok ? await listRes.json() : []
@@ -505,7 +506,7 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
     return () => {
       ignore = true
     }
-  }, [propTeams, API_BASE])
+  }, [propTeams])
 
   React.useEffect(() => {
     if (deleteConfirmText !== null && inputRef.current) {
@@ -515,7 +516,7 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
 
   React.useEffect(() => {
     if (joinCode.length === 4) {
-      fetch(`${API_BASE}/teams/info/${joinCode}`, { credentials: "include" })
+  fetch(apiUrl(`teams/info/${joinCode}`), { credentials: "include" })
         .then(res => {
           if (res.ok) {
             return res.json()
@@ -539,12 +540,12 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
       setTeamPreview(null)
       setPreviewError(null)
     }
-  }, [joinCode, API_BASE])
+  }, [joinCode])
 
   async function switchTeam(team: BackendTeam) {
     if (!team?.id) return
     try {
-  const res = await fetch(`${API_BASE}/teams/switch`, {
+      const res = await fetch(apiUrl('teams/switch'), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -555,7 +556,7 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
         throw new Error(err?.error?.message || "Failed to switch team")
       }
   // Refresh current team from /auth/me to ensure source of truth
-  const meRes = await fetch(`${API_BASE}/auth/me`, { credentials: "include" })
+    const meRes = await fetch(apiUrl('auth/me'), { credentials: "include" })
   const me = meRes.ok ? await meRes.json() : null
   const currentTeam = (me?.team as BackendTeam | null) ?? null
   setActiveTeam(currentTeam)
@@ -788,7 +789,7 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
                   <Button
                     variant="secondary"
                     onClick={async () => {
-                      const res = await fetch(`${API_BASE}/teams/invitecode/${manageTeam?.id}`, { credentials: "include" })
+                      const res = await fetch(apiUrl(`teams/invitecode/${manageTeam?.id}`), { credentials: "include" })
                       if (res.ok) {
                         const data = await res.json()
                         setInviteCode(data.code)

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { Button } from '@/components/ui/button';
+import { apiUrl } from '@/lib/api';
 
 const InvitePage = () => {
   const { invitecode } = useParams<{ invitecode: string }>();
@@ -20,7 +21,7 @@ const InvitePage = () => {
     // Call the join team API
     const joinTeam = async () => {
       try {
-        const response = await fetch(`${import.meta.env.VITE_API_BASE_URL}teams/join/${invitecode}`, {
+  const response = await fetch(apiUrl(`teams/join/${invitecode}`), {
           method: 'POST',
           credentials: 'include',
         });

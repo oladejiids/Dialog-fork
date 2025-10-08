@@ -26,6 +26,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import ShareLinksModal from "@/components/partials/share-links-modal"
 import { slugify } from "@/lib/utils"
 import { projectIconOptions, type ProjectIconKey } from "@/components/partials/project-icon-options"
+import { apiUrl } from "@/lib/api"
 
 type Project = {
   name: string
@@ -151,8 +152,7 @@ export default function ProjectsIndexPage() {
     }
     setMembersError(null)
     try {
-  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
-      const response = await fetch(`${apiBase}projects/${projectSlug}/members`, { credentials: 'include' })
+      const response = await fetch(apiUrl(`projects/${projectSlug}/members`), { credentials: 'include' })
       if (!response.ok) {
         throw new Error('Request failed')
       }
@@ -190,8 +190,7 @@ export default function ProjectsIndexPage() {
   const fetchTeamMembers = useCallback(async () => {
     if (!profile?.team?.id) return
     try {
-  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
-      const response = await fetch(`${apiBase}teams/${profile.team.id}/members`, { credentials: 'include' })
+      const response = await fetch(apiUrl(`teams/${profile.team.id}/members`), { credentials: 'include' })
       if (response.ok) {
         const data: TeamMemberApiResponse[] = await response.json()
         const transformedMembers = data.map((m: TeamMemberApiResponse) => ({
@@ -213,8 +212,7 @@ export default function ProjectsIndexPage() {
       setLoading(true)
       setError(null)
       try {
-  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
-        const response = await fetch(`${apiBase}projects`, { credentials: 'include' })
+        const response = await fetch(apiUrl('projects'), { credentials: 'include' })
         if (!response.ok) {
           throw new Error('Failed to fetch projects')
         }
@@ -225,7 +223,7 @@ export default function ProjectsIndexPage() {
           projectsData.map(async (p: ProjectApiResponse) => {
             let videoDurations: string[] = []
             try {
-              const videosResponse = await fetch(`${apiBase}projects/${p.slug}/videos`, { credentials: 'include' })
+              const videosResponse = await fetch(apiUrl(`projects/${p.slug}/videos`), { credentials: 'include' })
               if (videosResponse.ok) {
                 const videosData: VideoApiResponse[] = await videosResponse.json()
                 // Extract durations from videos, filter out empty ones
@@ -279,11 +277,10 @@ export default function ProjectsIndexPage() {
   const [newThumbFile, setNewThumbFile] = useState<File | undefined>(undefined)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const uploadProjectThumbnail = useCallback(async (projectSlug: string, file: File) => {
-  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
     const formData = new FormData()
     formData.append('file', file)
 
-    const response = await fetch(`${apiBase}projects/${projectSlug}/thumbnail`, {
+    const response = await fetch(apiUrl(`projects/${projectSlug}/thumbnail`), {
       method: 'POST',
       credentials: 'include',
       body: formData,
@@ -353,14 +350,13 @@ export default function ProjectsIndexPage() {
     setFormError(null)
 
     try {
-  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
       const payload: ProjectPayload = {
         name: trimmedName,
         description: trimmedDesc || undefined,
         icon: newIcon,
       }
 
-      const response = await fetch(`${apiBase}projects`, {
+      const response = await fetch(apiUrl('projects'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -406,7 +402,7 @@ export default function ProjectsIndexPage() {
       }
 
       try {
-        await fetch(`${apiBase}projects/${created.slug}/members`, {
+  await fetch(apiUrl(`projects/${created.slug}/members`), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
@@ -504,8 +500,7 @@ export default function ProjectsIndexPage() {
     setMembersError(null)
 
     try {
-  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
-      const response = await fetch(`${apiBase}projects/${membersFor.slug}/members`, {
+      const response = await fetch(apiUrl(`projects/${membersFor.slug}/members`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -909,8 +904,7 @@ export default function ProjectsIndexPage() {
                 onClick={async () => {
                   if (!deleteFor) return
                   try {
-                    const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
-                    const response = await fetch(`${apiBase}projects/${deleteFor.slug}`, {
+                    const response = await fetch(apiUrl(`projects/${deleteFor.slug}`), {
                       method: 'DELETE',
                       credentials: 'include',
                     })
@@ -1095,8 +1089,7 @@ export default function ProjectsIndexPage() {
                   setMembersError(null)
 
                   try {
-                    const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
-                    const response = await fetch(`${apiBase}projects/${project.slug}/members/${member.id}`, {
+                    const response = await fetch(apiUrl(`projects/${project.slug}/members/${member.id}`), {
                       method: 'DELETE',
                       credentials: 'include',
                     })

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/auth"
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/config"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/handlers"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -38,8 +39,10 @@ func New(db *gorm.DB) *gin.Engine {
 	// Swagger docs
 	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
-	api := r.Group("/api/v1")
+	apiBase := config.APIBasePath()
+	api := r.Group(apiBase)
 	h := handlers.New(db)
+	h.APIBasePath = apiBase
 
 	// Auth (Hanko-based; no legacy token exchange)
 
@@ -55,7 +58,7 @@ func New(db *gorm.DB) *gin.Engine {
 	// Protected routes require valid hanko cookie
 	protected := api.Group("")
 	protected.Use(auth.Middleware(validator))
-	protected.Use(TeamScopeMiddleware(db))
+	protected.Use(TeamScopeMiddleware(db, apiBase))
 
 	// Me
 	protected.GET("/auth/me", h.Me)

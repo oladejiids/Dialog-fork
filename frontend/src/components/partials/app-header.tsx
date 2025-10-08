@@ -16,6 +16,7 @@ import { Upload } from 'lucide-react'
 import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
 import Progress from '@/components/ui/progress'
+import { apiUrl } from '@/lib/api'
 
 type ProjectListResponse = {
   slug: string;
@@ -95,8 +96,7 @@ export default function AppHeader() {
       const fetchProjects = async () => {
         setLoadingProjects(true)
         try {
-          const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
-          const response = await fetch(`${apiBase}projects`, { credentials: 'include' })
+          const response = await fetch(apiUrl('projects'), { credentials: 'include' })
           if (response.ok) {
             const data: ProjectListResponse[] = await response.json()
             setProjects(data.map((p: ProjectListResponse) => ({ slug: p.slug, name: p.name })))

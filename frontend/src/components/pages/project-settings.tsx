@@ -15,6 +15,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useAuth } from '@/context/AuthContext'
 import NotFound from '@/components/pages/not-found'
 import ShareLinksModal from '@/components/partials/share-links-modal'
+import { apiUrl } from '@/lib/api'
 
 const iconOptions = projectIconOptions
 const PROJECT_DESCRIPTION_LIMIT = 280
@@ -91,10 +92,9 @@ export default function ProjectSettingsPage() {
       setFetchError(null)
       setFormMessage(null)
       try {
-  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
         const [detailRes, listRes] = await Promise.all([
-          fetch(`${apiBase}projects/${slug}`, { credentials: 'include' }),
-          fetch(`${apiBase}projects`, { credentials: 'include' }),
+          fetch(apiUrl(`projects/${slug}`), { credentials: 'include' }),
+          fetch(apiUrl('projects'), { credentials: 'include' }),
         ])
 
         if (detailRes.status === 404) {
@@ -165,8 +165,7 @@ export default function ProjectSettingsPage() {
       }
       setMembersLoading(true)
       try {
-  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
-        const response = await fetch(`${apiBase}projects/${project.slug}/members`, { credentials: 'include' })
+        const response = await fetch(apiUrl(`projects/${project.slug}/members`), { credentials: 'include' })
         if (!response.ok) {
           throw new Error('Failed to load members')
         }
@@ -286,11 +285,10 @@ export default function ProjectSettingsPage() {
   }, [name, description, project, otherSlugs])
 
   const uploadProjectThumbnail = useCallback(async (projectSlug: string, file: File) => {
-  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
     const formData = new FormData()
     formData.append('file', file)
 
-    const response = await fetch(`${apiBase}projects/${projectSlug}/thumbnail`, {
+    const response = await fetch(apiUrl(`projects/${projectSlug}/thumbnail`), {
       method: 'POST',
       credentials: 'include',
       body: formData,
@@ -321,7 +319,6 @@ export default function ProjectSettingsPage() {
     setFormMessage(null)
 
     try {
-  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1/'
       const payload: { name: string; description?: string; icon?: string; thumbnailUrl?: string | null } = {
         name: trimmedName,
         description: trimmedDesc || undefined,
@@ -332,7 +329,7 @@ export default function ProjectSettingsPage() {
         payload.thumbnailUrl = null
       }
 
-      const response = await fetch(`${apiBase}projects/${project.slug}`, {
+  const response = await fetch(apiUrl(`projects/${project.slug}`), {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
