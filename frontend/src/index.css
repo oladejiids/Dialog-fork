@@ -119,6 +119,11 @@
   }
 }
 
+/* Hide native video captions/text track button from controls */
+video::-webkit-media-controls-toggle-closed-captions-button {
+  display: none;
+}
+
 /* Hanko components theme variables */
 hanko-auth,
 hanko-profile {

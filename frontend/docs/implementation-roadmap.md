@@ -19,7 +19,7 @@
    - ✅ Create drag-and-drop uploader that calls initiate/part/complete/abort endpoints with progress tracking.
    - ✅ Display upload status, handle retries, and surface backend validation errors (e.g., quotas).
 7. **Enable video metadata management**
-   - Hook PATCH/DELETE endpoints for renaming, updating descriptions, and removing videos with proper confirmations.
+   - Hook PATCH/DELETE endpoints for renaming, and removing videos with proper confirmations.
    - Implement permission checks in UI based on project roles.
 8. **Activate comments and captions editing**
    - Fetch and render comment threads/captions, with create/delete flows and optimistic updates.
