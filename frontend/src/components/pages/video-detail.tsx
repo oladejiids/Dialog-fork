@@ -10,6 +10,7 @@ import { useAuth } from "@/context/AuthContext"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { useVideoDetail } from "@/hooks/use-video-detail"
+import { useStreamingVideoSource } from "@/hooks/use-streaming-video-source"
 
 export default function VideoDetailPage() {
   const { slug = "", id = "" } = useParams()
@@ -18,6 +19,7 @@ export default function VideoDetailPage() {
 
   const shareId = new URLSearchParams(location.search).get('share') || ''
   const { video, comments, captions, transcript, loading, error, addComment, deleteComment, updateVideo, deleteVideo, trackView } = useVideoDetail(id)
+  const { src: streamSource } = useStreamingVideoSource(video?.streamUrl)
 
   // Local title state so owners can rename and breadcrumb follows
   const [title, setTitle] = useState("")
@@ -68,6 +70,18 @@ export default function VideoDetailPage() {
     setHasTrackedPlayback(false)
   }, [video?.id, video?.streamUrl])
 
+  useEffect(() => {
+    const el = videoRef.current
+    if (!el || !streamSource) {
+      return
+    }
+    try {
+      el.load()
+    } catch {
+      // no-op
+    }
+  }, [streamSource])
+
   const handlePlay = useCallback(() => {
     if (!hasTrackedPlayback && !isProcessing) {
       trackView()
@@ -104,12 +118,14 @@ export default function VideoDetailPage() {
     setPlaybackError('Playback stalled. Check your connection or download the file instead.')
   }, [])
 
-  const hasStream = Boolean(video?.streamUrl)
+  const hasStream = Boolean(streamSource)
   const downloadUrl = video?.downloadUrl
   const posterUrl = video?.thumbnailUrl
 
+  // Since we're using direct streaming (not MediaSource), we need credentials for same-origin requests
   const videoCrossOrigin = useMemo(() => {
     if (!video?.streamUrl) return undefined
+    // Use 'use-credentials' for cross-origin or to include credentials with requests
     return video.streamUrl.startsWith('http') ? 'use-credentials' : undefined
   }, [video?.streamUrl])
 
@@ -149,8 +165,8 @@ export default function VideoDetailPage() {
             onCanPlay={handlePlaybackRecovered}
             onStalled={handleStalled}
             crossOrigin={videoCrossOrigin}
+            src={streamSource}
           >
-            {hasStream && <source src={video.streamUrl} type="video/mp4" />}
             {/* Add caption tracks from API */}
             {captions.map(caption => (
               <track
