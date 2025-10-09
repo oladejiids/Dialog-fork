@@ -27,6 +27,27 @@ const DEFAULT_CHUNK_SIZE = 5 * 1024 * 1024 // 5MB
 const DEFAULT_MAX_RETRIES = 3
 const DEFAULT_CONCURRENCY = 3
 
+function parseEnvConcurrency(): number | undefined {
+  const raw = import.meta.env.VITE_UPLOAD_CONCURRENCY
+  if (raw == null) return undefined
+  const value = Number.parseInt(String(raw), 10)
+  if (Number.isNaN(value) || value <= 0) {
+    console.warn('[upload] Ignoring invalid VITE_UPLOAD_CONCURRENCY value:', raw)
+    return undefined
+  }
+  return value
+}
+
+const ENV_UPLOAD_CONCURRENCY = parseEnvConcurrency()
+
+function resolveConcurrency(optionValue?: number): number {
+  const candidate = optionValue ?? ENV_UPLOAD_CONCURRENCY ?? DEFAULT_CONCURRENCY
+  if (candidate == null || Number.isNaN(candidate) || candidate <= 0) {
+    return DEFAULT_CONCURRENCY
+  }
+  return Math.max(1, Math.floor(candidate))
+}
+
 export function useMultipartUpload() {
   const [isUploading, setIsUploading] = useState(false)
 
@@ -38,10 +59,14 @@ export function useMultipartUpload() {
   ): Promise<MultipartUploadResult> => {
     const {
       onProgress,
-      chunkSize = DEFAULT_CHUNK_SIZE,
-      maxRetries = DEFAULT_MAX_RETRIES,
-      concurrency = DEFAULT_CONCURRENCY
+      chunkSize: optionChunkSize,
+      maxRetries: optionMaxRetries,
+      concurrency: optionConcurrency
     } = options
+
+    const chunkSize = optionChunkSize ?? DEFAULT_CHUNK_SIZE
+    const maxRetries = optionMaxRetries ?? DEFAULT_MAX_RETRIES
+    const concurrency = resolveConcurrency(optionConcurrency)
 
     setIsUploading(true)
 
@@ -185,14 +210,22 @@ export function useMultipartUpload() {
         }
       }
 
-      // Upload chunks with concurrency
-      const uploadPromises: Promise<void>[] = []
-      for (let i = 0; i < chunks.length; i += concurrency) {
-        const batch = chunks.slice(i, i + concurrency)
-        uploadPromises.push(...batch.map(chunk => uploadChunk(chunk)))
-      }
+      const workerCount = Math.max(1, Math.min(concurrency, chunks.length))
+      let nextIndex = 0
 
-      await Promise.all(uploadPromises)
+      const workers = Array.from({ length: workerCount }, async () => {
+        while (nextIndex < chunks.length) {
+          const currentIndex = nextIndex
+          nextIndex += 1
+          const chunk = chunks[currentIndex]
+          if (!chunk) {
+            return
+          }
+          await uploadChunk(chunk)
+        }
+      })
+
+      await Promise.all(workers)
 
       // Stage 4: Complete multipart upload
       onProgress?.({
@@ -201,13 +234,15 @@ export function useMultipartUpload() {
         message: 'Finalizing upload...'
       })
 
-  const completeResponse = await fetch(apiUrl(`videos/${videoId}/uploads/multipart/complete`), {
+      const sortedParts = [...uploadedParts].sort((a, b) => a.PartNumber - b.PartNumber)
+
+      const completeResponse = await fetch(apiUrl(`videos/${videoId}/uploads/multipart/complete`), {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           uploadId,
-          parts: uploadedParts
+          parts: sortedParts
         })
       })
 
