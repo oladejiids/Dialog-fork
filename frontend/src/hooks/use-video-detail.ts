@@ -342,8 +342,11 @@ export function useVideoDetail(videoId: string) {
         throw new Error('Failed to add comment')
       }
 
-      const newComment = await response.json()
-      setComments(prev => [...prev, newComment])
+      const newCommentData = await response.json()
+      const normalizedComment = normalizeCommentRecord(newCommentData)
+      if (normalizedComment) {
+        setComments(prev => [...prev, normalizedComment])
+      }
       return true
     } catch {
       return false

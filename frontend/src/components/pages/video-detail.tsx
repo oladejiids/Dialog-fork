@@ -460,7 +460,7 @@ export default function VideoDetailPage() {
                   <div className="flex items-start gap-2">
                     <Avatar className="h-6 w-6 mt-0.5">
                       <AvatarImage src={c.avatar} alt={c.author} />
-                      <AvatarFallback>{(c.author[0] || 'U').toUpperCase()}</AvatarFallback>
+                      <AvatarFallback>{((c.author?.[0]) || 'U').toUpperCase()}</AvatarFallback>
                     </Avatar>
                     <div>
                       <div className="text-xs text-muted-foreground"><span className="font-medium text-foreground">{c.author}</span> — {new Date(c.createdAt).toLocaleString(undefined, { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</div>

@@ -30,7 +30,6 @@
    - Persist view counters and build aggregated metrics endpoints.
    - Attribute comments to authors, add moderation/rate limits.
 10. **Strengthen captions and transcript endpoints**
-    - Validate caption uploads (storage presence, language codes).
     - Replace mocked transcript responses with generated or fetched content.
 11. **Secure and monitor share links**
     - Restrict create/list/revoke to team owners.

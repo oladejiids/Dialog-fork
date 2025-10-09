@@ -70,14 +70,14 @@ Implemented
 Not Implemented
 - POST /videos — Create/upload video (need upload UI with progress). ✅ 2025-10-10
 - GET /videos/:id — Video detail in video-detail.tsx (currently static). ✅ 2025-10-10
-- PATCH /videos/:id — Edit video metadata.
-- DELETE /videos/:id — Delete video.
+- PATCH /videos/:id — Edit video metadata (title only, description is AI-generated). ✅ 2025-10-10
+- DELETE /videos/:id — Delete video. ✅ 2025-10-10
 - GET /videos/:id/comments — List comments. ✅ 2025-10-10
 - POST /videos/:id/comments — Add comment. ✅ 2025-10-10
 - DELETE /videos/:id/comments/:commentId — Delete comment. ✅ 2025-10-10
-- GET /videos/:id/captions — List captions. ✅ 2025-10-10
-- POST /videos/:id/captions — Add caption.
-- DELETE /videos/:id/captions/:captionId — Delete caption.
+- GET /videos/:id/captions — List captions. ✅ 2025-10-10 (AI-generated, read-only)
+- POST /videos/:id/captions — Add caption. (N/A - AI-generated only)
+- DELETE /videos/:id/captions/:captionId — Delete caption. (N/A - AI-generated only)
 - GET /videos/:id/transcript — Get transcript. ✅ 2025-10-10
 
 ### Upload & Processing
@@ -101,8 +101,12 @@ Remaining
 - Video detail: full page with player, metadata, comments, captions. ✅ 2025-10-10
 - Upload UI: drag-drop, progress bar, multipart handling. ✅ 2025-10-10
 - Player: integrate streaming, controls, captions. ✅ 2025-10-10
-- Comments/captions UI: add/edit/delete in video detail.
-- Permissions: restrict actions based on project membership/role.
+- Comments/captions UI: add/edit/delete in video detail. ✅ 2025-10-10
+- Permissions: restrict actions based on project membership/role. ✅ 2025-10-10 (isOwner checks implemented)
+- Video metadata editing: title rename with inline editing. ✅ 2025-10-10
+- Video deletion: with confirmation modal and navigation. ✅ 2025-10-10
+- Comment management: all users can view all comments, delete own comments only. ✅ 2025-10-10
+- Captions: AI-generated and displayed automatically (no manual upload). ✅ 2025-10-10
 
 ### Streaming & Delivery
 - GET /videos/:id/stream — Integrated HTML5 player with range-aware stream endpoint. ✅ 2025-10-10

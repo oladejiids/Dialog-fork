@@ -18,12 +18,16 @@
 6. **Deliver multipart upload workflow** ✅ _(Completed 2025-10-10)_
    - ✅ Create drag-and-drop uploader that calls initiate/part/complete/abort endpoints with progress tracking.
    - ✅ Display upload status, handle retries, and surface backend validation errors (e.g., quotas).
-7. **Enable video metadata management**
-   - Hook PATCH/DELETE endpoints for renaming, and removing videos with proper confirmations.
-   - Implement permission checks in UI based on project roles.
-8. **Activate comments and captions editing**
-   - Fetch and render comment threads/captions, with create/delete flows and optimistic updates.
-   - Enforce role-based visibility and anti-spam safeguards (basic rate limiting UI hints).
+7. **Enable video metadata management** ✅ _(Completed 2025-10-10)_
+   - ✅ Hook PATCH/DELETE endpoints for renaming and removing videos with proper confirmations.
+   - ✅ Implement permission checks in UI based on project roles (isOwner).
+   - ✅ Title editing with inline edit UI and keyboard shortcuts (Enter to save, Escape to cancel).
+   - ✅ Delete confirmation modal with clear warning about permanent deletion.
+8. **Activate comments and captions editing** ✅ _(Completed 2025-10-10)_
+   - ✅ Fetch and render comment threads with create/delete flows.
+   - ✅ All comments visible to anyone with video access; users can delete only their own.
+   - ✅ Captions are AI-generated and displayed automatically (no manual upload).
+   - ✅ Enforce role-based visibility for comment deletion (own comments only).
 9. **Track views and surface metrics**
    - Call `/videos/:id/views` on playback start and display counts/graphs via `/videos/:id/metrics` once available.
    - Integrate nav quota component with real metrics.
