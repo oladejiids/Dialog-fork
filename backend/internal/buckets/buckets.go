@@ -20,6 +20,7 @@ import (
 // ObjectStore abstracts video/thumbnail storage (e.g., S3, GCS, local FS).
 type ObjectStore interface {
 	Get(ctx context.Context, key string) (io.ReadCloser, int64, string, error)
+	Put(ctx context.Context, key string, reader io.Reader, size int64, contentType string) error
 	InitiateMultipartUpload(ctx context.Context, key string) (string, error)
 	GetMultipartUploadParts(ctx context.Context, key, uploadID string, parts []int) ([]PartURL, error)
 	CompleteMultipartUpload(ctx context.Context, key, uploadID string, parts []PartInfo) error
@@ -54,6 +55,26 @@ func (l *LocalStore) Get(ctx context.Context, key string) (io.ReadCloser, int64,
 		return nil, 0, "", err
 	}
 	return f, fi.Size(), fi.ModTime().UTC().Format(httpTime), nil
+}
+
+func (l *LocalStore) Put(ctx context.Context, key string, reader io.Reader, size int64, contentType string) error {
+	// Create directory structure if it doesn't exist
+	fullPath := path.Join(l.Root, key)
+	dir := path.Dir(fullPath)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+
+	// Create the file
+	f, err := os.Create(fullPath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	// Copy data from reader to file
+	_, err = io.Copy(f, reader)
+	return err
 }
 
 func (l *LocalStore) InitiateMultipartUpload(ctx context.Context, key string) (string, error) {
@@ -179,6 +200,14 @@ func (s *s3Store) Get(ctx context.Context, key string) (io.ReadCloser, int64, st
 	}
 	last := info.LastModified.UTC().Format(httpTime)
 	return obj, info.Size, last, nil
+}
+
+func (s *s3Store) Put(ctx context.Context, key string, reader io.Reader, size int64, contentType string) error {
+	opts := minio.PutObjectOptions{
+		ContentType: contentType,
+	}
+	_, err := s.client.PutObject(ctx, s.bucket, key, reader, size, opts)
+	return err
 }
 
 func (s *s3Store) InitiateMultipartUpload(ctx context.Context, key string) (string, error) {

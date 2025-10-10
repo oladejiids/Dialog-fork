@@ -29,8 +29,11 @@
 9. **Track interactions and improve collaboration tools** ✅ _(completed 2025-10-10)_
    - ✅ Persist view counters and build aggregated metrics endpoints.
    - ✅ Attribute comments to authors.
-10. **Strengthen captions and transcript endpoints**
-    - Replace mocked transcript responses with generated or fetched content.
+10. **Strengthen captions and transcript endpoints** ✅ _(completed 2025-10-10)_
+    - ✅ Replace mocked transcript responses with content derived from caption files.
+    - ✅ Store caption files in object storage with UUID references.
+    - ✅ Derive plain text transcripts from WebVTT caption files.
+    - ✅ Provide read-only endpoints for captions and transcripts (auto-generated during processing).
 11. **Secure and monitor share links**
     - Restrict create/list/revoke to team owners.
     - Scope revocations by team, add expiration/password options, and log analytics.

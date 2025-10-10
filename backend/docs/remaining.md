@@ -87,8 +87,15 @@ Remaining / Improvements
 - List/add/delete — Implemented with authorship attribution. ✅ 2025-10-10
 
 ### Captions & Transcript
-- List/add/delete captions — Minimal (no storage validation; no language constraints).
-- Transcript — Mocked (empty response).
+- GET /videos/:id/captions — List caption tracks (read-only). ✅ 2025-10-10
+- GET /videos/:id/captions/:trackId/file — Serve caption files from storage (read-only). ✅ 2025-10-10
+- GET /videos/:id/transcript — Derive plain text from WebVTT caption files with segments. ✅ 2025-10-10
+
+Remaining / Improvements
+- Caption generation during video processing (to be implemented in processing pipeline).
+- Caption deletion will be handled via video deletion cascade.
+- Language validation and constraints for captions.
+- Support for multiple language tracks per video.
 
 ## Share Links
 Implemented

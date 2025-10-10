@@ -139,8 +139,7 @@ func New(db *gorm.DB) *gin.Engine {
 
 	// Captions
 	protected.GET("/videos/:id/captions", h.ListCaptions)
-	protected.POST("/videos/:id/captions", h.UploadCaption)
-	protected.DELETE("/videos/:id/captions/:trackId", h.DeleteCaption)
+	protected.GET("/videos/:id/captions/:trackId/file", h.GetCaptionFile)
 
 	// Transcript
 	protected.GET("/videos/:id/transcript", h.GetTranscript)

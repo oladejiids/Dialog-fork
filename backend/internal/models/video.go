@@ -44,10 +44,11 @@ type Comment struct {
 }
 
 type CaptionTrack struct {
-	ID      string  `gorm:"type:char(36);primaryKey" json:"id"`
-	VideoID string  `gorm:"type:char(36);index;not null" json:"-"`
-	Video   Video   `gorm:"foreignKey:VideoID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
-	Lang    string  `gorm:"size:16;not null" json:"lang"`
-	Label   *string `gorm:"size:64" json:"label,omitempty"`
-	URL     string  `gorm:"size:1024;not null" json:"url"`
+	ID       string  `gorm:"type:char(36);primaryKey" json:"id"`
+	VideoID  string  `gorm:"type:char(36);index;not null" json:"-"`
+	Video    Video   `gorm:"foreignKey:VideoID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
+	Lang     string  `gorm:"size:16;not null" json:"lang"`
+	Label    *string `gorm:"size:64" json:"label,omitempty"`
+	URL      string  `gorm:"size:1024;not null" json:"url"`
+	FileUUID *string `gorm:"type:char(36);index" json:"fileUuid,omitempty"` // UUID for stored caption file in bucket
 }

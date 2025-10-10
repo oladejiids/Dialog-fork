@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/md5"
 	"encoding/base64"
@@ -893,81 +894,226 @@ func (h *Handler) ListCaptions(c *gin.Context) {
 	c.JSON(http.StatusOK, tracks)
 }
 
-// UploadCaption godoc
+// GetCaptionFile godoc
 //
-//	@Summary	Upload caption track
+//	@Summary	Get caption file content
 //	@Tags		captions
-//	@Accept		multipart/form-data
-//	@Produce	json
-//	@Param		id		path		string	true	"Video ID"
-//	@Param		file	formData	file	true	"VTT file"
-//	@Param		lang	formData	string	true	"Language code"
-//	@Param		label	formData	string	false	"Label"
-//	@Success	201		{object}	CaptionTrack
-//	@Failure	400		{object}	ErrorEnvelope
-//	@Failure	500		{object}	ErrorEnvelope
-//	@Router		/videos/{id}/captions [post]
-func (h *Handler) UploadCaption(c *gin.Context) {
-	// Ensure video belongs to team
-	var v models.Video
-	if err := h.DB.Select("id").First(&v, "id = ? AND team_id = ?", c.Param("id"), c.GetString("team.id")).Error; err != nil {
-		respondError(c, http.StatusNotFound, "video not found")
-		return
-	}
-	// Accept multipart file but don't persist yet
-	_, _, err := c.Request.FormFile("file")
-	if err != nil {
-		respondError(c, http.StatusBadRequest, "missing file")
-		return
-	}
-	lang := c.PostForm("lang")
-	label := c.PostForm("label")
-	tr := models.CaptionTrack{ID: uuid.NewString(), VideoID: c.Param("id"), Lang: lang}
-	if label != "" {
-		tr.Label = &label
-	}
-	url := "/public/captions/" + tr.ID + ".vtt"
-	tr.URL = url
-	if err := h.DB.Create(&tr).Error; err != nil {
-		respondError(c, http.StatusInternalServerError, "db error")
-		return
-	}
-	c.JSON(http.StatusCreated, tr)
-}
-
-// DeleteCaption godoc
-//
-//	@Summary	Delete a caption track
-//	@Tags		captions
+//	@Produce	text/vtt
 //	@Param		id		path		string	true	"Video ID"
 //	@Param		trackId	path		string	true	"Track ID"
-//	@Success	204		{string}	string	"No Content"
+//	@Success	200		{string}	string	"VTT file content"
+//	@Failure	404		{object}	ErrorEnvelope
 //	@Failure	500		{object}	ErrorEnvelope
-//	@Router		/videos/{id}/captions/{trackId} [delete]
-func (h *Handler) DeleteCaption(c *gin.Context) {
+//	@Router		/videos/{id}/captions/{trackId}/file [get]
+func (h *Handler) GetCaptionFile(c *gin.Context) {
 	// Ensure video belongs to team
 	var v models.Video
 	if err := h.DB.Select("id").First(&v, "id = ? AND team_id = ?", c.Param("id"), c.GetString("team.id")).Error; err != nil {
 		respondError(c, http.StatusNotFound, "video not found")
 		return
 	}
-	if err := h.DB.Delete(&models.CaptionTrack{}, "id = ? AND video_id = ?", c.Param("trackId"), c.Param("id")).Error; err != nil {
-		respondError(c, http.StatusInternalServerError, "delete failed")
+
+	// Get the caption track
+	var track models.CaptionTrack
+	if err := h.DB.First(&track, "id = ? AND video_id = ?", c.Param("trackId"), c.Param("id")).Error; err != nil {
+		respondError(c, http.StatusNotFound, "caption track not found")
 		return
 	}
-	c.Status(http.StatusNoContent)
+
+	// Check if the track has a stored file
+	if track.FileUUID == nil {
+		respondError(c, http.StatusNotFound, "caption file not found")
+		return
+	}
+
+	// Retrieve the file from storage
+	key := path.Join("captions", c.Param("id"), *track.FileUUID+".vtt")
+	rc, size, _, err := h.Store.Get(c.Request.Context(), key)
+	if err != nil {
+		respondError(c, http.StatusNotFound, "caption file not found in storage")
+		return
+	}
+	defer rc.Close()
+
+	// Serve the file
+	c.Header("Content-Type", "text/vtt")
+	c.Header("Content-Length", fmt.Sprintf("%d", size))
+	c.Header("Cache-Control", "public, max-age=3600")
+
+	if _, err := io.Copy(c.Writer, rc); err != nil {
+		// Error already sent headers, can't respond with error
+		return
+	}
 }
 
 // GetTranscript godoc
 //
-//	@Summary	Get transcript (stub)
+//	@Summary	Get transcript derived from caption files
 //	@Tags		transcript
 //	@Produce	json
 //	@Param		id	path		string	true	"Video ID"
 //	@Success	200	{object}	Transcript
+//	@Failure	404	{object}	ErrorEnvelope
+//	@Failure	500	{object}	ErrorEnvelope
 //	@Router		/videos/{id}/transcript [get]
 func (h *Handler) GetTranscript(c *gin.Context) {
-	c.JSON(http.StatusOK, gin.H{"text": "", "segments": []gin.H{}})
+	// Ensure video belongs to team
+	var v models.Video
+	if err := h.DB.Select("id").First(&v, "id = ? AND team_id = ?", c.Param("id"), c.GetString("team.id")).Error; err != nil {
+		respondError(c, http.StatusNotFound, "video not found")
+		return
+	}
+
+	// Get all caption tracks for this video
+	var tracks []models.CaptionTrack
+	if err := h.DB.Where("video_id = ?", c.Param("id")).Find(&tracks).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	// If no captions exist, return empty transcript
+	if len(tracks) == 0 {
+		c.JSON(http.StatusOK, gin.H{"text": "", "segments": []gin.H{}})
+		return
+	}
+
+	// Use the first available caption track with a file
+	var selectedTrack *models.CaptionTrack
+	for i := range tracks {
+		if tracks[i].FileUUID != nil {
+			selectedTrack = &tracks[i]
+			break
+		}
+	}
+
+	if selectedTrack == nil {
+		c.JSON(http.StatusOK, gin.H{"text": "", "segments": []gin.H{}})
+		return
+	}
+
+	// Retrieve the caption file from storage
+	key := path.Join("captions", c.Param("id"), *selectedTrack.FileUUID+".vtt")
+	rc, _, _, err := h.Store.Get(c.Request.Context(), key)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"text": "", "segments": []gin.H{}})
+		return
+	}
+	defer rc.Close()
+
+	// Parse VTT and extract plain text
+	text, segments, err := parseVTTToTranscript(rc)
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "failed to parse caption file")
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"text":     text,
+		"segments": segments,
+	})
+}
+
+// parseVTTToTranscript parses a WebVTT file and extracts plain text transcript and segments
+func parseVTTToTranscript(reader io.Reader) (string, []map[string]interface{}, error) {
+	var textBuilder strings.Builder
+	var segments []map[string]interface{}
+
+	scanner := bufio.NewScanner(reader)
+
+	// Skip the WEBVTT header
+	if scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if !strings.HasPrefix(line, "WEBVTT") {
+			return "", nil, fmt.Errorf("invalid VTT file: missing WEBVTT header")
+		}
+	}
+
+	var currentTimestamp string
+	var currentText strings.Builder
+
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+
+		// Skip empty lines
+		if line == "" {
+			// If we have accumulated text, add it as a segment
+			if currentTimestamp != "" && currentText.Len() > 0 {
+				text := currentText.String()
+				segments = append(segments, map[string]interface{}{
+					"timestamp": currentTimestamp,
+					"text":      text,
+				})
+				textBuilder.WriteString(text)
+				textBuilder.WriteString(" ")
+
+				currentTimestamp = ""
+				currentText.Reset()
+			}
+			continue
+		}
+
+		// Check if it's a timestamp line (contains -->)
+		if strings.Contains(line, "-->") {
+			currentTimestamp = line
+			continue
+		}
+
+		// Skip cue identifiers (numeric lines or NOTE lines)
+		if _, err := strconv.Atoi(line); err == nil {
+			continue
+		}
+		if strings.HasPrefix(line, "NOTE") {
+			continue
+		}
+
+		// This is caption text
+		if currentText.Len() > 0 {
+			currentText.WriteString(" ")
+		}
+
+		// Remove HTML-like tags from VTT (e.g., <v Speaker>, <i>, etc.)
+		cleanLine := removeVTTTags(line)
+		currentText.WriteString(cleanLine)
+	}
+
+	// Add the last segment if exists
+	if currentTimestamp != "" && currentText.Len() > 0 {
+		text := currentText.String()
+		segments = append(segments, map[string]interface{}{
+			"timestamp": currentTimestamp,
+			"text":      text,
+		})
+		textBuilder.WriteString(text)
+	}
+
+	if err := scanner.Err(); err != nil {
+		return "", nil, err
+	}
+
+	return strings.TrimSpace(textBuilder.String()), segments, nil
+}
+
+// removeVTTTags removes WebVTT markup tags from text
+func removeVTTTags(text string) string {
+	// Simple regex-free approach: remove anything between < and >
+	var result strings.Builder
+	inTag := false
+
+	for _, ch := range text {
+		if ch == '<' {
+			inTag = true
+			continue
+		}
+		if ch == '>' {
+			inTag = false
+			continue
+		}
+		if !inTag {
+			result.WriteRune(ch)
+		}
+	}
+
+	return result.String()
 }
 
 // util

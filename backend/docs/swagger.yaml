@@ -1927,49 +1927,8 @@ paths:
       summary: List caption tracks for a video
       tags:
       - captions
-    post:
-      consumes:
-      - multipart/form-data
-      parameters:
-      - description: Video ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: VTT file
-        in: formData
-        name: file
-        required: true
-        type: file
-      - description: Language code
-        in: formData
-        name: lang
-        required: true
-        type: string
-      - description: Label
-        in: formData
-        name: label
-        type: string
-      produces:
-      - application/json
-      responses:
-        "201":
-          description: Created
-          schema:
-            $ref: '#/definitions/handlers.CaptionTrack'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/handlers.ErrorEnvelope'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/handlers.ErrorEnvelope'
-      summary: Upload caption track
-      tags:
-      - captions
-  /videos/{id}/captions/{trackId}:
-    delete:
+  /videos/{id}/captions/{trackId}/file:
+    get:
       parameters:
       - description: Video ID
         in: path
@@ -1981,16 +1940,22 @@ paths:
         name: trackId
         required: true
         type: string
+      produces:
+      - text/vtt
       responses:
-        "204":
-          description: No Content
+        "200":
+          description: VTT file content
           schema:
             type: string
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
         "500":
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
-      summary: Delete a caption track
+      summary: Get caption file content
       tags:
       - captions
   /videos/{id}/comments:
@@ -2325,7 +2290,15 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/handlers.Transcript'
-      summary: Get transcript (stub)
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Get transcript derived from caption files
       tags:
       - transcript
   /videos/{id}/uploads/multipart/abort:

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -429,40 +428,24 @@ func TestVideosFlow(t *testing.T) {
 		t.Fatalf("delete comment %d", w.Code)
 	}
 
-	// captions list empty
+	// captions list empty (captions are auto-generated, not uploaded)
 	w = doJSON(t, r, http.MethodGet, "/api/v1/videos/"+id+"/captions", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("captions list %d", w.Code)
 	}
 
-	// upload caption (multipart)
-	var mb bytes.Buffer
-	mw := multipart.NewWriter(&mb)
-	fw, _ := mw.CreateFormFile("file", "track.vtt")
-	_, _ = fw.Write([]byte("WEBVTT\n"))
-	_ = mw.WriteField("lang", "en")
-	_ = mw.WriteField("label", "English")
-	mw.Close()
-	req := httptest.NewRequest(http.MethodPost, apiPath("/videos/"+id+"/captions"), &mb)
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-	// include auth cookie
-	if tok := os.Getenv("TEST_HANKO_TOKEN"); tok != "" {
-		req.AddCookie(&http.Cookie{Name: "hanko", Value: tok})
+	// transcript (empty since no captions generated yet)
+	w = doJSON(t, r, http.MethodGet, "/api/v1/videos/"+id+"/transcript", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("transcript %d", w.Code)
 	}
-	w = httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	if w.Code != http.StatusCreated {
-		t.Fatalf("upload caption %d %s", w.Code, w.Body.String())
-	}
-	var track map[string]any
-	_ = json.Unmarshal(w.Body.Bytes(), &track)
-	tid := track["id"].(string)
 
-	// delete caption
-	w = doJSON(t, r, http.MethodDelete, "/api/v1/videos/"+id+"/captions/"+tid, nil)
-	if w.Code != http.StatusNoContent {
-		t.Fatalf("delete caption %d", w.Code)
+	// stream placeholders
+	w = doJSON(t, r, http.MethodGet, "/api/v1/videos/"+id+"/stream", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("stream get %d", w.Code)
 	}
+	req := httptest.NewRequest(http.MethodHead, apiPath("/videos/"+id+"/stream"), nil)
 
 	// transcript
 	w = doJSON(t, r, http.MethodGet, "/api/v1/videos/"+id+"/transcript", nil)
