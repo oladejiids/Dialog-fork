@@ -1,11 +1,5 @@
 basePath: /api/v1
 definitions:
-  handlers.Ack:
-    properties:
-      ack:
-        example: true
-        type: boolean
-    type: object
   handlers.AddProjectMembersRequest:
     properties:
       emails:
@@ -67,20 +61,6 @@ definitions:
         type: string
       url:
         type: string
-    type: object
-  handlers.Comment:
-    properties:
-      createdAt:
-        type: string
-      id:
-        type: string
-      text:
-        type: string
-      user:
-        properties:
-          id:
-            type: string
-        type: object
     type: object
   handlers.CommentRequest:
     properties:
@@ -2028,12 +2008,19 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/handlers.Comment'
+              additionalProperties: true
+              type: object
             type: array
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
         "500":
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
+      security:
+      - Bearer: []
       summary: List comments for a video
       tags:
       - comments
@@ -2058,15 +2045,22 @@ paths:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/handlers.Comment'
+            additionalProperties: true
+            type: object
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
         "500":
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
+      security:
+      - Bearer: []
       summary: Add a comment to a video
       tags:
       - comments
@@ -2123,6 +2117,37 @@ paths:
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
       summary: Download a video file
+      tags:
+      - videos
+  /videos/{id}/metrics:
+    get:
+      description: Returns aggregated metrics for a video (view count, unique viewers,
+        etc.)
+      parameters:
+      - description: Video ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      security:
+      - Bearer: []
+      summary: Get video metrics
       tags:
       - videos
   /videos/{id}/sharelinks:
@@ -2447,6 +2472,8 @@ paths:
       - uploads
   /videos/{id}/views:
     post:
+      description: Persists a view event for analytics; deduplicates by user/IP within
+        1 hour
       parameters:
       - description: Video ID
         in: path
@@ -2456,10 +2483,18 @@ paths:
       produces:
       - application/json
       responses:
-        "202":
-          description: Accepted
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
           schema:
-            $ref: '#/definitions/handlers.Ack'
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      security:
+      - Bearer: []
       summary: Register a view
       tags:
       - videos

@@ -47,7 +47,7 @@ func setupRouter(t *testing.T) (*gin.Engine, *gorm.DB) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	if err := db.AutoMigrate(&models.User{}, &models.Team{}, &models.TeamMember{}, &models.UserCurrentTeam{}, &models.TeamInvite{}, &models.Project{}, &models.ProjectMember{}, &models.Video{}, &models.Comment{}, &models.CaptionTrack{}, &models.ShareLink{}); err != nil {
+	if err := db.AutoMigrate(&models.User{}, &models.Team{}, &models.TeamMember{}, &models.UserCurrentTeam{}, &models.TeamInvite{}, &models.Project{}, &models.ProjectMember{}, &models.Video{}, &models.VideoView{}, &models.Comment{}, &models.CaptionTrack{}, &models.ShareLink{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	// Seed team and selection for middleware to pass
@@ -371,7 +371,7 @@ func TestVideosFlow(t *testing.T) {
 
 	// views
 	w = doJSON(t, r, http.MethodPost, "/api/v1/videos/"+id+"/views", nil)
-	if w.Code != http.StatusAccepted {
+	if w.Code != http.StatusNoContent {
 		t.Fatalf("views %d", w.Code)
 	}
 

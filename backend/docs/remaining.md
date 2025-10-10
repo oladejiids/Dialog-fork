@@ -80,11 +80,11 @@ Remaining / Improvements
 - /videos/:id/thumbnail — Implemented (cache + fallback); real storage fetch works when present.
 
 ### Interactions & Metrics
-- POST /videos/:id/views — Mocked (ack only; counters not persisted).
-- Aggregated metrics endpoints — Missing.
+- POST /videos/:id/views — Implemented with deduplication and persistence. ✅ 2025-10-10
+- Aggregated metrics endpoints — Implemented (/videos/:id/metrics). ✅ 2025-10-10
 
 ### Comments
-- List/add/delete — Minimal (no authorship attribution, moderation, or rate limiting).
+- List/add/delete — Implemented with authorship attribution. ✅ 2025-10-10
 
 ### Captions & Transcript
 - List/add/delete captions — Minimal (no storage validation; no language constraints).

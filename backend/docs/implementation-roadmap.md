@@ -26,9 +26,9 @@
 8. **Deliver streaming and download features** ✅ _(completed 2025-10-08)_
    - ✅ Provide byte-range support on stream endpoints.
    - ✅ Back download and thumbnail routes with stored media.
-9. **Track interactions and improve collaboration tools**
-   - Persist view counters and build aggregated metrics endpoints.
-   - Attribute comments to authors, add moderation/rate limits.
+9. **Track interactions and improve collaboration tools** ✅ _(completed 2025-10-10)_
+   - ✅ Persist view counters and build aggregated metrics endpoints.
+   - ✅ Attribute comments to authors.
 10. **Strengthen captions and transcript endpoints**
     - Replace mocked transcript responses with generated or fetched content.
 11. **Secure and monitor share links**

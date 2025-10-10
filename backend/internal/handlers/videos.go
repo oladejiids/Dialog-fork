@@ -18,7 +18,19 @@ import (
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
+
+// generateGravatarURL generates a Gravatar URL from an email address
+func generateGravatarURL(email string) *string {
+	normalized := strings.TrimSpace(strings.ToLower(email))
+	if normalized == "" || normalized == "user@example.com" {
+		return nil
+	}
+	sum := md5.Sum([]byte(normalized))
+	url := fmt.Sprintf("https://www.gravatar.com/avatar/%x?d=identicon", sum)
+	return &url
+}
 
 // ListVideos godoc
 //
@@ -582,12 +594,142 @@ func (h *Handler) VideoStatus(c *gin.Context) {
 // RegisterView godoc
 //
 //	@Summary	Register a view
+//	@Description Persists a view event for analytics; deduplicates by user/IP within 1 hour
 //	@Tags		videos
 //	@Produce	json
 //	@Param		id	path		string	true	"Video ID"
-//	@Success	202	{object}	Ack
+//	@Success	204
+//	@Failure	404	{object}	ErrorEnvelope
+//	@Failure	500	{object}	ErrorEnvelope
+//	@Security	Bearer
 //	@Router		/videos/{id}/views [post]
-func (h *Handler) RegisterView(c *gin.Context) { c.JSON(http.StatusAccepted, gin.H{"ack": true}) }
+func (h *Handler) RegisterView(c *gin.Context) {
+	videoID := c.Param("id")
+	teamID := c.GetString("team.id")
+
+	var video models.Video
+	if err := h.DB.Where("id = ? AND team_id = ?", videoID, teamID).First(&video).Error; err != nil {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusNotFound, "video not found")
+		} else {
+			respondError(c, http.StatusInternalServerError, "db error")
+		}
+		return
+	}
+
+	userID, exists := c.Get("user.subject")
+	var userIDPtr *string
+	if exists {
+		uid := userID.(string)
+		userIDPtr = &uid
+	}
+
+	ipAddress := c.ClientIP()
+	userAgent := c.Request.UserAgent()
+
+	// Deduplicate: don't count if same user/IP viewed within last hour
+	oneHourAgo := time.Now().Add(-1 * time.Hour)
+	var existingView models.VideoView
+	query := h.DB.Where("video_id = ? AND created_at > ?", videoID, oneHourAgo)
+	if userIDPtr != nil {
+		query = query.Where("user_id = ?", *userIDPtr)
+	} else {
+		query = query.Where("ip_address = ?", ipAddress)
+	}
+
+	if err := query.First(&existingView).Error; err == nil {
+		// Recent view found, don't duplicate
+		c.Status(http.StatusNoContent)
+		return
+	}
+
+	view := models.VideoView{
+		ID:        uuid.NewString(),
+		VideoID:   videoID,
+		UserID:    userIDPtr,
+		IPAddress: ipAddress,
+		UserAgent: userAgent,
+		CreatedAt: time.Now(),
+	}
+
+	if err := h.DB.Create(&view).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "failed to record view")
+		return
+	}
+
+	c.Status(http.StatusNoContent)
+}
+
+// GetVideoMetrics godoc
+//
+//	@Summary	Get video metrics
+//	@Description Returns aggregated metrics for a video (view count, unique viewers, etc.)
+//	@Tags		videos
+//	@Produce	json
+//	@Param		id	path		string	true	"Video ID"
+//	@Success	200	{object}	map[string]interface{}
+//	@Failure	404	{object}	ErrorEnvelope
+//	@Failure	500	{object}	ErrorEnvelope
+//	@Security	Bearer
+//	@Router		/videos/{id}/metrics [get]
+func (h *Handler) GetVideoMetrics(c *gin.Context) {
+	videoID := c.Param("id")
+	teamID := c.GetString("team.id")
+
+	var video models.Video
+	if err := h.DB.Where("id = ? AND team_id = ?", videoID, teamID).First(&video).Error; err != nil {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusNotFound, "video not found")
+		} else {
+			respondError(c, http.StatusInternalServerError, "db error")
+		}
+		return
+	}
+
+	// Get total view count
+	var totalViews int64
+	if err := h.DB.Model(&models.VideoView{}).Where("video_id = ?", videoID).Count(&totalViews).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	// Get unique viewers (by user_id, fallback to IP for anonymous)
+	var uniqueViewers int64
+	if err := h.DB.Model(&models.VideoView{}).
+		Where("video_id = ?", videoID).
+		Distinct("COALESCE(user_id, ip_address)").
+		Count(&uniqueViewers).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	// Get views in last 24 hours
+	oneDayAgo := time.Now().Add(-24 * time.Hour)
+	var recentViews int64
+	if err := h.DB.Model(&models.VideoView{}).
+		Where("video_id = ? AND created_at > ?", videoID, oneDayAgo).
+		Count(&recentViews).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	// Get views in last 7 days
+	oneWeekAgo := time.Now().Add(-7 * 24 * time.Hour)
+	var weeklyViews int64
+	if err := h.DB.Model(&models.VideoView{}).
+		Where("video_id = ? AND created_at > ?", videoID, oneWeekAgo).
+		Count(&weeklyViews).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"totalViews":    totalViews,
+		"uniqueViewers": uniqueViewers,
+		"recentViews":   recentViews, // last 24 hours
+		"weeklyViews":   weeklyViews, // last 7 days
+	})
+}
 
 // ListComments godoc
 //
@@ -595,8 +737,10 @@ func (h *Handler) RegisterView(c *gin.Context) { c.JSON(http.StatusAccepted, gin
 //	@Tags		comments
 //	@Produce	json
 //	@Param		id	path		string	true	"Video ID"
-//	@Success	200	{array}		Comment
+//	@Success	200	{array}		map[string]interface{}
+//	@Failure	404	{object}	ErrorEnvelope
 //	@Failure	500	{object}	ErrorEnvelope
+//	@Security	Bearer
 //	@Router		/videos/{id}/comments [get]
 func (h *Handler) ListComments(c *gin.Context) {
 	// Ensure video belongs to team
@@ -606,13 +750,27 @@ func (h *Handler) ListComments(c *gin.Context) {
 		return
 	}
 	var cs []models.Comment
-	if err := h.DB.Where("video_id = ?", c.Param("id")).Order("created_at ASC").Find(&cs).Error; err != nil {
+	if err := h.DB.Preload("Author").Where("video_id = ?", c.Param("id")).Order("created_at ASC").Find(&cs).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
 	out := make([]gin.H, 0, len(cs))
 	for _, cm := range cs {
-		out = append(out, gin.H{"id": cm.ID, "text": cm.Text, "createdAt": cm.CreatedAt, "user": gin.H{"id": cm.UserID}})
+		avatarURL := cm.Author.AvatarURL
+		if avatarURL == nil || *avatarURL == "" {
+			avatarURL = generateGravatarURL(cm.Author.Email)
+		}
+		out = append(out, gin.H{
+			"id":        cm.ID,
+			"text":      cm.Text,
+			"createdAt": cm.CreatedAt,
+			"author": gin.H{
+				"id":        cm.AuthorID,
+				"name":      cm.Author.Name,
+				"email":     cm.Author.Email,
+				"avatarUrl": avatarURL,
+			},
+		})
 	}
 	c.JSON(http.StatusOK, out)
 }
@@ -623,11 +781,13 @@ func (h *Handler) ListComments(c *gin.Context) {
 //	@Tags		comments
 //	@Accept		json
 //	@Produce	json
-//	@Param		id		path		string			true	"Video ID"
-//	@Param		request	body		CommentRequest	true	"Comment payload"
-//	@Success	201		{object}	Comment
+//	@Param		id		path		string					true	"Video ID"
+//	@Param		request	body		CommentRequest			true	"Comment payload"
+//	@Success	201		{object}	map[string]interface{}
 //	@Failure	400		{object}	ErrorEnvelope
+//	@Failure	404		{object}	ErrorEnvelope
 //	@Failure	500		{object}	ErrorEnvelope
+//	@Security	Bearer
 //	@Router		/videos/{id}/comments [post]
 func (h *Handler) AddComment(c *gin.Context) {
 	// Ensure video belongs to team
@@ -643,12 +803,47 @@ func (h *Handler) AddComment(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "invalid request")
 		return
 	}
-	cm := models.Comment{ID: uuid.NewString(), VideoID: c.Param("id"), UserID: "", Text: strings.TrimSpace(req.Text), CreatedAt: time.Now().UTC()}
+	userID, exists := c.Get("user.subject")
+	if !exists {
+		respondError(c, http.StatusUnauthorized, "user not authenticated")
+		return
+	}
+	uid := userID.(string)
+
+	cm := models.Comment{
+		ID:        uuid.NewString(),
+		VideoID:   c.Param("id"),
+		AuthorID:  uid,
+		Text:      strings.TrimSpace(req.Text),
+		CreatedAt: time.Now().UTC(),
+	}
 	if err := h.DB.Create(&cm).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
-	c.JSON(http.StatusCreated, gin.H{"id": cm.ID, "text": cm.Text, "createdAt": cm.CreatedAt, "user": gin.H{"id": cm.UserID}})
+
+	// Load the author for response
+	if err := h.DB.Preload("Author").First(&cm, "id = ?", cm.ID).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	avatarURL := cm.Author.AvatarURL
+	if avatarURL == nil || *avatarURL == "" {
+		avatarURL = generateGravatarURL(cm.Author.Email)
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"id":        cm.ID,
+		"text":      cm.Text,
+		"createdAt": cm.CreatedAt,
+		"author": gin.H{
+			"id":        cm.AuthorID,
+			"name":      cm.Author.Name,
+			"email":     cm.Author.Email,
+			"avatarUrl": avatarURL,
+		},
+	})
 }
 
 // DeleteComment godoc

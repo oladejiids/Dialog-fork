@@ -84,6 +84,7 @@ func main() {
 		&models.Project{},
 		&models.ProjectMember{},
 		&models.Video{},
+		&models.VideoView{},
 		&models.Comment{},
 		&models.CaptionTrack{},
 		&models.ShareLink{},
