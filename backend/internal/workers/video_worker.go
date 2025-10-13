@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/audit"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"gorm.io/gorm"
 )
@@ -108,6 +109,13 @@ func (w *VideoWorker) updateInfo(ctx context.Context, videoID, teamID string) er
 func (w *VideoWorker) updateVideoState(ctx context.Context, videoID, teamID string, state models.VideoState) error {
 	slog.Info("Updating video state", "video_id", videoID, "team_id", teamID, "state", state)
 
+	// Get current state for audit log
+	var video models.Video
+	var fromState string
+	if err := w.db.First(&video, "id = ? AND team_id = ?", videoID, teamID).Error; err == nil {
+		fromState = string(video.State)
+	}
+
 	// For now, just simulate a 10-second delay before marking as complete
 	time.Sleep(10 * time.Second)
 
@@ -122,6 +130,14 @@ func (w *VideoWorker) updateVideoState(ctx context.Context, videoID, teamID stri
 		slog.Warn("No video found to update", "video_id", videoID, "team_id", teamID)
 	} else {
 		slog.Info("Successfully updated video state", "video_id", videoID, "team_id", teamID, "state", state, "rows_affected", result.RowsAffected)
+		// Audit log for state change
+		if fromState != "" && fromState != string(state) {
+			var projectSlug string
+			if video.ProjectSlug != "" {
+				projectSlug = video.ProjectSlug
+			}
+			audit.VideoStateChanged(teamID, projectSlug, videoID, fromState, string(state))
+		}
 	}
 
 	return nil

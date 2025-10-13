@@ -143,9 +143,15 @@ Implemented
 - Swagger: docs compile; added concrete types for `/auth/me`, public share list, uploads request/response, etc.
 - ✅ 2025-10-13: Replaced all `gin.H` responses with strongly-typed structs (30+ types added to docs_types.go).
 - ✅ 2025-10-13: Type-safe responses for teams, projects, videos, sharelinks, comments, transcripts, multipart uploads.
+- ✅ 2025-10-13: Structured audit logging using slog for all key actions:
+  - Team operations: create, update, delete, member add/remove, invite creation, join, switch
+  - Project operations: create, update, delete, member add/remove, thumbnail upload
+  - Video operations: create, update, delete, upload complete, state changes
+  - Share link operations: create, revoke, access events
+  - Comment operations: create, delete
 
 Remaining / Improvements
-- Structured audit logs for key actions (create/delete, invites, share events).
+- (none - observability improvements complete)
 
 ## Tests
 Implemented

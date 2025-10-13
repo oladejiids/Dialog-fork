@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/audit"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
 	"github.com/nfnt/resize"
@@ -147,6 +148,10 @@ func (h *Handler) CreateProject(c *gin.Context) {
 			// The user can still access the project through team ownership
 		}
 	}
+
+	// Audit log
+	teamID := c.GetString("team.id")
+	audit.ProjectCreated(userID, teamID, p.Slug, p.Slug, p.Name)
 
 	c.JSON(http.StatusCreated, p)
 }
@@ -283,14 +288,19 @@ func (h *Handler) UpdateProject(c *gin.Context) {
 		return
 	}
 
+	// Track changes for audit log
+	changes := make(map[string]any)
+
 	// Handle thumbnailUrl - check if it was explicitly provided
 	if _, hasThumbnail := rawBody["thumbnailUrl"]; hasThumbnail {
 		thumbnailVal := rawBody["thumbnailUrl"]
 		if thumbnailVal == nil {
 			// Explicitly set to null - clear the thumbnail
 			p.ThumbnailURL = nil
+			changes["thumbnailUrl"] = nil
 		} else if strVal, ok := thumbnailVal.(string); ok {
 			p.ThumbnailURL = &strVal
+			changes["thumbnailUrl"] = strVal
 		}
 	}
 
@@ -302,10 +312,13 @@ func (h *Handler) UpdateProject(c *gin.Context) {
 		if err := h.DB.Where("slug = ? AND team_id = ? AND slug != ?", newSlug, p.TeamID, p.Slug).First(&existing).Error; err == nil {
 			// Conflict - don't update slug
 			p.Name = *body.Name
+			changes["name"] = *body.Name
 		} else {
 			// No conflict - update both name and slug
 			p.Name = *body.Name
 			p.Slug = newSlug
+			changes["name"] = *body.Name
+			changes["slug"] = newSlug
 			// Update all project members to use the new slug
 			if err := h.DB.Model(&models.ProjectMember{}).Where("project_slug = ?", oldSlug).Update("project_slug", newSlug).Error; err != nil {
 				respondError(c, http.StatusInternalServerError, "failed to update project members")
@@ -315,14 +328,24 @@ func (h *Handler) UpdateProject(c *gin.Context) {
 	}
 	if body.Description != nil {
 		p.Description = body.Description
+		changes["description"] = *body.Description
 	}
 	if body.Icon != nil {
 		p.Icon = body.Icon
+		changes["icon"] = *body.Icon
 	}
 	if err := h.DB.Save(p).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "update failed")
 		return
 	}
+	
+	// Audit log
+	if len(changes) > 0 {
+		userID := c.GetString("user.subject")
+		teamID := c.GetString("team.id")
+		audit.ProjectUpdated(userID, teamID, p.Slug, p.Slug, changes)
+	}
+	
 	c.JSON(http.StatusOK, p)
 }
 
@@ -358,6 +381,10 @@ func (h *Handler) DeleteProject(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "delete failed")
 		return
 	}
+
+	// Audit log
+	userID := c.GetString("user.subject")
+	audit.ProjectDeleted(userID, proj.TeamID, slug, slug)
 
 	slog.Info("Successfully deleted project", "slug", slug, "teamID", proj.TeamID)
 	c.Status(http.StatusNoContent)
@@ -470,6 +497,9 @@ func (h *Handler) AddMembers(c *gin.Context) {
 			continue
 		}
 		added = append(added, ProjectMemberAddedItem{UserID: pm.UserID, Email: pm.Email})
+		// Audit log
+		currentUserID := c.GetString("user.subject")
+		audit.ProjectMemberAdded(currentUserID, teamID, project.Slug, c.Param("slug"), tm.Email, body.Role)
 	}
 
 	// Handle emails (for inviting new users or resolving to existing)
@@ -513,6 +543,9 @@ func (h *Handler) AddMembers(c *gin.Context) {
 			continue
 		}
 		added = append(added, ProjectMemberAddedItem{UserID: pm.UserID, Email: pm.Email})
+		// Audit log
+		currentUserID := c.GetString("user.subject")
+		audit.ProjectMemberAdded(currentUserID, teamID, project.Slug, c.Param("slug"), e, body.Role)
 	}
 
 	c.JSON(http.StatusOK, AddProjectMembersResponseTyped{Added: added, Skipped: skipped})
@@ -531,13 +564,20 @@ func (h *Handler) AddMembers(c *gin.Context) {
 //	@Failure	500		{object}	ErrorEnvelope
 //	@Router		/projects/{slug}/members/{userId} [delete]
 func (h *Handler) RemoveMember(c *gin.Context) {
-	if _, ok := h.ensureProjectPermission(c, c.Param("slug"), true); !ok {
+	project, ok := h.ensureProjectPermission(c, c.Param("slug"), true)
+	if !ok {
 		return
 	}
-	if err := h.DB.Delete(&models.ProjectMember{}, "project_slug = ? AND user_id = ?", c.Param("slug"), c.Param("userId")).Error; err != nil {
+	userIDToRemove := c.Param("userId")
+	if err := h.DB.Delete(&models.ProjectMember{}, "project_slug = ? AND user_id = ?", c.Param("slug"), userIDToRemove).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "remove failed")
 		return
 	}
+	
+	// Audit log
+	currentUserID := c.GetString("user.subject")
+	audit.ProjectMemberRemoved(currentUserID, project.TeamID, project.Slug, c.Param("slug"), userIDToRemove)
+	
 	c.Status(http.StatusNoContent)
 }
 
@@ -640,6 +680,10 @@ func (h *Handler) UploadProjectThumbnail(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "failed to update project")
 		return
 	}
+
+	// Audit log
+	currentUserID := c.GetString("user.subject")
+	audit.ProjectThumbnailSet(currentUserID, project.TeamID, project.Slug, slug)
 
 	c.JSON(http.StatusOK, UploadProjectThumbnailResponse{ThumbnailURL: dataURL})
 }

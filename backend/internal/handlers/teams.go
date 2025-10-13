@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/audit"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -144,9 +145,26 @@ func (h *Handler) UpdateTeam(c *gin.Context) {
 		team.Type = strings.TrimSpace(*body.Type)
 	}
 
+	// Track changes for audit log
+	changes := make(map[string]any)
+	if body.Name != nil {
+		changes["name"] = team.Name
+	}
+	if body.Icon != nil {
+		changes["icon"] = team.Icon
+	}
+	if body.Type != nil {
+		changes["type"] = team.Type
+	}
+
 	if err := h.DB.Save(&team).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
+	}
+
+	// Audit log
+	if len(changes) > 0 {
+		audit.TeamUpdated(uid, team.ID, team.Name, changes)
 	}
 
 	c.JSON(http.StatusOK, gin.H{
@@ -195,6 +213,10 @@ func (h *Handler) CreateTeam(c *gin.Context) {
 	}
 	// Add creator as owner
 	_ = h.DB.Create(&models.TeamMember{TeamID: t.ID, UserID: uid, Email: email, Name: name, Role: "owner"}).Error
+	
+	// Audit log
+	audit.TeamCreated(uid, t.ID, t.Name)
+	
 	c.JSON(http.StatusCreated, gin.H{
 		"id":        t.ID,
 		"name":      t.Name,
@@ -272,6 +294,8 @@ func (h *Handler) InviteTeamMembers(c *gin.Context) {
 			continue
 		}
 		added = append(added, AddTeamMembersItem{UserID: userId, Role: body.Role})
+		// Audit log for each added member
+		audit.TeamMemberAdded(uid, teamID, userId, tm.Email, body.Role)
 	}
 	c.JSON(http.StatusOK, AddTeamMembersResponse{Added: added, Skipped: skipped})
 }
@@ -322,6 +346,12 @@ func (h *Handler) SwitchTeam(c *gin.Context) {
 		respondError(c, http.StatusForbidden, "not a member of team")
 		return
 	}
+	
+	// Get current team before switching (for audit log)
+	var currentTeam models.UserCurrentTeam
+	h.DB.First(&currentTeam, "user_id = ?", uid)
+	fromTeamID := currentTeam.TeamID
+	
 	rec := models.UserCurrentTeam{UserID: uid, TeamID: body.TeamID}
 	if err := h.DB.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "user_id"}},
@@ -330,6 +360,10 @@ func (h *Handler) SwitchTeam(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
+	
+	// Audit log
+	audit.TeamSwitched(uid, fromTeamID, body.TeamID)
+	
 	c.JSON(http.StatusOK, gin.H{
 		"id":        team.ID,
 		"name":      team.Name,
@@ -401,6 +435,10 @@ func (h *Handler) JoinTeam(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, err.Error())
 		return
 	}
+	
+	// Audit log
+	audit.TeamJoined(uid, inv.TeamID, code)
+	
 	// Load full team to return
 	var team models.Team
 	if err := h.DB.First(&team, "id = ?", inv.TeamID).Error; err != nil {
@@ -523,6 +561,10 @@ func (h *Handler) GenerateInviteCode(c *gin.Context) {
 		return
 	}
 
+	// Audit log
+	uid := currentUserID(c)
+	audit.TeamInviteCreated(uid, teamID, token, inv.ExpiresAt)
+
 	c.JSON(http.StatusOK, GetTeamInviteCodeResponse{Code: token})
 }
 
@@ -573,6 +615,9 @@ func (h *Handler) RemoveTeamMember(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
+
+	// Audit log
+	audit.TeamMemberRemoved(uid, teamID, targetUserID)
 
 	// If the removed member had this team selected, clear selection
 	_ = h.DB.Where("user_id = ? AND team_id = ?", targetUserID, teamID).Delete(&models.UserCurrentTeam{}).Error
@@ -651,6 +696,9 @@ func (h *Handler) DeleteTeam(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
+
+	// Audit log
+	audit.TeamDeleted(uid, team.ID, team.Name)
 
 	c.Status(http.StatusNoContent)
 }

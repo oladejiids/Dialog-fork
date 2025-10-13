@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/audit"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/buckets"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
@@ -229,14 +230,17 @@ func (h *Handler) CreateVideo(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "could not create video")
 		return
 	}
-	
+
+	// Audit log
+	audit.VideoCreated(uploaderID, proj.TeamID, req.ProjectSlug, v.ID, v.Title)
+
 	response := CreateVideoResponse{
 		ID:    v.ID,
 		State: string(v.State),
 	}
 	response.Upload.Type = "multipart"
 	response.Upload.InitiateURL = h.apiURL("/videos/" + v.ID + "/uploads/multipart/initiate")
-	
+
 	c.JSON(http.StatusCreated, response)
 }
 
@@ -304,7 +308,7 @@ func (h *Handler) GetVideo(c *gin.Context) {
 	if uploaderName != "" {
 		uploaderNamePtr = &uploaderName
 	}
-	
+
 	response := VideoDetailResponse{
 		ID:               v.ID,
 		Title:            v.Title,
@@ -365,22 +369,36 @@ func (h *Handler) UpdateVideo(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "invalid body")
 		return
 	}
+	
+	// Track changes for audit log
+	changes := make(map[string]any)
+	
 	if body.Title != nil {
 		v.Title = *body.Title
+		changes["title"] = *body.Title
 	}
 	if body.Description != nil {
 		v.Description = body.Description
+		changes["description"] = *body.Description
 	}
 	if body.ProjectSlug != nil {
 		if _, ok := h.ensureProjectPermission(c, *body.ProjectSlug, false); !ok {
 			return
 		}
 		v.ProjectSlug = *body.ProjectSlug
+		changes["projectSlug"] = *body.ProjectSlug
 	}
 	if err := h.DB.Save(v).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "update failed")
 		return
 	}
+	
+	// Audit log
+	if len(changes) > 0 {
+		userID := currentUserID(c)
+		audit.VideoUpdated(userID, v.TeamID, v.ProjectSlug, v.ID, changes)
+	}
+	
 	h.GetVideo(c)
 }
 
@@ -409,6 +427,11 @@ func (h *Handler) DeleteVideo(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "delete failed")
 		return
 	}
+	
+	// Audit log
+	userID := currentUserID(c)
+	audit.VideoDeleted(userID, v.TeamID, v.ProjectSlug, v.ID)
+	
 	c.Status(http.StatusNoContent)
 }
 
@@ -536,6 +559,13 @@ func (h *Handler) CompleteMultipart(c *gin.Context) {
 	if err := h.DB.Model(&models.Video{}).Where("id = ? AND team_id = ?", c.Param("id"), c.GetString("team.id")).Update("state", models.VideoStateProcessing).Error; err != nil {
 		slog.Error("failed to update video state", "err", err, "video_id", c.Param("id"))
 		// Don't fail the request, just log the error
+	}
+
+	// Audit log for upload completion
+	var video models.Video
+	if err := h.DB.First(&video, "id = ?", c.Param("id")).Error; err == nil {
+		userID := currentUserID(c)
+		audit.VideoUploadComplete(userID, video.TeamID, video.ProjectSlug, video.ID, 0)
 	}
 
 	// Start video processing worker
@@ -800,6 +830,10 @@ func (h *Handler) AddComment(c *gin.Context) {
 	// Increment the cached comment count on the video
 	h.DB.Model(&models.Video{}).Where("id = ?", c.Param("id")).Update("comments_n", gorm.Expr("comments_n + 1"))
 
+	// Audit log
+	teamID := c.GetString("team.id")
+	audit.CommentCreated(uid, teamID, c.Param("id"), cm.ID, cm.Text)
+
 	// Load the author for response
 	if err := h.DB.Preload("Author").First(&cm, "id = ?", cm.ID).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
@@ -843,6 +877,11 @@ func (h *Handler) DeleteComment(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "delete failed")
 		return
 	}
+
+	// Audit log
+	userID := currentUserID(c)
+	teamID := c.GetString("team.id")
+	audit.CommentDeleted(userID, teamID, c.Param("id"), c.Param("commentId"))
 
 	// Decrement the cached comment count on the video (ensure it doesn't go below 0)
 	h.DB.Model(&models.Video{}).

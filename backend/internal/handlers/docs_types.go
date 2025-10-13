@@ -291,10 +291,10 @@ type Team struct {
 
 // TeamMemberItem represents a team member in list responses
 type TeamMemberItem struct {
-	UserID string  `json:"userId" example:"user-uuid"`
-	Email  string  `json:"email" example:"user@example.com"`
-	Name   string  `json:"name" example:"John Doe"`
-	Role   string  `json:"role" example:"member"`
+	UserID string `json:"userId" example:"user-uuid"`
+	Email  string `json:"email" example:"user@example.com"`
+	Name   string `json:"name" example:"John Doe"`
+	Role   string `json:"role" example:"member"`
 }
 
 // ListTeamMembersResponse represents the response for listing team members
@@ -314,7 +314,7 @@ type SkippedTeamMemberItem struct {
 
 // AddTeamMembersResponse represents the response for adding team members
 type AddTeamMembersResponse struct {
-	Added   []AddTeamMembersItem      `json:"added"`
+	Added   []AddTeamMembersItem    `json:"added"`
 	Skipped []SkippedTeamMemberItem `json:"skipped"`
 }
 
@@ -367,30 +367,30 @@ type GetProjectThumbnailResponse struct {
 
 // VideoDetailResponse represents a complete video with metrics and sources
 type VideoDetailResponse struct {
-	ID              string  `json:"id" example:"video-uuid"`
-	Title           string  `json:"title" example:"Release Demo"`
-	Description     *string `json:"description,omitempty" example:"Walkthrough of new release"`
-	ProjectSlug     string  `json:"projectSlug" example:"project-alpha"`
-	ProjectName     string  `json:"projectName" example:"Project Alpha"`
-	State           string  `json:"state" example:"ready"`
-	CreatedAt       string  `json:"createdAt" example:"2025-01-01T00:00:00Z"`
-	UpdatedAt       string  `json:"updatedAt" example:"2025-01-01T00:00:00Z"`
-	ThumbnailURL    string  `json:"thumbnailUrl" example:"https://example.com/thumb.jpg"`
-	Duration        *string `json:"duration,omitempty" example:"00:05:30"`
-	Views           int64   `json:"views" example:"42"`
-	Comments        int64   `json:"comments" example:"5"`
-	Shares          int64   `json:"shares" example:"3"`
-	UploadedByID    *string `json:"uploadedById,omitempty" example:"user-uuid"`
-	UploadedBy      *string `json:"uploadedBy,omitempty" example:"John Doe"`
+	ID               string  `json:"id" example:"video-uuid"`
+	Title            string  `json:"title" example:"Release Demo"`
+	Description      *string `json:"description,omitempty" example:"Walkthrough of new release"`
+	ProjectSlug      string  `json:"projectSlug" example:"project-alpha"`
+	ProjectName      string  `json:"projectName" example:"Project Alpha"`
+	State            string  `json:"state" example:"ready"`
+	CreatedAt        string  `json:"createdAt" example:"2025-01-01T00:00:00Z"`
+	UpdatedAt        string  `json:"updatedAt" example:"2025-01-01T00:00:00Z"`
+	ThumbnailURL     string  `json:"thumbnailUrl" example:"https://example.com/thumb.jpg"`
+	Duration         *string `json:"duration,omitempty" example:"00:05:30"`
+	Views            int64   `json:"views" example:"42"`
+	Comments         int64   `json:"comments" example:"5"`
+	Shares           int64   `json:"shares" example:"3"`
+	UploadedByID     *string `json:"uploadedById,omitempty" example:"user-uuid"`
+	UploadedBy       *string `json:"uploadedBy,omitempty" example:"John Doe"`
 	UploadedByAvatar *string `json:"uploadedByAvatar,omitempty" example:"https://gravatar.com/avatar/..."`
-	Processing      bool    `json:"processing" example:"false"`
-	StreamURL       string  `json:"streamUrl" example:"https://example.com/stream"`
-	DownloadURL     string  `json:"downloadUrl" example:"https://example.com/download"`
-	Metrics         struct {
-		TotalViews     int64 `json:"totalViews" example:"42"`
-		UniqueViewers  int64 `json:"uniqueViewers" example:"35"`
-		RecentViews    int64 `json:"recentViews" example:"5"`
-		WeeklyViews    int64 `json:"weeklyViews" example:"20"`
+	Processing       bool    `json:"processing" example:"false"`
+	StreamURL        string  `json:"streamUrl" example:"https://example.com/stream"`
+	DownloadURL      string  `json:"downloadUrl" example:"https://example.com/download"`
+	Metrics          struct {
+		TotalViews    int64 `json:"totalViews" example:"42"`
+		UniqueViewers int64 `json:"uniqueViewers" example:"35"`
+		RecentViews   int64 `json:"recentViews" example:"5"`
+		WeeklyViews   int64 `json:"weeklyViews" example:"20"`
 	} `json:"metrics"`
 	Sources struct {
 		StreamURL   string `json:"streamUrl" example:"https://example.com/stream"`

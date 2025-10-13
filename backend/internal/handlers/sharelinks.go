@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/audit"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/sharelinks"
 	"github.com/gin-gonic/gin"
@@ -70,6 +71,9 @@ func (h *Handler) CreateVideoShare(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
+
+	// Audit log
+	audit.ShareLinkCreated(userID, video.TeamID, sl.ID, "video", id, false, false)
 
 	// Increment share count for the video
 	if err := h.DB.Model(&models.Video{}).Where("id = ?", id).UpdateColumn("shares", gorm.Expr("shares + 1")).Error; err != nil {
@@ -164,6 +168,11 @@ func (h *Handler) CreateProjectShare(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
+	
+	// Audit log
+	userID := c.GetString("user.subject")
+	audit.ShareLinkCreated(userID, project.TeamID, sl.ID, "project", slug, false, false)
+	
 	c.JSON(http.StatusCreated, sl)
 }
 
@@ -262,6 +271,9 @@ func (h *Handler) RevokeShare(c *gin.Context) {
 		return
 	}
 
+	// Audit log
+	audit.ShareLinkRevoked(userID, teamID, sl.ID, sl.ResourceType)
+
 	// Decrement share count for videos when revoking
 	if sl.ResourceType == "video" {
 		if err := h.DB.Model(&models.Video{}).Where("id = ? AND shares > 0", sl.ResourceID).UpdateColumn("shares", gorm.Expr("shares - 1")).Error; err != nil {
@@ -347,6 +359,10 @@ func (h *Handler) ShareGetVideo(c *gin.Context) {
 		c.Error(err)
 	}
 
+	// Audit log for share access
+	ipAddress := c.ClientIP()
+	audit.ShareLinkAccessed(sl.ID, "video", sl.ResourceID, ipAddress, false)
+
 	var v models.Video
 	if err := h.DB.First(&v, "id = ?", sl.ResourceID).Error; err != nil {
 		respondError(c, http.StatusNotFound, "not found")
@@ -377,7 +393,7 @@ func (h *Handler) ShareGetVideo(c *gin.Context) {
 	response.Sources.ThumbnailURL = h.apiURL("/share/" + id + "/video/thumbnail")
 	response.Sources.StreamURL = h.apiURL("/share/" + id + "/video/stream")
 	response.Sources.DownloadURL = h.apiURL("/share/" + id + "/video/download")
-	
+
 	c.JSON(http.StatusOK, response)
 }
 
@@ -418,25 +434,25 @@ func (h *Handler) ShareProjectVideos(c *gin.Context) {
 	// Lookup project name
 	var proj models.Project
 	_ = h.DB.Select("slug", "name").First(&proj, "slug = ?", sl.ResourceID).Error
-	
+
 	type SharedVideoItem struct {
-		ID          string `json:"id"`
-		Title       string `json:"title"`
-		ProjectSlug string `json:"projectSlug"`
-		ProjectName string `json:"projectName"`
-		State       string `json:"state"`
-		CreatedAt   string `json:"createdAt"`
+		ID          string  `json:"id"`
+		Title       string  `json:"title"`
+		ProjectSlug string  `json:"projectSlug"`
+		ProjectName string  `json:"projectName"`
+		State       string  `json:"state"`
+		CreatedAt   string  `json:"createdAt"`
 		Duration    *string `json:"duration,omitempty"`
-		Views       int64  `json:"views"`
-		Comments    int64  `json:"comments"`
-		Shares      int64  `json:"shares"`
+		Views       int64   `json:"views"`
+		Comments    int64   `json:"comments"`
+		Shares      int64   `json:"shares"`
 		Sources     struct {
 			ThumbnailURL string `json:"thumbnailUrl"`
 			StreamURL    string `json:"streamUrl"`
 			DownloadURL  string `json:"downloadUrl"`
 		} `json:"sources"`
 	}
-	
+
 	out := make([]SharedVideoItem, 0, len(items))
 	for _, v := range items {
 		item := SharedVideoItem{
