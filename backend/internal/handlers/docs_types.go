@@ -494,7 +494,9 @@ type ListMyProjectsItem struct {
 	Description  *string `json:"description,omitempty" example:"Project description"`
 	Icon         *string `json:"icon,omitempty" example:"folder"`
 	ThumbnailURL *string `json:"thumbnailUrl,omitempty" example:"https://example.com/thumb.jpg"`
+	VideosCount  int64   `json:"videosCount" example:"42"`
 	CreatedAt    string  `json:"createdAt" example:"2025-01-01T00:00:00Z"`
+	UpdatedAt    string  `json:"updatedAt" example:"2025-01-02T00:00:00Z"`
 	OwnerID      string  `json:"ownerId" example:"user-uuid"`
 	OwnerName    string  `json:"ownerName" example:"John Doe"`
 }

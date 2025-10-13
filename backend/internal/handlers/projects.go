@@ -69,7 +69,9 @@ func (h *Handler) ListProjects(c *gin.Context) {
 			Description:  p.Description,
 			Icon:         p.Icon,
 			ThumbnailURL: p.ThumbnailURL,
+			VideosCount:  p.VideosCount,
 			CreatedAt:    p.CreatedAt.Format(time.RFC3339),
+			UpdatedAt:    p.UpdatedAt.Format(time.RFC3339),
 			OwnerID:      "",
 			OwnerName:    "",
 		}

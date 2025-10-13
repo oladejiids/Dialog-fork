@@ -230,6 +230,17 @@ func (h *Handler) CreateVideo(c *gin.Context) {
 		return
 	}
 
+	// Update project's UpdatedAt timestamp and increment VideosCount
+	if err := h.DB.Model(&models.Project{}).
+		Where("slug = ? AND team_id = ?", req.ProjectSlug, proj.TeamID).
+		Updates(map[string]interface{}{
+			"updated_at":   time.Now(),
+			"videos_count": gorm.Expr("videos_count + 1"),
+		}).Error; err != nil {
+		// Log error but don't fail the video creation
+		slog.Warn("Failed to update project stats", "error", err, "project_slug", req.ProjectSlug)
+	}
+
 	// Log video creation
 	slog.Info("video created",
 		"event", "video.created",
@@ -399,6 +410,14 @@ func (h *Handler) UpdateVideo(c *gin.Context) {
 		return
 	}
 
+	// Update project's UpdatedAt timestamp if changes were made
+	if len(changes) > 0 {
+		if err := h.DB.Model(&models.Project{}).Where("slug = ? AND team_id = ?", v.ProjectSlug, v.TeamID).Update("updated_at", time.Now()).Error; err != nil {
+			// Log error but don't fail the video update
+			slog.Warn("Failed to update project timestamp", "error", err, "project_slug", v.ProjectSlug)
+		}
+	}
+
 	// Log video update
 	if len(changes) > 0 {
 		userID := currentUserID(c)
@@ -442,6 +461,17 @@ func (h *Handler) DeleteVideo(c *gin.Context) {
 	if err := h.DB.Delete(&models.Video{}, "id = ? AND team_id = ?", v.ID, v.TeamID).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "delete failed")
 		return
+	}
+
+	// Update project's UpdatedAt timestamp and decrement VideosCount
+	if err := h.DB.Model(&models.Project{}).
+		Where("slug = ? AND team_id = ? AND videos_count > 0", v.ProjectSlug, v.TeamID).
+		Updates(map[string]interface{}{
+			"updated_at":   time.Now(),
+			"videos_count": gorm.Expr("videos_count - 1"),
+		}).Error; err != nil {
+		// Log error but don't fail the video deletion
+		slog.Warn("Failed to update project stats", "error", err, "project_slug", v.ProjectSlug)
 	}
 
 	// Log video deletion

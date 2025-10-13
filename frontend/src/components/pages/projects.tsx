@@ -34,6 +34,7 @@ type Project = {
   startedAt: string // ISO date
   updatedAt: string // ISO date
   videoDurations: string[] // e.g., ["03:21", "1:02:03"]
+  videosCount: number
   thumbnailUrl?: string
   iconKey?: string
   description?: string
@@ -60,6 +61,7 @@ type ProjectApiResponse = {
   slug: string
   createdAt: string
   updatedAt: string
+  videosCount: number
   thumbnailUrl?: string
   icon?: string
   description?: string
@@ -242,6 +244,7 @@ export default function ProjectsIndexPage() {
               startedAt: p.createdAt || new Date().toISOString(),
               updatedAt: p.updatedAt || new Date().toISOString(),
               videoDurations,
+              videosCount: p.videosCount,
               thumbnailUrl: p.thumbnailUrl,
               iconKey: p.icon,
               description: p.description,
@@ -383,6 +386,7 @@ export default function ProjectsIndexPage() {
         startedAt: created.createdAt || new Date().toISOString(),
         updatedAt: created.updatedAt || new Date().toISOString(),
         videoDurations: [],
+        videosCount: created.videosCount || 0,
         thumbnailUrl: created.thumbnailUrl,
         iconKey: created.icon,
         description: created.description,
@@ -576,7 +580,7 @@ export default function ProjectsIndexPage() {
           {/* Project cards */}
           {projectList.map((p) => {
           const totalSeconds = p.videoDurations.reduce((acc, d) => acc + parseDurationToSeconds(d), 0)
-          const videoCount = p.videoDurations.length
+          const videoCount = p.videosCount
           return (
             <li key={p.slug}>
               <Card className="overflow-hidden">
