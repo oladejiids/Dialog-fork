@@ -99,20 +99,25 @@ Remaining / Improvements
 
 ## Share Links
 Implemented
-- Create/list for videos and projects (team-scoped in create/list).
-- Revoke by ID.
+- Video share links:
+  - Create/list: video uploader or project owner. ✅ 2025-10-12
+  - Revoke: video uploader or project owner (team-scoped). ✅ 2025-10-12
+- Project share links:
+  - Create/list/revoke: project owners only (team-scoped). ✅ 2025-10-12
 - Public resolve (no auth):
   - GET /share/:id/video — returns video details with public media URLs.
   - GET /share/:id/videos — returns project video list with public media URLs (includes public stream/download in response).
   - Public media endpoints for share links:
     - /share/:id/video/(thumbnail|stream|download)
     - /share/:id/videos/:videoId/(thumbnail|stream|download)
+- Expiration support: share links can have optional expiration timestamps. ✅ 2025-10-12
+- Password protection: share links can be password-protected (bcrypt hashed). ✅ 2025-10-12
+- Analytics tracking: view counts and last viewed timestamps tracked per share link. ✅ 2025-10-12
+- Expired/revoked links return 410 Gone status. ✅ 2025-10-12
 
 Remaining / Improvements
-- Permissions: only owners/admins should create/list/revoke.
-- Revoke: enforce team ownership on ID (currently by ID without team filter).
-- Expiration/password/limits for share links.
-- Analytics: track resolves/views per share link.
+- Password verification on share link access (backend supports it, needs frontend integration).
+- Enhanced analytics: track individual access events (user agents, IPs, timestamps) in separate table.
 
 ## Me
 - GET /me/quota — Implemented: returns real video count and configurable limits. ✅ 2025-10-08

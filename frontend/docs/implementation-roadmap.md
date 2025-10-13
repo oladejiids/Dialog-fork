@@ -34,7 +34,7 @@
    - ✅ Metrics displayed in video detail page (owner-only visibility).
    - ✅ Shows total views, unique viewers, recent views (24h), and weekly views (7 days).
 10. **Add share link management interfaces**
-    - Provide controls in project/video detail pages to create, list, and revoke share links (owner-only).
+    - Revise controls in project/video detail pages to create, list, and revoke share links (owner-only).
     - Embed generated public URLs and QR codes in the UI.
 11. **Enhance cross-cutting UX foundations**
     - Standardize error/toast handling for all API calls and add skeletons for loading states.

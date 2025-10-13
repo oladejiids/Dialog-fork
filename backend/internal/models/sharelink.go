@@ -11,4 +11,8 @@ type ShareLink struct {
 	CreatedBy    *string    `json:"createdBy"`
 	CreatedAt    time.Time  `json:"createdAt"`
 	RevokedAt    *time.Time `json:"revokedAt,omitempty"`
+	ExpiresAt    *time.Time `json:"expiresAt,omitempty"`
+	Password     *string    `gorm:"size:255" json:"-"` // bcrypt hash, not exposed in JSON
+	ViewCount    int64      `gorm:"default:0;not null" json:"viewCount"`
+	LastViewedAt *time.Time `json:"lastViewedAt,omitempty"`
 }

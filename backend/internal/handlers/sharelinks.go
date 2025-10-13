@@ -6,31 +6,88 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/sharelinks"
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 // CreateVideoShare godoc
 //
-//	@Summary	Create share link for a video
+//	@Summary	Create share link for a video (owner or video uploader)
 //	@Tags		sharelinks
+//	@Accept		json
 //	@Produce	json
-//	@Param		id	path		string	true	"Video ID"
-//	@Success	201	{object}	ShareLink
-//	@Failure	500	{object}	ErrorEnvelope
+//	@Param		id		path		string					true	"Video ID"
+//	@Param		request	body		CreateShareLinkRequest	false	"Share link options"
+//	@Success	201		{object}	ShareLink
+//	@Failure	403		{object}	ErrorEnvelope
+//	@Failure	404		{object}	ErrorEnvelope
+//	@Failure	500		{object}	ErrorEnvelope
 //	@Router		/videos/{id}/sharelinks [post]
 func (h *Handler) CreateVideoShare(c *gin.Context) {
 	id := c.Param("id")
 	by := currentUserID(c)
-	// Validate video belongs to team
-	var v models.Video
-	if err := h.DB.Select("id").First(&v, "id = ? AND team_id = ?", id, c.GetString("team.id")).Error; err != nil {
-		respondError(c, http.StatusNotFound, "video not found")
+	teamID := c.GetString("team.id")
+	userID := c.GetString("user.subject")
+
+	if userID == "" {
+		respondError(c, http.StatusUnauthorized, "missing user")
 		return
 	}
-	sl, err := sharelinks.Create(c, h.DB, c.GetString("team.id"), "video", id, &by)
+
+	// Validate video belongs to team
+	var video models.Video
+	if err := h.DB.First(&video, "id = ? AND team_id = ?", id, teamID).Error; err != nil {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusNotFound, "video not found")
+		} else {
+			respondError(c, http.StatusInternalServerError, "db error")
+		}
+		return
+	}
+
+	// Check if user is the uploader or a project owner
+	isUploader := video.UploadedByID != nil && *video.UploadedByID == userID
+
+	var isOwner bool
+	if !isUploader {
+		// Check if user is project owner
+		var member models.ProjectMember
+		if err := h.DB.Select("role").First(&member, "project_slug = ? AND user_id = ?", video.ProjectSlug, userID).Error; err == nil {
+			isOwner = strings.EqualFold(member.Role, "owner")
+		}
+	}
+
+	if !isUploader && !isOwner {
+		respondError(c, http.StatusForbidden, "only video uploader or project owner can create share links")
+		return
+	}
+
+	var req CreateShareLinkRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		// Allow empty body for backward compatibility
+		req = CreateShareLinkRequest{}
+	}
+
+	var expiresAt *time.Time
+	if req.ExpiresAt != nil && *req.ExpiresAt != "" {
+		t, err := time.Parse(time.RFC3339, *req.ExpiresAt)
+		if err != nil {
+			respondError(c, http.StatusBadRequest, "invalid expiresAt format (use RFC3339)")
+			return
+		}
+		expiresAt = &t
+	}
+
+	opts := &sharelinks.CreateOptions{
+		ExpiresAt: expiresAt,
+		Password:  req.Password,
+	}
+
+	sl, err := sharelinks.CreateWithOptions(c, h.DB, video.TeamID, "video", id, &by, opts)
 	if err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
@@ -40,22 +97,54 @@ func (h *Handler) CreateVideoShare(c *gin.Context) {
 
 // ListVideoShares godoc
 //
-//	@Summary	List share links for a video
+//	@Summary	List share links for a video (uploader or project owner)
 //	@Tags		sharelinks
 //	@Produce	json
 //	@Param		id	path		string	true	"Video ID"
 //	@Success	200	{array}		ShareLink
+//	@Failure	403	{object}	ErrorEnvelope
+//	@Failure	404	{object}	ErrorEnvelope
 //	@Failure	500	{object}	ErrorEnvelope
 //	@Router		/videos/{id}/sharelinks [get]
 func (h *Handler) ListVideoShares(c *gin.Context) {
 	id := c.Param("id")
-	// Validate video belongs to team
-	var v models.Video
-	if err := h.DB.Select("id").First(&v, "id = ? AND team_id = ?", id, c.GetString("team.id")).Error; err != nil {
-		respondError(c, http.StatusNotFound, "video not found")
+	teamID := c.GetString("team.id")
+	userID := c.GetString("user.subject")
+
+	if userID == "" {
+		respondError(c, http.StatusUnauthorized, "missing user")
 		return
 	}
-	items, err := sharelinks.List(c, h.DB, c.GetString("team.id"), "video", id)
+
+	// Validate video belongs to team
+	var video models.Video
+	if err := h.DB.First(&video, "id = ? AND team_id = ?", id, teamID).Error; err != nil {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusNotFound, "video not found")
+		} else {
+			respondError(c, http.StatusInternalServerError, "db error")
+		}
+		return
+	}
+
+	// Check if user is the uploader or a project owner
+	isUploader := video.UploadedByID != nil && *video.UploadedByID == userID
+
+	var isOwner bool
+	if !isUploader {
+		// Check if user is project owner
+		var member models.ProjectMember
+		if err := h.DB.Select("role").First(&member, "project_slug = ? AND user_id = ?", video.ProjectSlug, userID).Error; err == nil {
+			isOwner = strings.EqualFold(member.Role, "owner")
+		}
+	}
+
+	if !isUploader && !isOwner {
+		respondError(c, http.StatusForbidden, "only video uploader or project owner can list share links")
+		return
+	}
+
+	items, err := sharelinks.List(c, h.DB, video.TeamID, "video", id)
 	if err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
@@ -65,23 +154,49 @@ func (h *Handler) ListVideoShares(c *gin.Context) {
 
 // CreateProjectShare godoc
 //
-//	@Summary	Create share link for a project
+//	@Summary	Create share link for a project (owner only)
 //	@Tags		sharelinks
+//	@Accept		json
 //	@Produce	json
-//	@Param		slug	path		string	true	"Project slug"
+//	@Param		slug	path		string					true	"Project slug"
+//	@Param		request	body		CreateShareLinkRequest	false	"Share link options"
 //	@Success	201		{object}	ShareLink
+//	@Failure	403		{object}	ErrorEnvelope
+//	@Failure	404		{object}	ErrorEnvelope
 //	@Failure	500		{object}	ErrorEnvelope
 //	@Router		/projects/{slug}/sharelinks [post]
 func (h *Handler) CreateProjectShare(c *gin.Context) {
 	slug := c.Param("slug")
 	by := currentUserID(c)
-	// Validate project belongs to team
-	var p models.Project
-	if err := h.DB.Select("slug").First(&p, "slug = ? AND team_id = ?", slug, c.GetString("team.id")).Error; err != nil {
-		respondError(c, http.StatusNotFound, "project not found")
+
+	// Validate project belongs to team and user is owner
+	project, ok := h.ensureProjectPermission(c, slug, true)
+	if !ok {
 		return
 	}
-	sl, err := sharelinks.Create(c, h.DB, c.GetString("team.id"), "project", slug, &by)
+
+	var req CreateShareLinkRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		// Allow empty body for backward compatibility
+		req = CreateShareLinkRequest{}
+	}
+
+	var expiresAt *time.Time
+	if req.ExpiresAt != nil && *req.ExpiresAt != "" {
+		t, err := time.Parse(time.RFC3339, *req.ExpiresAt)
+		if err != nil {
+			respondError(c, http.StatusBadRequest, "invalid expiresAt format (use RFC3339)")
+			return
+		}
+		expiresAt = &t
+	}
+
+	opts := &sharelinks.CreateOptions{
+		ExpiresAt: expiresAt,
+		Password:  req.Password,
+	}
+
+	sl, err := sharelinks.CreateWithOptions(c, h.DB, project.TeamID, "project", slug, &by, opts)
 	if err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
@@ -91,22 +206,25 @@ func (h *Handler) CreateProjectShare(c *gin.Context) {
 
 // ListProjectShares godoc
 //
-//	@Summary	List share links for a project
+//	@Summary	List share links for a project (owner only)
 //	@Tags		sharelinks
 //	@Produce	json
 //	@Param		slug	path		string	true	"Project slug"
 //	@Success	200		{array}		ShareLink
+//	@Failure	403		{object}	ErrorEnvelope
+//	@Failure	404		{object}	ErrorEnvelope
 //	@Failure	500		{object}	ErrorEnvelope
 //	@Router		/projects/{slug}/sharelinks [get]
 func (h *Handler) ListProjectShares(c *gin.Context) {
 	slug := c.Param("slug")
-	// Validate project belongs to team
-	var p models.Project
-	if err := h.DB.Select("slug").First(&p, "slug = ? AND team_id = ?", slug, c.GetString("team.id")).Error; err != nil {
-		respondError(c, http.StatusNotFound, "project not found")
+
+	// Validate project belongs to team and user is owner
+	project, ok := h.ensureProjectPermission(c, slug, true)
+	if !ok {
 		return
 	}
-	items, err := sharelinks.List(c, h.DB, c.GetString("team.id"), "project", slug)
+
+	items, err := sharelinks.List(c, h.DB, project.TeamID, "project", slug)
 	if err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
@@ -116,15 +234,67 @@ func (h *Handler) ListProjectShares(c *gin.Context) {
 
 // RevokeShare godoc
 //
-//	@Summary	Revoke a share link
+//	@Summary	Revoke a share link (uploader or project owner, team-scoped)
 //	@Tags		sharelinks
 //	@Param		id	path		string	true	"Share link ID"
 //	@Success	204	{string}	string	"No Content"
+//	@Failure	403	{object}	ErrorEnvelope
+//	@Failure	404	{object}	ErrorEnvelope
 //	@Failure	500	{object}	ErrorEnvelope
 //	@Router		/sharelinks/{id} [delete]
 func (h *Handler) RevokeShare(c *gin.Context) {
 	id := c.Param("id")
-	if err := sharelinks.Revoke(c, h.DB, id); err != nil {
+	teamID := c.GetString("team.id")
+	userID := c.GetString("user.subject")
+
+	if userID == "" {
+		respondError(c, http.StatusUnauthorized, "missing user")
+		return
+	}
+
+	// Get the share link to validate team ownership and check resource permissions
+	var sl models.ShareLink
+	if err := h.DB.First(&sl, "id = ? AND team_id = ?", id, teamID).Error; err != nil {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusNotFound, "share link not found")
+		} else {
+			respondError(c, http.StatusInternalServerError, "db error")
+		}
+		return
+	}
+
+	// Ensure user has permission to revoke
+	var canRevoke bool
+	if sl.ResourceType == "project" {
+		// Only project owners can revoke project share links
+		var member models.ProjectMember
+		if err := h.DB.Select("role").First(&member, "project_slug = ? AND user_id = ?", sl.ResourceID, userID).Error; err == nil {
+			canRevoke = strings.EqualFold(member.Role, "owner")
+		}
+	} else if sl.ResourceType == "video" {
+		// Video uploader or project owner can revoke video share links
+		var video models.Video
+		if err := h.DB.First(&video, "id = ? AND team_id = ?", sl.ResourceID, teamID).Error; err == nil {
+			isUploader := video.UploadedByID != nil && *video.UploadedByID == userID
+
+			var isOwner bool
+			if !isUploader {
+				var member models.ProjectMember
+				if err := h.DB.Select("role").First(&member, "project_slug = ? AND user_id = ?", video.ProjectSlug, userID).Error; err == nil {
+					isOwner = strings.EqualFold(member.Role, "owner")
+				}
+			}
+
+			canRevoke = isUploader || isOwner
+		}
+	}
+
+	if !canRevoke {
+		respondError(c, http.StatusForbidden, "insufficient permissions to revoke this share link")
+		return
+	}
+
+	if err := sharelinks.RevokeByID(c, h.DB, id, teamID); err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
@@ -139,14 +309,26 @@ func (h *Handler) RevokeShare(c *gin.Context) {
 //	@Param		id	path		string	true	"Share link ID"
 //	@Success	200	{object}	VideoDetail
 //	@Failure	404	{object}	ErrorEnvelope
+//	@Failure	410	{object}	ErrorEnvelope
 //	@Router		/share/{id}/video [get]
 func (h *Handler) ShareGetVideo(c *gin.Context) {
 	id := c.Param("id")
 	sl, err := sharelinks.Resolve(c, h.DB, id)
 	if err != nil || sl.ResourceType != "video" {
-		respondError(c, http.StatusNotFound, "not found")
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusGone, "share link expired or revoked")
+		} else {
+			respondError(c, http.StatusNotFound, "not found")
+		}
 		return
 	}
+
+	// Track analytics
+	if err := sharelinks.IncrementViewCount(c, h.DB, id); err != nil {
+		// Log but don't fail the request
+		c.Error(err)
+	}
+
 	var v models.Video
 	if err := h.DB.First(&v, "id = ?", sl.ResourceID).Error; err != nil {
 		respondError(c, http.StatusNotFound, "not found")
@@ -194,14 +376,26 @@ func (h *Handler) ShareGetVideo(c *gin.Context) {
 //	@Param		id	path		string	true	"Share link ID"
 //	@Success	200	{array}		PublicVideoSummary
 //	@Failure	404	{object}	ErrorEnvelope
+//	@Failure	410	{object}	ErrorEnvelope
 //	@Router		/share/{id}/videos [get]
 func (h *Handler) ShareProjectVideos(c *gin.Context) {
 	id := c.Param("id")
 	sl, err := sharelinks.Resolve(c, h.DB, id)
 	if err != nil || sl.ResourceType != "project" {
-		respondError(c, http.StatusNotFound, "not found")
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusGone, "share link expired or revoked")
+		} else {
+			respondError(c, http.StatusNotFound, "not found")
+		}
 		return
 	}
+
+	// Track analytics
+	if err := sharelinks.IncrementViewCount(c, h.DB, id); err != nil {
+		// Log but don't fail the request
+		c.Error(err)
+	}
+
 	var items []models.Video
 	if err := h.DB.Where("project_slug = ?", sl.ResourceID).Order("created_at DESC").Find(&items).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")

@@ -34,9 +34,10 @@
     - ✅ Store caption files in object storage with UUID references.
     - ✅ Derive plain text transcripts from WebVTT caption files.
     - ✅ Provide read-only endpoints for captions and transcripts (auto-generated during processing).
-11. **Secure and monitor share links**
-    - Restrict create/list/revoke to team owners.
-    - Scope revocations by team, add expiration/password options, and log analytics.
+11. **Secure and monitor share links** ✅ _(completed 2025-10-12)_
+    - ✅ Restrict video share creation to video uploaders and project owners.
+    - ✅ Restrict project share creation to project owners only.
+    - ✅ Scope revocations by team, add expiration/password options, and log analytics.
 12. **Enhance personal dashboards** ✅ _(completed 2025-10-08)_
     - ✅ Implement real quota calculations for `/me/quota`.
     - Ensure `/me/projects` reflects membership with necessary details.

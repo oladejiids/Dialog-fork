@@ -505,7 +505,7 @@ const docTemplate = `{
                 "tags": [
                     "sharelinks"
                 ],
-                "summary": "List share links for a project",
+                "summary": "List share links for a project (owner only)",
                 "parameters": [
                     {
                         "type": "string",
@@ -525,6 +525,18 @@ const docTemplate = `{
                             }
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -534,13 +546,16 @@ const docTemplate = `{
                 }
             },
             "post": {
+                "consumes": [
+                    "application/json"
+                ],
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "sharelinks"
                 ],
-                "summary": "Create share link for a project",
+                "summary": "Create share link for a project (owner only)",
                 "parameters": [
                     {
                         "type": "string",
@@ -548,6 +563,14 @@ const docTemplate = `{
                         "name": "slug",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "description": "Share link options",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.CreateShareLinkRequest"
+                        }
                     }
                 ],
                 "responses": {
@@ -555,6 +578,18 @@ const docTemplate = `{
                         "description": "Created",
                         "schema": {
                             "$ref": "#/definitions/handlers.ShareLink"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
                         }
                     },
                     "500": {
@@ -739,6 +774,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "410": {
+                        "description": "Gone",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorEnvelope"
                         }
@@ -937,6 +978,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorEnvelope"
                         }
+                    },
+                    "410": {
+                        "description": "Gone",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
                     }
                 }
             }
@@ -1132,7 +1179,7 @@ const docTemplate = `{
                 "tags": [
                     "sharelinks"
                 ],
-                "summary": "Revoke a share link",
+                "summary": "Revoke a share link (uploader or project owner, team-scoped)",
                 "parameters": [
                     {
                         "type": "string",
@@ -1147,6 +1194,18 @@ const docTemplate = `{
                         "description": "No Content",
                         "schema": {
                             "type": "string"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
                         }
                     },
                     "500": {
@@ -2315,7 +2374,7 @@ const docTemplate = `{
                 "tags": [
                     "sharelinks"
                 ],
-                "summary": "List share links for a video",
+                "summary": "List share links for a video (uploader or project owner)",
                 "parameters": [
                     {
                         "type": "string",
@@ -2335,6 +2394,18 @@ const docTemplate = `{
                             }
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -2344,13 +2415,16 @@ const docTemplate = `{
                 }
             },
             "post": {
+                "consumes": [
+                    "application/json"
+                ],
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "sharelinks"
                 ],
-                "summary": "Create share link for a video",
+                "summary": "Create share link for a video (owner or video uploader)",
                 "parameters": [
                     {
                         "type": "string",
@@ -2358,6 +2432,14 @@ const docTemplate = `{
                         "name": "id",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "description": "Share link options",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.CreateShareLinkRequest"
+                        }
                     }
                 ],
                 "responses": {
@@ -2365,6 +2447,18 @@ const docTemplate = `{
                         "description": "Created",
                         "schema": {
                             "$ref": "#/definitions/handlers.ShareLink"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
                         }
                     },
                     "500": {
@@ -3007,6 +3101,19 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.CreateShareLinkRequest": {
+            "type": "object",
+            "properties": {
+                "expiresAt": {
+                    "type": "string",
+                    "example": "2025-12-31T23:59:59Z"
+                },
+                "password": {
+                    "type": "string",
+                    "example": "secret123"
+                }
+            }
+        },
         "handlers.CreateTeamRequest": {
             "type": "object",
             "properties": {
@@ -3424,22 +3531,40 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "createdAt": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "2025-01-01T00:00:00Z"
                 },
                 "createdBy": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "user-uuid"
+                },
+                "expiresAt": {
+                    "type": "string",
+                    "example": "2025-12-31T23:59:59Z"
                 },
                 "id": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "share-uuid"
+                },
+                "lastViewedAt": {
+                    "type": "string",
+                    "example": "2025-01-05T10:30:00Z"
                 },
                 "resourceId": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "video-uuid"
                 },
                 "resourceType": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "video"
                 },
                 "revokedAt": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "2025-01-02T00:00:00Z"
+                },
+                "viewCount": {
+                    "type": "integer",
+                    "example": 42
                 }
             }
         },
