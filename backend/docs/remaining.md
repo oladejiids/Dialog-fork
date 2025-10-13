@@ -141,9 +141,10 @@ Remaining / Improvements
 ## Observability & Docs
 Implemented
 - Swagger: docs compile; added concrete types for `/auth/me`, public share list, uploads request/response, etc.
+- ✅ 2025-10-13: Replaced all `gin.H` responses with strongly-typed structs (30+ types added to docs_types.go).
+- ✅ 2025-10-13: Type-safe responses for teams, projects, videos, sharelinks, comments, transcripts, multipart uploads.
 
 Remaining / Improvements
-- Add more concrete schemas for responses where we return `gin.H` (e.g., enriched video/project detail).
 - Structured audit logs for key actions (create/delete, invites, share events).
 
 ## Tests

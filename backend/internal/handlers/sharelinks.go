@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/sharelinks"
@@ -352,13 +353,6 @@ func (h *Handler) ShareGetVideo(c *gin.Context) {
 		return
 	}
 
-	// Fetch team info
-	var team models.Team
-	teamName := ""
-	if err := h.DB.First(&team, "id = ?", sl.TeamID).Error; err == nil {
-		teamName = team.Name
-	}
-
 	// Fetch project info
 	var project models.Project
 	projectName := ""
@@ -366,40 +360,25 @@ func (h *Handler) ShareGetVideo(c *gin.Context) {
 		projectName = project.Name
 	}
 
-	uploaderID := ""
-	var uploaderName string
-	var uploaderAvatar *string
-	if v.UploadedByID != nil && *v.UploadedByID != "" {
-		uploaderID = *v.UploadedByID
-		var member models.TeamMember
-		if err := h.DB.Where("team_id = ? AND user_id = ?", sl.TeamID, uploaderID).First(&member).Error; err == nil {
-			if strings.TrimSpace(member.Name) != "" {
-				uploaderName = member.Name
-			}
-		}
-		var user models.User
-		if err := h.DB.First(&user, "id = ?", uploaderID).Error; err == nil {
-			if strings.TrimSpace(user.Name) != "" {
-				uploaderName = user.Name
-			}
-			uploaderAvatar = user.AvatarURL
-		}
+	response := SharedVideoDetailResponse{
+		ID:          v.ID,
+		Title:       v.Title,
+		Description: v.Description,
+		ProjectSlug: v.ProjectSlug,
+		ProjectName: projectName,
+		State:       string(v.State),
+		CreatedAt:   v.CreatedAt.Format(time.RFC3339),
+		Duration:    nil, // Duration not stored yet
+		Views:       v.Views,
+		Comments:    v.CommentsN,
+		Shares:      v.Shares,
 	}
-	c.JSON(http.StatusOK, gin.H{
-		"id": v.ID, "title": v.Title, "description": v.Description,
-		"projectSlug": v.ProjectSlug, "state": string(v.State),
-		"createdAt": v.CreatedAt, "updatedAt": v.UpdatedAt,
-		"thumbnailUrl": h.apiURL("/share/" + id + "/video/thumbnail"),
-		"sources": gin.H{
-			"streamUrl":   h.apiURL("/share/" + id + "/video/stream"),
-			"downloadUrl": h.apiURL("/share/" + id + "/video/download"),
-		},
-		"uploadedById":     uploaderID,
-		"uploadedBy":       uploaderName,
-		"uploadedByAvatar": uploaderAvatar,
-		"teamName":         teamName,
-		"projectName":      projectName,
-	})
+	response.Metrics.Views = v.Views
+	response.Sources.ThumbnailURL = h.apiURL("/share/" + id + "/video/thumbnail")
+	response.Sources.StreamURL = h.apiURL("/share/" + id + "/video/stream")
+	response.Sources.DownloadURL = h.apiURL("/share/" + id + "/video/download")
+	
+	c.JSON(http.StatusOK, response)
 }
 
 // ShareProjectVideos godoc
@@ -436,57 +415,46 @@ func (h *Handler) ShareProjectVideos(c *gin.Context) {
 		return
 	}
 
-	// Fetch team info
-	var team models.Team
-	teamName := ""
-	if err := h.DB.First(&team, "id = ?", sl.TeamID).Error; err == nil {
-		teamName = team.Name
-	}
-
 	// Lookup project name
 	var proj models.Project
 	_ = h.DB.Select("slug", "name").First(&proj, "slug = ?", sl.ResourceID).Error
-	out := make([]gin.H, 0, len(items))
+	
+	type SharedVideoItem struct {
+		ID          string `json:"id"`
+		Title       string `json:"title"`
+		ProjectSlug string `json:"projectSlug"`
+		ProjectName string `json:"projectName"`
+		State       string `json:"state"`
+		CreatedAt   string `json:"createdAt"`
+		Duration    *string `json:"duration,omitempty"`
+		Views       int64  `json:"views"`
+		Comments    int64  `json:"comments"`
+		Shares      int64  `json:"shares"`
+		Sources     struct {
+			ThumbnailURL string `json:"thumbnailUrl"`
+			StreamURL    string `json:"streamUrl"`
+			DownloadURL  string `json:"downloadUrl"`
+		} `json:"sources"`
+	}
+	
+	out := make([]SharedVideoItem, 0, len(items))
 	for _, v := range items {
-		uploaderID := ""
-		var uploaderName string
-		var uploaderAvatar *string
-		if v.UploadedByID != nil && *v.UploadedByID != "" {
-			uploaderID = *v.UploadedByID
-			var member models.TeamMember
-			if err := h.DB.Where("team_id = ? AND user_id = ?", sl.TeamID, uploaderID).First(&member).Error; err == nil {
-				if strings.TrimSpace(member.Name) != "" {
-					uploaderName = member.Name
-				}
-			}
-			var user models.User
-			if err := h.DB.First(&user, "id = ?", uploaderID).Error; err == nil {
-				if strings.TrimSpace(user.Name) != "" {
-					uploaderName = user.Name
-				}
-				uploaderAvatar = user.AvatarURL
-			}
+		item := SharedVideoItem{
+			ID:          v.ID,
+			Title:       v.Title,
+			ProjectSlug: v.ProjectSlug,
+			ProjectName: proj.Name,
+			State:       string(v.State),
+			CreatedAt:   v.CreatedAt.Format(time.RFC3339),
+			Duration:    nil,
+			Views:       v.Views,
+			Comments:    v.CommentsN,
+			Shares:      v.Shares,
 		}
-		out = append(out, gin.H{
-			"id":           v.ID,
-			"title":        v.Title,
-			"projectSlug":  v.ProjectSlug,
-			"projectName":  proj.Name,
-			"teamName":     teamName,
-			"state":        string(v.State),
-			"createdAt":    v.CreatedAt,
-			"thumbnailUrl": h.apiURL("/share/" + id + "/videos/" + v.ID + "/thumbnail"),
-			"views":        v.Views,
-			"comments":     v.CommentsN,
-			"shares":       v.Shares,
-			"sources": gin.H{
-				"streamUrl":   h.apiURL("/share/" + id + "/videos/" + v.ID + "/stream"),
-				"downloadUrl": h.apiURL("/share/" + id + "/videos/" + v.ID + "/download"),
-			},
-			"uploadedById":     uploaderID,
-			"uploadedBy":       uploaderName,
-			"uploadedByAvatar": uploaderAvatar,
-		})
+		item.Sources.ThumbnailURL = h.apiURL("/share/" + id + "/videos/" + v.ID + "/thumbnail")
+		item.Sources.StreamURL = h.apiURL("/share/" + id + "/videos/" + v.ID + "/stream")
+		item.Sources.DownloadURL = h.apiURL("/share/" + id + "/videos/" + v.ID + "/download")
+		out = append(out, item)
 	}
 	c.JSON(http.StatusOK, out)
 }

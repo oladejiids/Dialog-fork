@@ -288,3 +288,216 @@ type Team struct {
 	CreatedAt string `json:"createdAt" example:"2025-01-01T00:00:00Z"`
 	UpdatedAt string `json:"updatedAt" example:"2025-01-01T00:00:00Z"`
 }
+
+// TeamMemberItem represents a team member in list responses
+type TeamMemberItem struct {
+	UserID string  `json:"userId" example:"user-uuid"`
+	Email  string  `json:"email" example:"user@example.com"`
+	Name   string  `json:"name" example:"John Doe"`
+	Role   string  `json:"role" example:"member"`
+}
+
+// ListTeamMembersResponse represents the response for listing team members
+type ListTeamMembersResponse []TeamMemberItem
+
+// AddTeamMembersItem represents a successfully added team member
+type AddTeamMembersItem struct {
+	UserID string `json:"userId" example:"user-uuid"`
+	Role   string `json:"role" example:"member"`
+}
+
+// SkippedTeamMemberItem represents a skipped team member with reason
+type SkippedTeamMemberItem struct {
+	UserID string `json:"userId" example:"user-uuid"`
+	Reason string `json:"reason" example:"already_member"`
+}
+
+// AddTeamMembersResponse represents the response for adding team members
+type AddTeamMembersResponse struct {
+	Added   []AddTeamMembersItem      `json:"added"`
+	Skipped []SkippedTeamMemberItem `json:"skipped"`
+}
+
+// GetTeamInviteCodeResponse represents the response for getting/generating a team invite code
+type GetTeamInviteCodeResponse struct {
+	Code string `json:"code" example:"invite-code-123"`
+}
+
+// TeamInfoResponse represents public team information for invite preview
+type TeamInfoResponse struct {
+	Name string `json:"name" example:"Marketing"`
+	Icon string `json:"icon" example:"briefcase"`
+	Type string `json:"type" example:"company"`
+}
+
+// ProjectInfoResponse represents project ownership and membership info
+type ProjectInfoResponse struct {
+	TeamID   string `json:"teamId" example:"team-uuid"`
+	IsMember bool   `json:"isMember" example:"true"`
+}
+
+// ProjectMemberAddedItem represents a successfully added project member
+type ProjectMemberAddedItem struct {
+	UserID string `json:"userId" example:"user-uuid"`
+	Email  string `json:"email" example:"user@example.com"`
+}
+
+// ProjectMemberSkippedItem represents a skipped project member with reason
+type ProjectMemberSkippedItem struct {
+	UserID string `json:"userId,omitempty" example:"user-uuid"`
+	Email  string `json:"email,omitempty" example:"user@example.com"`
+	Reason string `json:"reason" example:"already_member"`
+}
+
+// AddProjectMembersResponseTyped represents the typed response for adding project members
+type AddProjectMembersResponseTyped struct {
+	Added   []ProjectMemberAddedItem   `json:"added"`
+	Skipped []ProjectMemberSkippedItem `json:"skipped"`
+}
+
+// UploadProjectThumbnailResponse represents the response after uploading a project thumbnail
+type UploadProjectThumbnailResponse struct {
+	ThumbnailURL string `json:"thumbnailUrl" example:"data:image/jpeg;base64,/9j/4AAQ..."`
+}
+
+// GetProjectThumbnailResponse represents the response for getting a project thumbnail
+type GetProjectThumbnailResponse struct {
+	ThumbnailURL string `json:"thumbnailUrl" example:"data:image/jpeg;base64,/9j/4AAQ..."`
+}
+
+// VideoDetailResponse represents a complete video with metrics and sources
+type VideoDetailResponse struct {
+	ID              string  `json:"id" example:"video-uuid"`
+	Title           string  `json:"title" example:"Release Demo"`
+	Description     *string `json:"description,omitempty" example:"Walkthrough of new release"`
+	ProjectSlug     string  `json:"projectSlug" example:"project-alpha"`
+	ProjectName     string  `json:"projectName" example:"Project Alpha"`
+	State           string  `json:"state" example:"ready"`
+	CreatedAt       string  `json:"createdAt" example:"2025-01-01T00:00:00Z"`
+	UpdatedAt       string  `json:"updatedAt" example:"2025-01-01T00:00:00Z"`
+	ThumbnailURL    string  `json:"thumbnailUrl" example:"https://example.com/thumb.jpg"`
+	Duration        *string `json:"duration,omitempty" example:"00:05:30"`
+	Views           int64   `json:"views" example:"42"`
+	Comments        int64   `json:"comments" example:"5"`
+	Shares          int64   `json:"shares" example:"3"`
+	UploadedByID    *string `json:"uploadedById,omitempty" example:"user-uuid"`
+	UploadedBy      *string `json:"uploadedBy,omitempty" example:"John Doe"`
+	UploadedByAvatar *string `json:"uploadedByAvatar,omitempty" example:"https://gravatar.com/avatar/..."`
+	Processing      bool    `json:"processing" example:"false"`
+	StreamURL       string  `json:"streamUrl" example:"https://example.com/stream"`
+	DownloadURL     string  `json:"downloadUrl" example:"https://example.com/download"`
+	Metrics         struct {
+		TotalViews     int64 `json:"totalViews" example:"42"`
+		UniqueViewers  int64 `json:"uniqueViewers" example:"35"`
+		RecentViews    int64 `json:"recentViews" example:"5"`
+		WeeklyViews    int64 `json:"weeklyViews" example:"20"`
+	} `json:"metrics"`
+	Sources struct {
+		StreamURL   string `json:"streamUrl" example:"https://example.com/stream"`
+		DownloadURL string `json:"downloadUrl" example:"https://example.com/download"`
+	} `json:"sources"`
+}
+
+// VideoMetricsResponse represents detailed metrics for a video
+type VideoMetricsResponse struct {
+	TotalViews    int64 `json:"totalViews" example:"42"`
+	UniqueViewers int64 `json:"uniqueViewers" example:"35"`
+	RecentViews   int64 `json:"recentViews" example:"5"`
+	WeeklyViews   int64 `json:"weeklyViews" example:"20"`
+}
+
+// CommentAuthor represents the author of a comment
+type CommentAuthor struct {
+	ID        string  `json:"id" example:"user-uuid"`
+	Name      string  `json:"name" example:"John Doe"`
+	AvatarURL *string `json:"avatarUrl,omitempty" example:"https://gravatar.com/avatar/..."`
+}
+
+// CommentItem represents a comment with author information
+type CommentItem struct {
+	ID        string        `json:"id" example:"comment-uuid"`
+	Text      string        `json:"text" example:"Great video!"`
+	CreatedAt string        `json:"createdAt" example:"2025-01-01T00:00:00Z"`
+	Author    CommentAuthor `json:"author"`
+}
+
+// ListCommentsResponse represents the list of comments
+type ListCommentsResponse []CommentItem
+
+// CreateCommentResponse represents a newly created comment
+type CreateCommentResponse CommentItem
+
+// TranscriptSegment represents a single segment in a transcript
+type TranscriptSegment struct {
+	Start string `json:"start" example:"00:00:00.000"`
+	End   string `json:"end" example:"00:00:05.000"`
+	Text  string `json:"text" example:"Hello and welcome to this video."`
+}
+
+// TranscriptResponse represents a video transcript with segments
+type TranscriptResponse struct {
+	Text     string              `json:"text" example:"Hello and welcome to this video. In this tutorial..."`
+	Segments []TranscriptSegment `json:"segments"`
+}
+
+// UploadPartResponse represents the response after uploading a multipart part
+type UploadPartResponse struct {
+	Message string `json:"message" example:"part uploaded"`
+}
+
+// SharedVideoDetailResponse represents a video accessed via share link
+type SharedVideoDetailResponse struct {
+	ID          string  `json:"id" example:"video-uuid"`
+	Title       string  `json:"title" example:"Release Demo"`
+	Description *string `json:"description,omitempty" example:"Walkthrough of new release"`
+	ProjectSlug string  `json:"projectSlug" example:"project-alpha"`
+	ProjectName string  `json:"projectName" example:"Project Alpha"`
+	State       string  `json:"state" example:"ready"`
+	CreatedAt   string  `json:"createdAt" example:"2025-01-01T00:00:00Z"`
+	Duration    *string `json:"duration,omitempty" example:"00:05:30"`
+	Views       int64   `json:"views" example:"42"`
+	Comments    int64   `json:"comments" example:"5"`
+	Shares      int64   `json:"shares" example:"3"`
+	Metrics     struct {
+		Views int64 `json:"views" example:"42"`
+	} `json:"metrics"`
+	Sources struct {
+		ThumbnailURL string `json:"thumbnailUrl" example:"https://example.com/thumb.jpg"`
+		StreamURL    string `json:"streamUrl" example:"https://example.com/stream"`
+		DownloadURL  string `json:"downloadUrl" example:"https://example.com/download"`
+	} `json:"sources"`
+}
+
+// SharedProjectVideosResponse represents a list of videos accessed via project share link
+type SharedProjectVideosResponse []struct {
+	ID          string  `json:"id" example:"video-uuid"`
+	Title       string  `json:"title" example:"Release Demo"`
+	ProjectSlug string  `json:"projectSlug" example:"project-alpha"`
+	ProjectName string  `json:"projectName" example:"Project Alpha"`
+	State       string  `json:"state" example:"ready"`
+	CreatedAt   string  `json:"createdAt" example:"2025-01-01T00:00:00Z"`
+	Duration    *string `json:"duration,omitempty" example:"00:05:30"`
+	Views       int64   `json:"views" example:"42"`
+	Comments    int64   `json:"comments" example:"5"`
+	Shares      int64   `json:"shares" example:"3"`
+	Sources     struct {
+		ThumbnailURL string `json:"thumbnailUrl" example:"https://example.com/thumb.jpg"`
+		StreamURL    string `json:"streamUrl" example:"https://example.com/stream"`
+		DownloadURL  string `json:"downloadUrl" example:"https://example.com/download"`
+	} `json:"sources"`
+}
+
+// ListMyProjectsItem represents a project with owner information
+type ListMyProjectsItem struct {
+	Slug         string  `json:"slug" example:"project-alpha"`
+	Name         string  `json:"name" example:"Project Alpha"`
+	Description  *string `json:"description,omitempty" example:"Project description"`
+	Icon         *string `json:"icon,omitempty" example:"folder"`
+	ThumbnailURL *string `json:"thumbnailUrl,omitempty" example:"https://example.com/thumb.jpg"`
+	CreatedAt    string  `json:"createdAt" example:"2025-01-01T00:00:00Z"`
+	OwnerID      string  `json:"ownerId" example:"user-uuid"`
+	OwnerName    string  `json:"ownerName" example:"John Doe"`
+}
+
+// ListMyProjectsResponse represents the list of projects
+type ListMyProjectsResponse []ListMyProjectsItem

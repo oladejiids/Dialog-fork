@@ -30,9 +30,14 @@ func (h *Handler) ListTeamMembers(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
-	out := make([]gin.H, 0, len(members))
+	out := make([]TeamMemberItem, 0, len(members))
 	for _, m := range members {
-		out = append(out, gin.H{"userId": m.UserID, "email": m.Email, "name": m.Name, "role": m.Role})
+		out = append(out, TeamMemberItem{
+			UserID: m.UserID,
+			Email:  m.Email,
+			Name:   m.Name,
+			Role:   m.Role,
+		})
 	}
 	c.JSON(http.StatusOK, out)
 }
@@ -57,15 +62,15 @@ func (h *Handler) ListMyTeams(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
-	out := make([]gin.H, 0, len(teams))
+	out := make([]Team, 0, len(teams))
 	for _, t := range teams {
-		out = append(out, gin.H{
-			"id":        t.ID,
-			"name":      t.Name,
-			"icon":      t.Icon,
-			"type":      t.Type,
-			"createdAt": t.CreatedAt,
-			"updatedAt": t.UpdatedAt,
+		out = append(out, Team{
+			ID:        t.ID,
+			Name:      t.Name,
+			Icon:      t.Icon,
+			Type:      t.Type,
+			CreatedAt: t.CreatedAt.Format(time.RFC3339),
+			UpdatedAt: t.UpdatedAt.Format(time.RFC3339),
 		})
 	}
 	c.JSON(http.StatusOK, out)
@@ -247,8 +252,8 @@ func (h *Handler) InviteTeamMembers(c *gin.Context) {
 		return
 	}
 
-	added := []gin.H{}
-	skipped := []gin.H{}
+	added := []AddTeamMembersItem{}
+	skipped := []SkippedTeamMemberItem{}
 	// Directly add members
 	for _, userId := range body.UserIds {
 		tm := models.TeamMember{
@@ -263,12 +268,12 @@ func (h *Handler) InviteTeamMembers(c *gin.Context) {
 			Columns:   []clause.Column{{Name: "team_id"}, {Name: "user_id"}},
 			DoNothing: true,
 		}).Create(&tm).Error; err != nil {
-			skipped = append(skipped, gin.H{"userId": userId, "reason": "db"})
+			skipped = append(skipped, SkippedTeamMemberItem{UserID: userId, Reason: "db"})
 			continue
 		}
-		added = append(added, gin.H{"userId": userId, "role": body.Role})
+		added = append(added, AddTeamMembersItem{UserID: userId, Role: body.Role})
 	}
-	c.JSON(http.StatusOK, gin.H{"added": added, "skipped": skipped})
+	c.JSON(http.StatusOK, AddTeamMembersResponse{Added: added, Skipped: skipped})
 }
 
 // SwitchTeam godoc
@@ -456,13 +461,10 @@ func (h *Handler) GetTeamInfoByCode(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{
-		"id":        team.ID,
-		"name":      team.Name,
-		"icon":      team.Icon,
-		"type":      team.Type,
-		"createdAt": team.CreatedAt,
-		"updatedAt": team.UpdatedAt,
+	c.JSON(http.StatusOK, TeamInfoResponse{
+		Name: team.Name,
+		Icon: team.Icon,
+		Type: team.Type,
 	})
 }
 
@@ -487,7 +489,7 @@ func (h *Handler) GenerateInviteCode(c *gin.Context) {
 	var inv models.TeamInvite
 	if err := h.DB.Where("team_id = ? AND expires_at > ?", teamID, time.Now().UTC()).First(&inv).Error; err == nil {
 		// Found active, return it
-		c.JSON(http.StatusOK, gin.H{"code": inv.Token})
+		c.JSON(http.StatusOK, GetTeamInviteCodeResponse{Code: inv.Token})
 		return
 	}
 
@@ -521,7 +523,7 @@ func (h *Handler) GenerateInviteCode(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"code": token})
+	c.JSON(http.StatusOK, GetTeamInviteCodeResponse{Code: token})
 }
 
 // @Summary	Remove a member from a team

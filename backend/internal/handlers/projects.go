@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
@@ -60,24 +61,28 @@ func (h *Handler) ListProjects(c *gin.Context) {
 	}
 
 	// Add owner info to response
-	type ProjectWithOwner struct {
-		models.Project
-		OwnerID   *string `json:"ownerId,omitempty"`
-		OwnerName *string `json:"ownerName,omitempty"`
-	}
-
-	result := make([]ProjectWithOwner, len(items))
+	result := make([]ListMyProjectsItem, len(items))
 	for i, p := range items {
-		result[i] = ProjectWithOwner{Project: p}
+		item := ListMyProjectsItem{
+			Slug:         p.Slug,
+			Name:         p.Name,
+			Description:  p.Description,
+			Icon:         p.Icon,
+			ThumbnailURL: p.ThumbnailURL,
+			CreatedAt:    p.CreatedAt.Format(time.RFC3339),
+			OwnerID:      "",
+			OwnerName:    "",
+		}
 		if projectMembers, exists := memberMap[p.Slug]; exists {
 			for _, m := range projectMembers {
 				if m.Role == "owner" {
-					result[i].OwnerID = &m.UserID
-					result[i].OwnerName = &m.Name
+					item.OwnerID = m.UserID
+					item.OwnerName = m.Name
 					break
 				}
 			}
 		}
+		result[i] = item
 	}
 
 	c.JSON(http.StatusOK, result)
@@ -213,11 +218,9 @@ func (h *Handler) GetProjectInfo(c *gin.Context) {
 	for _, p := range projects {
 		if userTeamIDs[p.TeamID] {
 			slog.Info("[GetProjectInfo] User IS member", "teamID", p.TeamID, "projectSlug", p.Slug)
-			c.JSON(http.StatusOK, gin.H{
-				"teamId":      p.TeamID,
-				"projectSlug": p.Slug,
-				"projectName": p.Name,
-				"isMember":    true,
+			c.JSON(http.StatusOK, ProjectInfoResponse{
+				TeamID:   p.TeamID,
+				IsMember: true,
 			})
 			return
 		}
@@ -227,11 +230,9 @@ func (h *Handler) GetProjectInfo(c *gin.Context) {
 	// Return the first project found
 	p := projects[0]
 	slog.Info("[GetProjectInfo] User is NOT member", "teamID", p.TeamID, "projectSlug", p.Slug)
-	c.JSON(http.StatusOK, gin.H{
-		"teamId":      p.TeamID,
-		"projectSlug": p.Slug,
-		"projectName": p.Name,
-		"isMember":    false,
+	c.JSON(http.StatusOK, ProjectInfoResponse{
+		TeamID:   p.TeamID,
+		IsMember: false,
 	})
 }
 
@@ -437,8 +438,8 @@ func (h *Handler) AddMembers(c *gin.Context) {
 
 	// Debug logging
 
-	added := []gin.H{}
-	skipped := []gin.H{}
+	added := []ProjectMemberAddedItem{}
+	skipped := []ProjectMemberSkippedItem{}
 
 	// Handle user IDs directly
 	for _, userID := range body.UserIDs {
@@ -446,14 +447,14 @@ func (h *Handler) AddMembers(c *gin.Context) {
 		// Check if already a member (by user ID)
 		var existing models.ProjectMember
 		if err := h.DB.Where("project_slug = ? AND user_id = ?", c.Param("slug"), userID).First(&existing).Error; err == nil {
-			skipped = append(skipped, gin.H{"userId": userID, "reason": "already_member"})
+			skipped = append(skipped, ProjectMemberSkippedItem{UserID: userID, Reason: "already_member"})
 			continue
 		}
 
 		// Get user details from team members
 		var tm models.TeamMember
 		if err := h.DB.Where("team_id = ? AND user_id = ?", teamID, userID).First(&tm).Error; err != nil {
-			skipped = append(skipped, gin.H{"userId": userID, "reason": "not_team_member"})
+			skipped = append(skipped, ProjectMemberSkippedItem{UserID: userID, Reason: "not_team_member"})
 			continue
 		}
 
@@ -465,10 +466,10 @@ func (h *Handler) AddMembers(c *gin.Context) {
 			Role:        body.Role,
 		}
 		if err := h.DB.Create(&pm).Error; err != nil {
-			skipped = append(skipped, gin.H{"userId": userID, "reason": "db"})
+			skipped = append(skipped, ProjectMemberSkippedItem{UserID: userID, Reason: "db"})
 			continue
 		}
-		added = append(added, gin.H{"userId": pm.UserID, "email": pm.Email})
+		added = append(added, ProjectMemberAddedItem{UserID: pm.UserID, Email: pm.Email})
 	}
 
 	// Handle emails (for inviting new users or resolving to existing)
@@ -476,7 +477,7 @@ func (h *Handler) AddMembers(c *gin.Context) {
 		// Check if already invited/member by email
 		var existing models.ProjectMember
 		if err := h.DB.Where("project_slug = ? AND email = ?", c.Param("slug"), e).First(&existing).Error; err == nil {
-			skipped = append(skipped, gin.H{"email": e, "reason": "already_invited"})
+			skipped = append(skipped, ProjectMemberSkippedItem{Email: e, Reason: "already_invited"})
 			continue
 		}
 
@@ -489,13 +490,13 @@ func (h *Handler) AddMembers(c *gin.Context) {
 			name = user.Name
 			// Check if already member by userId
 			if err := h.DB.Where("project_slug = ? AND user_id = ?", c.Param("slug"), userID).First(&existing).Error; err == nil {
-				skipped = append(skipped, gin.H{"email": e, "reason": "already_member"})
+				skipped = append(skipped, ProjectMemberSkippedItem{Email: e, Reason: "already_member"})
 				continue
 			}
 			// Check if user is team member
 			var tm models.TeamMember
 			if err := h.DB.Where("team_id = ? AND user_id = ?", teamID, userID).First(&tm).Error; err != nil {
-				skipped = append(skipped, gin.H{"email": e, "reason": "user_not_team_member"})
+				skipped = append(skipped, ProjectMemberSkippedItem{Email: e, Reason: "user_not_team_member"})
 				continue
 			}
 		}
@@ -508,13 +509,13 @@ func (h *Handler) AddMembers(c *gin.Context) {
 			Role:        body.Role,
 		}
 		if err := h.DB.Create(&pm).Error; err != nil {
-			skipped = append(skipped, gin.H{"email": e, "reason": "db"})
+			skipped = append(skipped, ProjectMemberSkippedItem{Email: e, Reason: "db"})
 			continue
 		}
-		added = append(added, gin.H{"userId": pm.UserID, "email": pm.Email})
+		added = append(added, ProjectMemberAddedItem{UserID: pm.UserID, Email: pm.Email})
 	}
 
-	c.JSON(http.StatusOK, gin.H{"added": added, "skipped": skipped})
+	c.JSON(http.StatusOK, AddProjectMembersResponseTyped{Added: added, Skipped: skipped})
 }
 
 // RemoveMember godoc
@@ -640,7 +641,7 @@ func (h *Handler) UploadProjectThumbnail(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"thumbnailUrl": dataURL})
+	c.JSON(http.StatusOK, UploadProjectThumbnailResponse{ThumbnailURL: dataURL})
 }
 
 // GetProjectThumbnail godoc
@@ -669,5 +670,5 @@ func (h *Handler) GetProjectThumbnail(c *gin.Context) {
 	}
 
 	// For data URLs, return the URL directly
-	c.JSON(http.StatusOK, gin.H{"thumbnailUrl": *p.ThumbnailURL})
+	c.JSON(http.StatusOK, GetProjectThumbnailResponse{ThumbnailURL: *p.ThumbnailURL})
 }

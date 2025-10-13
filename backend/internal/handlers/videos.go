@@ -229,14 +229,15 @@ func (h *Handler) CreateVideo(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "could not create video")
 		return
 	}
-	c.JSON(http.StatusCreated, gin.H{
-		"id":    v.ID,
-		"state": string(v.State),
-		"upload": gin.H{
-			"type":        "multipart",
-			"initiateUrl": h.apiURL("/videos/" + v.ID + "/uploads/multipart/initiate"),
-		},
-	})
+	
+	response := CreateVideoResponse{
+		ID:    v.ID,
+		State: string(v.State),
+	}
+	response.Upload.Type = "multipart"
+	response.Upload.InitiateURL = h.apiURL("/videos/" + v.ID + "/uploads/multipart/initiate")
+	
+	c.JSON(http.StatusCreated, response)
 }
 
 // GetVideo godoc
@@ -294,28 +295,45 @@ func (h *Handler) GetVideo(c *gin.Context) {
 		Where("video_id = ? AND created_at > ?", v.ID, oneWeekAgo).
 		Count(&weeklyViews)
 
-	// sources placeholders
-	c.JSON(http.StatusOK, gin.H{
-		"id": v.ID, "title": v.Title, "description": v.Description,
-		"projectSlug": v.ProjectSlug, "state": string(v.State),
-		"createdAt": v.CreatedAt, "updatedAt": v.UpdatedAt,
-		"thumbnailUrl": h.apiURL("/videos/" + v.ID + "/thumbnail"),
-		"metrics": gin.H{
-			"totalViews":    v.Views, // Use cached count for consistency with list endpoint
-			"uniqueViewers": uniqueViewers,
-			"recentViews":   recentViews,
-			"weeklyViews":   weeklyViews,
-			"comments":      v.CommentsN,
-			"shares":        v.Shares,
-		},
-		"sources": gin.H{
-			"streamUrl":   h.apiURL("/videos/" + v.ID + "/stream"),
-			"downloadUrl": h.apiURL("/videos/" + v.ID + "/download"),
-		},
-		"uploadedById":     uploaderID,
-		"uploadedBy":       uploaderName,
-		"uploadedByAvatar": uploaderAvatar,
-	})
+	// Build typed response
+	var uploaderIDPtr *string
+	if uploaderID != "" {
+		uploaderIDPtr = &uploaderID
+	}
+	var uploaderNamePtr *string
+	if uploaderName != "" {
+		uploaderNamePtr = &uploaderName
+	}
+	
+	response := VideoDetailResponse{
+		ID:               v.ID,
+		Title:            v.Title,
+		Description:      v.Description,
+		ProjectSlug:      v.ProjectSlug,
+		ProjectName:      "", // Not loaded in this endpoint
+		State:            string(v.State),
+		CreatedAt:        v.CreatedAt.Format(time.RFC3339),
+		UpdatedAt:        v.UpdatedAt.Format(time.RFC3339),
+		ThumbnailURL:     h.apiURL("/videos/" + v.ID + "/thumbnail"),
+		Duration:         nil, // Duration not stored yet
+		Views:            v.Views,
+		Comments:         v.CommentsN,
+		Shares:           v.Shares,
+		UploadedByID:     uploaderIDPtr,
+		UploadedBy:       uploaderNamePtr,
+		UploadedByAvatar: uploaderAvatar,
+		Processing:       v.State == models.VideoStateProcessing,
+		StreamURL:        h.apiURL("/videos/" + v.ID + "/stream"),
+		DownloadURL:      h.apiURL("/videos/" + v.ID + "/download"),
+	}
+	response.Metrics.TotalViews = v.Views
+	response.Metrics.UniqueViewers = uniqueViewers
+	response.Metrics.RecentViews = recentViews
+	response.Metrics.WeeklyViews = weeklyViews
+	response.Sources.StreamURL = h.apiURL("/videos/" + v.ID + "/stream")
+	response.Sources.DownloadURL = h.apiURL("/videos/" + v.ID + "/download")
+
+	c.JSON(http.StatusOK, response)
 }
 
 // UpdateVideo godoc
@@ -420,7 +438,7 @@ func (h *Handler) InitiateMultipart(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"uploadId": uploadID})
+	c.JSON(http.StatusOK, InitiateMultipartResponse{UploadID: uploadID})
 }
 
 // MultipartParts godoc
@@ -458,15 +476,15 @@ func (h *Handler) MultipartParts(c *gin.Context) {
 		return
 	}
 
-	out := make([]gin.H, 0, len(partURLs))
+	parts := make([]MultipartPart, 0, len(partURLs))
 	for _, part := range partURLs {
-		out = append(out, gin.H{
-			"partNumber": part.PartNumber,
-			"url":        part.URL,
-			"headers":    part.Headers,
+		parts = append(parts, MultipartPart{
+			PartNumber: part.PartNumber,
+			URL:        part.URL,
+			Headers:    part.Headers,
 		})
 	}
-	c.JSON(http.StatusOK, gin.H{"parts": out})
+	c.JSON(http.StatusOK, MultipartPartsResponse{Parts: parts})
 }
 
 // CompleteMultipart godoc
@@ -523,7 +541,10 @@ func (h *Handler) CompleteMultipart(c *gin.Context) {
 	// Start video processing worker
 	h.VideoWorker.ProcessVideo(c.Param("id"), c.GetString("team.id"))
 
-	c.JSON(http.StatusOK, gin.H{"id": c.Param("id"), "state": string(models.VideoStateProcessing)})
+	c.JSON(http.StatusOK, CompleteMultipartResponse{
+		ID:    c.Param("id"),
+		State: string(models.VideoStateProcessing),
+	})
 }
 
 // AbortMultipart godoc
@@ -606,11 +627,11 @@ func (h *Handler) VideoStatus(c *gin.Context) {
 		stage = "queued"
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"id":       v.ID,
-		"state":    string(v.State),
-		"progress": progress,
-		"stage":    stage,
+	c.JSON(http.StatusOK, VideoStatus{
+		ID:       v.ID,
+		State:    string(v.State),
+		Progress: progress,
+		Stage:    stage,
 	})
 }
 
@@ -709,21 +730,20 @@ func (h *Handler) ListComments(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
-	out := make([]gin.H, 0, len(cs))
+	out := make([]CommentItem, 0, len(cs))
 	for _, cm := range cs {
 		avatarURL := cm.Author.AvatarURL
 		if avatarURL == nil || *avatarURL == "" {
 			avatarURL = generateGravatarURL(cm.Author.Email)
 		}
-		out = append(out, gin.H{
-			"id":        cm.ID,
-			"text":      cm.Text,
-			"createdAt": cm.CreatedAt,
-			"author": gin.H{
-				"id":        cm.AuthorID,
-				"name":      cm.Author.Name,
-				"email":     cm.Author.Email,
-				"avatarUrl": avatarURL,
+		out = append(out, CommentItem{
+			ID:        cm.ID,
+			Text:      cm.Text,
+			CreatedAt: cm.CreatedAt.Format(time.RFC3339),
+			Author: CommentAuthor{
+				ID:        cm.AuthorID,
+				Name:      cm.Author.Name,
+				AvatarURL: avatarURL,
 			},
 		})
 	}
@@ -791,15 +811,14 @@ func (h *Handler) AddComment(c *gin.Context) {
 		avatarURL = generateGravatarURL(cm.Author.Email)
 	}
 
-	c.JSON(http.StatusCreated, gin.H{
-		"id":        cm.ID,
-		"text":      cm.Text,
-		"createdAt": cm.CreatedAt,
-		"author": gin.H{
-			"id":        cm.AuthorID,
-			"name":      cm.Author.Name,
-			"email":     cm.Author.Email,
-			"avatarUrl": avatarURL,
+	c.JSON(http.StatusCreated, CommentItem{
+		ID:        cm.ID,
+		Text:      cm.Text,
+		CreatedAt: cm.CreatedAt.Format(time.RFC3339),
+		Author: CommentAuthor{
+			ID:        cm.AuthorID,
+			Name:      cm.Author.Name,
+			AvatarURL: avatarURL,
 		},
 	})
 }
@@ -936,7 +955,7 @@ func (h *Handler) GetTranscript(c *gin.Context) {
 
 	// If no captions exist, return empty transcript
 	if len(tracks) == 0 {
-		c.JSON(http.StatusOK, gin.H{"text": "", "segments": []gin.H{}})
+		c.JSON(http.StatusOK, TranscriptResponse{Text: "", Segments: []TranscriptSegment{}})
 		return
 	}
 
@@ -950,7 +969,7 @@ func (h *Handler) GetTranscript(c *gin.Context) {
 	}
 
 	if selectedTrack == nil {
-		c.JSON(http.StatusOK, gin.H{"text": "", "segments": []gin.H{}})
+		c.JSON(http.StatusOK, TranscriptResponse{Text: "", Segments: []TranscriptSegment{}})
 		return
 	}
 
@@ -958,7 +977,7 @@ func (h *Handler) GetTranscript(c *gin.Context) {
 	key := path.Join("captions", c.Param("id"), *selectedTrack.FileUUID+".vtt")
 	rc, _, _, err := h.Store.Get(c.Request.Context(), key)
 	if err != nil {
-		c.JSON(http.StatusOK, gin.H{"text": "", "segments": []gin.H{}})
+		c.JSON(http.StatusOK, TranscriptResponse{Text: "", Segments: []TranscriptSegment{}})
 		return
 	}
 	defer rc.Close()
@@ -970,16 +989,16 @@ func (h *Handler) GetTranscript(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"text":     text,
-		"segments": segments,
+	c.JSON(http.StatusOK, TranscriptResponse{
+		Text:     text,
+		Segments: segments,
 	})
 }
 
 // parseVTTToTranscript parses a WebVTT file and extracts plain text transcript and segments
-func parseVTTToTranscript(reader io.Reader) (string, []map[string]interface{}, error) {
+func parseVTTToTranscript(reader io.Reader) (string, []TranscriptSegment, error) {
 	var textBuilder strings.Builder
-	var segments []map[string]interface{}
+	var segments []TranscriptSegment
 
 	scanner := bufio.NewScanner(reader)
 
@@ -991,7 +1010,7 @@ func parseVTTToTranscript(reader io.Reader) (string, []map[string]interface{}, e
 		}
 	}
 
-	var currentTimestamp string
+	var currentStart, currentEnd string
 	var currentText strings.Builder
 
 	for scanner.Scan() {
@@ -1000,16 +1019,18 @@ func parseVTTToTranscript(reader io.Reader) (string, []map[string]interface{}, e
 		// Skip empty lines
 		if line == "" {
 			// If we have accumulated text, add it as a segment
-			if currentTimestamp != "" && currentText.Len() > 0 {
+			if currentStart != "" && currentEnd != "" && currentText.Len() > 0 {
 				text := currentText.String()
-				segments = append(segments, map[string]interface{}{
-					"timestamp": currentTimestamp,
-					"text":      text,
+				segments = append(segments, TranscriptSegment{
+					Start: currentStart,
+					End:   currentEnd,
+					Text:  text,
 				})
 				textBuilder.WriteString(text)
 				textBuilder.WriteString(" ")
 
-				currentTimestamp = ""
+				currentStart = ""
+				currentEnd = ""
 				currentText.Reset()
 			}
 			continue
@@ -1017,7 +1038,11 @@ func parseVTTToTranscript(reader io.Reader) (string, []map[string]interface{}, e
 
 		// Check if it's a timestamp line (contains -->)
 		if strings.Contains(line, "-->") {
-			currentTimestamp = line
+			parts := strings.Split(line, "-->")
+			if len(parts) == 2 {
+				currentStart = strings.TrimSpace(parts[0])
+				currentEnd = strings.TrimSpace(parts[1])
+			}
 			continue
 		}
 
@@ -1040,11 +1065,12 @@ func parseVTTToTranscript(reader io.Reader) (string, []map[string]interface{}, e
 	}
 
 	// Add the last segment if exists
-	if currentTimestamp != "" && currentText.Len() > 0 {
+	if currentStart != "" && currentEnd != "" && currentText.Len() > 0 {
 		text := currentText.String()
-		segments = append(segments, map[string]interface{}{
-			"timestamp": currentTimestamp,
-			"text":      text,
+		segments = append(segments, TranscriptSegment{
+			Start: currentStart,
+			End:   currentEnd,
+			Text:  text,
 		})
 		textBuilder.WriteString(text)
 	}
@@ -1201,7 +1227,7 @@ func (h *Handler) UploadPart(c *gin.Context) {
 	etag := fmt.Sprintf("\"%x\"", hash)
 
 	c.Header("ETag", etag)
-	c.JSON(http.StatusOK, gin.H{"message": "part uploaded"})
+	c.JSON(http.StatusOK, UploadPartResponse{Message: "part uploaded"})
 }
 
 // GetPart godoc
