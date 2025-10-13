@@ -274,17 +274,43 @@ func (h *Handler) GetVideo(c *gin.Context) {
 			uploaderAvatar = user.AvatarURL
 		}
 	}
+
+	// Calculate detailed metrics
+	var totalViews int64
+	h.DB.Model(&models.VideoView{}).Where("video_id = ?", v.ID).Count(&totalViews)
+
+	var uniqueViewers int64
+	h.DB.Model(&models.VideoView{}).
+		Where("video_id = ?", v.ID).
+		Distinct("COALESCE(user_id, ip_address)").
+		Count(&uniqueViewers)
+
+	oneDayAgo := time.Now().Add(-24 * time.Hour)
+	var recentViews int64
+	h.DB.Model(&models.VideoView{}).
+		Where("video_id = ? AND created_at > ?", v.ID, oneDayAgo).
+		Count(&recentViews)
+
+	oneWeekAgo := time.Now().Add(-7 * 24 * time.Hour)
+	var weeklyViews int64
+	h.DB.Model(&models.VideoView{}).
+		Where("video_id = ? AND created_at > ?", v.ID, oneWeekAgo).
+		Count(&weeklyViews)
+
 	// sources placeholders
 	c.JSON(http.StatusOK, gin.H{
 		"id": v.ID, "title": v.Title, "description": v.Description,
 		"projectSlug": v.ProjectSlug, "state": string(v.State),
 		"createdAt": v.CreatedAt, "updatedAt": v.UpdatedAt,
 		"thumbnailUrl": h.apiURL("/videos/" + v.ID + "/thumbnail"),
-		"views":        v.Views, "comments": v.CommentsN, "shares": v.Shares,
+		"views":        totalViews,
+		"comments":     v.CommentsN,
+		"shares":       v.Shares,
 		"metrics": gin.H{
-			"views":    v.Views,
-			"comments": v.CommentsN,
-			"shares":   v.Shares,
+			"totalViews":    totalViews,
+			"uniqueViewers": uniqueViewers,
+			"recentViews":   recentViews,
+			"weeklyViews":   weeklyViews,
 		},
 		"sources": gin.H{
 			"streamUrl":   h.apiURL("/videos/" + v.ID + "/stream"),
@@ -659,77 +685,6 @@ func (h *Handler) RegisterView(c *gin.Context) {
 	}
 
 	c.Status(http.StatusNoContent)
-}
-
-// GetVideoMetrics godoc
-//
-//	@Summary	Get video metrics
-//	@Description Returns aggregated metrics for a video (view count, unique viewers, etc.)
-//	@Tags		videos
-//	@Produce	json
-//	@Param		id	path		string	true	"Video ID"
-//	@Success	200	{object}	map[string]interface{}
-//	@Failure	404	{object}	ErrorEnvelope
-//	@Failure	500	{object}	ErrorEnvelope
-//	@Security	Bearer
-//	@Router		/videos/{id}/metrics [get]
-func (h *Handler) GetVideoMetrics(c *gin.Context) {
-	videoID := c.Param("id")
-	teamID := c.GetString("team.id")
-
-	var video models.Video
-	if err := h.DB.Where("id = ? AND team_id = ?", videoID, teamID).First(&video).Error; err != nil {
-		if err == gorm.ErrRecordNotFound {
-			respondError(c, http.StatusNotFound, "video not found")
-		} else {
-			respondError(c, http.StatusInternalServerError, "db error")
-		}
-		return
-	}
-
-	// Get total view count
-	var totalViews int64
-	if err := h.DB.Model(&models.VideoView{}).Where("video_id = ?", videoID).Count(&totalViews).Error; err != nil {
-		respondError(c, http.StatusInternalServerError, "db error")
-		return
-	}
-
-	// Get unique viewers (by user_id, fallback to IP for anonymous)
-	var uniqueViewers int64
-	if err := h.DB.Model(&models.VideoView{}).
-		Where("video_id = ?", videoID).
-		Distinct("COALESCE(user_id, ip_address)").
-		Count(&uniqueViewers).Error; err != nil {
-		respondError(c, http.StatusInternalServerError, "db error")
-		return
-	}
-
-	// Get views in last 24 hours
-	oneDayAgo := time.Now().Add(-24 * time.Hour)
-	var recentViews int64
-	if err := h.DB.Model(&models.VideoView{}).
-		Where("video_id = ? AND created_at > ?", videoID, oneDayAgo).
-		Count(&recentViews).Error; err != nil {
-		respondError(c, http.StatusInternalServerError, "db error")
-		return
-	}
-
-	// Get views in last 7 days
-	oneWeekAgo := time.Now().Add(-7 * 24 * time.Hour)
-	var weeklyViews int64
-	if err := h.DB.Model(&models.VideoView{}).
-		Where("video_id = ? AND created_at > ?", videoID, oneWeekAgo).
-		Count(&weeklyViews).Error; err != nil {
-		respondError(c, http.StatusInternalServerError, "db error")
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"totalViews":    totalViews,
-		"uniqueViewers": uniqueViewers,
-		"recentViews":   recentViews, // last 24 hours
-		"weeklyViews":   weeklyViews, // last 7 days
-	})
 }
 
 // ListComments godoc

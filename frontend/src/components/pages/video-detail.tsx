@@ -18,7 +18,7 @@ export default function VideoDetailPage() {
   const navigate = useNavigate()
 
   const shareId = new URLSearchParams(location.search).get('share') || ''
-  const { video, comments, captions, transcript, metrics, loading, error, addComment, deleteComment, updateVideo, deleteVideo, trackView, fetchMetrics } = useVideoDetail(id)
+  const { video, comments, captions, transcript, metrics, loading, error, addComment, deleteComment, updateVideo, deleteVideo, trackView } = useVideoDetail(id)
   const { src: streamSource } = useStreamingVideoSource(video?.streamUrl)
 
   // Local title state so owners can rename and breadcrumb follows
@@ -88,13 +88,6 @@ export default function VideoDetailPage() {
       // no-op
     }
   }, [streamSource])
-
-  // Fetch metrics if user is the owner
-  useEffect(() => {
-    if (isOwner && video?.id) {
-      fetchMetrics()
-    }
-  }, [isOwner, video?.id, fetchMetrics])
 
   const handlePlay = useCallback(() => {
     if (!hasTrackedPlayback && !isProcessing) {

@@ -2084,37 +2084,6 @@ paths:
       summary: Download a video file
       tags:
       - videos
-  /videos/{id}/metrics:
-    get:
-      description: Returns aggregated metrics for a video (view count, unique viewers,
-        etc.)
-      parameters:
-      - description: Video ID
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            additionalProperties: true
-            type: object
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/handlers.ErrorEnvelope'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/handlers.ErrorEnvelope'
-      security:
-      - Bearer: []
-      summary: Get video metrics
-      tags:
-      - videos
   /videos/{id}/sharelinks:
     get:
       parameters:

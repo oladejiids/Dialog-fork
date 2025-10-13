@@ -262,6 +262,13 @@ export function useVideoDetail(videoId: string) {
       }
 
       const videoData = await videoResponse.json()
+      
+      // Extract metrics if present in the response
+      if (isJsonRecord(videoData) && isJsonRecord(videoData.metrics)) {
+        const metricsData = normalizeMetricsPayload(videoData.metrics)
+        setMetrics(metricsData)
+      }
+      
       setVideo(prev => {
         const normalized = normalizeVideoResponse(videoData, prev)
         return {
@@ -450,25 +457,6 @@ export function useVideoDetail(videoId: string) {
     }
   }, [videoId])
 
-  const fetchMetrics = useCallback(async (): Promise<void> => {
-    if (!videoId) return
-
-    try {
-      const response = await fetch(apiUrl(`videos/${videoId}/metrics`), {
-        credentials: 'include',
-        cache: 'no-store',
-      })
-
-      if (response.ok) {
-        const metricsData = await response.json()
-        const normalized = normalizeMetricsPayload(metricsData)
-        setMetrics(normalized)
-      }
-    } catch {
-      // Silently fail for metrics
-    }
-  }, [videoId])
-
   return {
     video,
     comments,
@@ -482,6 +470,5 @@ export function useVideoDetail(videoId: string) {
     updateVideo,
     deleteVideo,
     trackView,
-    fetchMetrics,
   }
 }
