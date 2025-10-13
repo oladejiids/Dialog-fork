@@ -20,18 +20,27 @@ export default function ShareResolver() {
   const [checking, setChecking] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
+  console.log('[ShareResolver] Component mounted! ID:', id)
+
   useEffect(() => {
     if (!id) {
       navigate('/404', { replace: true })
       return
     }
 
+    console.log('[ShareResolver] Starting resolution for share ID:', id)
+    console.log('[ShareResolver] isAuthenticated:', isAuthenticated)
+    console.log('[ShareResolver] profile:', profile)
+
     const checkAndRedirect = async () => {
       try {
         // First, resolve the share link to get resource info and team ID
+        console.log('[ShareResolver] Fetching share info...')
         const response = await fetch(apiUrl(`share/${id}/info`), {
           credentials: 'include',
         })
+
+        console.log('[ShareResolver] Share info response status:', response.status)
 
         if (!response.ok) {
           if (response.status === 404 || response.status === 410) {
@@ -43,72 +52,105 @@ export default function ShareResolver() {
         }
 
         const shareInfo: ShareLinkInfo = await response.json()
+        console.log('[ShareResolver] Share info:', shareInfo)
 
-        // If user is authenticated, check if they're a member of the team
+        // If user is authenticated, check if they have direct access
         if (isAuthenticated && profile) {
-          // Check if user's current team matches the share link's team
-          const isSameTeam = profile.team?.id === shareInfo.teamId
+          console.log('[ShareResolver] User is authenticated, checking access')
+          // Determine the project slug based on resource type
+          const projectSlug = shareInfo.resourceType === 'video' 
+            ? shareInfo.projectSlug 
+            : shareInfo.resourceId // For projects, resourceId IS the slug
+          
+          console.log('[ShareResolver] Project slug:', projectSlug)
+          
+          if (projectSlug) {
+            console.log('[ShareResolver] Checking project access for:', projectSlug)
+            
+            // Use the project info endpoint to check if user is a member
+            const projectInfoResponse = await fetch(apiUrl(`projects/${projectSlug}/info`), {
+              credentials: 'include',
+            })
 
-          if (isSameTeam) {
-            // User is already in the right team, redirect to native page
-            if (shareInfo.resourceType === 'video') {
-              if (shareInfo.projectSlug) {
-                navigate(`/projects/${shareInfo.projectSlug}/${shareInfo.resourceId}`, { replace: true })
-              } else {
-                // Fallback if projectSlug is missing
-                navigate(`/shared/video/${id}`, { replace: true })
-              }
-            } else {
-              navigate(`/projects/${shareInfo.resourceId}`, { replace: true })
-            }
-            return
-          }
+            console.log('[ShareResolver] Project info response status:', projectInfoResponse.status)
 
-          // Check if user is a member of the share link's team
-          const teamsResponse = await fetch(apiUrl('/teams'), {
-            credentials: 'include',
-          })
+            if (projectInfoResponse.ok) {
+              const projectInfo = await projectInfoResponse.json()
+              console.log('[ShareResolver] Project info:', projectInfo)
+              console.log('[ShareResolver] Current team:', profile.team?.id)
 
-          if (teamsResponse.ok) {
-            const teams = await teamsResponse.json()
-            const isMember = teams.some((team: { id: string }) => team.id === shareInfo.teamId)
+              if (projectInfo.isMember) {
+                console.log('[ShareResolver] User IS a member!')
+                // User has access! Check if we need to switch teams
+                if (projectInfo.teamId !== profile.team?.id) {
+                  // User is a member but in a different team, switch teams first
+                  console.log('[ShareResolver] Switching to team:', projectInfo.teamId)
+                  const switchResponse = await fetch(apiUrl('/teams/switch'), {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    credentials: 'include',
+                    body: JSON.stringify({ teamId: projectInfo.teamId }),
+                  })
 
-            if (isMember) {
-              // User is a member but in a different team, switch teams
-              const switchResponse = await fetch(apiUrl('/teams/switch'), {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify({ teamId: shareInfo.teamId }),
-              })
+                  console.log('[ShareResolver] Switch response status:', switchResponse.status)
 
-              if (switchResponse.ok) {
-                // Team switched successfully, reload to update context
-                // Then redirect to the native page
-                if (shareInfo.resourceType === 'video') {
-                  if (shareInfo.projectSlug) {
-                    window.location.href = `/projects/${shareInfo.projectSlug}/${shareInfo.resourceId}`
+                  if (switchResponse.ok) {
+                    // Team switched successfully, redirect to native page
+                    console.log('[ShareResolver] Team switched, redirecting to native page')
+                    if (shareInfo.resourceType === 'video') {
+                      const redirectUrl = `/projects/${projectSlug}/${shareInfo.resourceId}`
+                      console.log('[ShareResolver] Redirecting to:', redirectUrl)
+                      window.location.href = redirectUrl
+                    } else {
+                      const redirectUrl = `/projects/${projectSlug}`
+                      console.log('[ShareResolver] Redirecting to:', redirectUrl)
+                      window.location.href = redirectUrl
+                    }
+                    return
                   } else {
-                    window.location.href = `/shared/video/${id}`
+                    console.log('[ShareResolver] Team switch failed')
                   }
                 } else {
-                  window.location.href = `/projects/${shareInfo.resourceId}`
+                  // Already on the correct team, redirect directly
+                  console.log('[ShareResolver] Already on correct team, redirecting to native page')
+                  if (shareInfo.resourceType === 'video') {
+                    const redirectUrl = `/projects/${projectSlug}/${shareInfo.resourceId}`
+                    console.log('[ShareResolver] Redirecting to:', redirectUrl)
+                    navigate(redirectUrl, { replace: true })
+                  } else {
+                    const redirectUrl = `/projects/${projectSlug}`
+                    console.log('[ShareResolver] Redirecting to:', redirectUrl)
+                    navigate(redirectUrl, { replace: true })
+                  }
+                  return
                 }
-                return
+              } else {
+                console.log('[ShareResolver] User is NOT a member')
               }
+            } else {
+              console.log('[ShareResolver] Project info request failed')
             }
+          } else {
+            console.log('[ShareResolver] No project slug available')
           }
+        } else {
+          console.log('[ShareResolver] User is not authenticated or profile not loaded')
         }
 
         // User is not authenticated or not a team member
         // Redirect to public shared view
+        console.log('[ShareResolver] Redirecting to public share view')
         if (shareInfo.resourceType === 'video') {
-          navigate(`/shared/video/${id}`, { replace: true })
+          const redirectUrl = `/shared/video/${id}`
+          console.log('[ShareResolver] Redirecting to:', redirectUrl)
+          navigate(redirectUrl, { replace: true })
         } else {
-          navigate(`/shared/project/${id}`, { replace: true })
+          const redirectUrl = `/shared/project/${id}`
+          console.log('[ShareResolver] Redirecting to:', redirectUrl)
+          navigate(redirectUrl, { replace: true })
         }
       } catch (err) {
-        console.error('Share link resolution error:', err)
+        console.error('[ShareResolver] Error:', err)
         setError('Failed to load shared content. Please try again.')
         setChecking(false)
       }
