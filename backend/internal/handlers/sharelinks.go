@@ -168,11 +168,11 @@ func (h *Handler) CreateProjectShare(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
-	
+
 	// Audit log
 	userID := c.GetString("user.subject")
 	audit.ShareLinkCreated(userID, project.TeamID, sl.ID, "project", slug, false, false)
-	
+
 	c.JSON(http.StatusCreated, sl)
 }
 

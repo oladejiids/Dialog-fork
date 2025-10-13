@@ -213,10 +213,10 @@ func (h *Handler) CreateTeam(c *gin.Context) {
 	}
 	// Add creator as owner
 	_ = h.DB.Create(&models.TeamMember{TeamID: t.ID, UserID: uid, Email: email, Name: name, Role: "owner"}).Error
-	
+
 	// Audit log
 	audit.TeamCreated(uid, t.ID, t.Name)
-	
+
 	c.JSON(http.StatusCreated, gin.H{
 		"id":        t.ID,
 		"name":      t.Name,
@@ -346,12 +346,12 @@ func (h *Handler) SwitchTeam(c *gin.Context) {
 		respondError(c, http.StatusForbidden, "not a member of team")
 		return
 	}
-	
+
 	// Get current team before switching (for audit log)
 	var currentTeam models.UserCurrentTeam
 	h.DB.First(&currentTeam, "user_id = ?", uid)
 	fromTeamID := currentTeam.TeamID
-	
+
 	rec := models.UserCurrentTeam{UserID: uid, TeamID: body.TeamID}
 	if err := h.DB.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "user_id"}},
@@ -360,10 +360,10 @@ func (h *Handler) SwitchTeam(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
-	
+
 	// Audit log
 	audit.TeamSwitched(uid, fromTeamID, body.TeamID)
-	
+
 	c.JSON(http.StatusOK, gin.H{
 		"id":        team.ID,
 		"name":      team.Name,
@@ -435,10 +435,10 @@ func (h *Handler) JoinTeam(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, err.Error())
 		return
 	}
-	
+
 	// Audit log
 	audit.TeamJoined(uid, inv.TeamID, code)
-	
+
 	// Load full team to return
 	var team models.Team
 	if err := h.DB.First(&team, "id = ?", inv.TeamID).Error; err != nil {

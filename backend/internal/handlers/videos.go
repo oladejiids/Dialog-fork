@@ -369,10 +369,10 @@ func (h *Handler) UpdateVideo(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "invalid body")
 		return
 	}
-	
+
 	// Track changes for audit log
 	changes := make(map[string]any)
-	
+
 	if body.Title != nil {
 		v.Title = *body.Title
 		changes["title"] = *body.Title
@@ -392,13 +392,13 @@ func (h *Handler) UpdateVideo(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "update failed")
 		return
 	}
-	
+
 	// Audit log
 	if len(changes) > 0 {
 		userID := currentUserID(c)
 		audit.VideoUpdated(userID, v.TeamID, v.ProjectSlug, v.ID, changes)
 	}
-	
+
 	h.GetVideo(c)
 }
 
@@ -427,11 +427,11 @@ func (h *Handler) DeleteVideo(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "delete failed")
 		return
 	}
-	
+
 	// Audit log
 	userID := currentUserID(c)
 	audit.VideoDeleted(userID, v.TeamID, v.ProjectSlug, v.ID)
-	
+
 	c.Status(http.StatusNoContent)
 }
 

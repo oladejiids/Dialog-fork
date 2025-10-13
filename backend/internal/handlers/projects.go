@@ -338,14 +338,14 @@ func (h *Handler) UpdateProject(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "update failed")
 		return
 	}
-	
+
 	// Audit log
 	if len(changes) > 0 {
 		userID := c.GetString("user.subject")
 		teamID := c.GetString("team.id")
 		audit.ProjectUpdated(userID, teamID, p.Slug, p.Slug, changes)
 	}
-	
+
 	c.JSON(http.StatusOK, p)
 }
 
@@ -573,11 +573,11 @@ func (h *Handler) RemoveMember(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "remove failed")
 		return
 	}
-	
+
 	// Audit log
 	currentUserID := c.GetString("user.subject")
 	audit.ProjectMemberRemoved(currentUserID, project.TeamID, project.Slug, c.Param("slug"), userIDToRemove)
-	
+
 	c.Status(http.StatusNoContent)
 }
 
