@@ -179,14 +179,8 @@ type ShareLink struct {
 	CreatedBy    *string `json:"createdBy" example:"user-uuid"`
 	CreatedAt    string  `json:"createdAt" example:"2025-01-01T00:00:00Z"`
 	RevokedAt    *string `json:"revokedAt,omitempty" example:"2025-01-02T00:00:00Z"`
-	ExpiresAt    *string `json:"expiresAt,omitempty" example:"2025-12-31T23:59:59Z"`
 	ViewCount    int64   `json:"viewCount" example:"42"`
 	LastViewedAt *string `json:"lastViewedAt,omitempty" example:"2025-01-05T10:30:00Z"`
-}
-
-type CreateShareLinkRequest struct {
-	ExpiresAt *string `json:"expiresAt,omitempty" example:"2025-12-31T23:59:59Z"`
-	Password  *string `json:"password,omitempty" example:"secret123"`
 }
 
 // Projects

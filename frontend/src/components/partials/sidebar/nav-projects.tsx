@@ -263,10 +263,9 @@ export function NavProjects() {
         <ShareLinksModal
           open={!!shareFor}
           onClose={() => setShareFor(null)}
-          resourceKey={`project:${shareFor.slug}`}
+          resourceType="project"
+          resourceId={shareFor.slug}
           resourceTitle={shareFor.name}
-          currentUrl={typeof window !== 'undefined' ? (window.location.origin + `/projects/${encodeURIComponent(shareFor.slug)}`) : `/projects/${encodeURIComponent(shareFor.slug)}`}
-          currentUserName={(profile?.name as string) || 'You'}
         />
       )}
     </SidebarGroup>

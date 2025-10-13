@@ -479,6 +479,10 @@ export function useVideoDetail(videoId: string) {
     }
   }, [videoId])
 
+  const refetch = useCallback(async (): Promise<void> => {
+    await fetchVideoDetail({ silent: true, includeAncillary: false })
+  }, [fetchVideoDetail])
+
   return {
     video,
     comments,
@@ -492,5 +496,6 @@ export function useVideoDetail(videoId: string) {
     updateVideo,
     deleteVideo,
     trackView,
+    refetch,
   }
 }

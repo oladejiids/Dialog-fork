@@ -1,79 +1,119 @@
 import { useCallback, useEffect, useState } from 'react'
+import { apiUrl } from '@/lib/api'
 
 export type ShareLink = {
   id: string
-  url: string
+  resourceType: string
+  resourceId: string
+  createdBy?: string
   createdAt: string
-  by: string
-  resourceKey: string
+  revokedAt?: string
+  viewCount: number
+  lastViewedAt?: string
 }
 
-const LS_KEY = 'shareLinks:v1'
-
-function loadAll(): ShareLink[] {
-  try {
-    const raw = localStorage.getItem(LS_KEY)
-    if (!raw) return []
-    const arr = JSON.parse(raw) as ShareLink[]
-    if (!Array.isArray(arr)) return []
-    return arr
-  } catch {
-    return []
-  }
+type UseShareLinksProps = {
+  resourceType: 'video' | 'project'
+  resourceId: string
 }
 
-function saveAll(items: ShareLink[]) {
-  try {
-    localStorage.setItem(LS_KEY, JSON.stringify(items))
-  } catch {
-    // ignore
-  }
-}
-
-export function useShareLinks(resourceKey: string) {
+export function useShareLinks({ resourceType, resourceId }: UseShareLinksProps) {
   const [links, setLinks] = useState<ShareLink[]>([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
-  const reload = useCallback(() => {
-    setLinks(loadAll().filter(x => x.resourceKey === resourceKey))
-  }, [resourceKey])
+  const fetchLinks = useCallback(async () => {
+    if (!resourceId) return
+
+    setLoading(true)
+    setError(null)
+
+    try {
+      const endpoint = resourceType === 'video'
+        ? `/videos/${resourceId}/sharelinks`
+        : `/projects/${resourceId}/sharelinks`
+
+      const response = await fetch(apiUrl(endpoint), {
+        credentials: 'include',
+      })
+
+      if (!response.ok) {
+        if (response.status === 403) {
+          // User doesn't have permission to view share links
+          setLinks([])
+          return
+        }
+        throw new Error('Failed to fetch share links')
+      }
+
+      const data: ShareLink[] = await response.json()
+      setLinks(data)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to fetch share links')
+      setLinks([])
+    } finally {
+      setLoading(false)
+    }
+  }, [resourceType, resourceId])
 
   useEffect(() => {
-    reload()
-  }, [reload])
+    fetchLinks()
+  }, [fetchLinks])
 
-  const create = useCallback((url: string, by: string) => {
-    const all = loadAll()
-    const id = crypto.randomUUID()
-    // Append the unique id to the URL so the backend can resolve permalinks
-    let link = url
+  const create = useCallback(async (): Promise<ShareLink | null> => {
+    if (!resourceId) return null
+
+    setError(null)
+
     try {
-      const u = new URL(url, window.location.origin)
-      u.searchParams.set('share', id)
-      link = u.toString()
-    } catch {
-      link = url + (url.includes('?') ? '&' : '?') + 'share=' + encodeURIComponent(id)
-    }
-    const item: ShareLink = {
-      id,
-      url: link,
-      createdAt: new Date().toISOString(),
-      by,
-      resourceKey,
-    }
-    all.unshift(item)
-    saveAll(all)
-    setLinks(all.filter(x => x.resourceKey === resourceKey))
-    return item
-  }, [resourceKey])
+      const endpoint = resourceType === 'video'
+        ? `/videos/${resourceId}/sharelinks`
+        : `/projects/${resourceId}/sharelinks`
 
-  const revoke = useCallback((id: string) => {
-    const all = loadAll()
-    const next = all.filter(x => x.id !== id)
-    saveAll(next)
-    setLinks(next.filter(x => x.resourceKey === resourceKey))
-  }, [resourceKey])
+      const response = await fetch(apiUrl(endpoint), {
+        method: 'POST',
+        credentials: 'include',
+      })
 
-  const copy = useCallback(async (url: string) => {
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}))
+        throw new Error(errorData.error?.message || 'Failed to create share link')
+      }
+
+      const newLink: ShareLink = await response.json()
+      setLinks(prev => [newLink, ...prev])
+      return newLink
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create share link')
+      return null
+    }
+  }, [resourceType, resourceId])
+
+  const revoke = useCallback(async (id: string): Promise<boolean> => {
+    if (!id) return false
+
+    setError(null)
+
+    try {
+      const response = await fetch(apiUrl(`/sharelinks/${id}`), {
+        method: 'DELETE',
+        credentials: 'include',
+      })
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}))
+        throw new Error(errorData.error?.message || 'Failed to revoke share link')
+      }
+
+      setLinks(prev => prev.filter(link => link.id !== id))
+      return true
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to revoke share link')
+      return false
+    }
+  }, [])
+
+  const copy = useCallback(async (url: string): Promise<boolean> => {
     try {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(url)
@@ -99,5 +139,21 @@ export function useShareLinks(resourceKey: string) {
     }
   }, [])
 
-  return { links, create, revoke, copy, reload }
+  const getShareUrl = useCallback((shareId: string) => {
+    const baseUrl = window.location.origin
+    return resourceType === 'video'
+      ? `${baseUrl}/shared?id=${shareId}`
+      : `${baseUrl}/shared?id=${shareId}`
+  }, [resourceType])
+
+  return { 
+    links, 
+    loading, 
+    error, 
+    create, 
+    revoke, 
+    copy, 
+    reload: fetchLinks,
+    getShareUrl
+  }
 }

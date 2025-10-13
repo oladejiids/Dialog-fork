@@ -18,7 +18,7 @@ export default function VideoDetailPage() {
   const navigate = useNavigate()
 
   const shareId = new URLSearchParams(location.search).get('share') || ''
-  const { video, comments, captions, transcript, metrics, loading, error, addComment, deleteComment, updateVideo, deleteVideo, trackView } = useVideoDetail(id)
+  const { video, comments, captions, transcript, metrics, loading, error, addComment, deleteComment, updateVideo, deleteVideo, trackView, refetch } = useVideoDetail(id)
   const { src: streamSource } = useStreamingVideoSource(video?.streamUrl)
 
   // Local title state so owners can rename and breadcrumb follows
@@ -563,11 +563,13 @@ export default function VideoDetailPage() {
       {video && (
         <ShareLinksModal
           open={shareOpen}
-          onClose={() => setShareOpen(false)}
-          resourceKey={`video:${video.projectSlug || ''}:${video.id}`}
+          onClose={() => {
+            setShareOpen(false)
+            refetch()
+          }}
+          resourceType="video"
+          resourceId={video.id}
           resourceTitle={video.title}
-          currentUrl={window.location.origin + `/projects/${encodeURIComponent(video.projectSlug || '')}/${encodeURIComponent(video.id)}`}
-          currentUserName={myName}
         />
       )}
     </div>

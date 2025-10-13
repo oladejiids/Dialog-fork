@@ -1046,10 +1046,9 @@ export default function ProjectsIndexPage() {
         <ShareLinksModal
           open={!!shareFor}
           onClose={() => setShareFor(null)}
-          resourceKey={`project:${shareFor.slug}`}
+          resourceType="project"
+          resourceId={shareFor.slug}
           resourceTitle={shareFor.name}
-          currentUrl={window.location.origin + `/projects/${encodeURIComponent(shareFor.slug)}`}
-          currentUserName={String(profile?.name || 'You')}
         />
       )}
 

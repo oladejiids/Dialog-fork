@@ -563,14 +563,6 @@ const docTemplate = `{
                         "name": "slug",
                         "in": "path",
                         "required": true
-                    },
-                    {
-                        "description": "Share link options",
-                        "name": "request",
-                        "in": "body",
-                        "schema": {
-                            "$ref": "#/definitions/handlers.CreateShareLinkRequest"
-                        }
                     }
                 ],
                 "responses": {
@@ -2432,14 +2424,6 @@ const docTemplate = `{
                         "name": "id",
                         "in": "path",
                         "required": true
-                    },
-                    {
-                        "description": "Share link options",
-                        "name": "request",
-                        "in": "body",
-                        "schema": {
-                            "$ref": "#/definitions/handlers.CreateShareLinkRequest"
-                        }
                     }
                 ],
                 "responses": {
@@ -3101,19 +3085,6 @@ const docTemplate = `{
                 }
             }
         },
-        "handlers.CreateShareLinkRequest": {
-            "type": "object",
-            "properties": {
-                "expiresAt": {
-                    "type": "string",
-                    "example": "2025-12-31T23:59:59Z"
-                },
-                "password": {
-                    "type": "string",
-                    "example": "secret123"
-                }
-            }
-        },
         "handlers.CreateTeamRequest": {
             "type": "object",
             "properties": {
@@ -3537,10 +3508,6 @@ const docTemplate = `{
                 "createdBy": {
                     "type": "string",
                     "example": "user-uuid"
-                },
-                "expiresAt": {
-                    "type": "string",
-                    "example": "2025-12-31T23:59:59Z"
                 },
                 "id": {
                     "type": "string",

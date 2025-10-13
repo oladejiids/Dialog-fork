@@ -6,20 +6,10 @@ import (
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/google/uuid"
-	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
 
-type CreateOptions struct {
-	ExpiresAt *time.Time
-	Password  *string
-}
-
 func Create(ctx context.Context, db *gorm.DB, teamID, rtype, rid string, createdBy *string) (*models.ShareLink, error) {
-	return CreateWithOptions(ctx, db, teamID, rtype, rid, createdBy, nil)
-}
-
-func CreateWithOptions(ctx context.Context, db *gorm.DB, teamID, rtype, rid string, createdBy *string, opts *CreateOptions) (*models.ShareLink, error) {
 	sl := &models.ShareLink{
 		ID:           uuid.NewString(),
 		TeamID:       teamID,
@@ -27,18 +17,6 @@ func CreateWithOptions(ctx context.Context, db *gorm.DB, teamID, rtype, rid stri
 		ResourceID:   rid,
 		CreatedBy:    createdBy,
 		CreatedAt:    time.Now().UTC(),
-	}
-
-	if opts != nil {
-		sl.ExpiresAt = opts.ExpiresAt
-		if opts.Password != nil && *opts.Password != "" {
-			hash, err := bcrypt.GenerateFromPassword([]byte(*opts.Password), bcrypt.DefaultCost)
-			if err != nil {
-				return nil, err
-			}
-			hashStr := string(hash)
-			sl.Password = &hashStr
-		}
 	}
 
 	if err := db.WithContext(ctx).Create(sl).Error; err != nil {
@@ -73,19 +51,7 @@ func Resolve(ctx context.Context, db *gorm.DB, id string) (*models.ShareLink, er
 	if sl.RevokedAt != nil {
 		return nil, gorm.ErrRecordNotFound
 	}
-	// Check expiration
-	if sl.ExpiresAt != nil && time.Now().UTC().After(*sl.ExpiresAt) {
-		return nil, gorm.ErrRecordNotFound
-	}
 	return &sl, nil
-}
-
-func VerifyPassword(sl *models.ShareLink, password string) bool {
-	if sl.Password == nil || *sl.Password == "" {
-		return true // No password required
-	}
-	err := bcrypt.CompareHashAndPassword([]byte(*sl.Password), []byte(password))
-	return err == nil
 }
 
 func IncrementViewCount(ctx context.Context, db *gorm.DB, id string) error {

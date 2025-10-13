@@ -102,19 +102,21 @@ Remaining
 
 ## Share Links
 
-Partial
-- Public share pages: shared.tsx fetches GET /share/:id/videos and GET /share/:id/video for public access.
-
-Not Implemented
-- POST /share — Create share link (UI in video/project detail).
-- GET /share — List user's share links.
-- DELETE /share/:id — Revoke share link.
-- Public media: /share/:id/video/(thumbnail|stream|download) — Used in shared.tsx.
+Implemented ✅ _(2025-01-24)_
+- POST /videos/:id/sharelinks — Create video share link.
+- GET /videos/:id/sharelinks — List share links for a video.
+- POST /projects/:slug/sharelinks — Create project share link (owner-only).
+- GET /projects/:slug/sharelinks — List project share links.
+- DELETE /sharelinks/:id — Revoke share link (team-scoped with permission checks).
+- Permissions: Video uploaders OR project owners can manage video shares; project owners only for project shares.
+- UI: Share links modal integrated in video detail, project settings, and navigation sidebar.
+- Analytics: View count and last viewed timestamp displayed per link.
+- QR codes: Generated for each link for easy mobile sharing.
+- Public access: GET /share/:id (public video/project access via share link).
+- Public media: /share/:id/video/(thumbnail|stream/download) — Used in shared.tsx.
 
 Remaining
-- Share management UI: create, list, revoke links.
-- Permissions: only owners/admins can create/manage shares.
-- Embed share links in video/project pages.
+- None — share link management fully implemented.
 
 ## Other UI Integrations
 

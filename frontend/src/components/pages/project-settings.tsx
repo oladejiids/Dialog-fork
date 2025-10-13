@@ -420,17 +420,6 @@ export default function ProjectSettingsPage() {
     return Boolean(project?.ownerId && project.ownerId !== profile?.id)
   }, [project?.ownerId, profile?.id])
 
-  const shareResourceKey = useMemo(() => (project?.slug ? `project:${project.slug}` : ''), [project?.slug])
-
-  const shareCurrentUrl = useMemo(() => {
-    if (!project?.slug) return ''
-    const encodedSlug = encodeURIComponent(project.slug)
-    if (typeof window === 'undefined') {
-      return `/projects/${encodedSlug}`
-    }
-    return `${window.location.origin}/projects/${encodedSlug}`
-  }, [project?.slug])
-
   const hasChanges = useMemo(() => {
     if (!project) return false
     const initialName = project.name
@@ -845,10 +834,9 @@ export default function ProjectSettingsPage() {
         <ShareLinksModal
           open={shareModalOpen}
           onClose={() => setShareModalOpen(false)}
-          resourceKey={shareResourceKey}
+          resourceType="project"
+          resourceId={project.slug}
           resourceTitle={project.name}
-          currentUrl={shareCurrentUrl}
-          currentUserName={String(profile?.name || 'You')}
         />
       ) : null}
     </div>

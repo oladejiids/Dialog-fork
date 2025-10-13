@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"path"
 	"strings"
-	"time"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/sharelinks"
@@ -20,12 +19,11 @@ import (
 //	@Tags		sharelinks
 //	@Accept		json
 //	@Produce	json
-//	@Param		id		path		string					true	"Video ID"
-//	@Param		request	body		CreateShareLinkRequest	false	"Share link options"
-//	@Success	201		{object}	ShareLink
-//	@Failure	403		{object}	ErrorEnvelope
-//	@Failure	404		{object}	ErrorEnvelope
-//	@Failure	500		{object}	ErrorEnvelope
+//	@Param		id	path		string	true	"Video ID"
+//	@Success	201	{object}	ShareLink
+//	@Failure	403	{object}	ErrorEnvelope
+//	@Failure	404	{object}	ErrorEnvelope
+//	@Failure	500	{object}	ErrorEnvelope
 //	@Router		/videos/{id}/sharelinks [post]
 func (h *Handler) CreateVideoShare(c *gin.Context) {
 	id := c.Param("id")
@@ -66,32 +64,18 @@ func (h *Handler) CreateVideoShare(c *gin.Context) {
 		return
 	}
 
-	var req CreateShareLinkRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		// Allow empty body for backward compatibility
-		req = CreateShareLinkRequest{}
-	}
-
-	var expiresAt *time.Time
-	if req.ExpiresAt != nil && *req.ExpiresAt != "" {
-		t, err := time.Parse(time.RFC3339, *req.ExpiresAt)
-		if err != nil {
-			respondError(c, http.StatusBadRequest, "invalid expiresAt format (use RFC3339)")
-			return
-		}
-		expiresAt = &t
-	}
-
-	opts := &sharelinks.CreateOptions{
-		ExpiresAt: expiresAt,
-		Password:  req.Password,
-	}
-
-	sl, err := sharelinks.CreateWithOptions(c, h.DB, video.TeamID, "video", id, &by, opts)
+	sl, err := sharelinks.Create(c, h.DB, video.TeamID, "video", id, &by)
 	if err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
+
+	// Increment share count for the video
+	if err := h.DB.Model(&models.Video{}).Where("id = ?", id).UpdateColumn("shares", gorm.Expr("shares + 1")).Error; err != nil {
+		// Log error but don't fail the request since share link was created
+		c.Error(err)
+	}
+
 	c.JSON(http.StatusCreated, sl)
 }
 
@@ -158,8 +142,7 @@ func (h *Handler) ListVideoShares(c *gin.Context) {
 //	@Tags		sharelinks
 //	@Accept		json
 //	@Produce	json
-//	@Param		slug	path		string					true	"Project slug"
-//	@Param		request	body		CreateShareLinkRequest	false	"Share link options"
+//	@Param		slug	path		string	true	"Project slug"
 //	@Success	201		{object}	ShareLink
 //	@Failure	403		{object}	ErrorEnvelope
 //	@Failure	404		{object}	ErrorEnvelope
@@ -175,28 +158,7 @@ func (h *Handler) CreateProjectShare(c *gin.Context) {
 		return
 	}
 
-	var req CreateShareLinkRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		// Allow empty body for backward compatibility
-		req = CreateShareLinkRequest{}
-	}
-
-	var expiresAt *time.Time
-	if req.ExpiresAt != nil && *req.ExpiresAt != "" {
-		t, err := time.Parse(time.RFC3339, *req.ExpiresAt)
-		if err != nil {
-			respondError(c, http.StatusBadRequest, "invalid expiresAt format (use RFC3339)")
-			return
-		}
-		expiresAt = &t
-	}
-
-	opts := &sharelinks.CreateOptions{
-		ExpiresAt: expiresAt,
-		Password:  req.Password,
-	}
-
-	sl, err := sharelinks.CreateWithOptions(c, h.DB, project.TeamID, "project", slug, &by, opts)
+	sl, err := sharelinks.Create(c, h.DB, project.TeamID, "project", slug, &by)
 	if err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
@@ -298,6 +260,15 @@ func (h *Handler) RevokeShare(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
+
+	// Decrement share count for videos when revoking
+	if sl.ResourceType == "video" {
+		if err := h.DB.Model(&models.Video{}).Where("id = ? AND shares > 0", sl.ResourceID).UpdateColumn("shares", gorm.Expr("shares - 1")).Error; err != nil {
+			// Log error but don't fail the request since share link was revoked
+			c.Error(err)
+		}
+	}
+
 	c.Status(http.StatusNoContent)
 }
 

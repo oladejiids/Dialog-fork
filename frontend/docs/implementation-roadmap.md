@@ -33,9 +33,13 @@
    - ✅ Integrate nav quota component with real metrics.
    - ✅ Metrics displayed in video detail page (owner-only visibility).
    - ✅ Shows total views, unique viewers, recent views (24h), and weekly views (7 days).
-10. **Add share link management interfaces**
-    - Revise controls in project/video detail pages to create, list, and revoke share links (owner-only).
-    - Embed generated public URLs and QR codes in the UI.
+10. **Add share link management interfaces** ✅ _(Completed 2025-01-24)_
+    - ✅ Revised share links modal to use real backend API instead of localStorage.
+    - ✅ Video uploaders OR project owners can create/list/revoke video share links.
+    - ✅ Project owners can create/list/revoke project share links.
+    - ✅ Analytics: view count, last viewed timestamp displayed per link.
+    - ✅ QR code generation for easy mobile sharing.
+    - ✅ Integrated into video detail, project settings, and navigation sidebar.
 11. **Enhance cross-cutting UX foundations**
     - Standardize error/toast handling for all API calls and add skeletons for loading states.
     - Layer in local caching for recently accessed teams/projects/videos and consider optimistic updates.
