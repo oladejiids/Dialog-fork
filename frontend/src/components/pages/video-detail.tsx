@@ -54,6 +54,13 @@ export default function VideoDetailPage() {
   const [playbackError, setPlaybackError] = useState<string | null>(null)
   const [hasTrackedPlayback, setHasTrackedPlayback] = useState(false)
 
+  // Disable captions if none are available
+  useEffect(() => {
+    if (captions.length === 0) {
+      setCcOn(false)
+    }
+  }, [captions.length])
+
   useEffect(() => {
     const el = videoRef.current
     if (el) {
@@ -185,8 +192,6 @@ export default function VideoDetailPage() {
                 default={ccOn && caption.language === 'en'}
               />
             ))}
-            {/* Fallback demo captions if no API captions */}
-            {captions.length === 0 && <track kind="captions" src="/captions/demo.vtt" srcLang="en" label="English" default={ccOn} />}
             Your browser does not support the video tag. You can download the video instead.
           </video>
           {!isProcessing && !hasStream && (
@@ -226,8 +231,9 @@ export default function VideoDetailPage() {
               size="icon"
               variant={ccOn ? 'default' : 'outline'}
               onClick={() => setCcOn(v => !v)}
-              title={ccOn ? 'Captions On' : 'Captions Off'}
+              title={captions.length === 0 ? 'No captions available' : (ccOn ? 'Captions On' : 'Captions Off')}
               aria-label="Toggle captions"
+              disabled={captions.length === 0}
             >
               <Captions className="size-4" />
             </Button>
@@ -366,8 +372,8 @@ export default function VideoDetailPage() {
           {video.duration && (
             <span className="inline-flex items-center gap-1">• <Clock className="size-3" /> {video.duration}</span>
           )}
-          {typeof video.views === 'number' && (
-            <span className="inline-flex items-center gap-1">• <Eye className="size-3" /> {video.views.toLocaleString()} views</span>
+          {typeof (metrics?.totalViews ?? video.views) === 'number' && (
+            <span className="inline-flex items-center gap-1">• <Eye className="size-3" /> {(metrics?.totalViews ?? video.views).toLocaleString()} views</span>
           )}
           {typeof video.comments === 'number' && (
             <span className="inline-flex items-center gap-1">• <MessageSquare className="size-3" /> {video.comments.toLocaleString()} comments</span>
@@ -398,37 +404,47 @@ export default function VideoDetailPage() {
         </div>
       </div>
 
-      {/* Metrics (owner only) */}
+      {/* Metrics (owner only, collapsible) */}
       {isOwner && metrics && (
-        <div className="space-y-2">
-          <div className="text-sm font-medium">Video Metrics</div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-lg border p-3">
-              <div className="text-2xl font-semibold">{metrics.totalViews.toLocaleString()}</div>
-              <div className="text-xs text-muted-foreground">Total Views</div>
+        <Collapsible defaultOpen={true}>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <div className="text-sm font-medium">Video Metrics</div>
+              <CollapsibleTrigger asChild>
+                <Button variant="ghost" size="icon" className="h-8 w-8 transition-transform data-[state=open]:rotate-180">
+                  <ChevronDown className="size-4" />
+                </Button>
+              </CollapsibleTrigger>
             </div>
-            <div className="rounded-lg border p-3">
-              <div className="text-2xl font-semibold">{metrics.uniqueViewers.toLocaleString()}</div>
-              <div className="text-xs text-muted-foreground">Unique Viewers</div>
-            </div>
-            <div className="rounded-lg border p-3">
-              <div className="text-2xl font-semibold">{metrics.recentViews.toLocaleString()}</div>
-              <div className="text-xs text-muted-foreground">Last 24 Hours</div>
-            </div>
-            <div className="rounded-lg border p-3">
-              <div className="text-2xl font-semibold">{metrics.weeklyViews.toLocaleString()}</div>
-              <div className="text-xs text-muted-foreground">Last 7 Days</div>
-            </div>
+            <CollapsibleContent>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="rounded-lg border p-3">
+                  <div className="text-2xl font-semibold">{metrics.totalViews.toLocaleString()}</div>
+                  <div className="text-xs text-muted-foreground">Total Views</div>
+                </div>
+                <div className="rounded-lg border p-3">
+                  <div className="text-2xl font-semibold">{metrics.uniqueViewers.toLocaleString()}</div>
+                  <div className="text-xs text-muted-foreground">Unique Viewers</div>
+                </div>
+                <div className="rounded-lg border p-3">
+                  <div className="text-2xl font-semibold">{metrics.recentViews.toLocaleString()}</div>
+                  <div className="text-xs text-muted-foreground">Last 24 Hours</div>
+                </div>
+                <div className="rounded-lg border p-3">
+                  <div className="text-2xl font-semibold">{metrics.weeklyViews.toLocaleString()}</div>
+                  <div className="text-xs text-muted-foreground">Last 7 Days</div>
+                </div>
+              </div>
+            </CollapsibleContent>
           </div>
-        </div>
+        </Collapsible>
       )}
 
       {/* Summary (always open) */}
       <div className="space-y-2">
         <div className="text-sm font-medium">Summary</div>
         <div className="rounded-lg border p-3 text-sm text-muted-foreground">
-          {video.title} provides an overview of the latest updates. It highlights key changes, shares context behind decisions,
-          and calls out next steps. Use the player controls above to rewatch at different speeds or enable captions.
+          {video.description || "No description available for this video."}
         </div>
       </div>
 
