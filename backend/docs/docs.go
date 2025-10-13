@@ -318,6 +318,55 @@ const docTemplate = `{
                 }
             }
         },
+        "/projects/{slug}/info": {
+            "get": {
+                "description": "Returns team information for a project without requiring the user to be on that team. Used for automatic team switching.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "projects"
+                ],
+                "summary": "Get project team info (for auto-switching)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project slug",
+                        "name": "slug",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "isMember": {
+                                    "type": "boolean"
+                                },
+                                "projectName": {
+                                    "type": "string"
+                                },
+                                "projectSlug": {
+                                    "type": "string"
+                                },
+                                "teamId": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
         "/projects/{slug}/members": {
             "get": {
                 "produces": [
@@ -732,6 +781,46 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/share/{id}/info": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "public"
+                ],
+                "summary": "Get share link metadata (public)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Share link ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ShareLink"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "410": {
+                        "description": "Gone",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorEnvelope"
                         }
@@ -3517,6 +3606,10 @@ const docTemplate = `{
                     "type": "string",
                     "example": "2025-01-05T10:30:00Z"
                 },
+                "projectSlug": {
+                    "type": "string",
+                    "example": "project-alpha"
+                },
                 "resourceId": {
                     "type": "string",
                     "example": "video-uuid"
@@ -3528,6 +3621,10 @@ const docTemplate = `{
                 "revokedAt": {
                     "type": "string",
                     "example": "2025-01-02T00:00:00Z"
+                },
+                "teamId": {
+                    "type": "string",
+                    "example": "team-uuid"
                 },
                 "viewCount": {
                     "type": "integer",

@@ -125,6 +125,6 @@ func main() {
 	cancel()
 
 	// Give some time for cleanup
-	time.Sleep(2 * time.Second)
+	time.Sleep(1 * time.Second)
 	slog.Info("shutdown complete")
 }

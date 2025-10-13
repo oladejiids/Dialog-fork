@@ -272,6 +272,52 @@ func (h *Handler) RevokeShare(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
+// ShareGetInfo godoc
+//
+//	@Summary	Get share link metadata (public)
+//	@Tags		public
+//	@Produce	json
+//	@Param		id	path		string	true	"Share link ID"
+//	@Success	200	{object}	ShareLink
+//	@Failure	404	{object}	ErrorEnvelope
+//	@Failure	410	{object}	ErrorEnvelope
+//	@Router		/share/{id}/info [get]
+func (h *Handler) ShareGetInfo(c *gin.Context) {
+	id := c.Param("id")
+	sl, err := sharelinks.Resolve(c, h.DB, id)
+	if err != nil {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusGone, "share link expired or revoked")
+		} else {
+			respondError(c, http.StatusNotFound, "not found")
+		}
+		return
+	}
+
+	// Build response with additional metadata
+	response := map[string]interface{}{
+		"id":           sl.ID,
+		"resourceType": sl.ResourceType,
+		"resourceId":   sl.ResourceID,
+		"teamId":       sl.TeamID,
+		"createdBy":    sl.CreatedBy,
+		"createdAt":    sl.CreatedAt,
+		"revokedAt":    sl.RevokedAt,
+		"viewCount":    sl.ViewCount,
+		"lastViewedAt": sl.LastViewedAt,
+	}
+
+	// If it's a video, fetch the project slug
+	if sl.ResourceType == "video" {
+		var video models.Video
+		if err := h.DB.Where("id = ?", sl.ResourceID).First(&video).Error; err == nil {
+			response["projectSlug"] = video.ProjectSlug
+		}
+	}
+
+	c.JSON(http.StatusOK, response)
+}
+
 // ShareGetVideo godoc
 //
 //	@Summary	Resolve a video share link (public)
@@ -305,6 +351,21 @@ func (h *Handler) ShareGetVideo(c *gin.Context) {
 		respondError(c, http.StatusNotFound, "not found")
 		return
 	}
+
+	// Fetch team info
+	var team models.Team
+	teamName := ""
+	if err := h.DB.First(&team, "id = ?", sl.TeamID).Error; err == nil {
+		teamName = team.Name
+	}
+
+	// Fetch project info
+	var project models.Project
+	projectName := ""
+	if err := h.DB.Where("slug = ? AND team_id = ?", v.ProjectSlug, sl.TeamID).First(&project).Error; err == nil {
+		projectName = project.Name
+	}
+
 	uploaderID := ""
 	var uploaderName string
 	var uploaderAvatar *string
@@ -336,6 +397,8 @@ func (h *Handler) ShareGetVideo(c *gin.Context) {
 		"uploadedById":     uploaderID,
 		"uploadedBy":       uploaderName,
 		"uploadedByAvatar": uploaderAvatar,
+		"teamName":         teamName,
+		"projectName":      projectName,
 	})
 }
 
@@ -372,6 +435,14 @@ func (h *Handler) ShareProjectVideos(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
+
+	// Fetch team info
+	var team models.Team
+	teamName := ""
+	if err := h.DB.First(&team, "id = ?", sl.TeamID).Error; err == nil {
+		teamName = team.Name
+	}
+
 	// Lookup project name
 	var proj models.Project
 	_ = h.DB.Select("slug", "name").First(&proj, "slug = ?", sl.ResourceID).Error
@@ -401,6 +472,7 @@ func (h *Handler) ShareProjectVideos(c *gin.Context) {
 			"title":        v.Title,
 			"projectSlug":  v.ProjectSlug,
 			"projectName":  proj.Name,
+			"teamName":     teamName,
 			"state":        string(v.State),
 			"createdAt":    v.CreatedAt,
 			"thumbnailUrl": h.apiURL("/share/" + id + "/videos/" + v.ID + "/thumbnail"),

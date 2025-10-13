@@ -176,6 +176,8 @@ type ShareLink struct {
 	ID           string  `json:"id" example:"share-uuid"`
 	ResourceType string  `json:"resourceType" example:"video"`
 	ResourceID   string  `json:"resourceId" example:"video-uuid"`
+	TeamID       string  `json:"teamId" example:"team-uuid"`
+	ProjectSlug  *string `json:"projectSlug,omitempty" example:"project-alpha"`
 	CreatedBy    *string `json:"createdBy" example:"user-uuid"`
 	CreatedAt    string  `json:"createdAt" example:"2025-01-01T00:00:00Z"`
 	RevokedAt    *string `json:"revokedAt,omitempty" example:"2025-01-02T00:00:00Z"`

@@ -26,6 +26,7 @@ func TeamScopeMiddleware(db *gorm.DB, apiBase string) gin.HandlerFunc {
 	teamsPath := join("/teams")
 	teamsInfoPrefix := join("/teams/info/")
 	teamsSwitchPrefix := join("/teams/switch")
+	projectsInfoPrefix := join("/projects/") // For /projects/:slug/info
 	return func(c *gin.Context) {
 		// Allow team join endpoints regardless of team selection status
 		if strings.HasPrefix(c.Request.URL.Path, teamsJoinPrefix) {
@@ -45,15 +46,19 @@ func TeamScopeMiddleware(db *gorm.DB, apiBase string) gin.HandlerFunc {
 			return
 		}
 
+		// Store user.id for handlers to use
+		c.Set("user.id", uid)
+
 		// Find selected team for user
 		var sel models.UserCurrentTeam
 		if err := db.First(&sel, "user_id = ?", uid).Error; err != nil {
 			if err == gorm.ErrRecordNotFound {
-				// Allow /auth/me, /teams (create), /teams/info/*, and /teams/switch to proceed without a selected team
+				// Allow /auth/me, /teams (create), /teams/info/*, /teams/switch, and /projects/*/info to proceed without a selected team
 				if c.Request.URL.Path == authMePath ||
 					c.Request.URL.Path == teamsPath ||
 					strings.HasPrefix(c.Request.URL.Path, teamsInfoPrefix) ||
-					strings.HasPrefix(c.Request.URL.Path, teamsSwitchPrefix) {
+					strings.HasPrefix(c.Request.URL.Path, teamsSwitchPrefix) ||
+					(strings.HasPrefix(c.Request.URL.Path, projectsInfoPrefix) && strings.HasSuffix(c.Request.URL.Path, "/info")) {
 					c.Next()
 					return
 				}

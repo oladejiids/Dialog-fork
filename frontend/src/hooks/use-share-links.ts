@@ -141,10 +141,8 @@ export function useShareLinks({ resourceType, resourceId }: UseShareLinksProps) 
 
   const getShareUrl = useCallback((shareId: string) => {
     const baseUrl = window.location.origin
-    return resourceType === 'video'
-      ? `${baseUrl}/shared?id=${shareId}`
-      : `${baseUrl}/shared?id=${shareId}`
-  }, [resourceType])
+    return `${baseUrl}/share/${shareId}`
+  }, [])
 
   return { 
     links, 

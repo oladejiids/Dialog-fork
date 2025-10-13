@@ -164,6 +164,77 @@ func (h *Handler) GetProject(c *gin.Context) {
 	c.JSON(http.StatusOK, p)
 }
 
+// GetProjectInfo godoc
+//
+//	@Summary	Get project team info (for auto-switching)
+//	@Description	Returns team information for a project without requiring the user to be on that team. Used for automatic team switching.
+//	@Tags		projects
+//	@Produce	json
+//	@Param		slug	path		string	true	"Project slug"
+//	@Success	200		{object}	object{teamId=string,projectSlug=string,projectName=string,isMember=boolean}
+//	@Failure	404		{object}	ErrorEnvelope
+//	@Router		/projects/{slug}/info [get]
+func (h *Handler) GetProjectInfo(c *gin.Context) {
+	slug := c.Param("slug")
+	userID := c.GetString("user.id")
+
+	slog.Info("[GetProjectInfo] Request", "slug", slug, "userID", userID)
+
+	// Find ALL projects with this slug (could be in multiple teams)
+	var projects []models.Project
+	if err := h.DB.Where("slug = ?", slug).Find(&projects).Error; err != nil {
+		slog.Warn("[GetProjectInfo] DB error", "error", err)
+		respondError(c, http.StatusNotFound, "project not found")
+		return
+	}
+
+	if len(projects) == 0 {
+		slog.Warn("[GetProjectInfo] No projects found", "slug", slug)
+		respondError(c, http.StatusNotFound, "project not found")
+		return
+	}
+
+	slog.Info("[GetProjectInfo] Found projects", "count", len(projects), "slug", slug)
+
+	// Check which projects the user is a team member of
+	var userTeams []models.TeamMember
+	if userID != "" {
+		h.DB.Where("user_id = ?", userID).Find(&userTeams)
+	}
+
+	userTeamIDs := make(map[string]bool)
+	for _, tm := range userTeams {
+		userTeamIDs[tm.TeamID] = true
+	}
+
+	slog.Info("[GetProjectInfo] User team memberships", "teamCount", len(userTeams), "teamIDs", userTeamIDs)
+
+	// Find the first project where user is a team member
+	for _, p := range projects {
+		if userTeamIDs[p.TeamID] {
+			slog.Info("[GetProjectInfo] User IS member", "teamID", p.TeamID, "projectSlug", p.Slug)
+			c.JSON(http.StatusOK, gin.H{
+				"teamId":      p.TeamID,
+				"projectSlug": p.Slug,
+				"projectName": p.Name,
+				"isMember":    true,
+			})
+			return
+		}
+	}
+
+	// User is not a member of any team that has this project
+	// Return the first project found
+	p := projects[0]
+	slog.Info("[GetProjectInfo] User is NOT member", "teamID", p.TeamID, "projectSlug", p.Slug)
+	c.JSON(http.StatusOK, gin.H{
+		"teamId":      p.TeamID,
+		"projectSlug": p.Slug,
+		"projectName": p.Name,
+		"isMember":    false,
+	})
+}
+
 // UpdateProject godoc
 //
 //	@Summary	Update a project

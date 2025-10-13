@@ -407,6 +407,9 @@ definitions:
       lastViewedAt:
         example: "2025-01-05T10:30:00Z"
         type: string
+      projectSlug:
+        example: project-alpha
+        type: string
       resourceId:
         example: video-uuid
         type: string
@@ -415,6 +418,9 @@ definitions:
         type: string
       revokedAt:
         example: "2025-01-02T00:00:00Z"
+        type: string
+      teamId:
+        example: team-uuid
         type: string
       viewCount:
         example: 42
@@ -793,6 +799,39 @@ paths:
       summary: Update a project
       tags:
       - projects
+  /projects/{slug}/info:
+    get:
+      description: Returns team information for a project without requiring the user
+        to be on that team. Used for automatic team switching.
+      parameters:
+      - description: Project slug
+        in: path
+        name: slug
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            properties:
+              isMember:
+                type: boolean
+              projectName:
+                type: string
+              projectSlug:
+                type: string
+              teamId:
+                type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Get project team info (for auto-switching)
+      tags:
+      - projects
   /projects/{slug}/members:
     get:
       parameters:
@@ -1070,6 +1109,32 @@ paths:
       summary: List videos for a project
       tags:
       - videos
+  /share/{id}/info:
+    get:
+      parameters:
+      - description: Share link ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.ShareLink'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "410":
+          description: Gone
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Get share link metadata (public)
+      tags:
+      - public
   /share/{id}/video:
     get:
       parameters:

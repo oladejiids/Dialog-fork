@@ -11,6 +11,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { useVideoDetail } from "@/hooks/use-video-detail"
 import { useStreamingVideoSource } from "@/hooks/use-streaming-video-source"
+import { apiUrl } from "@/lib/api"
 
 export default function VideoDetailPage() {
   const { slug = "", id = "" } = useParams()
@@ -20,6 +21,87 @@ export default function VideoDetailPage() {
   const shareId = new URLSearchParams(location.search).get('share') || ''
   const { video, comments, captions, transcript, metrics, loading, error, addComment, deleteComment, updateVideo, deleteVideo, trackView, refetch } = useVideoDetail(id)
   const { src: streamSource } = useStreamingVideoSource(video?.streamUrl)
+  const { profile } = useAuth()
+
+  // Handle 404 by checking if user is member of video's team and auto-switching
+  const [checkingTeam, setCheckingTeam] = useState(false)
+  const [hasAttemptedSwitch, setHasAttemptedSwitch] = useState(false)
+
+  useEffect(() => {
+    const attemptTeamSwitch = async () => {
+      // Only attempt if we have an error, haven't tried yet, and user is authenticated
+      if (!error || hasAttemptedSwitch || !profile || checkingTeam || loading || !slug) {
+        console.log('[TeamSwitch] Skipping attempt:', { error: !!error, hasAttemptedSwitch, hasProfile: !!profile, checkingTeam, loading, slug })
+        return
+      }
+
+      console.log('[TeamSwitch] Starting team switch attempt for project:', slug)
+      setCheckingTeam(true)
+      setHasAttemptedSwitch(true)
+
+      try {
+        // Use the new project info endpoint to find which team owns this project
+        const projectInfoResponse = await fetch(apiUrl(`projects/${slug}/info`), {
+          credentials: 'include',
+        })
+
+        console.log('[TeamSwitch] Project info response status:', projectInfoResponse.status)
+
+        if (!projectInfoResponse.ok) {
+          // Project doesn't exist at all
+          console.log('[TeamSwitch] Project not found')
+          setCheckingTeam(false)
+          return
+        }
+
+        const projectInfo = await projectInfoResponse.json()
+        console.log('[TeamSwitch] Project info:', projectInfo)
+        console.log('[TeamSwitch] Current team:', profile.team?.id)
+
+        // Check if user is a member of the team that owns this project
+        if (!projectInfo.isMember) {
+          // User is not a member of this team, can't auto-switch
+          console.log('[TeamSwitch] User is not a member of the team')
+          setCheckingTeam(false)
+          return
+        }
+
+        // Check if we're already on the correct team
+        if (projectInfo.teamId === profile.team?.id) {
+          // Already on correct team, the error is for a different reason
+          console.log('[TeamSwitch] Already on correct team')
+          setCheckingTeam(false)
+          return
+        }
+
+        // Switch to the team that owns this project
+        console.log('[TeamSwitch] Attempting to switch to team:', projectInfo.teamId)
+        const switchResponse = await fetch(apiUrl('/teams/switch'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ teamId: projectInfo.teamId }),
+        })
+
+        console.log('[TeamSwitch] Switch response status:', switchResponse.status)
+
+        if (switchResponse.ok) {
+          // Team switched successfully, reload to refresh auth context and load the video
+          console.log('[TeamSwitch] Switch successful, reloading page')
+          window.location.reload()
+          return
+        }
+
+        console.log('[TeamSwitch] Switch failed')
+        setCheckingTeam(false)
+      } catch (err) {
+        console.error('[TeamSwitch] Error attempting team switch:', err)
+        setCheckingTeam(false)
+      }
+    }
+
+    attemptTeamSwitch()
+  }, [error, hasAttemptedSwitch, profile, id, slug, checkingTeam, loading])
 
   // Local title state so owners can rename and breadcrumb follows
   const [title, setTitle] = useState("")
@@ -40,7 +122,6 @@ export default function VideoDetailPage() {
   }, [location.pathname, location.state, title, navigate])
 
   const [newComment, setNewComment] = useState("")
-  const { profile } = useAuth()
   const myName = (profile?.name as string) || 'You'
   const isOwner = Boolean(video?.uploadedById && profile?.id && video.uploadedById === profile.id)
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -136,22 +217,35 @@ export default function VideoDetailPage() {
     return video.streamUrl.startsWith('http') ? 'use-credentials' : undefined
   }, [video?.streamUrl])
 
-  if (loading) {
+  if (loading || checkingTeam) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-4 p-4">
         <Loader2 className="size-8 animate-spin" />
-        <div className="text-sm text-muted-foreground">Loading video...</div>
+        <div className="text-sm text-muted-foreground">
+          {checkingTeam ? 'Checking team access...' : 'Loading video...'}
+        </div>
       </div>
     )
   }
 
-  if (error || !video) {
+  // Only show error if we've finished checking for team switching
+  if ((error || !video) && !checkingTeam && hasAttemptedSwitch) {
     // If a share token is present and we couldn't find local demo data, redirect to generic shared resolver
     if (shareId) {
       return <Navigate to={`/shared?share=${encodeURIComponent(shareId)}`} replace />
     }
     // Redirect to 404 page (handled by catch-all route)
     return <Navigate to="/not-found" replace />
+  }
+
+  // Safety check - if we somehow get here without a video, show loading
+  if (!video) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-4 p-4">
+        <Loader2 className="size-8 animate-spin" />
+        <div className="text-sm text-muted-foreground">Loading video...</div>
+      </div>
+    )
   }
 
   return (

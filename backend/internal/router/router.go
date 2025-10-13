@@ -70,6 +70,7 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.GET("/projects", h.ListProjects)
 	protected.POST("/projects", h.CreateProject)
 	protected.GET("/projects/:slug", h.GetProject)
+	protected.GET("/projects/:slug/info", h.GetProjectInfo)
 	protected.PATCH("/projects/:slug", h.UpdateProject)
 	protected.DELETE("/projects/:slug", h.DeleteProject)
 	// Project thumbnails
@@ -143,10 +144,10 @@ func New(db *gorm.DB) *gin.Engine {
 	// Transcript
 	protected.GET("/videos/:id/transcript", h.GetTranscript)
 
-	// Public share resolve (left public)
+	// Public share links (no auth required)
+	api.GET("/share/:id/info", h.ShareGetInfo)
 	api.GET("/share/:id/video", h.ShareGetVideo)
 	api.GET("/share/:id/videos", h.ShareProjectVideos)
-	// Public share media endpoints (accessible by permalink)
 	api.GET("/share/:id/video/thumbnail", h.ShareVideoThumbnail)
 	api.GET("/share/:id/video/stream", h.ShareVideoStream)
 	api.HEAD("/share/:id/video/stream", h.ShareVideoStream)

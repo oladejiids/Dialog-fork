@@ -6,6 +6,9 @@ import HomeAnon from '@/components/pages/home-anon';
 import Home from '@/components/pages/home';
 import OnboardingPage from '@/components/pages/onboarding';
 import SharedPage from '@/components/pages/shared';
+import ShareResolver from '@/components/pages/share-resolver';
+import SharedVideoPlayer from '@/components/pages/shared-video';
+import SharedProjectPage from '@/components/pages/shared-project';
 import { useAuth } from '@/context/AuthContext';
 import { useCallback, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -83,6 +86,9 @@ function App() {
         <Routes>
           <Route path="/" element={<HomeAnon />} />
           <Route path="/shared" element={<SharedPage />} />
+          <Route path="/share/:id" element={<ShareResolver />} />
+          <Route path="/shared/video/:shareId" element={<SharedVideoPlayer />} />
+          <Route path="/shared/project/:shareId" element={<SharedProjectPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/auth/callback" element={<AuthCallbackPage />} />
           <Route path="/invite/:invitecode" element={<InvitePage />} />
@@ -138,6 +144,10 @@ function App() {
           <Route path="/billing" element={<ComingSoon />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/settings/:tab" element={<SettingsPage />} />
+          {/* Share link routes */}
+          <Route path="/share/:id" element={<ShareResolver />} />
+          <Route path="/shared/video/:shareId" element={<SharedVideoPlayer />} />
+          <Route path="/shared/project/:shareId" element={<SharedProjectPage />} />
           {/* Catch-all for signed-in */}
           <Route path="*" element={<NotFound />} />
         </Routes>
