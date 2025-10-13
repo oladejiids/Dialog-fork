@@ -15,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/IDS-Company/Ascents-Dialog/backend/internal/audit"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/buckets"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
@@ -231,8 +230,15 @@ func (h *Handler) CreateVideo(c *gin.Context) {
 		return
 	}
 
-	// Audit log
-	audit.VideoCreated(uploaderID, proj.TeamID, req.ProjectSlug, v.ID, v.Title)
+	// Log video creation
+	slog.Info("video created",
+		"event", "video.created",
+		"user_id", uploaderID,
+		"team_id", proj.TeamID,
+		"project_slug", req.ProjectSlug,
+		"video_id", v.ID,
+		"video_title", v.Title,
+	)
 
 	response := CreateVideoResponse{
 		ID:    v.ID,
@@ -393,10 +399,20 @@ func (h *Handler) UpdateVideo(c *gin.Context) {
 		return
 	}
 
-	// Audit log
+	// Log video update
 	if len(changes) > 0 {
 		userID := currentUserID(c)
-		audit.VideoUpdated(userID, v.TeamID, v.ProjectSlug, v.ID, changes)
+		attrs := []any{
+			"event", "video.updated",
+			"user_id", userID,
+			"team_id", v.TeamID,
+			"project_slug", v.ProjectSlug,
+			"video_id", v.ID,
+		}
+		for k, val := range changes {
+			attrs = append(attrs, "change."+k, val)
+		}
+		slog.Info("video updated", attrs...)
 	}
 
 	h.GetVideo(c)
@@ -428,9 +444,15 @@ func (h *Handler) DeleteVideo(c *gin.Context) {
 		return
 	}
 
-	// Audit log
+	// Log video deletion
 	userID := currentUserID(c)
-	audit.VideoDeleted(userID, v.TeamID, v.ProjectSlug, v.ID)
+	slog.Info("video deleted",
+		"event", "video.deleted",
+		"user_id", userID,
+		"team_id", v.TeamID,
+		"project_slug", v.ProjectSlug,
+		"video_id", v.ID,
+	)
 
 	c.Status(http.StatusNoContent)
 }
@@ -561,11 +583,17 @@ func (h *Handler) CompleteMultipart(c *gin.Context) {
 		// Don't fail the request, just log the error
 	}
 
-	// Audit log for upload completion
+	// Log upload completion
 	var video models.Video
 	if err := h.DB.First(&video, "id = ?", c.Param("id")).Error; err == nil {
 		userID := currentUserID(c)
-		audit.VideoUploadComplete(userID, video.TeamID, video.ProjectSlug, video.ID, 0)
+		slog.Info("video upload complete",
+			"event", "video.upload.complete",
+			"user_id", userID,
+			"team_id", video.TeamID,
+			"project_slug", video.ProjectSlug,
+			"video_id", video.ID,
+		)
 	}
 
 	// Start video processing worker
@@ -830,9 +858,16 @@ func (h *Handler) AddComment(c *gin.Context) {
 	// Increment the cached comment count on the video
 	h.DB.Model(&models.Video{}).Where("id = ?", c.Param("id")).Update("comments_n", gorm.Expr("comments_n + 1"))
 
-	// Audit log
+	// Log comment creation
 	teamID := c.GetString("team.id")
-	audit.CommentCreated(uid, teamID, c.Param("id"), cm.ID, cm.Text)
+	slog.Info("comment created",
+		"event", "comment.created",
+		"user_id", uid,
+		"team_id", teamID,
+		"video_id", c.Param("id"),
+		"comment_id", cm.ID,
+		"comment_length", len(cm.Text),
+	)
 
 	// Load the author for response
 	if err := h.DB.Preload("Author").First(&cm, "id = ?", cm.ID).Error; err != nil {
@@ -878,10 +913,16 @@ func (h *Handler) DeleteComment(c *gin.Context) {
 		return
 	}
 
-	// Audit log
+	// Log comment deletion
 	userID := currentUserID(c)
 	teamID := c.GetString("team.id")
-	audit.CommentDeleted(userID, teamID, c.Param("id"), c.Param("commentId"))
+	slog.Info("comment deleted",
+		"event", "comment.deleted",
+		"user_id", userID,
+		"team_id", teamID,
+		"video_id", c.Param("id"),
+		"comment_id", c.Param("commentId"),
+	)
 
 	// Decrement the cached comment count on the video (ensure it doesn't go below 0)
 	h.DB.Model(&models.Video{}).

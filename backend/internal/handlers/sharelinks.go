@@ -3,12 +3,12 @@ package handlers
 import (
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"path"
 	"strings"
 	"time"
 
-	"github.com/IDS-Company/Ascents-Dialog/backend/internal/audit"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/sharelinks"
 	"github.com/gin-gonic/gin"
@@ -72,8 +72,15 @@ func (h *Handler) CreateVideoShare(c *gin.Context) {
 		return
 	}
 
-	// Audit log
-	audit.ShareLinkCreated(userID, video.TeamID, sl.ID, "video", id, false, false)
+	// Log share link creation
+	slog.Info("share link created",
+		"event", "sharelink.created",
+		"user_id", userID,
+		"team_id", video.TeamID,
+		"sharelink_id", sl.ID,
+		"resource_type", "video",
+		"resource_id", id,
+	)
 
 	// Increment share count for the video
 	if err := h.DB.Model(&models.Video{}).Where("id = ?", id).UpdateColumn("shares", gorm.Expr("shares + 1")).Error; err != nil {
@@ -169,9 +176,16 @@ func (h *Handler) CreateProjectShare(c *gin.Context) {
 		return
 	}
 
-	// Audit log
+	// Log share link creation
 	userID := c.GetString("user.subject")
-	audit.ShareLinkCreated(userID, project.TeamID, sl.ID, "project", slug, false, false)
+	slog.Info("share link created",
+		"event", "sharelink.created",
+		"user_id", userID,
+		"team_id", project.TeamID,
+		"sharelink_id", sl.ID,
+		"resource_type", "project",
+		"resource_id", slug,
+	)
 
 	c.JSON(http.StatusCreated, sl)
 }
@@ -271,8 +285,14 @@ func (h *Handler) RevokeShare(c *gin.Context) {
 		return
 	}
 
-	// Audit log
-	audit.ShareLinkRevoked(userID, teamID, sl.ID, sl.ResourceType)
+	// Log share link revocation
+	slog.Info("share link revoked",
+		"event", "sharelink.revoked",
+		"user_id", userID,
+		"team_id", teamID,
+		"sharelink_id", sl.ID,
+		"resource_type", sl.ResourceType,
+	)
 
 	// Decrement share count for videos when revoking
 	if sl.ResourceType == "video" {
@@ -359,9 +379,15 @@ func (h *Handler) ShareGetVideo(c *gin.Context) {
 		c.Error(err)
 	}
 
-	// Audit log for share access
+	// Log share link access
 	ipAddress := c.ClientIP()
-	audit.ShareLinkAccessed(sl.ID, "video", sl.ResourceID, ipAddress, false)
+	slog.Info("share link accessed",
+		"event", "sharelink.accessed",
+		"sharelink_id", sl.ID,
+		"resource_type", "video",
+		"resource_id", sl.ResourceID,
+		"ip_address", ipAddress,
+	)
 
 	var v models.Video
 	if err := h.DB.First(&v, "id = ?", sl.ResourceID).Error; err != nil {

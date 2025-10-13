@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/IDS-Company/Ascents-Dialog/backend/internal/audit"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"gorm.io/gorm"
 )
@@ -130,13 +129,20 @@ func (w *VideoWorker) updateVideoState(ctx context.Context, videoID, teamID stri
 		slog.Warn("No video found to update", "video_id", videoID, "team_id", teamID)
 	} else {
 		slog.Info("Successfully updated video state", "video_id", videoID, "team_id", teamID, "state", state, "rows_affected", result.RowsAffected)
-		// Audit log for state change
+		// Log state change
 		if fromState != "" && fromState != string(state) {
 			var projectSlug string
 			if video.ProjectSlug != "" {
 				projectSlug = video.ProjectSlug
 			}
-			audit.VideoStateChanged(teamID, projectSlug, videoID, fromState, string(state))
+			slog.Info("video state changed",
+				"event", "video.state.changed",
+				"team_id", teamID,
+				"project_slug", projectSlug,
+				"video_id", videoID,
+				"from_state", fromState,
+				"to_state", string(state),
+			)
 		}
 	}
 

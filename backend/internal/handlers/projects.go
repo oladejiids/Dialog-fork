@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/IDS-Company/Ascents-Dialog/backend/internal/audit"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
 	"github.com/nfnt/resize"
@@ -149,9 +148,15 @@ func (h *Handler) CreateProject(c *gin.Context) {
 		}
 	}
 
-	// Audit log
+	// Log project creation
 	teamID := c.GetString("team.id")
-	audit.ProjectCreated(userID, teamID, p.Slug, p.Slug, p.Name)
+	slog.Info("project created",
+		"event", "project.created",
+		"user_id", userID,
+		"team_id", teamID,
+		"project_slug", p.Slug,
+		"project_name", p.Name,
+	)
 
 	c.JSON(http.StatusCreated, p)
 }
@@ -339,11 +344,20 @@ func (h *Handler) UpdateProject(c *gin.Context) {
 		return
 	}
 
-	// Audit log
+	// Log project update
 	if len(changes) > 0 {
 		userID := c.GetString("user.subject")
 		teamID := c.GetString("team.id")
-		audit.ProjectUpdated(userID, teamID, p.Slug, p.Slug, changes)
+		attrs := []any{
+			"event", "project.updated",
+			"user_id", userID,
+			"team_id", teamID,
+			"project_slug", p.Slug,
+		}
+		for k, v := range changes {
+			attrs = append(attrs, "change."+k, v)
+		}
+		slog.Info("project updated", attrs...)
 	}
 
 	c.JSON(http.StatusOK, p)
@@ -382,9 +396,14 @@ func (h *Handler) DeleteProject(c *gin.Context) {
 		return
 	}
 
-	// Audit log
+	// Log project deletion
 	userID := c.GetString("user.subject")
-	audit.ProjectDeleted(userID, proj.TeamID, slug, slug)
+	slog.Info("project deleted",
+		"event", "project.deleted",
+		"user_id", userID,
+		"team_id", proj.TeamID,
+		"project_slug", slug,
+	)
 
 	slog.Info("Successfully deleted project", "slug", slug, "teamID", proj.TeamID)
 	c.Status(http.StatusNoContent)
@@ -497,9 +516,16 @@ func (h *Handler) AddMembers(c *gin.Context) {
 			continue
 		}
 		added = append(added, ProjectMemberAddedItem{UserID: pm.UserID, Email: pm.Email})
-		// Audit log
+		// Log member addition
 		currentUserID := c.GetString("user.subject")
-		audit.ProjectMemberAdded(currentUserID, teamID, project.Slug, c.Param("slug"), tm.Email, body.Role)
+		slog.Info("project member added",
+			"event", "project.member.added",
+			"user_id", currentUserID,
+			"team_id", teamID,
+			"project_slug", project.Slug,
+			"member_email", tm.Email,
+			"role", body.Role,
+		)
 	}
 
 	// Handle emails (for inviting new users or resolving to existing)
@@ -543,9 +569,16 @@ func (h *Handler) AddMembers(c *gin.Context) {
 			continue
 		}
 		added = append(added, ProjectMemberAddedItem{UserID: pm.UserID, Email: pm.Email})
-		// Audit log
+		// Log member addition
 		currentUserID := c.GetString("user.subject")
-		audit.ProjectMemberAdded(currentUserID, teamID, project.Slug, c.Param("slug"), e, body.Role)
+		slog.Info("project member added",
+			"event", "project.member.added",
+			"user_id", currentUserID,
+			"team_id", teamID,
+			"project_slug", project.Slug,
+			"member_email", e,
+			"role", body.Role,
+		)
 	}
 
 	c.JSON(http.StatusOK, AddProjectMembersResponseTyped{Added: added, Skipped: skipped})
@@ -574,9 +607,15 @@ func (h *Handler) RemoveMember(c *gin.Context) {
 		return
 	}
 
-	// Audit log
+	// Log member removal
 	currentUserID := c.GetString("user.subject")
-	audit.ProjectMemberRemoved(currentUserID, project.TeamID, project.Slug, c.Param("slug"), userIDToRemove)
+	slog.Info("project member removed",
+		"event", "project.member.removed",
+		"user_id", currentUserID,
+		"team_id", project.TeamID,
+		"project_slug", project.Slug,
+		"member_user_id", userIDToRemove,
+	)
 
 	c.Status(http.StatusNoContent)
 }
@@ -681,9 +720,14 @@ func (h *Handler) UploadProjectThumbnail(c *gin.Context) {
 		return
 	}
 
-	// Audit log
+	// Log thumbnail update
 	currentUserID := c.GetString("user.subject")
-	audit.ProjectThumbnailSet(currentUserID, project.TeamID, project.Slug, slug)
+	slog.Info("project thumbnail set",
+		"event", "project.thumbnail.set",
+		"user_id", currentUserID,
+		"team_id", project.TeamID,
+		"project_slug", project.Slug,
+	)
 
 	c.JSON(http.StatusOK, UploadProjectThumbnailResponse{ThumbnailURL: dataURL})
 }
