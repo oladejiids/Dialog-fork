@@ -246,11 +246,91 @@ function MyVideosPage() {
 
 function ProjectVideosPage() {
   const { slug } = useParams()
+  const { profile } = useAuth()
   const [items, setItems] = useState<VideoItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [projectNotFound, setProjectNotFound] = useState(false)
+  const [checkingTeam, setCheckingTeam] = useState(false)
+  const [hasAttemptedSwitch, setHasAttemptedSwitch] = useState(false)
   const projectName = (slug || '').charAt(0).toUpperCase() + (slug || '').slice(1)
+
+  // Auto-team-switching logic
+  useEffect(() => {
+    const attemptTeamSwitch = async () => {
+      // Only attempt if we have a 404, haven't tried yet, and user is authenticated
+      if (!projectNotFound || hasAttemptedSwitch || !profile || checkingTeam || loading || !slug) {
+        console.log('[ProjectTeamSwitch] Skipping attempt:', { projectNotFound, hasAttemptedSwitch, hasProfile: !!profile, checkingTeam, loading, slug })
+        return
+      }
+
+      console.log('[ProjectTeamSwitch] Starting team switch attempt for project:', slug)
+      setCheckingTeam(true)
+      setHasAttemptedSwitch(true)
+
+      try {
+        // Use the project info endpoint to find which team owns this project
+        const projectInfoResponse = await fetch(apiUrl(`projects/${slug}/info`), {
+          credentials: 'include',
+        })
+
+        console.log('[ProjectTeamSwitch] Project info response status:', projectInfoResponse.status)
+
+        if (!projectInfoResponse.ok) {
+          // Project doesn't exist at all
+          console.log('[ProjectTeamSwitch] Project not found')
+          setCheckingTeam(false)
+          return
+        }
+
+        const projectInfo = await projectInfoResponse.json()
+        console.log('[ProjectTeamSwitch] Project info:', projectInfo)
+        console.log('[ProjectTeamSwitch] Current team:', profile.team?.id)
+
+        // Check if user is a member of the team that owns this project
+        if (!projectInfo.isMember) {
+          // User is not a member of this team, can't auto-switch
+          console.log('[ProjectTeamSwitch] User is not a member of the team')
+          setCheckingTeam(false)
+          return
+        }
+
+        // Check if we're already on the correct team
+        if (projectInfo.teamId === profile.team?.id) {
+          // Already on correct team, the 404 is for a different reason
+          console.log('[ProjectTeamSwitch] Already on correct team')
+          setCheckingTeam(false)
+          return
+        }
+
+        // Switch to the team that owns this project
+        console.log('[ProjectTeamSwitch] Attempting to switch to team:', projectInfo.teamId)
+        const switchResponse = await fetch(apiUrl('/teams/switch'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ teamId: projectInfo.teamId }),
+        })
+
+        console.log('[ProjectTeamSwitch] Switch response status:', switchResponse.status)
+
+        if (switchResponse.ok) {
+          // Team switched successfully, reload to refresh auth context and load the project
+          console.log('[ProjectTeamSwitch] Switch successful, reloading page')
+          window.location.reload()
+          return
+        }
+
+        console.log('[ProjectTeamSwitch] Switch failed')
+        setCheckingTeam(false)
+      } catch (err) {
+        console.error('[ProjectTeamSwitch] Error attempting team switch:', err)
+        setCheckingTeam(false)
+      }
+    }
+
+    attemptTeamSwitch()
+  }, [projectNotFound, hasAttemptedSwitch, profile, slug, checkingTeam, loading])
 
   const fetchProjectAndVideos = useCallback(async ({ silent = false }: { silent?: boolean } = {}) => {
     if (!slug) return
@@ -329,16 +409,20 @@ function ProjectVideosPage() {
     }
   }, [items, projectNotFound, slug, fetchProjectAndVideos])
 
-  if (projectNotFound) {
-    return <NotFound />
-  }
-
-  if (loading) {
+  // Show loading state while checking team or loading project
+  if (loading || checkingTeam) {
     return (
       <div className="flex items-center justify-center py-8">
-        <div className="text-muted-foreground">Loading videos...</div>
+        <div className="text-muted-foreground">
+          {checkingTeam ? 'Checking team access...' : 'Loading videos...'}
+        </div>
       </div>
     )
+  }
+
+  // Only show 404 if we've finished checking for team switching
+  if (projectNotFound && !checkingTeam && hasAttemptedSwitch) {
+    return <NotFound />
   }
 
   if (error) {
