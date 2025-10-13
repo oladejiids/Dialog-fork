@@ -5,7 +5,6 @@ import { AppSidebar } from '@/components/partials/sidebar/app-sidebar';
 import HomeAnon from '@/components/pages/home-anon';
 import Home from '@/components/pages/home';
 import OnboardingPage from '@/components/pages/onboarding';
-import SharedPage from '@/components/pages/shared';
 import ShareResolver from '@/components/pages/share-resolver';
 import SharedVideoPlayer from '@/components/pages/shared-video';
 import SharedProjectPage from '@/components/pages/shared-project';
@@ -85,7 +84,6 @@ function App() {
       <main className="min-h-svh">
         <Routes>
           <Route path="/" element={<HomeAnon />} />
-          <Route path="/shared" element={<SharedPage />} />
           <Route path="/share/:id" element={<ShareResolver />} />
           <Route path="/shared/video/:shareId" element={<SharedVideoPlayer />} />
           <Route path="/shared/project/:shareId" element={<SharedProjectPage />} />

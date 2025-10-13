@@ -9,7 +9,8 @@ export default function HomeAnon() {
     const sp = new URLSearchParams(search)
     const share = sp.get('share')
     if (share) {
-      navigate(`/shared?share=${encodeURIComponent(share)}`, { replace: true })
+      // Redirect old ?share= format to new /share/:id format
+      navigate(`/share/${encodeURIComponent(share)}`, { replace: true })
     }
   }, [search, navigate])
   return (

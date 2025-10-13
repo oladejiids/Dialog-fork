@@ -15,10 +15,9 @@ import { apiUrl } from "@/lib/api"
 
 export default function VideoDetailPage() {
   const { slug = "", id = "" } = useParams()
-  const location = useLocation()
   const navigate = useNavigate()
+  const location = useLocation()
 
-  const shareId = new URLSearchParams(location.search).get('share') || ''
   const { video, comments, captions, transcript, metrics, loading, error, addComment, deleteComment, updateVideo, deleteVideo, trackView, refetch } = useVideoDetail(id)
   const { src: streamSource } = useStreamingVideoSource(video?.streamUrl)
   const { profile } = useAuth()
@@ -230,10 +229,6 @@ export default function VideoDetailPage() {
 
   // Only show error if we've finished checking for team switching
   if ((error || !video) && !checkingTeam && hasAttemptedSwitch) {
-    // If a share token is present and we couldn't find local demo data, redirect to generic shared resolver
-    if (shareId) {
-      return <Navigate to={`/shared?share=${encodeURIComponent(shareId)}`} replace />
-    }
     // Redirect to 404 page (handled by catch-all route)
     return <Navigate to="/not-found" replace />
   }
