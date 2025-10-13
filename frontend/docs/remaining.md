@@ -93,37 +93,12 @@ Not Implemented
 - GET /videos/:id/thumbnail — Player poster consumes live thumbnail endpoint. ✅ 2025-10-10
 
 ### Interactions & Metrics
-- POST /videos/:id/views — Track views (on play?).
-- GET /videos/:id/metrics — Display metrics (views, etc.).
+- POST /videos/:id/views — Track views on playback start. ✅ 2025-01-24
+- GET /videos/:id/metrics — Display metrics (total views, unique viewers, recent views, weekly views). ✅ 2025-01-24
 
 Remaining
-- Video gallery: fetch and display videos in video-gallery-page.tsx and video-grid.tsx. ✅ 2025-10-08
-- Video detail: full page with player, metadata, comments, captions. ✅ 2025-10-10
-- Upload UI: drag-drop, progress bar, multipart handling. ✅ 2025-10-10
-- Player: integrate streaming, controls, captions. ✅ 2025-10-10
-- Comments/captions UI: add/edit/delete in video detail. ✅ 2025-10-10
-- Permissions: restrict actions based on project membership/role. ✅ 2025-10-10 (isOwner checks implemented)
-- Video metadata editing: title rename with inline editing. ✅ 2025-10-10
-- Video deletion: with confirmation modal and navigation. ✅ 2025-10-10
-- Comment management: all users can view all comments, delete own comments only. ✅ 2025-10-10
-- Captions: AI-generated and displayed automatically (no manual upload). ✅ 2025-10-10
-
-### Streaming & Delivery
-- GET /videos/:id/stream — Integrated HTML5 player with range-aware stream endpoint. ✅ 2025-10-10
-- GET /videos/:id/download — Download button wired to backend endpoint. ✅ 2025-10-10
-- GET /videos/:id/thumbnail — Player poster consumes live thumbnail endpoint. ✅ 2025-10-10
-
-### Interactions & Metrics
-- POST /videos/:id/views — Track views (on play?).
-- GET /videos/:id/metrics — Display metrics (views, etc.).
-
-Remaining
-- Video gallery: fetch and display videos in video-gallery-page.tsx and video-grid.tsx.
-- Video detail: full page with player, metadata, comments, captions.
-- Upload UI: drag-drop, progress bar, multipart handling.
-- Player: integrate streaming, controls, captions. ✅ 2025-10-10
-- Comments/captions UI: add/edit/delete in video detail.
-- Permissions: restrict actions based on project membership/role.
+- Video metadata editing: description editing (currently AI-generated only).
+- Upload status: GET /videos/:id/upload/status for real-time upload progress (polling or websocket).
 
 ## Share Links
 

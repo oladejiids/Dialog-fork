@@ -28,9 +28,11 @@
    - ✅ All comments visible to anyone with video access; users can delete only their own.
    - ✅ Captions are AI-generated and displayed automatically (no manual upload).
    - ✅ Enforce role-based visibility for comment deletion (own comments only).
-9. **Track views and surface metrics**
-   - Call `/videos/:id/views` on playback start and display counts/graphs via `/videos/:id/metrics` once available.
-   - Integrate nav quota component with real metrics.
+9. **Track views and surface metrics** ✅ _(Completed 2025-01-24)_
+   - ✅ Call `/videos/:id/views` on playback start and display counts/graphs via `/videos/:id/metrics` once available.
+   - ✅ Integrate nav quota component with real metrics.
+   - ✅ Metrics displayed in video detail page (owner-only visibility).
+   - ✅ Shows total views, unique viewers, recent views (24h), and weekly views (7 days).
 10. **Add share link management interfaces**
     - Provide controls in project/video detail pages to create, list, and revoke share links (owner-only).
     - Embed generated public URLs and QR codes in the UI.

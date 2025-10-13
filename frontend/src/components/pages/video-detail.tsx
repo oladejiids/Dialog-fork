@@ -18,7 +18,7 @@ export default function VideoDetailPage() {
   const navigate = useNavigate()
 
   const shareId = new URLSearchParams(location.search).get('share') || ''
-  const { video, comments, captions, transcript, loading, error, addComment, deleteComment, updateVideo, deleteVideo, trackView } = useVideoDetail(id)
+  const { video, comments, captions, transcript, metrics, loading, error, addComment, deleteComment, updateVideo, deleteVideo, trackView, fetchMetrics } = useVideoDetail(id)
   const { src: streamSource } = useStreamingVideoSource(video?.streamUrl)
 
   // Local title state so owners can rename and breadcrumb follows
@@ -81,6 +81,13 @@ export default function VideoDetailPage() {
       // no-op
     }
   }, [streamSource])
+
+  // Fetch metrics if user is the owner
+  useEffect(() => {
+    if (isOwner && video?.id) {
+      fetchMetrics()
+    }
+  }, [isOwner, video?.id, fetchMetrics])
 
   const handlePlay = useCallback(() => {
     if (!hasTrackedPlayback && !isProcessing) {
@@ -390,6 +397,31 @@ export default function VideoDetailPage() {
           )}
         </div>
       </div>
+
+      {/* Metrics (owner only) */}
+      {isOwner && metrics && (
+        <div className="space-y-2">
+          <div className="text-sm font-medium">Video Metrics</div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-lg border p-3">
+              <div className="text-2xl font-semibold">{metrics.totalViews.toLocaleString()}</div>
+              <div className="text-xs text-muted-foreground">Total Views</div>
+            </div>
+            <div className="rounded-lg border p-3">
+              <div className="text-2xl font-semibold">{metrics.uniqueViewers.toLocaleString()}</div>
+              <div className="text-xs text-muted-foreground">Unique Viewers</div>
+            </div>
+            <div className="rounded-lg border p-3">
+              <div className="text-2xl font-semibold">{metrics.recentViews.toLocaleString()}</div>
+              <div className="text-xs text-muted-foreground">Last 24 Hours</div>
+            </div>
+            <div className="rounded-lg border p-3">
+              <div className="text-2xl font-semibold">{metrics.weeklyViews.toLocaleString()}</div>
+              <div className="text-xs text-muted-foreground">Last 7 Days</div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Summary (always open) */}
       <div className="space-y-2">

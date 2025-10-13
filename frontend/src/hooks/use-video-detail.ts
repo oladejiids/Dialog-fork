@@ -39,6 +39,13 @@ export interface Caption {
   url: string
 }
 
+export interface VideoMetrics {
+  totalViews: number
+  uniqueViewers: number
+  recentViews: number // last 24 hours
+  weeklyViews: number // last 7 days
+}
+
 type JsonRecord = Record<string, unknown>
 
 const isJsonRecord = (value: unknown): value is JsonRecord => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -172,11 +179,30 @@ const normalizeTranscriptPayload = (input: unknown): string => {
   return ''
 }
 
+const normalizeMetricsPayload = (input: unknown): VideoMetrics | null => {
+  if (!isJsonRecord(input)) {
+    return null
+  }
+  
+  const totalViews = getNumber(input.totalViews) ?? 0
+  const uniqueViewers = getNumber(input.uniqueViewers) ?? 0
+  const recentViews = getNumber(input.recentViews) ?? 0
+  const weeklyViews = getNumber(input.weeklyViews) ?? 0
+  
+  return {
+    totalViews,
+    uniqueViewers,
+    recentViews,
+    weeklyViews,
+  }
+}
+
 export function useVideoDetail(videoId: string) {
   const [video, setVideo] = useState<VideoDetail | null>(null)
   const [comments, setComments] = useState<Comment[]>([])
   const [captions, setCaptions] = useState<Caption[]>([])
   const [transcript, setTranscript] = useState<string>('')
+  const [metrics, setMetrics] = useState<VideoMetrics | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const wasProcessingRef = useRef(false)
@@ -424,11 +450,31 @@ export function useVideoDetail(videoId: string) {
     }
   }, [videoId])
 
+  const fetchMetrics = useCallback(async (): Promise<void> => {
+    if (!videoId) return
+
+    try {
+      const response = await fetch(apiUrl(`videos/${videoId}/metrics`), {
+        credentials: 'include',
+        cache: 'no-store',
+      })
+
+      if (response.ok) {
+        const metricsData = await response.json()
+        const normalized = normalizeMetricsPayload(metricsData)
+        setMetrics(normalized)
+      }
+    } catch {
+      // Silently fail for metrics
+    }
+  }, [videoId])
+
   return {
     video,
     comments,
     captions,
     transcript,
+    metrics,
     loading,
     error,
     addComment,
@@ -436,5 +482,6 @@ export function useVideoDetail(videoId: string) {
     updateVideo,
     deleteVideo,
     trackView,
+    fetchMetrics,
   }
 }
