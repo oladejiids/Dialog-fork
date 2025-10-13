@@ -131,14 +131,14 @@ export function VideoGrid({ items, className, onSelect, showProjectInsteadOfUplo
                     )}
                     {typeof v.comments === 'number' && (
                       <span className="inline-flex items-center gap-1">
-                        •
+                        {typeof v.views === 'number' && '•'}
                         <MessageSquare className="size-3" />
                         {v.comments.toLocaleString()}
                       </span>
                     )}
                     {typeof v.shares === 'number' && (
                       <span className="inline-flex items-center gap-1">
-                        •
+                        {(typeof v.views === 'number' || typeof v.comments === 'number') && '•'}
                         <Share2 className="size-3" />
                         {v.shares.toLocaleString()}
                       </span>

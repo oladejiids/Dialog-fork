@@ -275,10 +275,7 @@ func (h *Handler) GetVideo(c *gin.Context) {
 		}
 	}
 
-	// Calculate detailed metrics
-	var totalViews int64
-	h.DB.Model(&models.VideoView{}).Where("video_id = ?", v.ID).Count(&totalViews)
-
+	// Calculate detailed metrics from video_views table for analytics
 	var uniqueViewers int64
 	h.DB.Model(&models.VideoView{}).
 		Where("video_id = ?", v.ID).
@@ -303,14 +300,13 @@ func (h *Handler) GetVideo(c *gin.Context) {
 		"projectSlug": v.ProjectSlug, "state": string(v.State),
 		"createdAt": v.CreatedAt, "updatedAt": v.UpdatedAt,
 		"thumbnailUrl": h.apiURL("/videos/" + v.ID + "/thumbnail"),
-		"views":        totalViews,
-		"comments":     v.CommentsN,
-		"shares":       v.Shares,
 		"metrics": gin.H{
-			"totalViews":    totalViews,
+			"totalViews":    v.Views, // Use cached count for consistency with list endpoint
 			"uniqueViewers": uniqueViewers,
 			"recentViews":   recentViews,
 			"weeklyViews":   weeklyViews,
+			"comments":      v.CommentsN,
+			"shares":        v.Shares,
 		},
 		"sources": gin.H{
 			"streamUrl":   h.apiURL("/videos/" + v.ID + "/stream"),
@@ -684,6 +680,9 @@ func (h *Handler) RegisterView(c *gin.Context) {
 		return
 	}
 
+	// Increment the cached view count on the video
+	h.DB.Model(&models.Video{}).Where("id = ?", videoID).Update("views", gorm.Expr("views + 1"))
+
 	c.Status(http.StatusNoContent)
 }
 
@@ -778,6 +777,9 @@ func (h *Handler) AddComment(c *gin.Context) {
 		return
 	}
 
+	// Increment the cached comment count on the video
+	h.DB.Model(&models.Video{}).Where("id = ?", c.Param("id")).Update("comments_n", gorm.Expr("comments_n + 1"))
+
 	// Load the author for response
 	if err := h.DB.Preload("Author").First(&cm, "id = ?", cm.ID).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
@@ -822,6 +824,12 @@ func (h *Handler) DeleteComment(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "delete failed")
 		return
 	}
+
+	// Decrement the cached comment count on the video (ensure it doesn't go below 0)
+	h.DB.Model(&models.Video{}).
+		Where("id = ? AND comments_n > 0", c.Param("id")).
+		Update("comments_n", gorm.Expr("comments_n - 1"))
+
 	c.Status(http.StatusNoContent)
 }
 

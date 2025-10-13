@@ -87,6 +87,12 @@ const normalizeVideoResponse = (rawInput: unknown, fallback?: VideoDetail | null
 
   const createdAt = getString(raw.createdAt) ?? previous?.createdAt ?? new Date().toISOString()
 
+  // Extract metrics data
+  const metricsObj = isJsonRecord(raw.metrics) ? raw.metrics : {}
+  const views = getNumber(metricsObj.totalViews) ?? getNumber(raw.views) ?? previous?.views ?? 0
+  const comments = getNumber(metricsObj.comments) ?? getNumber(raw.comments) ?? previous?.comments ?? 0
+  const shares = getNumber(metricsObj.shares) ?? getNumber(raw.shares) ?? previous?.shares ?? 0
+
   return {
     id: getString(raw.id) ?? previous?.id ?? '',
     title: getString(raw.title) ?? previous?.title ?? '',
@@ -98,9 +104,9 @@ const normalizeVideoResponse = (rawInput: unknown, fallback?: VideoDetail | null
     uploadedByAvatar,
     projectSlug: getTrimmedString(raw.projectSlug) ?? previous?.projectSlug ?? '',
     projectName: getString(raw.projectName) ?? previous?.projectName,
-    views: getNumber(raw.views) ?? previous?.views ?? 0,
-    comments: getNumber(raw.comments) ?? previous?.comments ?? 0,
-    shares: getNumber(raw.shares) ?? previous?.shares ?? 0,
+    views,
+    comments,
+    shares,
     thumbnailUrl,
     streamUrl,
     downloadUrl,
@@ -379,6 +385,14 @@ export function useVideoDetail(videoId: string) {
       const normalizedComment = normalizeCommentRecord(newCommentData)
       if (normalizedComment) {
         setComments(prev => [...prev, normalizedComment])
+        // Update the video's comment count
+        setVideo(prev => {
+          if (!prev) return prev
+          return {
+            ...prev,
+            comments: prev.comments + 1
+          }
+        })
       }
       return true
     } catch {
@@ -400,6 +414,14 @@ export function useVideoDetail(videoId: string) {
       }
 
       setComments(prev => prev.filter(c => c.id !== commentId))
+      // Update the video's comment count (ensure it doesn't go below 0)
+      setVideo(prev => {
+        if (!prev) return prev
+        return {
+          ...prev,
+          comments: Math.max(0, prev.comments - 1)
+        }
+      })
       return true
     } catch {
       return false
