@@ -158,6 +158,5 @@ Implemented
 - Router tests aligned with Hanko auth via mock validator; team selection and membership seeded; updated for team endpoints (CRUD, invites, join, delete).
 
 Remaining / Improvements
-- Add tests for team endpoints (ListMyTeams, JoinTeam, Invite responses) and share revoke scoping by team.
-- Add permission tests (owner-only operations) once roles are introduced.
+- (none — expanded automated coverage on 2025-10-14 for team endpoints, invite flows, share link scoping, and owner/member permission rules.)
 

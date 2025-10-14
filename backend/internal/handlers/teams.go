@@ -249,7 +249,7 @@ func (h *Handler) CreateTeam(c *gin.Context) {
 //	@Produce	json
 //	@Param		teamId	path		string						true	"Team ID"
 //	@Param		request	body		InviteTeamMembersRequest	true	"Add members payload"
-//	@Success	200		{object}	InviteTeamMembersResponse
+//	@Success	200		{object}	AddTeamMembersResponse
 //	@Failure	400		{object}	ErrorEnvelope
 //	@Failure	403		{object}	ErrorEnvelope
 //	@Failure	500		{object}	ErrorEnvelope

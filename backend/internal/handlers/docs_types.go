@@ -254,8 +254,8 @@ type UpdateTeamRequest struct {
 	Type *string `json:"type"`
 }
 type InviteTeamMembersRequest struct {
-	Emails []string `json:"emails" example:"[\"a@example.com\",\"b@example.com\"]"`
-	Role   string   `json:"role" example:"member"`
+	UserIds []string `json:"userIds" example:"[\"user-1\",\"user-2\"]"`
+	Role    string   `json:"role" example:"member"`
 }
 type SwitchTeamRequest struct {
 	TeamID string `json:"teamId" example:"team-uuid"`
@@ -263,17 +263,6 @@ type SwitchTeamRequest struct {
 type SwitchTeamResponse Team
 
 type ListMyTeamsItem Team
-type InviteTeamMembersResponse struct {
-	Added []struct {
-		Email     string `json:"email"`
-		Token     string `json:"token"`
-		ExpiresAt string `json:"expiresAt"`
-	} `json:"added"`
-	Skipped []struct {
-		Email  string `json:"email"`
-		Reason string `json:"reason"`
-	} `json:"skipped"`
-}
 type JoinTeamRequest struct {
 	Token string `json:"token"`
 }

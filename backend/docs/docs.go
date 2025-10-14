@@ -1733,7 +1733,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/handlers.InviteTeamMembersResponse"
+                            "$ref": "#/definitions/handlers.AddTeamMembersResponse"
                         }
                     },
                     "400": {
@@ -3073,6 +3073,36 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.AddTeamMembersItem": {
+            "type": "object",
+            "properties": {
+                "role": {
+                    "type": "string",
+                    "example": "member"
+                },
+                "userId": {
+                    "type": "string",
+                    "example": "user-uuid"
+                }
+            }
+        },
+        "handlers.AddTeamMembersResponse": {
+            "type": "object",
+            "properties": {
+                "added": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.AddTeamMembersItem"
+                    }
+                },
+                "skipped": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.SkippedTeamMemberItem"
+                    }
+                }
+            }
+        },
         "handlers.AuthMeResponse": {
             "type": "object",
             "properties": {
@@ -3293,55 +3323,19 @@ const docTemplate = `{
         "handlers.InviteTeamMembersRequest": {
             "type": "object",
             "properties": {
-                "emails": {
+                "role": {
+                    "type": "string",
+                    "example": "member"
+                },
+                "userIds": {
                     "type": "array",
                     "items": {
                         "type": "string"
                     },
                     "example": [
-                        "[\"a@example.com\"",
-                        "\"b@example.com\"]"
+                        "[\"user-1\"",
+                        "\"user-2\"]"
                     ]
-                },
-                "role": {
-                    "type": "string",
-                    "example": "member"
-                }
-            }
-        },
-        "handlers.InviteTeamMembersResponse": {
-            "type": "object",
-            "properties": {
-                "added": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "email": {
-                                "type": "string"
-                            },
-                            "expiresAt": {
-                                "type": "string"
-                            },
-                            "token": {
-                                "type": "string"
-                            }
-                        }
-                    }
-                },
-                "skipped": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "email": {
-                                "type": "string"
-                            },
-                            "reason": {
-                                "type": "string"
-                            }
-                        }
-                    }
                 }
             }
         },
@@ -3629,6 +3623,19 @@ const docTemplate = `{
                 "viewCount": {
                     "type": "integer",
                     "example": 42
+                }
+            }
+        },
+        "handlers.SkippedTeamMemberItem": {
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "type": "string",
+                    "example": "already_member"
+                },
+                "userId": {
+                    "type": "string",
+                    "example": "user-uuid"
                 }
             }
         },

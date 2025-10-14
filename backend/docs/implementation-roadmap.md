@@ -44,6 +44,6 @@
 13. **Improve observability and documentation** ✅ _(completed 2025-10-13)_
     - ✅ Replace `gin.H` responses with typed schemas in Swagger.
     - Emit structured audit logs for key actions (invites, share events, create/delete).
-14. **Expand automated test coverage**
-    - Add unit and integration tests for team routes, invite flows, and share link scoping.
-    - Cover new permission rules for projects and videos.
+14. **Expand automated test coverage** ✅ _(completed 2025-10-14)_
+   - ✅ Add unit and integration tests for team routes, invite flows, and share link scoping.
+   - ✅ Cover new permission rules for projects and videos.

@@ -34,6 +34,26 @@ definitions:
           type: object
         type: array
     type: object
+  handlers.AddTeamMembersItem:
+    properties:
+      role:
+        example: member
+        type: string
+      userId:
+        example: user-uuid
+        type: string
+    type: object
+  handlers.AddTeamMembersResponse:
+    properties:
+      added:
+        items:
+          $ref: '#/definitions/handlers.AddTeamMembersItem'
+        type: array
+      skipped:
+        items:
+          $ref: '#/definitions/handlers.SkippedTeamMemberItem'
+        type: array
+    type: object
   handlers.AuthMeResponse:
     properties:
       avatarUrl:
@@ -186,38 +206,15 @@ definitions:
     type: object
   handlers.InviteTeamMembersRequest:
     properties:
-      emails:
-        example:
-        - '["a@example.com"'
-        - '"b@example.com"]'
-        items:
-          type: string
-        type: array
       role:
         example: member
         type: string
-    type: object
-  handlers.InviteTeamMembersResponse:
-    properties:
-      added:
+      userIds:
+        example:
+        - '["user-1"'
+        - '"user-2"]'
         items:
-          properties:
-            email:
-              type: string
-            expiresAt:
-              type: string
-            token:
-              type: string
-          type: object
-        type: array
-      skipped:
-        items:
-          properties:
-            email:
-              type: string
-            reason:
-              type: string
-          type: object
+          type: string
         type: array
     type: object
   handlers.JoinTeamResponse:
@@ -425,6 +422,15 @@ definitions:
       viewCount:
         example: 42
         type: integer
+    type: object
+  handlers.SkippedTeamMemberItem:
+    properties:
+      reason:
+        example: already_member
+        type: string
+      userId:
+        example: user-uuid
+        type: string
     type: object
   handlers.SwitchTeamRequest:
     properties:
@@ -1605,7 +1611,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/handlers.InviteTeamMembersResponse'
+            $ref: '#/definitions/handlers.AddTeamMembersResponse'
         "400":
           description: Bad Request
           schema:
