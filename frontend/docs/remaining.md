@@ -129,8 +129,35 @@ Not Implemented
 
 ## Cross-cutting Concerns
 
-- Error handling: consistent error messages from API responses.
-- Loading states: spinners/skeletons during fetches.
-- Offline/cache: local storage for teams, recent projects/videos.
+Implemented ✅ _(2025-01-24)_
+- Error handling: Centralized error utilities in `src/lib/error-handler.ts`:
+  - extractErrorMessage(): Parse errors from various formats (API responses, Error instances, strings).
+  - handleApiError(): Unified error handler with toast notifications and logging.
+  - handleFetchError(): HTTP response error handler with status code mapping.
+  - withErrorHandling(): Wrapper for async operations with automatic error handling.
+  - getStatusMessage(): Maps HTTP codes to user-friendly messages.
+- Loading states: Comprehensive skeleton components in `src/components/ui/skeletons.tsx`:
+  - Card skeletons: ProjectCardSkeleton, VideoCardSkeleton
+  - List skeletons: TeamListItemSkeleton, MemberListItemSkeleton
+  - Detail skeletons: VideoDetailSkeleton, ProjectDetailSkeleton
+  - Grid/list containers: ProjectGridSkeleton, VideoGridSkeleton, TeamListSkeleton, MemberListSkeleton
+  - Generic: TableSkeleton with configurable rows/columns
+- Local caching: TTL-based cache manager in `src/lib/cache.ts`:
+  - CacheManager class with get/set/remove/clear/getOrFetch methods
+  - localCache (localStorage) and sessionCache (sessionStorage) singletons
+  - Predefined cache keys: TEAMS, PROJECT_PREFIX, VIDEO_PREFIX, USER_PROFILE
+  - Predefined TTLs: SHORT (1min), MEDIUM (5min), LONG (15min), HOUR (1hr)
+  - Helper functions: getCacheKey, clearAllCaches, clearTeamCaches, clearProjectCaches, clearVideoCaches
+- Toast notifications: Sonner toast system integrated in App.tsx across all layouts.
+- Best practices: Comprehensive usage examples in `src/lib/usage-examples.tsx` demonstrating:
+  - Basic error handling patterns
+  - withErrorHandling wrapper usage
+  - Manual and automatic caching patterns
+  - Skeleton component integration
+  - Success toast notifications
+  - Cache clearing strategies
+
+Not Implemented
+- Optimistic updates: Consider implementing for smoother UX on mutations.
 - Real-time: websockets for upload progress, notifications.
 - Testing: unit tests for API calls, integration tests for flows.

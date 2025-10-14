@@ -40,9 +40,12 @@
     - ✅ Analytics: view count, last viewed timestamp displayed per link.
     - ✅ QR code generation for easy mobile sharing.
     - ✅ Integrated into video detail, project settings, and navigation sidebar.
-11. **Enhance cross-cutting UX foundations**
-    - Standardize error/toast handling for all API calls and add skeletons for loading states.
-    - Layer in local caching for recently accessed teams/projects/videos and consider optimistic updates.
+11. **Enhance cross-cutting UX foundations** ✅ _(Completed 2025-01-24)_
+    - ✅ Standardized error/toast handling via `error-handler.ts` (extractErrorMessage, handleApiError, handleFetchError, withErrorHandling).
+    - ✅ Added skeleton components in `skeletons.tsx` for all major UI patterns (cards, lists, grids, detail views).
+    - ✅ Implemented TTL-based local caching in `cache.ts` (localStorage/sessionStorage with automatic expiration).
+    - ✅ Integrated Sonner toast system across all app layouts for consistent user feedback.
+    - ✅ Created comprehensive usage examples in `usage-examples.tsx` demonstrating best practices.
 12. **Introduce realtime and notification hooks**
     - Listen for upload progress or processing updates via websockets/SSE (if backend supports).
     - Notify users about invites, completed processing, or share activity.

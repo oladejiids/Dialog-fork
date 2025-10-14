@@ -16,6 +16,7 @@ import AppHeader from '@/components/partials/app-header';
 import VideoGalleryPage from '@/components/pages/video-gallery-page';
 import ProjectsIndexPage from '@/components/pages/projects';
 import type { VideoItem } from '@/components/partials/video-gallery';
+import { Toaster } from '@/components/ui/sonner';
 
 type VideoApiResponse = {
   id: string;
@@ -82,6 +83,7 @@ function App() {
   if (!isAuthenticated) {
     return (
       <main className="min-h-svh">
+        <Toaster />
         <Routes>
           <Route path="/" element={<HomeAnon />} />
           <Route path="/share/:id" element={<ShareResolver />} />
@@ -102,6 +104,7 @@ function App() {
   if (isAuthenticated && location.pathname.startsWith('/onboarding')) {
     return (
       <main className="min-h-svh">
+        <Toaster />
         <Routes>
           <Route path="/onboarding" element={<OnboardingPage />} />
           {/* fallback to onboarding for any nested path */}
@@ -113,6 +116,7 @@ function App() {
 
   return (
     <SidebarProvider>
+      <Toaster />
       <AppSidebar />
       <SidebarInset>
   <AppHeader />
