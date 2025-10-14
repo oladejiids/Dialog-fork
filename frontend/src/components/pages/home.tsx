@@ -17,15 +17,37 @@ type VideoApiResponse = {
   duration: string;
 }
 
+type ProjectApiResponse = {
+  name: string;
+  slug: string;
+  createdAt: string;
+  updatedAt: string;
+  videosCount: number;
+  thumbnailUrl?: string;
+  icon?: string;
+  description?: string;
+  ownerId?: string;
+  ownerName?: string;
+}
+
+type ProjectWithVideos = {
+  slug: string;
+  name: string;
+  videos: VideoItem[];
+}
+
 export default function Home() {
   const myLimit = Number(import.meta.env.VITE_HOME_MY_VIDEOS_LIMIT) || 8
+  const projectLimit = Number(import.meta.env.VITE_HOME_PROJECT_VIDEOS_LIMIT) || 8
   
   const [myVideos, setMyVideos] = useState<VideoItem[]>([])
+  const [projectsWithVideos, setProjectsWithVideos] = useState<ProjectWithVideos[]>([])
   const [loading, setLoading] = useState(true)
   const pollingIntervalRef = useRef<NodeJS.Timeout | null>(null)
 
   const fetchVideos = useCallback(async () => {
     try {
+      // Fetch "My Videos"
       const myVideosResponse = await fetch(apiUrl(`videos?limit=${myLimit}`), { credentials: 'include' })
       if (myVideosResponse.ok) {
         const myVideosData: VideoApiResponse[] = await myVideosResponse.json()
@@ -45,14 +67,68 @@ export default function Home() {
         }))
         setMyVideos(transformedMyVideos)
       }
+
+      // Fetch projects
+      const projectsResponse = await fetch(apiUrl('me/projects'), { credentials: 'include' })
+      if (projectsResponse.ok) {
+        const projectsData: ProjectApiResponse[] = await projectsResponse.json()
+        
+        // Fetch videos for each project
+        const projectsWithVideosData = await Promise.all(
+          projectsData.map(async (project) => {
+            try {
+              const projectVideosResponse = await fetch(
+                apiUrl(`projects/${project.slug}/videos?limit=${projectLimit}`),
+                { credentials: 'include' }
+              )
+              if (projectVideosResponse.ok) {
+                const projectVideosData: VideoApiResponse[] = await projectVideosResponse.json()
+                const transformedVideos = projectVideosData.map((v: VideoApiResponse) => ({
+                  id: v.id,
+                  title: v.title,
+                  duration: v.duration,
+                  createdAt: v.createdAt,
+                  views: v.views,
+                  comments: v.comments,
+                  shares: v.shares,
+                  projectSlug: v.projectSlug,
+                  projectName: v.projectName,
+                  thumbnailUrl: v.thumbnailUrl,
+                  state: v.state,
+                  processing: v.state?.toLowerCase() === 'processing',
+                }))
+                return {
+                  slug: project.slug,
+                  name: project.name,
+                  videos: transformedVideos,
+                }
+              }
+            } catch (error) {
+              console.error(`Failed to fetch videos for project ${project.slug}:`, error)
+            }
+            return {
+              slug: project.slug,
+              name: project.name,
+              videos: [],
+            }
+          })
+        )
+        
+        setProjectsWithVideos(projectsWithVideosData)
+      }
     } catch (error) {
       console.error('Failed to fetch videos:', error)
     }
-  }, [myLimit])
+  }, [myLimit, projectLimit])
 
   // Start/stop polling based on processing videos
   useEffect(() => {
-    const hasProcessing = myVideos.some(video => video.processing)
+    const hasProcessingInMyVideos = myVideos.some(video => video.processing)
+    const hasProcessingInProjects = projectsWithVideos.some(project => 
+      project.videos.some(video => video.processing)
+    )
+    const hasProcessing = hasProcessingInMyVideos || hasProcessingInProjects
+    
     if (!hasProcessing) {
       return
     }
@@ -70,7 +146,7 @@ export default function Home() {
         pollingIntervalRef.current = null
       }
     }
-  }, [myVideos, fetchVideos])
+  }, [myVideos, projectsWithVideos, fetchVideos])
 
   // Cleanup polling on unmount
   useEffect(() => {
@@ -85,13 +161,13 @@ export default function Home() {
 
   useEffect(() => {
     fetchVideos().finally(() => setLoading(false))
-  }, [myLimit])
+  }, [myLimit, projectLimit])
 
   if (loading) {
     return (
       <div className="flex flex-1 flex-col gap-4 p-4">
         <div className="flex items-center justify-center py-8">
-          <div className="text-muted-foreground">Loading videos...</div>
+          <div className="text-muted-foreground">Loading...</div>
         </div>
       </div>
     )
@@ -99,8 +175,29 @@ export default function Home() {
 
   return (
     <>
-  <div className="flex flex-1 flex-col gap-4 p-4">
-  <VideoGallery title="My Videos" items={myVideos} maxItems={myLimit} seeMoreHref="/my" showProjectInsteadOfUploader loading={loading} />
+      <div className="flex flex-1 flex-col gap-4 p-4">
+        {/* My Videos Card */}
+        <VideoGallery 
+          title="My Videos" 
+          items={myVideos} 
+          maxItems={myLimit} 
+          seeMoreHref="/my" 
+          showProjectInsteadOfUploader 
+          loading={false} 
+        />
+        
+        {/* Project Video Cards */}
+        {projectsWithVideos.map((project) => (
+          <VideoGallery
+            key={project.slug}
+            title={project.name}
+            items={project.videos}
+            maxItems={projectLimit}
+            seeMoreHref={`/projects/${project.slug}`}
+            showProjectInsteadOfUploader={false}
+            loading={false}
+          />
+        ))}
       </div>
     </>
   )
