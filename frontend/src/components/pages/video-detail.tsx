@@ -145,9 +145,11 @@ export default function VideoDetailPage() {
     return false
   })
 
-  // Disable captions if none are available
+  // Enable captions by default if they are available
   useEffect(() => {
-    if (captions.length === 0) {
+    if (captions.length > 0) {
+      setCcOn(true)
+    } else {
       setCcOn(false)
     }
   }, [captions.length])
@@ -286,14 +288,14 @@ export default function VideoDetailPage() {
             src={streamSource}
           >
             {/* Add caption tracks from API */}
-            {captions.map(caption => (
+            {captions.map((caption, index) => (
               <track
                 key={caption.id}
                 kind="captions"
                 src={caption.url}
                 srcLang={caption.language}
                 label={caption.label}
-                default={ccOn && caption.language === 'en'}
+                default={ccOn && index === 0}
               />
             ))}
             Your browser does not support the video tag. You can download the video instead.

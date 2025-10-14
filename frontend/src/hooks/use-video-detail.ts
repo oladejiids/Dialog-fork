@@ -153,6 +153,7 @@ const normalizeCommentRecord = (input: unknown): Comment | null => {
 
 const normalizeCaptionRecord = (input: unknown, toAbsoluteUrl: (value?: string | null) => string | undefined): Caption | null => {
   if (!isJsonRecord(input)) {
+    console.warn('[Captions] Not a JSON record:', input)
     return null
   }
 
@@ -163,7 +164,17 @@ const normalizeCaptionRecord = (input: unknown, toAbsoluteUrl: (value?: string |
 
   const url = rawUrl ? toAbsoluteUrl(rawUrl) : undefined
 
+  console.log('[Captions] Normalizing caption:', { 
+    input, 
+    id, 
+    language, 
+    rawUrl, 
+    url, 
+    labelValue 
+  })
+
   if (!id || !language || !url) {
+    console.warn('[Captions] Missing required fields:', { id, language, url })
     return null
   }
 
@@ -309,17 +320,24 @@ export function useVideoDetail(videoId: string) {
 
         if (captionsResponse.ok) {
           const captionsData = await captionsResponse.json()
+          console.log('[Captions] Raw response:', captionsData)
+          
           const rawCaptions = Array.isArray(captionsData)
             ? captionsData
             : (isJsonRecord(captionsData) && Array.isArray(captionsData.captions)
               ? (captionsData.captions as unknown[])
               : [])
 
+          console.log('[Captions] Raw captions array:', rawCaptions)
+
           const normalizedCaptions = rawCaptions
             .map(item => normalizeCaptionRecord(item, makeAbsoluteUrl))
             .filter((caption): caption is Caption => caption !== null)
 
+          console.log('[Captions] Normalized captions:', normalizedCaptions)
           setCaptions(normalizedCaptions)
+        } else {
+          console.warn('[Captions] Failed to fetch captions:', captionsResponse.status, captionsResponse.statusText)
         }
 
         if (transcriptResponse.ok) {

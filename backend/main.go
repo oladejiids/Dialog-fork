@@ -54,7 +54,14 @@ func main() {
 	// Load .env if present
 	_ = godotenv.Load()
 
-	// Configure pretty slog across the app with LOG_LEVEL
+	// Configure logging format based on LOG_FORMAT env variable
+	// LOG_FORMAT can be: pretty (default) | json
+	logFormat := strings.ToLower(os.Getenv("LOG_FORMAT"))
+	if logFormat == "" {
+		logFormat = "pretty"
+	}
+
+	// Configure log level
 	lvl := slog.LevelInfo
 	switch strings.ToLower(os.Getenv("LOG_LEVEL")) {
 	case "debug":
@@ -66,7 +73,14 @@ func main() {
 	case "info", "":
 		lvl = slog.LevelInfo
 	}
-	slog.SetDefault(plogger.New(os.Stdout, &plogger.Options{Level: lvl, TimeFormat: "15:04:05"}))
+
+	// Set up logger based on format
+	if logFormat == "json" {
+		handler := slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl})
+		slog.SetDefault(slog.New(handler))
+	} else {
+		slog.SetDefault(plogger.New(os.Stdout, &plogger.Options{Level: lvl, TimeFormat: "15:04:05"}))
+	}
 
 	dbase, err := db.Connect()
 	if err != nil {

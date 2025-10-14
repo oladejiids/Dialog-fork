@@ -464,6 +464,28 @@ func (h *Handler) DeleteVideo(c *gin.Context) {
 		// Log error but don't fail the video deletion
 		slog.Warn("Failed to delete thumbnail from storage", "error", err, "video_id", v.ID, "thumbnail_key", thumbnailKey)
 	}
+
+	// Delete caption files from storage (current format)
+	captionKey := fmt.Sprintf("captions/%s/%s.vtt", v.TeamID, v.ID)
+	if err := h.Store.Delete(c.Request.Context(), captionKey); err != nil {
+		slog.Warn("Failed to delete caption file from storage", "error", err, "video_id", v.ID, "caption_key", captionKey)
+	}
+
+	// Attempt to delete any legacy caption files that might remain
+	var captionTracks []models.CaptionTrack
+	if err := h.DB.Where("video_id = ?", v.ID).Find(&captionTracks).Error; err != nil {
+		slog.Warn("Failed to list caption tracks for deletion", "error", err, "video_id", v.ID)
+	} else {
+		for _, track := range captionTracks {
+			if track.FileUUID == nil {
+				continue
+			}
+			legacyKey := fmt.Sprintf("captions/%s/%s.vtt", v.ID, *track.FileUUID)
+			if err := h.Store.Delete(c.Request.Context(), legacyKey); err != nil {
+				slog.Debug("Legacy caption file not found", "video_id", v.ID, "caption_key", legacyKey, "error", err)
+			}
+		}
+	}
 	if err := h.DB.Delete(&models.Video{}, "id = ? AND team_id = ?", v.ID, v.TeamID).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "delete failed")
 		return
@@ -1025,7 +1047,8 @@ func (h *Handler) GetCaptionFile(c *gin.Context) {
 	}
 
 	// Retrieve the file from storage
-	key := path.Join("captions", c.Param("id"), *track.FileUUID+".vtt")
+	// Files are stored as: captions/{teamID}/{videoID}.vtt
+	key := fmt.Sprintf("captions/%s/%s.vtt", c.GetString("team.id"), c.Param("id"))
 	rc, size, _, err := h.Store.Get(c.Request.Context(), key)
 	if err != nil {
 		respondError(c, http.StatusNotFound, "caption file not found in storage")

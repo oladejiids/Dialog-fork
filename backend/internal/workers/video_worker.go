@@ -215,7 +215,7 @@ func (w *VideoWorker) generateTranscript(ctx context.Context, videoID, teamID st
 		VideoID:  videoID,
 		Lang:     resp.Language,
 		Label:    &languageLabel,
-		URL:      fmt.Sprintf("/api/v1/videos/%s/captions/%s", videoID, captionID),
+		URL:      fmt.Sprintf("/api/v1/videos/%s/captions/%s/file", videoID, captionID),
 		FileUUID: &captionID,
 	}
 
@@ -228,19 +228,64 @@ func (w *VideoWorker) generateTranscript(ctx context.Context, videoID, teamID st
 }
 
 // convertToWebVTT converts OpenAI Whisper response to WebVTT format
+// Splits long segments into shorter chunks for better readability
 func (w *VideoWorker) convertToWebVTT(resp openai.AudioResponse) string {
 	var vtt strings.Builder
 	vtt.WriteString("WEBVTT\n\n")
 
-	for i, segment := range resp.Segments {
-		// Format: HH:MM:SS.mmm
-		startTime := formatVTTTimestamp(segment.Start)
-		endTime := formatVTTTimestamp(segment.End)
+	const maxSegmentDuration = 5.0 // Maximum 5 seconds per caption
 
-		vtt.WriteString(fmt.Sprintf("%d\n", i+1))
-		vtt.WriteString(fmt.Sprintf("%s --> %s\n", startTime, endTime))
-		vtt.WriteString(segment.Text)
-		vtt.WriteString("\n\n")
+	cueNumber := 1
+	for _, segment := range resp.Segments {
+		duration := segment.End - segment.Start
+
+		// If segment is short enough, use it as-is
+		if duration <= maxSegmentDuration {
+			startTime := formatVTTTimestamp(segment.Start)
+			endTime := formatVTTTimestamp(segment.End)
+
+			vtt.WriteString(fmt.Sprintf("%d\n", cueNumber))
+			vtt.WriteString(fmt.Sprintf("%s --> %s\n", startTime, endTime))
+			vtt.WriteString(strings.TrimSpace(segment.Text))
+			vtt.WriteString("\n\n")
+			cueNumber++
+			continue
+		}
+
+		// Split long segment into chunks
+		text := strings.TrimSpace(segment.Text)
+		words := strings.Fields(text)
+		if len(words) == 0 {
+			continue
+		}
+
+		// Calculate how many chunks we need
+		numChunks := int(duration/maxSegmentDuration) + 1
+		wordsPerChunk := len(words) / numChunks
+		if wordsPerChunk < 1 {
+			wordsPerChunk = 1
+		}
+
+		// Create chunks
+		for i := 0; i < len(words); i += wordsPerChunk {
+			end := i + wordsPerChunk
+			if end > len(words) {
+				end = len(words)
+			}
+
+			// Calculate proportional timing for this chunk
+			chunkStart := segment.Start + (duration * float64(i) / float64(len(words)))
+			chunkEnd := segment.Start + (duration * float64(end) / float64(len(words)))
+
+			startTime := formatVTTTimestamp(chunkStart)
+			endTime := formatVTTTimestamp(chunkEnd)
+
+			vtt.WriteString(fmt.Sprintf("%d\n", cueNumber))
+			vtt.WriteString(fmt.Sprintf("%s --> %s\n", startTime, endTime))
+			vtt.WriteString(strings.Join(words[i:end], " "))
+			vtt.WriteString("\n\n")
+			cueNumber++
+		}
 	}
 
 	return vtt.String()
