@@ -132,7 +132,18 @@ export default function VideoDetailPage() {
 
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const [playbackError, setPlaybackError] = useState<string | null>(null)
-  const [hasTrackedPlayback, setHasTrackedPlayback] = useState(false)
+  
+  // Track views using sessionStorage to persist across page reloads
+  // This ensures we only track once per session, not on every page reload
+  const getViewTrackingKey = useCallback((videoId: string) => `video_view_tracked_${videoId}`, [])
+  
+  const [hasTrackedPlayback, setHasTrackedPlayback] = useState(() => {
+    // Initialize from sessionStorage if available
+    if (id && typeof window !== 'undefined') {
+      return sessionStorage.getItem(getViewTrackingKey(id)) === 'true'
+    }
+    return false
+  })
 
   // Disable captions if none are available
   useEffect(() => {
@@ -140,6 +151,14 @@ export default function VideoDetailPage() {
       setCcOn(false)
     }
   }, [captions.length])
+
+  // Sync hasTrackedPlayback state when video ID changes
+  useEffect(() => {
+    if (id && typeof window !== 'undefined') {
+      const tracked = sessionStorage.getItem(getViewTrackingKey(id)) === 'true'
+      setHasTrackedPlayback(tracked)
+    }
+  }, [id, getViewTrackingKey])
 
   useEffect(() => {
     const el = videoRef.current
@@ -154,7 +173,8 @@ export default function VideoDetailPage() {
 
   useEffect(() => {
     setPlaybackError(null)
-    setHasTrackedPlayback(false)
+    // Don't reset hasTrackedPlayback here - it's managed via sessionStorage
+    // and should persist across page reloads within the same session
   }, [video?.id, video?.streamUrl])
 
   useEffect(() => {
@@ -170,11 +190,13 @@ export default function VideoDetailPage() {
   }, [streamSource])
 
   const handlePlay = useCallback(() => {
-    if (!hasTrackedPlayback && !isProcessing) {
+    if (!hasTrackedPlayback && !isProcessing && id) {
       trackView()
       setHasTrackedPlayback(true)
+      // Persist to sessionStorage so it survives page reloads
+      sessionStorage.setItem(getViewTrackingKey(id), 'true')
     }
-  }, [hasTrackedPlayback, isProcessing, trackView])
+  }, [hasTrackedPlayback, isProcessing, trackView, id, getViewTrackingKey])
 
   const handleVideoError = useCallback(() => {
     const mediaError = videoRef.current?.error
