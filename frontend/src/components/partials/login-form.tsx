@@ -13,7 +13,6 @@ import {
 import { useEffect } from 'react'
 import { useAuth } from '@/context/AuthContext';
 import { useNavigate } from 'react-router-dom'
-import { register } from '@teamhanko/hanko-elements'
 
 export function LoginForm({
     className,
@@ -31,7 +30,9 @@ export function LoginForm({
     useEffect(() => {
         const hankoApi = import.meta.env.VITE_HANKO_API_URL as string | undefined
         if (hankoApi) {
-            register(hankoApi).catch(() => {})
+            import('@teamhanko/hanko-elements').then(({ register }) => {
+                register(hankoApi).catch(() => {})
+            })
         }
     }, [])
 

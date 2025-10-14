@@ -1,22 +1,38 @@
 import { Routes, Route, useParams } from 'react-router-dom';
 import { apiUrl } from '@/lib/api';
-import LoginPage from './components/pages/login'; // Adjust path to your Login component
 import { AppSidebar } from '@/components/partials/sidebar/app-sidebar';
-import HomeAnon from '@/components/pages/home-anon';
-import Home from '@/components/pages/home';
-import OnboardingPage from '@/components/pages/onboarding';
-import ShareResolver from '@/components/pages/share-resolver';
-import SharedVideoPlayer from '@/components/pages/shared-video';
-import SharedProjectPage from '@/components/pages/shared-project';
 import { useAuth } from '@/context/AuthContext';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, lazy, Suspense } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import AppHeader from '@/components/partials/app-header';
-import VideoGalleryPage from '@/components/pages/video-gallery-page';
-import ProjectsIndexPage from '@/components/pages/projects';
 import type { VideoItem } from '@/components/partials/video-gallery';
 import { Toaster } from '@/components/ui/sonner';
+
+// Lazy load all page components for code splitting
+const LoginPage = lazy(() => import('./components/pages/login'));
+const HomeAnon = lazy(() => import('@/components/pages/home-anon'));
+const Home = lazy(() => import('@/components/pages/home'));
+const OnboardingPage = lazy(() => import('@/components/pages/onboarding'));
+const ShareResolver = lazy(() => import('@/components/pages/share-resolver'));
+const SharedVideoPlayer = lazy(() => import('@/components/pages/shared-video'));
+const SharedProjectPage = lazy(() => import('@/components/pages/shared-project'));
+const VideoGalleryPage = lazy(() => import('@/components/pages/video-gallery-page'));
+const ProjectsIndexPage = lazy(() => import('@/components/pages/projects'));
+const ComingSoon = lazy(() => import('@/components/pages/coming-soon'));
+const SettingsPage = lazy(() => import('@/components/pages/settings'));
+const VideoDetailPage = lazy(() => import('@/components/pages/video-detail'));
+const NotFound = lazy(() => import('@/components/pages/not-found'));
+const AuthCallbackPage = lazy(() => import('@/components/pages/auth-callback'));
+const InvitePage = lazy(() => import('@/components/pages/invite'));
+const ProjectSettingsPage = lazy(() => import('@/components/pages/project-settings'));
+
+// Loading fallback component
+const PageLoader = () => (
+  <div className="flex items-center justify-center min-h-[50vh]">
+    <div className="text-muted-foreground">Loading...</div>
+  </div>
+);
 
 type VideoApiResponse = {
   id: string;
@@ -35,13 +51,6 @@ type VideoApiResponse = {
   uploadedByAvatar?: string;
   processing?: boolean;
 }
-import ComingSoon from '@/components/pages/coming-soon';
-import SettingsPage from '@/components/pages/settings';
-import VideoDetailPage from '@/components/pages/video-detail';
-import NotFound from '@/components/pages/not-found';
-import AuthCallbackPage from '@/components/pages/auth-callback';
-import InvitePage from '@/components/pages/invite';
-import ProjectSettingsPage from '@/components/pages/project-settings';
 
 function App() {
   const { isAuthenticated, profile } = useAuth();
@@ -84,17 +93,19 @@ function App() {
     return (
       <main className="min-h-svh">
         <Toaster />
-        <Routes>
-          <Route path="/" element={<HomeAnon />} />
-          <Route path="/share/:id" element={<ShareResolver />} />
-          <Route path="/shared/video/:shareId" element={<SharedVideoPlayer />} />
-          <Route path="/shared/project/:shareId" element={<SharedProjectPage />} />
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/auth/callback" element={<AuthCallbackPage />} />
-          <Route path="/invite/:invitecode" element={<InvitePage />} />
-          {/* Catch-all for signed-out */}
-          <Route path="*" element={<NotFound />} />
-        </Routes>
+        <Suspense fallback={<PageLoader />}>
+          <Routes>
+            <Route path="/" element={<HomeAnon />} />
+            <Route path="/share/:id" element={<ShareResolver />} />
+            <Route path="/shared/video/:shareId" element={<SharedVideoPlayer />} />
+            <Route path="/shared/project/:shareId" element={<SharedProjectPage />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/auth/callback" element={<AuthCallbackPage />} />
+            <Route path="/invite/:invitecode" element={<InvitePage />} />
+            {/* Catch-all for signed-out */}
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </Suspense>
       </main>
     );
   }
@@ -105,11 +116,13 @@ function App() {
     return (
       <main className="min-h-svh">
         <Toaster />
-        <Routes>
-          <Route path="/onboarding" element={<OnboardingPage />} />
-          {/* fallback to onboarding for any nested path */}
-          <Route path="*" element={<OnboardingPage />} />
-        </Routes>
+        <Suspense fallback={<PageLoader />}>
+          <Routes>
+            <Route path="/onboarding" element={<OnboardingPage />} />
+            {/* fallback to onboarding for any nested path */}
+            <Route path="*" element={<OnboardingPage />} />
+          </Routes>
+        </Suspense>
       </main>
     )
   }
@@ -120,39 +133,41 @@ function App() {
       <AppSidebar />
       <SidebarInset>
   <AppHeader />
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/onboarding" element={<OnboardingPage />} />
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/auth/callback" element={<AuthCallbackPage />} />
-          <Route path="/projects" element={<ProjectsIndexPage />} />
-          <Route path="/my" element={<MyVideosPage />} />
-          <Route path="/projects/:slug/settings" element={<ProjectSettingsPage />} />
-          <Route path="/projects/:slug/members" element={<ProjectsIndexPage />} />
-          <Route path="/projects/:slug" element={<ProjectVideosPage />} />
-          <Route path="/projects/:slug/:id" element={<VideoDetailPage />} />
-          <Route path="/invite/:invitecode" element={<InvitePage />} />
-          {/* Insights routes -> Coming Soon */}
-          <Route path="/activity" element={<ComingSoon />} />
-          <Route path="/activity/*" element={<ComingSoon />} />
-          <Route path="/summaries" element={<ComingSoon />} />
-          <Route path="/summaries/*" element={<ComingSoon />} />
-          <Route path="/goals" element={<ComingSoon />} />
-          <Route path="/goals/*" element={<ComingSoon />} />
-          <Route path="/qi" element={<ComingSoon />} />
-          {/* User routes -> Coming Soon */}
-          <Route path="/pricing" element={<ComingSoon />} />
-          <Route path="/account" element={<ComingSoon />} />
-          <Route path="/billing" element={<ComingSoon />} />
-          <Route path="/settings" element={<SettingsPage />} />
-          <Route path="/settings/:tab" element={<SettingsPage />} />
-          {/* Share link routes */}
-          <Route path="/share/:id" element={<ShareResolver />} />
-          <Route path="/shared/video/:shareId" element={<SharedVideoPlayer />} />
-          <Route path="/shared/project/:shareId" element={<SharedProjectPage />} />
-          {/* Catch-all for signed-in */}
-          <Route path="*" element={<NotFound />} />
-        </Routes>
+        <Suspense fallback={<PageLoader />}>
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/onboarding" element={<OnboardingPage />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/auth/callback" element={<AuthCallbackPage />} />
+            <Route path="/projects" element={<ProjectsIndexPage />} />
+            <Route path="/my" element={<MyVideosPage />} />
+            <Route path="/projects/:slug/settings" element={<ProjectSettingsPage />} />
+            <Route path="/projects/:slug/members" element={<ProjectsIndexPage />} />
+            <Route path="/projects/:slug" element={<ProjectVideosPage />} />
+            <Route path="/projects/:slug/:id" element={<VideoDetailPage />} />
+            <Route path="/invite/:invitecode" element={<InvitePage />} />
+            {/* Insights routes -> Coming Soon */}
+            <Route path="/activity" element={<ComingSoon />} />
+            <Route path="/activity/*" element={<ComingSoon />} />
+            <Route path="/summaries" element={<ComingSoon />} />
+            <Route path="/summaries/*" element={<ComingSoon />} />
+            <Route path="/goals" element={<ComingSoon />} />
+            <Route path="/goals/*" element={<ComingSoon />} />
+            <Route path="/qi" element={<ComingSoon />} />
+            {/* User routes -> Coming Soon */}
+            <Route path="/pricing" element={<ComingSoon />} />
+            <Route path="/account" element={<ComingSoon />} />
+            <Route path="/billing" element={<ComingSoon />} />
+            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/settings/:tab" element={<SettingsPage />} />
+            {/* Share link routes */}
+            <Route path="/share/:id" element={<ShareResolver />} />
+            <Route path="/shared/video/:shareId" element={<SharedVideoPlayer />} />
+            <Route path="/shared/project/:shareId" element={<SharedProjectPage />} />
+            {/* Catch-all for signed-in */}
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </Suspense>
       </SidebarInset>
     </SidebarProvider>
   );

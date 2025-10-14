@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { register } from '@teamhanko/hanko-elements'
 
 const hankoApi = import.meta.env.VITE_HANKO_API_URL as string | undefined
 
@@ -10,7 +9,9 @@ export default function HankoAuthInline() {
 
   useEffect(() => {
     if (!hankoApi) return
-    register(hankoApi).catch(() => {})
+    import('@teamhanko/hanko-elements').then(({ register }) => {
+      register(hankoApi).catch(() => {})
+    })
   }, [])
 
   useEffect(() => {
