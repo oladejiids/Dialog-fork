@@ -23,6 +23,11 @@ func setupTestDB(t *testing.T) *gorm.DB {
 func TestRouter_HealthAuthMe(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := setupTestDB(t)
+	// Ensure handlers use a temp storage directory so tests don't create ./data in repo
+	tempStorage := t.TempDir()
+	t.Setenv("LOCAL_STORAGE_DIR", tempStorage)
+	t.Setenv("STORAGE_LOCAL_ROOT", tempStorage)
+	t.Setenv("STORAGE_PROVIDER", "")
 	r := gin.New()
 	r.Use(gin.Recovery())
 	api := r.Group("/api")

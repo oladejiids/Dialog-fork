@@ -41,6 +41,10 @@ func setupRouter(t *testing.T) (*gin.Engine, *gorm.DB) {
 	srv, token := startMockHanko(t)
 	t.Cleanup(srv.Close)
 	os.Setenv("API_BASE_URL", "/api/v1/")
+	tempStorage := t.TempDir()
+	t.Setenv("LOCAL_STORAGE_DIR", tempStorage)
+	t.Setenv("STORAGE_LOCAL_ROOT", tempStorage)
+	t.Setenv("STORAGE_PROVIDER", "")
 
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
