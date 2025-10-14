@@ -17,6 +17,7 @@ import (
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
 	"github.com/nfnt/resize"
+	"gorm.io/gorm"
 )
 
 // ListProjects godoc
@@ -297,6 +298,9 @@ func (h *Handler) UpdateProject(c *gin.Context) {
 
 	// Track changes for audit log
 	changes := make(map[string]any)
+	projectUpdates := make(map[string]any)
+	oldSlug := p.Slug
+	slugChanged := false
 
 	// Handle thumbnailUrl - check if it was explicitly provided
 	if _, hasThumbnail := rawBody["thumbnailUrl"]; hasThumbnail {
@@ -305,14 +309,15 @@ func (h *Handler) UpdateProject(c *gin.Context) {
 			// Explicitly set to null - clear the thumbnail
 			p.ThumbnailURL = nil
 			changes["thumbnailUrl"] = nil
+			projectUpdates["thumbnail_url"] = nil
 		} else if strVal, ok := thumbnailVal.(string); ok {
 			p.ThumbnailURL = &strVal
 			changes["thumbnailUrl"] = strVal
+			projectUpdates["thumbnail_url"] = strVal
 		}
 	}
 
 	if body.Name != nil {
-		oldSlug := p.Slug
 		newSlug := slugify(*body.Name)
 		// Check if the new slug conflicts with another project
 		var existing models.Project
@@ -320,30 +325,69 @@ func (h *Handler) UpdateProject(c *gin.Context) {
 			// Conflict - don't update slug
 			p.Name = *body.Name
 			changes["name"] = *body.Name
+			projectUpdates["name"] = *body.Name
 		} else {
 			// No conflict - update both name and slug
 			p.Name = *body.Name
 			p.Slug = newSlug
 			changes["name"] = *body.Name
 			changes["slug"] = newSlug
-			// Update all project members to use the new slug
-			if err := h.DB.Model(&models.ProjectMember{}).Where("project_slug = ?", oldSlug).Update("project_slug", newSlug).Error; err != nil {
-				respondError(c, http.StatusInternalServerError, "failed to update project members")
-				return
-			}
+			projectUpdates["name"] = *body.Name
+			projectUpdates["slug"] = newSlug
+			slugChanged = newSlug != oldSlug
 		}
 	}
 	if body.Description != nil {
 		p.Description = body.Description
 		changes["description"] = *body.Description
+		projectUpdates["description"] = body.Description
 	}
 	if body.Icon != nil {
 		p.Icon = body.Icon
 		changes["icon"] = *body.Icon
+		projectUpdates["icon"] = body.Icon
 	}
-	if err := h.DB.Save(p).Error; err != nil {
-		respondError(c, http.StatusInternalServerError, "update failed")
-		return
+
+	if len(projectUpdates) > 0 {
+		err := h.DB.Transaction(func(tx *gorm.DB) error {
+			// Update the project record using the original slug + team ID to avoid inserting duplicates
+			if err := tx.Model(&models.Project{}).
+				Where("slug = ? AND team_id = ?", oldSlug, p.TeamID).
+				Updates(projectUpdates).Error; err != nil {
+				return err
+			}
+
+			if slugChanged {
+				// Ensure related tables reference the new slug (for stores without FK cascade)
+				if err := tx.Model(&models.ProjectMember{}).
+					Where("project_slug = ?", oldSlug).
+					Update("project_slug", p.Slug).Error; err != nil {
+					return err
+				}
+				if err := tx.Model(&models.Video{}).
+					Where("team_id = ? AND project_slug = ?", p.TeamID, oldSlug).
+					Update("project_slug", p.Slug).Error; err != nil {
+					return err
+				}
+				if err := tx.Model(&models.ShareLink{}).
+					Where("team_id = ? AND resource_type = ? AND resource_id = ?", p.TeamID, "project", oldSlug).
+					Update("resource_id", p.Slug).Error; err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			slog.Error("failed to update project", "slug", oldSlug, "team_id", p.TeamID, "error", err)
+			respondError(c, http.StatusInternalServerError, "update failed")
+			return
+		}
+
+		// Refresh project with latest values (including timestamps)
+		if err := h.DB.Where("slug = ? AND team_id = ?", p.Slug, p.TeamID).First(p).Error; err != nil {
+			respondError(c, http.StatusInternalServerError, "update failed")
+			return
+		}
 	}
 
 	// Log project update
