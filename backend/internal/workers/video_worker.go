@@ -1,23 +1,38 @@
 package workers
 
 import (
+	"bytes"
 	"context"
+	"fmt"
+	"image/jpeg"
+	"image/png"
+	"io"
 	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
+	"github.com/7fffffff/ffthumb"
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/buckets"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
+	"github.com/nfnt/resize"
 	"gorm.io/gorm"
 )
 
 // VideoWorker handles video processing tasks
 type VideoWorker struct {
-	db *gorm.DB
+	db    *gorm.DB
+	store buckets.ObjectStore
 }
 
 // NewVideoWorker creates a new video worker instance
-func NewVideoWorker(db *gorm.DB) *VideoWorker {
+func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 	return &VideoWorker{
-		db: db,
+		db:    db,
+		store: store,
 	}
 }
 
@@ -29,26 +44,26 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 
 		logger.Info("Starting video processing")
 
-		// Step 1: Generate transcript
+		// Step 1: Update info (metadata and thumbnail)
+		if err := w.updateInfo(ctx, videoID, teamID); err != nil {
+			logger.Error("Failed to update info", "error", err)
+			return
+		}
+		logger.Info("Info update completed")
+
+		// Step 2: Generate transcript
 		if err := w.generateTranscript(ctx, videoID, teamID); err != nil {
 			logger.Error("Failed to generate transcript", "error", err)
 			return
 		}
 		logger.Info("Transcript generation completed")
 
-		// Step 2: Generate summary
+		// Step 3: Generate summary
 		if err := w.generateSummary(ctx, videoID, teamID); err != nil {
 			logger.Error("Failed to generate summary", "error", err)
 			return
 		}
 		logger.Info("Summary generation completed")
-
-		// Step 3: Update info
-		if err := w.updateInfo(ctx, videoID, teamID); err != nil {
-			logger.Error("Failed to update info", "error", err)
-			return
-		}
-		logger.Info("Info update completed")
 
 		// Step 4: Update video state to ready
 		if err := w.updateVideoState(ctx, videoID, teamID, models.VideoStateReady); err != nil {
@@ -91,19 +106,109 @@ func (w *VideoWorker) generateSummary(ctx context.Context, videoID, teamID strin
 
 // updateInfo updates additional video information
 func (w *VideoWorker) updateInfo(ctx context.Context, videoID, teamID string) error {
-	// TODO: Implement info updates
-	// This could include:
-	// 1. Extract video metadata (duration, resolution, etc.)
-	// 2. Generate thumbnail if not already present
-	// 3. Update file size, format information
-	// 4. Calculate video statistics
-
 	slog.Info("Updating video info", "video_id", videoID, "team_id", teamID)
-	// Placeholder: simulate processing time
-	time.Sleep(2 * time.Second)
+
+	// Temporary directory for processing
+	tmpDir, err := os.MkdirTemp("", "video_process_"+videoID)
+	if err != nil {
+		return fmt.Errorf("failed to create temp dir: %w", err)
+	}
+	defer os.RemoveAll(tmpDir)
+
+	videoKey := fmt.Sprintf("videos/%s/%s", teamID, videoID)
+	videoPath := filepath.Join(tmpDir, "video.mp4")
+
+	// Download video
+	rc, _, _, err := w.store.Get(ctx, videoKey)
+	if err != nil {
+		return fmt.Errorf("failed to get video: %w", err)
+	}
+	defer rc.Close()
+
+	videoFile, err := os.Create(videoPath)
+	if err != nil {
+		return fmt.Errorf("failed to create video file: %w", err)
+	}
+	defer videoFile.Close()
+
+	if _, err := io.Copy(videoFile, rc); err != nil {
+		return fmt.Errorf("failed to download video: %w", err)
+	}
+	videoFile.Close()
+
+	// Extract metadata with ffprobe
+	duration, err := w.extractDuration(videoPath)
+	if err != nil {
+		slog.Warn("Failed to extract duration", "error", err)
+		duration = nil
+	}
+
+	thumbnailer := ffthumb.Thumbnailer{Num: 8}
+	thumbnailer.LookupExec()
+	if thumbnailer.FFmpegPath == "" || thumbnailer.FFprobePath == "" {
+		return fmt.Errorf("failed to locate ffmpeg/ffprobe executables")
+	}
+
+	thumbCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	var thumbPNG bytes.Buffer
+	if err := thumbnailer.WriteThumbnail(thumbCtx, &thumbPNG, videoPath); err != nil {
+		return fmt.Errorf("failed to generate thumbnail: %w", err)
+	}
+
+	img, err := png.Decode(bytes.NewReader(thumbPNG.Bytes()))
+	if err != nil {
+		return fmt.Errorf("failed to decode generated thumbnail: %w", err)
+	}
+
+	// Resize thumbnail to 480p (854x480) maintaining aspect ratio
+	// We'll resize so the height is 480px, maintaining aspect ratio
+	resizedImg := resize.Resize(0, 480, img, resize.Lanczos3)
+
+	var thumbJPEG bytes.Buffer
+	if err := jpeg.Encode(&thumbJPEG, resizedImg, &jpeg.Options{Quality: 90}); err != nil {
+		return fmt.Errorf("failed to encode thumbnail as jpeg: %w", err)
+	}
+
+	thumbBytes := thumbJPEG.Bytes()
+	thumbKey := fmt.Sprintf("thumbnails/%s.jpg", videoID)
+	if err := w.store.Put(ctx, thumbKey, bytes.NewReader(thumbBytes), int64(len(thumbBytes)), "image/jpeg"); err != nil {
+		return fmt.Errorf("failed to upload thumbnail: %w", err)
+	}
+
+	// Update DB
+	updates := map[string]interface{}{
+		"thumbnail_url": "/api/v1/videos/" + videoID + "/thumbnail",
+	}
+	if duration != nil {
+		updates["duration_sec"] = *duration
+	}
+
+	if err := w.db.Model(&models.Video{}).Where("id = ? AND team_id = ?", videoID, teamID).Updates(updates).Error; err != nil {
+		return fmt.Errorf("failed to update video: %w", err)
+	}
+
+	slog.Info("Video info updated", "video_id", videoID, "duration", duration)
 	return nil
 }
 
+// extractDuration extracts video duration using ffprobe
+func (w *VideoWorker) extractDuration(videoPath string) (*float64, error) {
+	cmd := exec.Command("ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", videoPath)
+	output, err := cmd.Output()
+	if err != nil {
+		return nil, err
+	}
+	durStr := strings.TrimSpace(string(output))
+	dur, err := strconv.ParseFloat(durStr, 64)
+	if err != nil {
+		return nil, err
+	}
+	return &dur, nil
+}
+
+// generateThumbnail generates a thumbnail from the video
 // updateVideoState updates the video state in the database
 func (w *VideoWorker) updateVideoState(ctx context.Context, videoID, teamID string, state models.VideoState) error {
 	slog.Info("Updating video state", "video_id", videoID, "team_id", teamID, "state", state)
@@ -114,9 +219,6 @@ func (w *VideoWorker) updateVideoState(ctx context.Context, videoID, teamID stri
 	if err := w.db.First(&video, "id = ? AND team_id = ?", videoID, teamID).Error; err == nil {
 		fromState = string(video.State)
 	}
-
-	// For now, just simulate a 10-second delay before marking as complete
-	time.Sleep(10 * time.Second)
 
 	result := w.db.Model(&models.Video{}).Where("id = ? AND team_id = ?", videoID, teamID).Update("state", state)
 

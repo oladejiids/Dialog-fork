@@ -235,7 +235,7 @@ function MyVideosPage() {
 
     const intervalId = window.setInterval(() => {
       fetchVideos({ silent: true })
-    }, 5000)
+    }, 1000)
 
     return () => {
       window.clearInterval(intervalId)
@@ -419,7 +419,7 @@ function ProjectVideosPage() {
 
     const intervalId = window.setInterval(() => {
       fetchProjectAndVideos({ silent: true })
-    }, 5000)
+    }, 1000)
 
     return () => {
       window.clearInterval(intervalId)

@@ -1,5 +1,5 @@
 import { VideoGallery } from "@/components/partials/video-gallery"
-import { useEffect, useState } from "react"
+import { useEffect, useState, useRef, useCallback } from "react"
 import type { VideoItem } from "@/components/partials/video-gallery"
 import { apiUrl } from "@/lib/api"
 
@@ -22,41 +22,69 @@ export default function Home() {
   
   const [myVideos, setMyVideos] = useState<VideoItem[]>([])
   const [loading, setLoading] = useState(true)
+  const pollingIntervalRef = useRef<NodeJS.Timeout | null>(null)
 
-  useEffect(() => {
-    const fetchVideos = async () => {
-      setLoading(true)
-
-      try {
-        // Fetch my videos
-        const myVideosResponse = await fetch(apiUrl(`videos?limit=${myLimit}`), { credentials: 'include' })
-        if (myVideosResponse.ok) {
-          const myVideosData: VideoApiResponse[] = await myVideosResponse.json()
-          const transformedMyVideos = myVideosData.map((v: VideoApiResponse) => ({
-            id: v.id,
-            title: v.title,
-            duration: v.duration,
-            createdAt: v.createdAt,
-            views: v.views,
-            comments: v.comments,
-            shares: v.shares,
-            projectSlug: v.projectSlug,
-            projectName: v.projectName,
-            thumbnailUrl: v.thumbnailUrl,
-            state: v.state,
-            processing: v.state?.toLowerCase() === 'processing',
-          }))
-          setMyVideos(transformedMyVideos)
-        }
-
-      } catch (error) {
-        console.error('Failed to fetch videos:', error)
-      } finally {
-        setLoading(false)
+  const fetchVideos = useCallback(async () => {
+    try {
+      const myVideosResponse = await fetch(apiUrl(`videos?limit=${myLimit}`), { credentials: 'include' })
+      if (myVideosResponse.ok) {
+        const myVideosData: VideoApiResponse[] = await myVideosResponse.json()
+        const transformedMyVideos = myVideosData.map((v: VideoApiResponse) => ({
+          id: v.id,
+          title: v.title,
+          duration: v.duration,
+          createdAt: v.createdAt,
+          views: v.views,
+          comments: v.comments,
+          shares: v.shares,
+          projectSlug: v.projectSlug,
+          projectName: v.projectName,
+          thumbnailUrl: v.thumbnailUrl,
+          state: v.state,
+          processing: v.state?.toLowerCase() === 'processing',
+        }))
+        setMyVideos(transformedMyVideos)
       }
+    } catch (error) {
+      console.error('Failed to fetch videos:', error)
+    }
+  }, [myLimit])
+
+  // Start/stop polling based on processing videos
+  useEffect(() => {
+    const hasProcessing = myVideos.some(video => video.processing)
+    if (!hasProcessing) {
+      return
     }
 
-    fetchVideos()
+    console.log('Starting video polling - processing videos detected')
+    pollingIntervalRef.current = setInterval(() => {
+      console.log('Polling for video updates...')
+      fetchVideos()
+    }, 1000) // Poll every second
+
+    return () => {
+      if (pollingIntervalRef.current) {
+        console.log('Stopping video polling - all videos ready or component re-rendering')
+        clearInterval(pollingIntervalRef.current)
+        pollingIntervalRef.current = null
+      }
+    }
+  }, [myVideos, fetchVideos])
+
+  // Cleanup polling on unmount
+  useEffect(() => {
+    return () => {
+      if (pollingIntervalRef.current) {
+        console.log('Cleaning up polling interval on unmount')
+        clearInterval(pollingIntervalRef.current)
+        pollingIntervalRef.current = null
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    fetchVideos().finally(() => setLoading(false))
   }, [myLimit])
 
   if (loading) {

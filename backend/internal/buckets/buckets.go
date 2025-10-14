@@ -21,6 +21,7 @@ import (
 type ObjectStore interface {
 	Get(ctx context.Context, key string) (io.ReadCloser, int64, string, error)
 	Put(ctx context.Context, key string, reader io.Reader, size int64, contentType string) error
+	Delete(ctx context.Context, key string) error
 	InitiateMultipartUpload(ctx context.Context, key string) (string, error)
 	GetMultipartUploadParts(ctx context.Context, key, uploadID string, parts []int) ([]PartURL, error)
 	CompleteMultipartUpload(ctx context.Context, key, uploadID string, parts []PartInfo) error
@@ -182,6 +183,11 @@ func (l *LocalStore) AbortMultipartUpload(ctx context.Context, key, uploadID str
 	return os.RemoveAll(tempDir)
 }
 
+func (l *LocalStore) Delete(ctx context.Context, key string) error {
+	// ignore ctx in local impl
+	return os.Remove(path.Join(l.Root, key))
+}
+
 // s3Store implements ObjectStore using an S3-compatible API via minio-go.
 type s3Store struct {
 	client *minio.Client
@@ -240,6 +246,10 @@ func (s *s3Store) AbortMultipartUpload(ctx context.Context, key, uploadID string
 	// For now, return success since minio-go v7 may not have the expected API
 	// In a real implementation, this would abort the multipart upload
 	return nil
+}
+
+func (s *s3Store) Delete(ctx context.Context, key string) error {
+	return s.client.RemoveObject(ctx, s.bucket, key, minio.RemoveObjectOptions{})
 }
 
 // NewFromEnv constructs an ObjectStore based on environment variables.

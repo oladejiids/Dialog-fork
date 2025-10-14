@@ -458,6 +458,12 @@ func (h *Handler) DeleteVideo(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "delete share links failed")
 		return
 	}
+	// Delete thumbnail from storage
+	thumbnailKey := fmt.Sprintf("thumbnails/%s.jpg", v.ID)
+	if err := h.Store.Delete(c.Request.Context(), thumbnailKey); err != nil {
+		// Log error but don't fail the video deletion
+		slog.Warn("Failed to delete thumbnail from storage", "error", err, "video_id", v.ID, "thumbnail_key", thumbnailKey)
+	}
 	if err := h.DB.Delete(&models.Video{}, "id = ? AND team_id = ?", v.ID, v.TeamID).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "delete failed")
 		return

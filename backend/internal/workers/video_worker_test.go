@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/buckets"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -22,8 +23,11 @@ func TestVideoWorker(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Create a temporary storage for testing
+	store := buckets.LocalStore{Root: "/tmp/test-storage"}
+
 	// Create video worker
-	worker := NewVideoWorker(db)
+	worker := NewVideoWorker(db, &store)
 
 	// Create a test video
 	videoID := "test-video-id"

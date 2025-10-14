@@ -64,7 +64,7 @@ func New(db *gorm.DB) *Handler {
 	}
 
 	h.Store = buckets.NewFromEnv()
-	h.VideoWorker = workers.NewVideoWorker(db)
+	h.VideoWorker = workers.NewVideoWorker(db, h.Store)
 	return h
 }
 
