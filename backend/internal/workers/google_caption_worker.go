@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"cloud.google.com/go/storage"
 	speech "cloud.google.com/go/speech/apiv1"
 	"cloud.google.com/go/speech/apiv1/speechpb"
+	"cloud.google.com/go/storage"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/google/uuid"
 	"google.golang.org/api/option"
@@ -41,15 +41,15 @@ func (w *VideoWorker) generateTranscriptGoogle(ctx context.Context, videoID, tea
 
 	// Extract audio from video to OGG Opus (efficient and well-supported)
 	audioPath := filepath.Join(tmpDir, "audio.ogg")
-	cmd := exec.Command("ffmpeg", 
-		"-i", videoPath, 
-		"-vn", // No video
+	cmd := exec.Command("ffmpeg",
+		"-i", videoPath,
+		"-vn",                // No video
 		"-acodec", "libopus", // Opus codec
 		"-ar", "16000", // 16kHz sample rate
 		"-ac", "1", // Mono
 		"-b:a", "16k", // 16kbps bitrate (efficient for speech)
 		"-y", audioPath)
-	
+
 	if output, err := cmd.CombinedOutput(); err != nil {
 		slog.Error("Failed to extract audio", "error", err, "output", string(output))
 		return fmt.Errorf("failed to extract audio: %w", err)
@@ -63,7 +63,7 @@ func (w *VideoWorker) generateTranscriptGoogle(ctx context.Context, videoID, tea
 
 	// Upload audio to GCS for transcription using GCS client
 	tempAudioKey := fmt.Sprintf("temp-audio/%s/%s.ogg", teamID, uuid.New().String())
-	
+
 	// Create GCS client
 	gcsClient, err := storage.NewClient(ctx, option.WithCredentialsFile(googleCredsPath))
 	if err != nil {
@@ -88,7 +88,7 @@ func (w *VideoWorker) generateTranscriptGoogle(ctx context.Context, videoID, tea
 		writer.Close()
 		return fmt.Errorf("failed to upload audio to GCS: %w", err)
 	}
-	
+
 	if err := writer.Close(); err != nil {
 		return fmt.Errorf("failed to finalize GCS upload: %w", err)
 	}
@@ -118,8 +118,8 @@ func (w *VideoWorker) transcribeFromGCS(ctx context.Context, videoID, teamID, gc
 	}
 	defer client.Close()
 
-	slog.Info("Starting Google Speech-to-Text long-running operation", 
-		"video_id", videoID, 
+	slog.Info("Starting Google Speech-to-Text long-running operation",
+		"video_id", videoID,
 		"gcs_uri", gcsURI,
 		"encoding", "OGG_OPUS")
 	startTime := time.Now()
@@ -131,8 +131,8 @@ func (w *VideoWorker) transcribeFromGCS(ctx context.Context, videoID, teamID, gc
 			SampleRateHertz: 16000,
 			// Language detection: provide multiple language codes to detect from
 			// Note: Using default model (not "video") because video model doesn't support AlternativeLanguageCodes
-			LanguageCode:             "en-US", // Primary/fallback language
-			AlternativeLanguageCodes: []string{"es-ES", "pt-BR", "fr-FR", "de-DE", "it-IT", "ja-JP", "ko-KR", "zh-CN"},
+			LanguageCode:               "en-US", // Primary/fallback language
+			AlternativeLanguageCodes:   []string{"es-ES", "pt-BR", "fr-FR", "de-DE", "it-IT", "ja-JP", "ko-KR", "zh-CN"},
 			EnableAutomaticPunctuation: true,
 			EnableWordTimeOffsets:      true,
 			// Model: "video" - not using because it doesn't support multi-language detection

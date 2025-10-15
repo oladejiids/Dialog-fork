@@ -72,8 +72,8 @@ func (w *VideoWorker) findStuckVideos(ctx context.Context) ([]models.Video, erro
 
 	// Find videos that are:
 	// 1. In processing state
-	// 2. Updated more than 30 minutes ago (indicating they're stuck)
-	stuckThreshold := time.Now().Add(-2 * time.Minute)
+	// 2. Updated more than 25 minutes ago (indicating they're stuck)
+	stuckThreshold := time.Now().Add(-25 * time.Minute)
 
 	if err := w.db.Where("state = ? AND updated_at < ?", models.VideoStateProcessing, stuckThreshold).Find(&videos).Error; err != nil {
 		return nil, err
