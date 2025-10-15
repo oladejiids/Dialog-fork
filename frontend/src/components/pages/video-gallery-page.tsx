@@ -92,8 +92,11 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
             },
             ...prev,
           ]))
-          // Close modal after successful upload
-          setTimeout(() => setUploadOpen(false), 1000)
+          // Close modal after successful upload and reload page
+          setTimeout(() => {
+            setUploadOpen(false)
+            window.location.reload()
+          }, 1000)
         } else if (progress.stage === 'error') {
           setUploadError(progress.error || 'Upload failed')
         }

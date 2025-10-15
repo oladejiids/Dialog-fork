@@ -172,6 +172,18 @@ func (w *VideoWorker) updateInfo(ctx context.Context, videoID, teamID, videoPath
 		return fmt.Errorf("failed to update video: %w", err)
 	}
 
+	// Update project's total duration if we extracted a valid duration
+	if duration != nil && *duration > 0 {
+		var video models.Video
+		if err := w.db.Select("project_slug").First(&video, "id = ? AND team_id = ?", videoID, teamID).Error; err == nil {
+			if err := w.db.Model(&models.Project{}).
+				Where("slug = ? AND team_id = ?", video.ProjectSlug, teamID).
+				Update("total_duration_sec", gorm.Expr("COALESCE(total_duration_sec, 0) + ?", *duration)).Error; err != nil {
+				slog.Warn("Failed to update project total duration", "error", err, "project_slug", video.ProjectSlug, "duration", *duration)
+			}
+		}
+	}
+
 	slog.Info("Video info updated", "video_id", videoID, "duration", duration)
 	return nil
 }

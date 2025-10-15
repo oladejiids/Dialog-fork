@@ -491,13 +491,20 @@ func (h *Handler) DeleteVideo(c *gin.Context) {
 		return
 	}
 
-	// Update project's UpdatedAt timestamp and decrement VideosCount
+	// Update project's UpdatedAt timestamp, decrement VideosCount, and subtract duration
+	updates := map[string]interface{}{
+		"updated_at":   time.Now(),
+		"videos_count": gorm.Expr("videos_count - 1"),
+	}
+
+	// If the video has a duration, subtract it from the project's total duration
+	if v.DurationSec != nil && *v.DurationSec > 0 {
+		updates["total_duration_sec"] = gorm.Expr("CASE WHEN total_duration_sec - ? < 0 THEN 0 ELSE total_duration_sec - ? END", *v.DurationSec, *v.DurationSec)
+	}
+
 	if err := h.DB.Model(&models.Project{}).
 		Where("slug = ? AND team_id = ? AND videos_count > 0", v.ProjectSlug, v.TeamID).
-		Updates(map[string]interface{}{
-			"updated_at":   time.Now(),
-			"videos_count": gorm.Expr("videos_count - 1"),
-		}).Error; err != nil {
+		Updates(updates).Error; err != nil {
 		// Log error but don't fail the video deletion
 		slog.Warn("Failed to update project stats", "error", err, "project_slug", v.ProjectSlug)
 	}
