@@ -1119,8 +1119,8 @@ func (h *Handler) GetTranscript(c *gin.Context) {
 		return
 	}
 
-	// Retrieve the caption file from storage
-	key := path.Join("captions", c.Param("id"), *selectedTrack.FileUUID+".vtt")
+	// Retrieve the caption file from storage (same location as caption download)
+	key := path.Join("captions", c.GetString("team.id"), c.Param("id")+".vtt")
 	rc, _, _, err := h.Store.Get(c.Request.Context(), key)
 	if err != nil {
 		c.JSON(http.StatusOK, TranscriptResponse{Text: "", Segments: []TranscriptSegment{}})

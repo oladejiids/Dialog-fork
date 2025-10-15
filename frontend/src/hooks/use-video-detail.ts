@@ -39,6 +39,17 @@ export interface Caption {
   url: string
 }
 
+export interface TranscriptSegment {
+  start: string
+  end: string
+  text: string
+}
+
+export interface Transcript {
+  text: string
+  segments: TranscriptSegment[]
+}
+
 export interface VideoMetrics {
   totalViews: number
   uniqueViewers: number
@@ -186,14 +197,35 @@ const normalizeCaptionRecord = (input: unknown, toAbsoluteUrl: (value?: string |
   }
 }
 
-const normalizeTranscriptPayload = (input: unknown): string => {
-  if (typeof input === 'string') {
-    return input
+const normalizeTranscriptPayload = (input: unknown): Transcript => {
+  // Default empty transcript
+  const emptyTranscript: Transcript = { text: '', segments: [] }
+  
+  if (!isJsonRecord(input)) {
+    return emptyTranscript
   }
-  if (isJsonRecord(input)) {
-    return getString(input.transcript) ?? getString(input.text) ?? ''
+  
+  const text = getString(input.text) ?? ''
+  
+  // Parse segments if they exist
+  const rawSegments = input.segments
+  const segments: TranscriptSegment[] = []
+  
+  if (Array.isArray(rawSegments)) {
+    for (const seg of rawSegments) {
+      if (isJsonRecord(seg)) {
+        const start = getString(seg.start)
+        const end = getString(seg.end)
+        const segText = getString(seg.text)
+        
+        if (start && end && segText) {
+          segments.push({ start, end, text: segText })
+        }
+      }
+    }
   }
-  return ''
+  
+  return { text, segments }
 }
 
 const normalizeMetricsPayload = (input: unknown): VideoMetrics | null => {
@@ -218,7 +250,7 @@ export function useVideoDetail(videoId: string) {
   const [video, setVideo] = useState<VideoDetail | null>(null)
   const [comments, setComments] = useState<Comment[]>([])
   const [captions, setCaptions] = useState<Caption[]>([])
-  const [transcript, setTranscript] = useState<string>('')
+  const [transcript, setTranscript] = useState<Transcript>({ text: '', segments: [] })
   const [metrics, setMetrics] = useState<VideoMetrics | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)

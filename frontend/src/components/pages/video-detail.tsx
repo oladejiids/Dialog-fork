@@ -132,6 +132,21 @@ export default function VideoDetailPage() {
 
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const [playbackError, setPlaybackError] = useState<string | null>(null)
+  const [activeSegmentIndex, setActiveSegmentIndex] = useState<number | null>(null)
+  const activeSegmentRef = useRef<HTMLDivElement | null>(null)
+  const transcriptContainerRef = useRef<HTMLDivElement | null>(null)
+  
+  // Parse VTT timestamp (HH:MM:SS.mmm) to seconds
+  const parseVTTTimestamp = useCallback((timestamp: string): number => {
+    const parts = timestamp.split(':')
+    if (parts.length === 3) {
+      const hours = parseFloat(parts[0])
+      const minutes = parseFloat(parts[1])
+      const seconds = parseFloat(parts[2])
+      return hours * 3600 + minutes * 60 + seconds
+    }
+    return 0
+  }, [])
   
   // Track views using sessionStorage to persist across page reloads
   // This ensures we only track once per session, not on every page reload
@@ -190,6 +205,54 @@ export default function VideoDetailPage() {
       // no-op
     }
   }, [streamSource])
+
+  // Update current time and active segment as video plays
+  useEffect(() => {
+    const el = videoRef.current
+    if (!el) return
+
+    const handleTimeUpdate = () => {
+      const time = el.currentTime
+
+      // Find the active segment based on current time
+      if (transcript.segments.length > 0) {
+        const activeIndex = transcript.segments.findIndex((segment, index) => {
+          const start = parseVTTTimestamp(segment.start)
+          const nextStart = index < transcript.segments.length - 1 
+            ? parseVTTTimestamp(transcript.segments[index + 1].start) 
+            : Infinity
+          
+          return time >= start && time < nextStart
+        })
+        
+        setActiveSegmentIndex(activeIndex >= 0 ? activeIndex : null)
+      }
+    }
+
+    el.addEventListener('timeupdate', handleTimeUpdate)
+    return () => {
+      el.removeEventListener('timeupdate', handleTimeUpdate)
+    }
+  }, [transcript.segments, parseVTTTimestamp])
+
+  // Auto-scroll to active segment within the transcript container
+  useEffect(() => {
+    if (activeSegmentIndex !== null && activeSegmentRef.current && transcriptContainerRef.current) {
+      const container = transcriptContainerRef.current
+      const element = activeSegmentRef.current
+      
+      const containerRect = container.getBoundingClientRect()
+      const elementRect = element.getBoundingClientRect()
+      
+      // Calculate the scroll position to center the element in the container
+      const scrollOffset = (elementRect.top - containerRect.top) + container.scrollTop - (container.clientHeight / 2) + (element.clientHeight / 2)
+      
+      container.scrollTo({
+        top: scrollOffset,
+        behavior: 'smooth'
+      })
+    }
+  }, [activeSegmentIndex])
 
   const handlePlay = useCallback(() => {
     if (!hasTrackedPlayback && !isProcessing && id) {
@@ -510,9 +573,69 @@ export default function VideoDetailPage() {
         </div>
       </div>
 
+      {/* Transcript (collapsed by default) */}
+      <Collapsible defaultOpen={false}>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="text-sm font-medium">Transcript</div>
+            <CollapsibleTrigger asChild>
+              <Button variant="ghost" size="icon" className="h-8 w-8 transition-transform data-[state=open]:rotate-180">
+                <ChevronDown className="size-4" />
+              </Button>
+            </CollapsibleTrigger>
+          </div>
+          <CollapsibleContent>
+            <div ref={transcriptContainerRef} className="rounded-lg border p-3 text-sm text-muted-foreground max-h-40 overflow-auto">
+              {transcript.segments.length > 0 ? (
+                <div className="space-y-3">
+                  {transcript.segments.map((segment, index) => (
+                    <div 
+                      key={index} 
+                      ref={activeSegmentIndex === index ? activeSegmentRef : null}
+                      className={`flex gap-3 p-2 rounded transition-colors ${
+                        activeSegmentIndex === index 
+                          ? 'bg-primary/20 border border-primary/40' 
+                          : 'hover:bg-muted/50'
+                      }`}
+                    >
+                      <div className={`flex-shrink-0 font-mono text-xs min-w-[5rem] ${
+                        activeSegmentIndex === index 
+                          ? 'text-primary font-semibold' 
+                          : 'text-muted-foreground/70'
+                      }`}>
+                        {segment.start.substring(0, 8)}
+                      </div>
+                      <div className={`flex-1 ${
+                        activeSegmentIndex === index 
+                          ? 'text-foreground font-medium' 
+                          : 'text-foreground/90'
+                      }`}>
+                        {segment.text}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="whitespace-pre-wrap">
+                  {transcript.text || "No transcript available for this video."}
+                </div>
+              )}
+            </div>
+          </CollapsibleContent>
+        </div>
+      </Collapsible>
+
+      {/* Summary (always open) */}
+      <div className="space-y-2">
+        <div className="text-sm font-medium">Summary</div>
+        <div className="rounded-lg border p-3 text-sm text-muted-foreground">
+          {video.description || "No description available for this video."}
+        </div>
+      </div>
+
       {/* Metrics (owner only, collapsible) */}
       {isOwner && metrics && (
-        <Collapsible defaultOpen={true}>
+        <Collapsible defaultOpen={false}>
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <div className="text-sm font-medium">Video Metrics</div>
@@ -545,33 +668,6 @@ export default function VideoDetailPage() {
           </div>
         </Collapsible>
       )}
-
-      {/* Summary (always open) */}
-      <div className="space-y-2">
-        <div className="text-sm font-medium">Summary</div>
-        <div className="rounded-lg border p-3 text-sm text-muted-foreground">
-          {video.description || "No description available for this video."}
-        </div>
-      </div>
-
-      {/* Transcript (collapsed by default) */}
-      <Collapsible defaultOpen={false}>
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <div className="text-sm font-medium">Transcript</div>
-            <CollapsibleTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-8 w-8 transition-transform data-[state=open]:rotate-180">
-                <ChevronDown className="size-4" />
-              </Button>
-            </CollapsibleTrigger>
-          </div>
-          <CollapsibleContent>
-            <div className="rounded-lg border p-3 text-sm text-muted-foreground max-h-56 overflow-auto whitespace-pre-wrap">
-              {transcript || "No transcript available for this video."}
-            </div>
-          </CollapsibleContent>
-        </div>
-      </Collapsible>
 
       {/* Comments */}
       <div className="space-y-3">
