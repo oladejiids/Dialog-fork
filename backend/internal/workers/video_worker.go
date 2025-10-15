@@ -28,6 +28,9 @@ type VideoWorker struct {
 	store              buckets.ObjectStore
 	openAIAPIKey       string
 	transcriptProvider string
+	summaryProvider    string
+	summaryModel       string
+	skipInfoProcessing bool
 }
 
 // NewVideoWorker creates a new video worker instance
@@ -36,11 +39,26 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 	if provider == "" {
 		provider = "openai"
 	}
+
+	summaryProvider := strings.ToLower(os.Getenv("SUMMARY_PROVIDER"))
+	if summaryProvider == "" {
+		summaryProvider = "openai"
+	}
+
+	summaryModel := strings.TrimSpace(os.Getenv("SUMMARY_MODEL"))
+	if summaryModel == "" {
+		summaryModel = "gpt-4o-mini"
+	}
+
+	skipInfo := strings.EqualFold(strings.TrimSpace(os.Getenv("VIDEO_WORKER_SKIP_INFO")), "true")
 	return &VideoWorker{
 		db:                 db,
 		store:              store,
 		openAIAPIKey:       os.Getenv("OPENAI_API_KEY"),
 		transcriptProvider: provider,
+		summaryProvider:    summaryProvider,
+		summaryModel:       summaryModel,
+		skipInfoProcessing: skipInfo,
 	}
 }
 
@@ -71,11 +89,15 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 		logger.Info("Video downloaded for processing", "path", videoPath)
 
 		// Step 1: Update info (metadata and thumbnail)
-		if err := w.updateInfo(ctx, videoID, teamID, videoPath, tmpDir); err != nil {
-			logger.Error("Failed to update info", "error", err)
-			return
+		if w.skipInfoProcessing {
+			logger.Info("Skipping video info update due to configuration", "env", "VIDEO_WORKER_SKIP_INFO")
+		} else {
+			if err := w.updateInfo(ctx, videoID, teamID, videoPath, tmpDir); err != nil {
+				logger.Error("Failed to update info", "error", err)
+				return
+			}
+			logger.Info("Info update completed")
 		}
-		logger.Info("Info update completed")
 
 		// Step 2: Generate transcript
 		if err := w.generateTranscript(ctx, videoID, teamID, videoPath, tmpDir); err != nil {
@@ -87,9 +109,9 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 		// Step 3: Generate summary
 		if err := w.generateSummary(ctx, videoID, teamID, videoPath, tmpDir); err != nil {
 			logger.Error("Failed to generate summary", "error", err)
-			return
+		} else {
+			logger.Info("Summary generation completed")
 		}
-		logger.Info("Summary generation completed")
 
 		// Step 4: Update video state to ready
 		if err := w.updateVideoState(ctx, videoID, teamID, models.VideoStateReady); err != nil {
@@ -98,21 +120,6 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 		}
 		logger.Info("Video processing completed successfully")
 	}()
-}
-
-// generateSummary generates an AI summary for the video
-func (w *VideoWorker) generateSummary(ctx context.Context, videoID, teamID, videoPath, tmpDir string) error {
-	// TODO: Implement summary generation
-	// This would typically involve:
-	// 1. Get transcript from previous step
-	// 2. Use LLM service (e.g., OpenAI GPT, Anthropic Claude)
-	// 3. Generate concise summary
-	// 4. Save summary to database
-
-	slog.Info("Generating summary", "video_id", videoID, "team_id", teamID, "video_path", videoPath, "tmp_dir", tmpDir)
-	// Placeholder: simulate processing time
-	time.Sleep(2 * time.Second)
-	return nil
 }
 
 // updateInfo updates additional video information

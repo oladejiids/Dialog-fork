@@ -22,6 +22,9 @@ func (w *VideoWorker) generateTranscript(ctx context.Context, videoID, teamID, v
 		return w.generateTranscriptOpenAI(ctx, videoID, teamID, videoPath, tmpDir)
 	case "google":
 		return w.generateTranscriptGoogle(ctx, videoID, teamID, videoPath, tmpDir)
+	case "skip", "noop", "none", "mock":
+		slog.Info("Skipping transcript generation for provider", "provider", provider, "video_id", videoID, "team_id", teamID)
+		return nil
 	default:
 		slog.Warn("Unknown transcript provider, falling back to default", "requested_provider", provider, "default_provider", defaultTranscriptProvider)
 		return w.generateTranscriptOpenAI(ctx, videoID, teamID, videoPath, tmpDir)

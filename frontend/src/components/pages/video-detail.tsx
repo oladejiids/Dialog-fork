@@ -1,5 +1,8 @@
 "use client"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import ReactMarkdown from "react-markdown"
+import type { Components } from "react-markdown"
+import remarkGfm from "remark-gfm"
 import { useLocation, useNavigate, useParams, Link, Navigate } from "react-router-dom"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import ShareLinksModal from "@/components/partials/share-links-modal"
@@ -12,6 +15,17 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { useVideoDetail } from "@/hooks/use-video-detail"
 import { useStreamingVideoSource } from "@/hooks/use-streaming-video-source"
 import { apiUrl } from "@/lib/api"
+
+const summaryMarkdownComponents: Components = {
+  a: ({ node: _node, ...props }) => (
+    <a
+      {...props}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-primary underline decoration-dotted underline-offset-4 transition hover:decoration-solid"
+    />
+  ),
+}
 
 export default function VideoDetailPage() {
   const { slug = "", id = "" } = useParams()
@@ -628,8 +642,32 @@ export default function VideoDetailPage() {
       {/* Summary (always open) */}
       <div className="space-y-2">
         <div className="text-sm font-medium">Summary</div>
-        <div className="rounded-lg border p-3 text-sm text-muted-foreground">
-          {video.description || "No description available for this video."}
+        <div className="rounded-lg border p-3 text-sm text-muted-foreground space-y-2">
+          {video.summary ? (
+            <>
+              <div className="space-y-3 text-foreground/90 [&_*]:break-words [&_p]:leading-relaxed [&_strong]:font-semibold [&_em]:italic [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-0.5 [&_blockquote]:border-l-2 [&_blockquote]:border-muted [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_code]:rounded-md [&_code]:bg-muted [&_code]:px-1.5 [&_code]:py-0.5 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-muted [&_pre]:p-3 [&_table]:w-full [&_th]:border-b [&_th]:px-3 [&_th]:py-2 [&_td]:border-b [&_td]:px-3 [&_td]:py-2">
+                <ReactMarkdown
+                  remarkPlugins={[remarkGfm]}
+                  components={summaryMarkdownComponents}
+                >
+                  {video.summary}
+                </ReactMarkdown>
+              </div>
+              <div className="text-xs text-muted-foreground/80">
+                {video.summaryGeneratedAt ? (
+                  <>Generated on {new Date(video.summaryGeneratedAt).toLocaleString()} {video.summaryProvider ? `using ${video.summaryProvider}` : ''}</>
+                ) : (
+                  video.summaryProvider ? `Generated via ${video.summaryProvider}` : null
+                )}
+              </div>
+            </>
+          ) : video.description ? (
+            <div className="whitespace-pre-wrap">
+              {video.description}
+            </div>
+          ) : (
+            "Summary not available for this video yet."
+          )}
         </div>
       </div>
 

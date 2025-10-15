@@ -330,6 +330,8 @@ func (h *Handler) GetVideo(c *gin.Context) {
 		ID:               v.ID,
 		Title:            v.Title,
 		Description:      v.Description,
+		Summary:          v.Summary,
+		SummaryProvider:  v.SummaryProvider,
 		ProjectSlug:      v.ProjectSlug,
 		ProjectName:      "", // Not loaded in this endpoint
 		State:            string(v.State),
@@ -353,6 +355,10 @@ func (h *Handler) GetVideo(c *gin.Context) {
 	response.Metrics.WeeklyViews = weeklyViews
 	response.Sources.StreamURL = h.apiURL("/videos/" + v.ID + "/stream")
 	response.Sources.DownloadURL = h.apiURL("/videos/" + v.ID + "/download")
+	if v.SummaryGeneratedAt != nil {
+		formatted := v.SummaryGeneratedAt.UTC().Format(time.RFC3339)
+		response.SummaryGeneratedAt = &formatted
+	}
 
 	c.JSON(http.StatusOK, response)
 }

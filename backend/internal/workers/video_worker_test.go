@@ -1,6 +1,8 @@
 package workers
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -23,8 +25,15 @@ func TestVideoWorker(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Configure environment to skip external dependencies during test
+	t.Setenv("TRANSCRIPT_PROVIDER", "skip")
+	t.Setenv("SUMMARY_PROVIDER", "skip")
+	t.Setenv("VIDEO_WORKER_SKIP_INFO", "true")
+
+	storageRoot := t.TempDir()
+
 	// Create a temporary storage for testing
-	store := buckets.LocalStore{Root: "/tmp/test-storage"}
+	store := buckets.LocalStore{Root: storageRoot}
 
 	// Create video worker
 	worker := NewVideoWorker(db, &store)
@@ -44,20 +53,32 @@ func TestVideoWorker(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Seed a dummy video file in local storage so download succeeds
+	videoFilePath := filepath.Join(storageRoot, "videos", teamID, videoID)
+	if err := os.MkdirAll(filepath.Dir(videoFilePath), 0o755); err != nil {
+		t.Fatalf("failed to create video directory: %v", err)
+	}
+	if err := os.WriteFile(videoFilePath, []byte("dummy video content"), 0o644); err != nil {
+		t.Fatalf("failed to seed video file: %v", err)
+	}
+
 	// Start processing
 	worker.ProcessVideo(videoID, teamID)
 
-	// Wait for video processing to complete (should take about 16 seconds total)
-	time.Sleep(18 * time.Second)
+	// Wait for video processing to complete (should be fast with skips)
+	deadline := time.Now().Add(5 * time.Second)
 
-	// Check that video state was updated to ready
 	var updatedVideo models.Video
-	err = db.First(&updatedVideo, "id = ? AND team_id = ?", videoID, teamID).Error
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if updatedVideo.State != models.VideoStateReady {
-		t.Errorf("Expected video state to be %s, got %s", models.VideoStateReady, updatedVideo.State)
+	for {
+		if err := db.First(&updatedVideo, "id = ? AND team_id = ?", videoID, teamID).Error; err != nil {
+			t.Fatalf("failed to query video: %v", err)
+		}
+		if updatedVideo.State == models.VideoStateReady {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("video state did not reach ready before deadline, current: %s", updatedVideo.State)
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }

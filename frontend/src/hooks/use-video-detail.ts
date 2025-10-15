@@ -7,6 +7,9 @@ export interface VideoDetail {
   id: string
   title: string
   description?: string
+  summary?: string
+  summaryProvider?: string
+  summaryGeneratedAt?: string
   duration?: string
   createdAt: string
   uploadedById?: string
@@ -97,6 +100,9 @@ const normalizeVideoResponse = (rawInput: unknown, fallback?: VideoDetail | null
     : (normalizedState ? normalizedState.toLowerCase() === 'processing' : previous?.processing ?? false)
 
   const createdAt = getString(raw.createdAt) ?? previous?.createdAt ?? new Date().toISOString()
+  const summary = getString(raw.summary) ?? previous?.summary
+  const summaryProvider = getString(raw.summaryProvider) ?? previous?.summaryProvider
+  const summaryGeneratedAt = getString(raw.summaryGeneratedAt) ?? previous?.summaryGeneratedAt
 
   // Extract metrics data
   const metricsObj = isJsonRecord(raw.metrics) ? raw.metrics : {}
@@ -108,6 +114,9 @@ const normalizeVideoResponse = (rawInput: unknown, fallback?: VideoDetail | null
     id: getString(raw.id) ?? previous?.id ?? '',
     title: getString(raw.title) ?? previous?.title ?? '',
     description: getString(raw.description) ?? previous?.description,
+  summary,
+  summaryProvider,
+  summaryGeneratedAt,
     duration: getString(raw.duration) ?? previous?.duration,
     createdAt,
     uploadedById,

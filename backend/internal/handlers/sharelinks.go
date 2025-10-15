@@ -403,22 +403,28 @@ func (h *Handler) ShareGetVideo(c *gin.Context) {
 	}
 
 	response := SharedVideoDetailResponse{
-		ID:          v.ID,
-		Title:       v.Title,
-		Description: v.Description,
-		ProjectSlug: v.ProjectSlug,
-		ProjectName: projectName,
-		State:       string(v.State),
-		CreatedAt:   v.CreatedAt.Format(time.RFC3339),
-		Duration:    nil, // Duration not stored yet
-		Views:       v.Views,
-		Comments:    v.CommentsN,
-		Shares:      v.Shares,
+		ID:              v.ID,
+		Title:           v.Title,
+		Description:     v.Description,
+		Summary:         v.Summary,
+		SummaryProvider: v.SummaryProvider,
+		ProjectSlug:     v.ProjectSlug,
+		ProjectName:     projectName,
+		State:           string(v.State),
+		CreatedAt:       v.CreatedAt.Format(time.RFC3339),
+		Duration:        nil, // Duration not stored yet
+		Views:           v.Views,
+		Comments:        v.CommentsN,
+		Shares:          v.Shares,
 	}
 	response.Metrics.Views = v.Views
 	response.Sources.ThumbnailURL = h.apiURL("/share/" + id + "/video/thumbnail")
 	response.Sources.StreamURL = h.apiURL("/share/" + id + "/video/stream")
 	response.Sources.DownloadURL = h.apiURL("/share/" + id + "/video/download")
+	if v.SummaryGeneratedAt != nil {
+		formatted := v.SummaryGeneratedAt.UTC().Format(time.RFC3339)
+		response.SummaryGeneratedAt = &formatted
+	}
 
 	c.JSON(http.StatusOK, response)
 }
