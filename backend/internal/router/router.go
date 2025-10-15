@@ -11,6 +11,7 @@ import (
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/auth"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/config"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/handlers"
+	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
@@ -23,6 +24,13 @@ import (
 func New(db *gorm.DB) *gin.Engine {
 	r := gin.New()
 	r.Use(gin.Recovery())
+	r.Use(cors.New(cors.Config{
+		AllowOrigins:     []string{"https://dialog.ascents.ai", "http://localhost:5173", "http://localhost:3000"},
+		AllowMethods:     []string{"GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"},
+		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", "X-Requested-With"},
+		AllowCredentials: true,
+		MaxAge:           12 * 3600, // 12 hours
+	}))
 	r.Use(func(c *gin.Context) {
 		start := time.Now()
 		c.Next()

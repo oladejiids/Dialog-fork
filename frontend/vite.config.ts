@@ -45,4 +45,7 @@ export default defineConfig({
       },
     },
   },
+  preview: {
+    allowedHosts: ['dialog.ascents.ai'],
+  },
 })

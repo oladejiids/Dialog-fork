@@ -26,7 +26,8 @@ vendor/
 gcp.json
 
 # Local data and storage
-data/
+data/*
+!data/.gitkeep
 *.db
 *.sqlite
 
