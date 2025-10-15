@@ -14,6 +14,7 @@ import (
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/plogger"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/router"
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/workers"
 	"github.com/joho/godotenv"
 	"gorm.io/gorm"
 )
@@ -114,8 +115,12 @@ func main() {
 	// Start cleanup of expired invites
 	go cleanupExpiredInvites(ctx, dbase)
 
+	// Start video recovery service (runs on startup and every 30 minutes)
+	workers.StartRecoveryService(ctx, dbase)
+
 	// Start server in a goroutine
 	r := router.New(dbase)
+
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"

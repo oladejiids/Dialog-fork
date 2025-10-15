@@ -23,6 +23,7 @@ vendor/
 # Local environment files
 .env
 .env.*
+gcp.json
 
 # Local data and storage
 data/
