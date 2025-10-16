@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -190,8 +191,9 @@ func (l *LocalStore) Delete(ctx context.Context, key string) error {
 
 // s3Store implements ObjectStore using an S3-compatible API via minio-go.
 type s3Store struct {
-	client *minio.Client
-	bucket string
+	client    *minio.Client
+	bucket    string
+	bucketURL string
 }
 
 func (s *s3Store) Get(ctx context.Context, key string) (io.ReadCloser, int64, string, error) {
@@ -227,9 +229,15 @@ func (s *s3Store) GetMultipartUploadParts(ctx context.Context, key, uploadID str
 	// In a real implementation, this would generate presigned URLs for each part
 	var partURLs []PartURL
 	for _, partNum := range parts {
+		base := strings.TrimSuffix(s.bucketURL, "/")
+		objectPath := strings.TrimPrefix(key, "/")
+		query := url.Values{}
+		query.Set("partNumber", strconv.Itoa(partNum))
+		query.Set("uploadId", uploadID)
+		partURL := fmt.Sprintf("%s/%s?%s", base, objectPath, query.Encode())
 		partURLs = append(partURLs, PartURL{
 			PartNumber: partNum,
-			URL:        fmt.Sprintf("https://%s.s3.amazonaws.com/%s?partNumber=%d&uploadId=%s", s.bucket, key, partNum, uploadID),
+			URL:        partURL,
 			Headers:    map[string]string{},
 		})
 	}
@@ -295,7 +303,37 @@ func NewFromEnv() ObjectStore {
 			return newLocalFromEnv()
 		}
 		cli.SetAppInfo("ascents-dialog", "")
-		return &s3Store{client: cli, bucket: bucket}
+
+		scheme := "https"
+		if !secure {
+			scheme = "http"
+		}
+		pathComponent := ""
+		if err == nil && u.Path != "" {
+			trimmed := strings.TrimSuffix(u.Path, "/")
+			if trimmed != "" {
+				pathComponent = "/" + strings.TrimPrefix(trimmed, "/")
+			}
+		}
+
+		var bucketBase string
+		if forcePath {
+			bucketBase = fmt.Sprintf("%s://%s%s/%s", scheme, host, pathComponent, bucket)
+		} else {
+			bucketHost := host
+			if strings.Contains(host, ":") {
+				parts := strings.SplitN(host, ":", 2)
+				bucketHost = fmt.Sprintf("%s.%s", bucket, parts[0])
+				if len(parts) == 2 {
+					bucketHost = fmt.Sprintf("%s:%s", bucketHost, parts[1])
+				}
+			} else {
+				bucketHost = fmt.Sprintf("%s.%s", bucket, host)
+			}
+			bucketBase = fmt.Sprintf("%s://%s%s", scheme, bucketHost, pathComponent)
+		}
+
+		return &s3Store{client: cli, bucket: bucket, bucketURL: bucketBase}
 	}
 	return newLocalFromEnv()
 }
