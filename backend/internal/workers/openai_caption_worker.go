@@ -24,8 +24,8 @@ func (w *VideoWorker) generateTranscriptOpenAI(ctx context.Context, videoID, tea
 
 	slog.Info("Generating transcript with OpenAI", "video_id", videoID, "team_id", teamID, "video_path", videoPath)
 
-	audioPath := filepath.Join(tmpDir, "audio.mp3")
-	cmd := exec.Command("ffmpeg", "-i", videoPath, "-vn", "-acodec", "libmp3lame", "-y", audioPath)
+	audioPath := filepath.Join(tmpDir, "audio.webm")
+	cmd := exec.Command("ffmpeg", "-i", videoPath, "-vn", "-c:a", "libopus", "-b:a", "16k", "-ac", "1", "-ar", "16000", "-y", audioPath)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		slog.Error("Failed to extract audio", "error", err, "output", string(output))
 		return fmt.Errorf("failed to extract audio: %w", err)

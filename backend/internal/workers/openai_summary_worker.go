@@ -111,13 +111,10 @@ func (w *VideoWorker) generateSummaryOpenAI(ctx context.Context, videoID, teamID
 	now := time.Now()
 	summaryCopy := summary
 	providerCopy := provider
-	updates := map[string]interface{}{
-		"summary":              &summaryCopy,
-		"summary_provider":     &providerCopy,
-		"summary_generated_at": &now,
-	}
 
-	if err := w.db.Model(&models.Video{}).Where("id = ? AND team_id = ?", videoID, teamID).Updates(updates).Error; err != nil {
+	// Update DB without updating updated_at
+	query := `UPDATE videos SET summary = ?, summary_provider = ?, summary_generated_at = ? WHERE id = ? AND team_id = ?`
+	if err := w.db.Exec(query, summaryCopy, providerCopy, now, videoID, teamID).Error; err != nil {
 		return fmt.Errorf("failed to persist summary: %w", err)
 	}
 
