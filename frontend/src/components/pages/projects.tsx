@@ -966,14 +966,17 @@ export default function ProjectsIndexPage() {
                   <li className="py-4 text-center text-sm text-muted-foreground">No members yet.</li>
                 ) : (members[membersFor!.slug] || []).map((m) => {
                   const isOwner = m.role === 'owner'
-                  const canRemove = !isOwner // Only allow removing non-owners
+                  const isCurrentUser = m.id === profile?.id
+                  const canRemoveSelf = isCurrentUser && !isOwner
+                  const canRemoveOthers = isProjectOwner(membersFor!) && !isOwner
+                  const canRemove = canRemoveSelf || canRemoveOthers
                   
                   return (
                     <li key={m.id} className="flex items-center justify-between gap-3 py-2">
                       <div className="flex items-center gap-2">
                         <img src={m.avatar} alt={m.name} className="h-6 w-6 rounded-full" />
                         <div className="flex flex-col">
-                          <span className="text-sm">{m.name}</span>
+                          <span className="text-sm">{m.name} {isCurrentUser && '(You)'}</span>
                           <span className="text-xs text-muted-foreground capitalize">{m.role}</span>
                         </div>
                       </div>
@@ -989,7 +992,7 @@ export default function ProjectsIndexPage() {
                             setRemoveConfirm({ project: membersFor!, member: m })
                           }}
                         >
-                          <UserMinus className="mr-1 size-3" /> Remove
+                          <UserMinus className="mr-1 size-3" /> {isCurrentUser ? 'Leave' : 'Remove'}
                         </Button>
                       )}
                     </li>
@@ -997,9 +1000,55 @@ export default function ProjectsIndexPage() {
                 })}
               </ul>
             </div>
-            <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
-              {availableUsersToAdd.length > 0 ? (
-                <>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+              {/* Join/Leave project button */}
+              {(() => {
+                const currentUserMember = (members[membersFor!.slug] || []).find(m => m.id === profile?.id)
+                const isCurrentUserMember = !!currentUserMember
+                const isOwner = currentUserMember?.role === 'owner'
+                
+                if (!isCurrentUserMember) {
+                  return (
+                    <Button
+                      variant="default"
+                      size="sm"
+                      disabled={isAddingMember}
+                      onClick={async () => {
+                        setIsAddingMember(true)
+                        setMembersFeedback(null)
+                        setMembersError(null)
+                        try {
+                          const response = await fetch(apiUrl(`projects/${membersFor!.slug}/join`), {
+                            method: 'POST',
+                            credentials: 'include',
+                          })
+                          if (!response.ok) {
+                            throw new Error(await readApiError(response))
+                          }
+                          const refreshed = await fetchProjectMembers(membersFor!.slug, { silent: true })
+                          if (!refreshed) {
+                            setMembersFeedback({ kind: 'error', text: 'Joined project, but failed to refresh the list.' })
+                          } else {
+                            setMembersFeedback({ kind: 'success', text: `You joined ${membersFor!.name}.` })
+                          }
+                        } catch (error) {
+                          const message = error instanceof Error ? error.message : 'Failed to join project.'
+                          setMembersFeedback({ kind: 'error', text: message })
+                        } finally {
+                          setIsAddingMember(false)
+                        }
+                      }}
+                    >
+                      <Plus className="mr-1 size-3" /> {isAddingMember ? 'Joining…' : 'Join Project'}
+                    </Button>
+                  )
+                }
+                return null
+              })()}
+              
+              {/* Add other members (only for project owners) */}
+              {isProjectOwner(membersFor!) && availableUsersToAdd.length > 0 ? (
+                <div className="flex items-center gap-2 ml-auto">
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button variant="outline" size="sm" className="h-8">
@@ -1036,10 +1085,10 @@ export default function ProjectsIndexPage() {
                   >
                     {isAddingMember ? 'Adding…' : 'Add member'}
                   </Button>
-                </>
-              ) : (
-                <p className="w-full text-right text-xs text-muted-foreground md:w-auto">Everyone on your team is already in this project.</p>
-              )}
+                </div>
+              ) : !isProjectOwner(membersFor!) && availableUsersToAdd.length === 0 ? (
+                <p className="ml-auto text-xs text-muted-foreground">Everyone on your team is already in this project.</p>
+              ) : null}
             </div>
           </div>
         </div>
@@ -1062,13 +1111,17 @@ export default function ProjectsIndexPage() {
           <div className="absolute inset-0 bg-black/50" onClick={() => setRemoveConfirm(null)} />
           <div className="relative z-10 w-full max-w-md rounded-lg border bg-background p-4 shadow-lg">
             <div className="mb-3 flex items-center justify-between">
-              <div className="text-base font-medium">Remove member</div>
+              <div className="text-base font-medium">{removeConfirm.member.id === profile?.id ? 'Leave project' : 'Remove member'}</div>
               <button onClick={() => setRemoveConfirm(null)} className="text-muted-foreground hover:text-foreground">
                 <X className="size-4" />
               </button>
             </div>
             <div className="space-y-3 text-sm">
-              <p>Are you sure you want to remove <span className="font-medium">{removeConfirm.member.name}</span> from <span className="font-medium">{removeConfirm.project.name}</span>?</p>
+              {removeConfirm.member.id === profile?.id ? (
+                <p>Are you sure you want to leave <span className="font-medium">{removeConfirm.project.name}</span>?</p>
+              ) : (
+                <p>Are you sure you want to remove <span className="font-medium">{removeConfirm.member.name}</span> from <span className="font-medium">{removeConfirm.project.name}</span>?</p>
+              )}
             </div>
             <div className="mt-4 flex justify-end gap-2">
               <Button
@@ -1087,15 +1140,26 @@ export default function ProjectsIndexPage() {
                 onClick={async () => {
                   if (!removeConfirm) return
                   const { project, member } = removeConfirm
+                  const isLeavingOwn = member.id === profile?.id
                   setRemovingMemberId(member.id)
                   setMembersFeedback(null)
                   setMembersError(null)
 
                   try {
-                    const response = await fetch(apiUrl(`projects/${project.slug}/members/${member.id}`), {
-                      method: 'DELETE',
-                      credentials: 'include',
-                    })
+                    let response: Response
+                    if (isLeavingOwn) {
+                      // Use the leave endpoint for self-removal
+                      response = await fetch(apiUrl(`projects/${project.slug}/leave`), {
+                        method: 'POST',
+                        credentials: 'include',
+                      })
+                    } else {
+                      // Use the remove endpoint for removing others
+                      response = await fetch(apiUrl(`projects/${project.slug}/members/${member.id}`), {
+                        method: 'DELETE',
+                        credentials: 'include',
+                      })
+                    }
 
                     if (!response.ok) {
                       throw new Error(await readApiError(response))
@@ -1105,13 +1169,13 @@ export default function ProjectsIndexPage() {
 
                     const refreshed = await fetchProjectMembers(project.slug, { silent: true })
                     if (!refreshed) {
-                      setMembersFeedback({ kind: 'error', text: 'Member removed, but failed to refresh the list. Please reopen the modal.' })
+                      setMembersFeedback({ kind: 'error', text: `${isLeavingOwn ? 'Left' : 'Member removed'}, but failed to refresh the list. Please reopen the modal.` })
                     } else {
-                      setMembersFeedback({ kind: 'success', text: `${member.name} was removed from ${project.name}.` })
+                      setMembersFeedback({ kind: 'success', text: isLeavingOwn ? `You left ${project.name}.` : `${member.name} was removed from ${project.name}.` })
                     }
                     setRemoveConfirm(null)
                   } catch (error) {
-                    const message = error instanceof Error ? error.message : 'Failed to remove member.'
+                    const message = error instanceof Error ? error.message : `Failed to ${isLeavingOwn ? 'leave project' : 'remove member'}.`
                     setMembersFeedback({ kind: 'error', text: message })
                     setRemoveConfirm(null)
                   } finally {
@@ -1119,7 +1183,7 @@ export default function ProjectsIndexPage() {
                   }
                 }}
               >
-                {removeConfirm && removingMemberId === removeConfirm.member.id ? 'Removing…' : 'Remove'}
+                {removeConfirm && removingMemberId === removeConfirm.member.id ? (removeConfirm.member.id === profile?.id ? 'Leaving…' : 'Removing…') : (removeConfirm.member.id === profile?.id ? 'Leave' : 'Remove')}
               </Button>
             </div>
           </div>

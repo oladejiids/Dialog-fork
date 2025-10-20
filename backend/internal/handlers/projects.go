@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/jpeg"
@@ -628,6 +629,125 @@ func (h *Handler) AddMembers(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, AddProjectMembersResponseTyped{Added: added, Skipped: skipped})
+}
+
+// JoinProject godoc
+//
+//	@Summary	Join a project (add yourself)
+//	@Tags		projects
+//	@Produce	json
+//	@Param		slug	path		string	true	"Project slug"
+//	@Success	200		{object}	map[string]string
+//	@Failure	401	{object}	ErrorEnvelope
+//	@Failure	403	{object}	ErrorEnvelope
+//	@Failure	404	{object}	ErrorEnvelope
+//	@Failure	409	{object}	ErrorEnvelope
+//	@Failure	500		{object}	ErrorEnvelope
+//	@Router		/projects/{slug}/join [post]
+func (h *Handler) JoinProject(c *gin.Context) {
+	slug := c.Param("slug")
+	teamID := c.GetString("team.id")
+	userID := c.GetString("user.subject")
+	if userID == "" {
+		respondError(c, http.StatusUnauthorized, "missing user")
+		return
+	}
+
+	// Ensure project exists and belongs to team
+	var project models.Project
+	if err := h.DB.First(&project, "slug = ? AND team_id = ?", slug, teamID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			respondError(c, http.StatusNotFound, "project not found")
+		} else {
+			respondError(c, http.StatusInternalServerError, "db error")
+		}
+		return
+	}
+
+	// Check if already a member
+	var existing models.ProjectMember
+	if err := h.DB.Where("project_slug = ? AND user_id = ?", slug, userID).First(&existing).Error; err == nil {
+		respondError(c, http.StatusConflict, "already a member")
+		return
+	}
+
+	// Get user details from team members
+	var tm models.TeamMember
+	if err := h.DB.Where("team_id = ? AND user_id = ?", teamID, userID).First(&tm).Error; err != nil {
+		respondError(c, http.StatusForbidden, "not a team member")
+		return
+	}
+
+	// Add as member
+	pm := models.ProjectMember{
+		ProjectSlug: slug,
+		UserID:      userID,
+		Email:       tm.Email,
+		Name:        tm.Name,
+		Role:        "member",
+	}
+	if err := h.DB.Create(&pm).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "failed to join project")
+		return
+	}
+
+	// Log join
+	slog.Info("user joined project",
+		"event", "project.joined",
+		"user_id", userID,
+		"team_id", teamID,
+		"project_slug", slug,
+	)
+
+	c.JSON(http.StatusOK, map[string]string{"message": "joined project"})
+}
+
+// LeaveProject godoc
+//
+//	@Summary	Leave a project (remove yourself)
+//	@Tags		projects
+//	@Param		slug	path		string	true	"Project slug"
+//	@Success	204		{string}	string	"No Content"
+//	@Failure	401	{object}	ErrorEnvelope
+//	@Failure	403	{object}	ErrorEnvelope
+//	@Failure	404	{object}	ErrorEnvelope
+//	@Failure	500		{object}	ErrorEnvelope
+//	@Router		/projects/{slug}/leave [post]
+func (h *Handler) LeaveProject(c *gin.Context) {
+	slug := c.Param("slug")
+	teamID := c.GetString("team.id")
+	userID := c.GetString("user.subject")
+	if userID == "" {
+		respondError(c, http.StatusUnauthorized, "missing user")
+		return
+	}
+
+	// Ensure project exists and belongs to team
+	var project models.Project
+	if err := h.DB.First(&project, "slug = ? AND team_id = ?", slug, teamID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			respondError(c, http.StatusNotFound, "project not found")
+		} else {
+			respondError(c, http.StatusInternalServerError, "db error")
+		}
+		return
+	}
+
+	// Remove membership
+	if err := h.DB.Delete(&models.ProjectMember{}, "project_slug = ? AND user_id = ?", slug, userID).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "failed to leave project")
+		return
+	}
+
+	// Log leave
+	slog.Info("user left project",
+		"event", "project.left",
+		"user_id", userID,
+		"team_id", teamID,
+		"project_slug", slug,
+	)
+
+	c.Status(http.StatusNoContent)
 }
 
 // RemoveMember godoc
