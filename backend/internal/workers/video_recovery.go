@@ -61,7 +61,7 @@ func (w *VideoWorker) recoverStuckVideos(ctx context.Context) {
 	slog.Info("Found stuck videos", "count", len(stuckVideos))
 
 	for _, video := range stuckVideos {
-		w.retryVideoProcessing(video)
+		w.retryVideoProcessing(ctx, video)
 	}
 }
 
@@ -72,10 +72,10 @@ func (w *VideoWorker) findStuckVideos(ctx context.Context) ([]models.Video, erro
 
 	// Find videos that are:
 	// 1. In processing state
-	// 2. Updated more than 25 minutes ago (indicating they're stuck)
-	stuckThreshold := time.Now().Add(-25 * time.Minute)
+	// 2. Updated more than 30 minutes ago (indicating they're stuck)
+	stuckThreshold := time.Now().Add(-30 * time.Minute)
 
-	if err := w.db.Where("state = ? AND updated_at < ?", models.VideoStateProcessing, stuckThreshold).Find(&videos).Error; err != nil {
+	if err := w.db.WithContext(ctx).Where("state = ? AND updated_at < ?", models.VideoStateProcessing, stuckThreshold).Find(&videos).Error; err != nil {
 		return nil, err
 	}
 
@@ -88,7 +88,7 @@ func (w *VideoWorker) findStuckVideos(ctx context.Context) ([]models.Video, erro
 }
 
 // retryVideoProcessing retries processing a stuck video.
-func (w *VideoWorker) retryVideoProcessing(video models.Video) {
+func (w *VideoWorker) retryVideoProcessing(ctx context.Context, video models.Video) {
 	logger := slog.With("video_id", video.ID, "team_id", video.TeamID, "title", video.Title)
 
 	logger.Info("Retrying stuck video processing",
@@ -98,7 +98,6 @@ func (w *VideoWorker) retryVideoProcessing(video models.Video) {
 
 	// Check if video file exists in storage
 	videoKey := "videos/" + video.TeamID + "/" + video.ID
-	ctx := context.Background()
 
 	_, _, _, err := w.store.Get(ctx, videoKey)
 	if err != nil {

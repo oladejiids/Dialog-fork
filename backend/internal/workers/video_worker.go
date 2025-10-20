@@ -167,16 +167,17 @@ func (w *VideoWorker) updateInfo(ctx context.Context, videoID, teamID, videoPath
 		return fmt.Errorf("failed to upload thumbnail: %w", err)
 	}
 
-	// Update DB
-	updates := map[string]interface{}{
-		"thumbnail_url": "/api/v1/videos/" + videoID + "/thumbnail",
-	}
+	// Update DB without updating updated_at
+	query := `UPDATE videos SET thumbnail_url = ?, duration_sec = ? WHERE id = ? AND team_id = ?`
 	if duration != nil {
-		updates["duration_sec"] = *duration
-	}
-
-	if err := w.db.Model(&models.Video{}).Where("id = ? AND team_id = ?", videoID, teamID).Updates(updates).Error; err != nil {
-		return fmt.Errorf("failed to update video: %w", err)
+		if err := w.db.Exec(query, "/api/v1/videos/"+videoID+"/thumbnail", *duration, videoID, teamID).Error; err != nil {
+			return fmt.Errorf("failed to update video: %w", err)
+		}
+	} else {
+		query = `UPDATE videos SET thumbnail_url = ? WHERE id = ? AND team_id = ?`
+		if err := w.db.Exec(query, "/api/v1/videos/"+videoID+"/thumbnail", videoID, teamID).Error; err != nil {
+			return fmt.Errorf("failed to update video: %w", err)
+		}
 	}
 
 	// Update project's total duration if we extracted a valid duration
