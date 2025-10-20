@@ -19,6 +19,7 @@ import (
 type PrettyHandler struct {
 	mu         sync.Mutex
 	w          io.Writer
+	file       io.Writer
 	level      slog.Level
 	useColors  bool
 	timeFormat string
@@ -41,6 +42,17 @@ func New(w io.Writer, opts *Options) *slog.Logger {
 		useColors:  isTerminal(w),
 		timeFormat: opts.TimeFormat,
 	}
+
+	// Create log file
+	timestamp := time.Now().Format("2006-01-02_15-04-05")
+	logDir := "./logs"
+	os.MkdirAll(logDir, 0755)
+	logFile := filepath.Join(logDir, timestamp+".log")
+	file, err := os.OpenFile(logFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0666)
+	if err == nil {
+		h.file = file
+	}
+
 	return slog.New(h)
 }
 
@@ -59,6 +71,7 @@ func (h *PrettyHandler) Enabled(_ context.Context, lvl slog.Level) bool {
 func (h *PrettyHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	nh := &PrettyHandler{
 		w:          h.w,
+		file:       h.file,
 		level:      h.level,
 		useColors:  h.useColors,
 		timeFormat: h.timeFormat,
@@ -71,6 +84,7 @@ func (h *PrettyHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 func (h *PrettyHandler) WithGroup(name string) slog.Handler {
 	nh := &PrettyHandler{
 		w:          h.w,
+		file:       h.file,
 		level:      h.level,
 		useColors:  h.useColors,
 		timeFormat: h.timeFormat,
@@ -81,6 +95,27 @@ func (h *PrettyHandler) WithGroup(name string) slog.Handler {
 }
 
 func (h *PrettyHandler) Handle(_ context.Context, r slog.Record) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	// Write to console with colors
+	consoleBuf := h.formatRecord(r, h.useColors)
+	_, err := h.w.Write(consoleBuf)
+	if err != nil {
+		return err
+	}
+
+	// Write to file without colors if file exists
+	if h.file != nil {
+		fileBuf := h.formatRecord(r, false)
+		_, err = h.file.Write(fileBuf)
+		return err
+	}
+
+	return nil
+}
+
+func (h *PrettyHandler) formatRecord(r slog.Record, useColors bool) []byte {
 	var buf bytes.Buffer
 
 	// Timestamp
@@ -92,12 +127,12 @@ func (h *PrettyHandler) Handle(_ context.Context, r slog.Record) error {
 
 	// Level with color
 	lvlStr := strings.ToUpper(r.Level.String())
-	lvlFmt := colorizeLevel(lvlStr, h.useColors, r.Level)
+	lvlFmt := colorizeLevel(lvlStr, useColors, r.Level)
 
 	// Module from source
 	mod := deriveModule(r)
 	modFmt := mod
-	if h.useColors {
+	if useColors {
 		modFmt = colorize(mod, 36) // cyan
 	}
 
@@ -112,7 +147,7 @@ func (h *PrettyHandler) Handle(_ context.Context, r slog.Record) error {
 		for _, a := range as {
 			k := a.Key
 			v := fmt.Sprintf("%v", a.Value.Any())
-			if h.useColors {
+			if useColors {
 				k = colorize(k, 90)
 				v = colorize(v, 37)
 			}
@@ -129,10 +164,7 @@ func (h *PrettyHandler) Handle(_ context.Context, r slog.Record) error {
 		})
 	}
 
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	_, err := h.w.Write(buf.Bytes())
-	return err
+	return buf.Bytes()
 }
 
 func deriveModule(r slog.Record) string {
