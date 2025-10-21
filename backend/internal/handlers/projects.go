@@ -469,11 +469,22 @@ func (h *Handler) DeleteProject(c *gin.Context) {
 //	@Failure	500		{object}	ErrorEnvelope
 //	@Router		/projects/{slug}/members [get]
 func (h *Handler) ListMembers(c *gin.Context) {
-	if _, ok := h.ensureProjectPermission(c, c.Param("slug"), false); !ok {
+	slug := c.Param("slug")
+	teamID := c.GetString("team.id")
+
+	// Ensure project exists and belongs to team (but don't require project membership)
+	var project models.Project
+	if err := h.DB.First(&project, "slug = ? AND team_id = ?", slug, teamID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			respondError(c, http.StatusNotFound, "project not found")
+		} else {
+			respondError(c, http.StatusInternalServerError, "db error")
+		}
 		return
 	}
+
 	var ms []models.ProjectMember
-	if err := h.DB.Where("project_slug = ?", c.Param("slug")).Find(&ms).Error; err != nil {
+	if err := h.DB.Where("project_slug = ?", slug).Find(&ms).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
@@ -510,8 +521,21 @@ func (h *Handler) ListMembers(c *gin.Context) {
 //	@Failure	500		{object}	ErrorEnvelope
 //	@Router		/projects/{slug}/members [post]
 func (h *Handler) AddMembers(c *gin.Context) {
-	project, ok := h.ensureProjectPermission(c, c.Param("slug"), true)
-	if !ok {
+	slug := c.Param("slug")
+	teamID := c.GetString("team.id")
+	userID := c.GetString("user.subject")
+	if userID == "" {
+		respondError(c, http.StatusUnauthorized, "missing user")
+		return
+	}
+
+	var project models.Project
+	if err := h.DB.First(&project, "slug = ? AND team_id = ?", slug, teamID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			respondError(c, http.StatusNotFound, "project not found")
+		} else {
+			respondError(c, http.StatusInternalServerError, "db error")
+		}
 		return
 	}
 	var body struct {
@@ -527,9 +551,60 @@ func (h *Handler) AddMembers(c *gin.Context) {
 		body.Role = "member"
 	}
 
-	teamID := project.TeamID
+	teamID = project.TeamID
 
-	// Debug logging
+	// Resolve requester membership details to support self-join for team members
+	var requesterTeamMember models.TeamMember
+	tmErr := h.DB.Where("team_id = ? AND user_id = ?", teamID, userID).First(&requesterTeamMember).Error
+	if tmErr != nil {
+		userEmail := c.GetString("user.email")
+		if userEmail != "" {
+			tmErr = h.DB.Where("team_id = ? AND email = ?", teamID, userEmail).First(&requesterTeamMember).Error
+		}
+		if tmErr != nil {
+			respondError(c, http.StatusForbidden, "not a team member")
+			return
+		}
+	}
+	if requesterTeamMember.UserID == "" {
+		requesterTeamMember.UserID = userID
+	}
+	if requesterTeamMember.Email == "" {
+		requesterTeamMember.Email = c.GetString("user.email")
+	}
+
+	var requesterProjectMember models.ProjectMember
+	pmErr := h.DB.Select("role").Where("project_slug = ? AND user_id = ?", slug, userID).First(&requesterProjectMember).Error
+	isProjectOwner := pmErr == nil && strings.EqualFold(requesterProjectMember.Role, "owner")
+
+	selfEmails := map[string]struct{}{}
+	if requesterTeamMember.Email != "" {
+		selfEmails[strings.ToLower(requesterTeamMember.Email)] = struct{}{}
+	}
+	if email := c.GetString("user.email"); email != "" {
+		selfEmails[strings.ToLower(email)] = struct{}{}
+	}
+
+	selfIDsOnly := true
+	for _, id := range body.UserIDs {
+		if id != userID {
+			selfIDsOnly = false
+			break
+		}
+	}
+	selfEmailsOnly := true
+	for _, e := range body.Emails {
+		if _, ok := selfEmails[strings.ToLower(e)]; !ok {
+			selfEmailsOnly = false
+			break
+		}
+	}
+	isSelfRequest := (len(body.UserIDs) > 0 || len(body.Emails) > 0) && selfIDsOnly && selfEmailsOnly
+
+	if !isProjectOwner && !isSelfRequest {
+		respondError(c, http.StatusForbidden, "owner role required")
+		return
+	}
 
 	added := []ProjectMemberAddedItem{}
 	skipped := []ProjectMemberSkippedItem{}
@@ -539,7 +614,7 @@ func (h *Handler) AddMembers(c *gin.Context) {
 
 		// Check if already a member (by user ID)
 		var existing models.ProjectMember
-		if err := h.DB.Where("project_slug = ? AND user_id = ?", c.Param("slug"), userID).First(&existing).Error; err == nil {
+		if err := h.DB.Where("project_slug = ? AND user_id = ?", slug, userID).First(&existing).Error; err == nil {
 			skipped = append(skipped, ProjectMemberSkippedItem{UserID: userID, Reason: "already_member"})
 			continue
 		}
@@ -552,7 +627,7 @@ func (h *Handler) AddMembers(c *gin.Context) {
 		}
 
 		pm := models.ProjectMember{
-			ProjectSlug: c.Param("slug"),
+			ProjectSlug: slug,
 			UserID:      userID,
 			Email:       tm.Email,
 			Name:        tm.Name,
@@ -579,7 +654,7 @@ func (h *Handler) AddMembers(c *gin.Context) {
 	for _, e := range body.Emails {
 		// Check if already invited/member by email
 		var existing models.ProjectMember
-		if err := h.DB.Where("project_slug = ? AND email = ?", c.Param("slug"), e).First(&existing).Error; err == nil {
+		if err := h.DB.Where("project_slug = ? AND email = ?", slug, e).First(&existing).Error; err == nil {
 			skipped = append(skipped, ProjectMemberSkippedItem{Email: e, Reason: "already_invited"})
 			continue
 		}
@@ -592,7 +667,7 @@ func (h *Handler) AddMembers(c *gin.Context) {
 			userID = user.ID
 			name = user.Name
 			// Check if already member by userId
-			if err := h.DB.Where("project_slug = ? AND user_id = ?", c.Param("slug"), userID).First(&existing).Error; err == nil {
+			if err := h.DB.Where("project_slug = ? AND user_id = ?", slug, userID).First(&existing).Error; err == nil {
 				skipped = append(skipped, ProjectMemberSkippedItem{Email: e, Reason: "already_member"})
 				continue
 			}
@@ -605,7 +680,7 @@ func (h *Handler) AddMembers(c *gin.Context) {
 		}
 
 		pm := models.ProjectMember{
-			ProjectSlug: c.Param("slug"),
+			ProjectSlug: slug,
 			UserID:      userID,
 			Email:       e,
 			Name:        name,
@@ -763,24 +838,70 @@ func (h *Handler) LeaveProject(c *gin.Context) {
 //	@Failure	500		{object}	ErrorEnvelope
 //	@Router		/projects/{slug}/members/{userId} [delete]
 func (h *Handler) RemoveMember(c *gin.Context) {
-	project, ok := h.ensureProjectPermission(c, c.Param("slug"), true)
-	if !ok {
+	slug := c.Param("slug")
+	userID := c.GetString("user.subject")
+	teamID := c.GetString("team.id")
+	if userID == "" {
+		respondError(c, http.StatusUnauthorized, "missing user")
 		return
 	}
-	userIDToRemove := c.Param("userId")
-	if err := h.DB.Delete(&models.ProjectMember{}, "project_slug = ? AND user_id = ?", c.Param("slug"), userIDToRemove).Error; err != nil {
+
+	var project models.Project
+	if err := h.DB.First(&project, "slug = ? AND team_id = ?", slug, teamID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			respondError(c, http.StatusNotFound, "project not found")
+		} else {
+			respondError(c, http.StatusInternalServerError, "db error")
+		}
+		return
+	}
+
+	targetUserID := c.Param("userId")
+	if targetUserID == "" {
+		respondError(c, http.StatusBadRequest, "invalid user")
+		return
+	}
+
+	isSelfRemoval := targetUserID == userID
+
+	var requesterMember models.ProjectMember
+	if err := h.DB.Select("role").Where("project_slug = ? AND user_id = ?", slug, userID).First(&requesterMember).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			respondError(c, http.StatusForbidden, "not a project member")
+		} else {
+			respondError(c, http.StatusInternalServerError, "permission check failed")
+		}
+		return
+	}
+
+	if !isSelfRemoval && !strings.EqualFold(requesterMember.Role, "owner") {
+		respondError(c, http.StatusForbidden, "owner role required")
+		return
+	}
+
+	// Ensure the target membership exists (helpful for self-removal error messaging)
+	var targetMember models.ProjectMember
+	if err := h.DB.Where("project_slug = ? AND user_id = ?", slug, targetUserID).First(&targetMember).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			respondError(c, http.StatusNotFound, "member not found")
+		} else {
+			respondError(c, http.StatusInternalServerError, "permission check failed")
+		}
+		return
+	}
+
+	if err := h.DB.Delete(&models.ProjectMember{}, "project_slug = ? AND user_id = ?", slug, targetUserID).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "remove failed")
 		return
 	}
 
-	// Log member removal
-	currentUserID := c.GetString("user.subject")
 	slog.Info("project member removed",
 		"event", "project.member.removed",
-		"user_id", currentUserID,
+		"user_id", userID,
 		"team_id", project.TeamID,
 		"project_slug", project.Slug,
-		"member_user_id", userIDToRemove,
+		"member_user_id", targetUserID,
+		"self", isSelfRemoval,
 	)
 
 	c.Status(http.StatusNoContent)

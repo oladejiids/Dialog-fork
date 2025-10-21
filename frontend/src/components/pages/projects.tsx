@@ -50,6 +50,14 @@ type ProjectMemberApiResponse = {
   avatarUrl?: string
 }
 
+type ProjectMember = {
+  id: string
+  name: string
+  email?: string
+  avatar: string
+  role: string
+}
+
 type TeamMemberApiResponse = {
   userId: string
   name: string
@@ -130,9 +138,9 @@ export default function ProjectsIndexPage() {
   const [membersFor, setMembersFor] = useState<Project | null>(null)
   const [removeConfirm, setRemoveConfirm] = useState<{
     project: Project
-    member: { id: string; name: string; avatar: string; role: string }
+    member: ProjectMember
   } | null>(null)
-  const [members, setMembers] = useState<Record<string, {id:string; name:string; avatar:string; role:string}[]>>({})
+  const [members, setMembers] = useState<Record<string, ProjectMember[]>>({})
   const [teamMembers, setTeamMembers] = useState<Array<{id:string; name:string; avatar:string; email:string}>>([])
   const [projectList, setProjectList] = useState<Project[]>([])
   const [loading, setLoading] = useState(true)
@@ -160,14 +168,16 @@ export default function ProjectsIndexPage() {
       }
       const data: ProjectMemberApiResponse[] = await response.json()
       const transformedMembers = data.map((m: ProjectMemberApiResponse) => {
-        const email = m.email?.trim() ?? ''
+        const email = m.email?.trim()
+        const normalizedEmail = email ? email.toLowerCase() : ''
         const fallbackAvatar = email
-          ? `https://i.pravatar.cc/48?u=${encodeURIComponent(email)}`
+          ? `https://i.pravatar.cc/48?u=${encodeURIComponent(normalizedEmail)}`
           : `https://i.pravatar.cc/48?u=${m.userId}`
         const avatar = (m.avatarUrl && m.avatarUrl.trim()) || fallbackAvatar
         return {
           id: m.userId,
           name: m.name,
+          email,
           avatar,
           role: m.role || 'member',
         }
@@ -448,12 +458,67 @@ export default function ProjectsIndexPage() {
   const isMembersRoute = pathname.endsWith('/members') && typeof params.slug === 'string' && params.slug.length > 0
 
   // Available users to add to the current project (excluding existing members)
+  const currentUserIsOwner = useMemo(() => {
+    if (!membersFor) return false
+    return membersFor.ownerId === profile?.id
+  }, [membersFor, profile?.id])
+
   const availableUsersToAdd = useMemo(() => {
     if (!membersFor) return potentialUsers
     const currentMembers = members[membersFor.slug] || []
-    const memberIds = new Set(currentMembers.map(m => m.id))
-    return potentialUsers.filter(user => !memberIds.has(user.id))
-  }, [membersFor, members, potentialUsers])
+    const memberIds = new Set(currentMembers.map(m => m.id).filter(Boolean))
+    const memberEmails = new Set(
+      currentMembers
+        .map(m => m.email?.toLowerCase())
+        .filter((email): email is string => !!email)
+    )
+    const filtered = potentialUsers.filter(user => {
+      if (memberIds.has(user.id)) {
+        return false
+      }
+      const email = user.email?.toLowerCase()
+      if (email && memberEmails.has(email)) {
+        return false
+      }
+      return true
+    })
+    if (currentUserIsOwner) {
+      return filtered
+    }
+
+    const currentUserEmail = profile?.email?.toLowerCase()
+    return filtered.filter(user => {
+      if (profile?.id && user.id === profile.id) {
+        return true
+      }
+      if (currentUserEmail && user.email?.toLowerCase() === currentUserEmail) {
+        return true
+      }
+      return false
+    })
+  }, [currentUserIsOwner, members, membersFor, potentialUsers, profile?.email, profile?.id])
+
+  const currentProjectMembers = useMemo(() => {
+    if (!membersFor) return [] as ProjectMember[]
+    return members[membersFor.slug] || []
+  }, [members, membersFor])
+
+  const currentUserProjectMember = useMemo(() => {
+    if (!membersFor) return undefined
+    if (!profile?.id && !profile?.email) return undefined
+    const userEmail = profile?.email?.toLowerCase()
+    return currentProjectMembers.find(member => {
+      if (profile?.id && member.id === profile.id) {
+        return true
+      }
+      if (userEmail && member.email && member.email.toLowerCase() === userEmail) {
+        return true
+      }
+      return false
+    })
+  }, [currentProjectMembers, membersFor, profile?.email, profile?.id])
+
+  const currentUserCanManageMembers = currentUserIsOwner
 
   // Open/close the members modal based on the URL (/projects/:slug/members)
   useEffect(() => {
@@ -964,15 +1029,18 @@ export default function ProjectsIndexPage() {
                   <li className="py-4 text-center text-sm text-muted-foreground">Loading members…</li>
                 ) : (members[membersFor!.slug] || []).length === 0 ? (
                   <li className="py-4 text-center text-sm text-muted-foreground">No members yet.</li>
-                ) : (members[membersFor!.slug] || []).map((m) => {
+                ) : currentProjectMembers.map((m) => {
                   const isOwner = m.role === 'owner'
-                  const isCurrentUser = m.id === profile?.id
-                  const canRemoveSelf = isCurrentUser && !isOwner
-                  const canRemoveOthers = isProjectOwner(membersFor!) && !isOwner
+                  const isCurrentUser = Boolean(
+                    (profile?.id && m.id === profile.id) ||
+                    (profile?.email && m.email && m.email.toLowerCase() === profile.email.toLowerCase())
+                  )
+                  const canRemoveSelf = isCurrentUser
+                  const canRemoveOthers = currentUserCanManageMembers && !isOwner
                   const canRemove = canRemoveSelf || canRemoveOthers
                   
                   return (
-                    <li key={m.id} className="flex items-center justify-between gap-3 py-2">
+                    <li key={m.id || m.email || m.name} className="flex items-center justify-between gap-3 py-2">
                       <div className="flex items-center gap-2">
                         <img src={m.avatar} alt={m.name} className="h-6 w-6 rounded-full" />
                         <div className="flex flex-col">
@@ -1003,9 +1071,7 @@ export default function ProjectsIndexPage() {
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
               {/* Join/Leave project button */}
               {(() => {
-                const currentUserMember = (members[membersFor!.slug] || []).find(m => m.id === profile?.id)
-                const isCurrentUserMember = !!currentUserMember
-                const isOwner = currentUserMember?.role === 'owner'
+                const isCurrentUserMember = Boolean(currentUserProjectMember)
                 
                 if (!isCurrentUserMember) {
                   return (
@@ -1047,7 +1113,7 @@ export default function ProjectsIndexPage() {
               })()}
               
               {/* Add other members (only for project owners) */}
-              {isProjectOwner(membersFor!) && availableUsersToAdd.length > 0 ? (
+              {currentUserCanManageMembers && availableUsersToAdd.length > 0 ? (
                 <div className="flex items-center gap-2 ml-auto">
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
@@ -1086,7 +1152,7 @@ export default function ProjectsIndexPage() {
                     {isAddingMember ? 'Adding…' : 'Add member'}
                   </Button>
                 </div>
-              ) : !isProjectOwner(membersFor!) && availableUsersToAdd.length === 0 ? (
+              ) : !currentUserCanManageMembers && availableUsersToAdd.length === 0 ? (
                 <p className="ml-auto text-xs text-muted-foreground">Everyone on your team is already in this project.</p>
               ) : null}
             </div>
