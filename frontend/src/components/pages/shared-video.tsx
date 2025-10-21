@@ -1,14 +1,22 @@
 "use client"
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import type { Components } from 'react-markdown'
 import { apiUrl } from '@/lib/api'
-import { Loader2, Calendar } from 'lucide-react'
+import { Loader2, Calendar, ChevronDown, Captions, Gauge, Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 
 type VideoDetail = {
   id: string
   title: string
   description?: string
+  summary?: string | null
+  summaryProvider?: string | null
+  summaryGeneratedAt?: string | null
   projectSlug: string
   projectName?: string
   teamName?: string
@@ -25,12 +33,56 @@ type VideoDetail = {
   uploadedByAvatar?: string
 }
 
+type TranscriptSegment = {
+  start: string
+  end: string
+  text: string
+}
+
+type TranscriptResponse = {
+  text: string
+  segments: TranscriptSegment[]
+}
+
+const summaryMarkdownComponents: Components = {
+  a: ({ node: _node, ...props }) => (
+    <a
+      {...props}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-primary underline decoration-dotted underline-offset-4 transition hover:decoration-solid"
+    />
+  ),
+}
+
+const parseVTTTimestamp = (timestamp: string): number => {
+  const parts = timestamp.split(':')
+  if (parts.length === 3) {
+    const hours = parseFloat(parts[0])
+    const minutes = parseFloat(parts[1])
+    const seconds = parseFloat(parts[2])
+    return hours * 3600 + minutes * 60 + seconds
+  }
+  return 0
+}
+
 export default function SharedVideoPlayer() {
   const { shareId } = useParams<{ shareId: string }>()
   const [video, setVideo] = useState<VideoDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
+  const transcriptContainerRef = useRef<HTMLDivElement | null>(null)
+  const activeSegmentRef = useRef<HTMLDivElement | null>(null)
+  const captionUrlRef = useRef<string | null>(null)
+  const [transcript, setTranscript] = useState<TranscriptResponse>({ text: '', segments: [] })
+  const [transcriptError, setTranscriptError] = useState<string | null>(null)
+  const [activeSegmentIndex, setActiveSegmentIndex] = useState<number | null>(null)
+  const [transcriptLoading, setTranscriptLoading] = useState(false)
+  const [captionUrl, setCaptionUrl] = useState<string | null>(null)
+  const [ccOn, setCcOn] = useState(false)
+  const [playback, setPlayback] = useState(1)
+  const hasInitializedCc = useRef(false)
 
   useEffect(() => {
     if (!shareId) {
@@ -68,6 +120,139 @@ export default function SharedVideoPlayer() {
 
     fetchData()
   }, [shareId])
+
+  useEffect(() => {
+    const fetchTranscript = async () => {
+      if (!shareId) return
+      setTranscriptLoading(true)
+      setTranscriptError(null)
+      try {
+        const response = await fetch(apiUrl(`share/${shareId}/video/transcript`), {
+          credentials: 'include',
+        })
+
+        if (!response.ok) {
+          throw new Error(`status ${response.status}`)
+        }
+
+        const data: TranscriptResponse = await response.json()
+        if (data && Array.isArray(data.segments)) {
+          setTranscript({
+            text: data.text || '',
+            segments: data.segments,
+          })
+        } else {
+          setTranscript({ text: '', segments: [] })
+        }
+      } catch (err) {
+        console.warn('Failed to load shared video transcript:', err)
+        setTranscriptError('Transcript not available for this shared video yet.')
+        setTranscript({ text: '', segments: [] })
+      } finally {
+        setTranscriptLoading(false)
+      }
+    }
+
+    fetchTranscript()
+  }, [shareId])
+
+  useEffect(() => {
+    // Clean up any previously created caption object URL before creating a new one
+    if (captionUrlRef.current) {
+      URL.revokeObjectURL(captionUrlRef.current)
+      captionUrlRef.current = null
+    }
+
+    if (transcript.segments.length === 0) {
+      setCaptionUrl(null)
+      setCcOn(false)
+      hasInitializedCc.current = false
+      return
+    }
+
+    const vttLines: string[] = ['WEBVTT', '']
+    transcript.segments.forEach((segment, index) => {
+      vttLines.push(String(index + 1))
+      vttLines.push(`${segment.start} --> ${segment.end}`)
+      vttLines.push(segment.text)
+      vttLines.push('')
+    })
+
+    const blob = new Blob([vttLines.join('\n')], { type: 'text/vtt' })
+    const url = URL.createObjectURL(blob)
+    captionUrlRef.current = url
+    setCaptionUrl(url)
+
+    if (!hasInitializedCc.current) {
+      setCcOn(true)
+      hasInitializedCc.current = true
+    }
+
+    return () => {
+      if (captionUrlRef.current) {
+        URL.revokeObjectURL(captionUrlRef.current)
+        captionUrlRef.current = null
+      }
+    }
+  }, [transcript.segments])
+
+  useEffect(() => {
+    const el = videoRef.current
+    if (!el) return
+
+    el.playbackRate = playback
+    const tracks = el.textTracks
+    for (let i = 0; i < tracks.length; i += 1) {
+      tracks[i].mode = ccOn ? 'showing' : 'disabled'
+    }
+  }, [playback, ccOn, captionUrl])
+
+  useEffect(() => {
+    const el = videoRef.current
+    if (!el) return
+
+    const handleTimeUpdate = () => {
+      const current = el.currentTime
+      if (transcript.segments.length === 0) {
+        setActiveSegmentIndex(null)
+        return
+      }
+
+      const index = transcript.segments.findIndex((segment, idx) => {
+        const start = parseVTTTimestamp(segment.start)
+        const nextStart = idx < transcript.segments.length - 1
+          ? parseVTTTimestamp(transcript.segments[idx + 1].start)
+          : Infinity
+        return current >= start && current < nextStart
+      })
+
+      setActiveSegmentIndex(index >= 0 ? index : null)
+    }
+
+    el.addEventListener('timeupdate', handleTimeUpdate)
+    return () => {
+      el.removeEventListener('timeupdate', handleTimeUpdate)
+    }
+  }, [transcript.segments])
+
+  useEffect(() => {
+    if (activeSegmentIndex === null || !transcriptContainerRef.current || !activeSegmentRef.current) {
+      return
+    }
+
+    const container = transcriptContainerRef.current
+    const element = activeSegmentRef.current
+    const containerRect = container.getBoundingClientRect()
+    const elementRect = element.getBoundingClientRect()
+    const offset = (elementRect.top - containerRect.top) + container.scrollTop - (container.clientHeight / 2) + (element.clientHeight / 2)
+
+    container.scrollTo({
+      top: offset,
+      behavior: 'smooth',
+    })
+  }, [activeSegmentIndex])
+
+  const hasSummary = useMemo(() => Boolean(video?.summary && video.summary.trim().length > 0), [video?.summary])
 
   if (loading) {
     return (
@@ -124,28 +309,68 @@ export default function SharedVideoPlayer() {
       <main className="flex-1 container mx-auto px-4 py-6 max-w-5xl">
         <div className="space-y-6">
           {/* Video */}
-          <div className="aspect-video w-full overflow-hidden rounded-lg border bg-black">
-            {video.state === 'processing' ? (
-              <div className="flex h-full items-center justify-center">
-                <div className="text-center text-white">
-                  <Loader2 className="mx-auto h-12 w-12 animate-spin mb-4" />
-                  <p className="text-lg font-medium">Video is processing...</p>
-                  <p className="text-sm text-gray-400">Please check back later</p>
+          <div className="w-full overflow-hidden rounded-lg border bg-muted/40">
+            <div className="aspect-video bg-black">
+              {video.state === 'processing' ? (
+                <div className="flex h-full items-center justify-center">
+                  <div className="text-center text-white">
+                    <Loader2 className="mx-auto h-12 w-12 animate-spin mb-4" />
+                    <p className="text-lg font-medium">Video is processing...</p>
+                    <p className="text-sm text-gray-400">Please check back later</p>
+                  </div>
                 </div>
+              ) : (
+                <video
+                  ref={videoRef}
+                  className="h-full w-full"
+                  controls
+                  poster={video.thumbnailUrl}
+                  src={video.sources.streamUrl}
+                  preload="metadata"
+                >
+                  {captionUrl ? (
+                    <track
+                      key={captionUrl}
+                      kind="captions"
+                      src={captionUrl}
+                      srcLang="en"
+                      label="Transcript"
+                      default={ccOn}
+                    />
+                  ) : null}
+                  Your browser does not support the video tag.
+                </video>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 border-t bg-card/60 p-2 text-xs">
+              <div className="flex items-center gap-1">
+                <Button
+                  size="icon"
+                  variant={ccOn ? 'default' : 'outline'}
+                  onClick={() => setCcOn((value) => !value)}
+                  title={captionUrl ? (ccOn ? 'Captions on' : 'Captions off') : 'No captions available'}
+                  aria-label="Toggle captions"
+                  disabled={!captionUrl}
+                >
+                  <Captions className="size-4" />
+                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button size="icon" variant="outline" title="Playback speed" aria-label="Playback speed">
+                      <Gauge className="size-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="w-32">
+                    {[0.5, 1, 1.5, 2, 3, 4, 8].map((speed) => (
+                      <DropdownMenuItem key={speed} onClick={() => setPlayback(speed)}>
+                        {playback === speed ? <Check className="mr-2 size-4" /> : <span className="mr-6" />}
+                        {speed}×
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
-            ) : (
-              <video
-                ref={videoRef}
-                className="h-full w-full"
-                controls
-                poster={video.thumbnailUrl}
-                src={video.sources.streamUrl}
-                preload="metadata"
-              >
-                <track kind="captions" />
-                Your browser does not support the video tag.
-              </video>
-            )}
+            </div>
           </div>
 
           {/* Video Info */}
@@ -180,6 +405,81 @@ export default function SharedVideoPlayer() {
               )}
             </div>
           </div>
+
+          <Collapsible defaultOpen={false}>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="text-sm font-medium">Transcript</div>
+                <CollapsibleTrigger asChild>
+                  <Button variant="ghost" size="icon" className="h-8 w-8 transition-transform data-[state=open]:rotate-180">
+                    <ChevronDown className="size-4" />
+                  </Button>
+                </CollapsibleTrigger>
+              </div>
+              <CollapsibleContent forceMount>
+                <div ref={transcriptContainerRef} className="rounded-lg border p-3 text-sm text-muted-foreground max-h-40 overflow-auto">
+                  {transcriptLoading ? (
+                    <div className="text-xs text-muted-foreground">Loading transcript…</div>
+                  ) : transcript.segments.length > 0 ? (
+                    <div className="space-y-3">
+                      {transcript.segments.map((segment, index) => (
+                        <div
+                          key={`${segment.start}-${index}`}
+                          ref={activeSegmentIndex === index ? activeSegmentRef : null}
+                          className={`flex gap-3 p-2 rounded transition-colors ${
+                            activeSegmentIndex === index
+                              ? 'bg-primary/20 border border-primary/40'
+                              : 'hover:bg-muted/50'
+                          }`}
+                        >
+                          <div
+                            className={`flex-shrink-0 font-mono text-xs min-w-[5rem] ${
+                              activeSegmentIndex === index
+                                ? 'text-primary font-semibold'
+                                : 'text-muted-foreground/70'
+                            }`}
+                          >
+                            {segment.start.substring(0, 8)}
+                          </div>
+                          <div
+                            className={`flex-1 ${
+                              activeSegmentIndex === index
+                                ? 'text-foreground font-medium'
+                                : 'text-foreground/90'
+                            }`}
+                          >
+                            {segment.text}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : transcriptError ? (
+                    <div className="text-xs text-muted-foreground">{transcriptError}</div>
+                  ) : (
+                    <div className="text-xs text-muted-foreground">Transcript not available for this video.</div>
+                  )}
+                </div>
+              </CollapsibleContent>
+            </div>
+          </Collapsible>
+
+          {hasSummary && (
+            <div className="space-y-2">
+              <div className="text-sm font-medium">Summary</div>
+              <div className="rounded-lg border bg-muted/30 p-3 text-sm text-muted-foreground space-y-2">
+                <div className="space-y-3 text-foreground/90 [&_*]:break-words [&_p]:leading-relaxed [&_strong]:font-semibold [&_em]:italic [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-0.5 [&_blockquote]:border-l-2 [&_blockquote]:border-muted [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_code]:rounded-md [&_code]:bg-muted [&_code]:px-1.5 [&_code]:py-0.5 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-muted [&_pre]:p-3 [&_table]:w-full [&_th]:border-b [&_th]:px-3 [&_th]:py-2 [&_td]:border-b [&_td]:px-3 [&_td]:py-2">
+                  <ReactMarkdown remarkPlugins={[remarkGfm]} components={summaryMarkdownComponents}>
+                    {video.summary ?? ''}
+                  </ReactMarkdown>
+                </div>
+                {video.summaryGeneratedAt && (
+                  <div className="text-xs text-muted-foreground/80">
+                    Generated on {new Date(video.summaryGeneratedAt).toLocaleString()} {video.summaryProvider ? `using ${video.summaryProvider}` : ''}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* Call to Action */}
           <div className="rounded-lg border bg-muted/30 p-6 text-center">

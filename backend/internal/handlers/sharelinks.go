@@ -429,6 +429,72 @@ func (h *Handler) ShareGetVideo(c *gin.Context) {
 	c.JSON(http.StatusOK, response)
 }
 
+// ShareGetTranscript godoc
+//
+//	@Summary	Resolve a video transcript via share link (public)
+//	@Tags		public
+//	@Produce	json
+//	@Param		id	path	string	true	"Share link ID"
+//	@Success	200	{object}	TranscriptResponse
+//	@Failure	404	{object}	ErrorEnvelope
+//	@Failure	410	{object}	ErrorEnvelope
+//	@Router		/share/{id}/video/transcript [get]
+func (h *Handler) ShareGetTranscript(c *gin.Context) {
+	id := c.Param("id")
+	sl, err := sharelinks.Resolve(c, h.DB, id)
+	if err != nil || sl.ResourceType != "video" {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusGone, "share link expired or revoked")
+		} else {
+			respondError(c, http.StatusNotFound, "not found")
+		}
+		return
+	}
+
+	var tracks []models.CaptionTrack
+	if err := h.DB.Where("video_id = ?", sl.ResourceID).Find(&tracks).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	if len(tracks) == 0 {
+		c.JSON(http.StatusOK, TranscriptResponse{Text: "", Segments: []TranscriptSegment{}})
+		return
+	}
+
+	var selected *models.CaptionTrack
+	for i := range tracks {
+		if tracks[i].FileUUID != nil {
+			selected = &tracks[i]
+			break
+		}
+	}
+
+	if selected == nil {
+		c.JSON(http.StatusOK, TranscriptResponse{Text: "", Segments: []TranscriptSegment{}})
+		return
+	}
+
+	key := path.Join("captions", sl.TeamID, sl.ResourceID+".vtt")
+	rc, _, _, err := h.Store.Get(c.Request.Context(), key)
+	if err != nil {
+		c.JSON(http.StatusOK, TranscriptResponse{Text: "", Segments: []TranscriptSegment{}})
+		return
+	}
+	defer rc.Close()
+
+	text, segments, err := parseVTTToTranscript(rc)
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "failed to parse caption file")
+		return
+	}
+
+	c.JSON(http.StatusOK, TranscriptResponse{
+		Text:     text,
+		Segments: segments,
+	})
+}
+
 // ShareProjectVideos godoc
 //
 //	@Summary	Resolve a project share link and list videos (public)
