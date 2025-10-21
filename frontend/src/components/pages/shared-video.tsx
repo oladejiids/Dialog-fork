@@ -121,6 +121,72 @@ export default function SharedVideoPlayer() {
     fetchData()
   }, [shareId])
 
+  // Update meta tags for social sharing
+  useEffect(() => {
+    if (!video) return
+
+    const updateMetaTag = (property: string, content: string) => {
+      let element = document.querySelector(`meta[property="${property}"]`) as HTMLMetaElement
+      if (!element) {
+        element = document.createElement('meta')
+        element.setAttribute('property', property)
+        document.head.appendChild(element)
+      }
+      element.setAttribute('content', content)
+    }
+
+    const updateMetaName = (name: string, content: string) => {
+      let element = document.querySelector(`meta[name="${name}"]`) as HTMLMetaElement
+      if (!element) {
+        element = document.createElement('meta')
+        element.setAttribute('name', name)
+        document.head.appendChild(element)
+      }
+      element.setAttribute('content', content)
+    }
+
+    // Update document title
+    document.title = `${video.title} - Ascents Dialog`
+
+    // Open Graph tags
+    updateMetaTag('og:title', video.title)
+    updateMetaTag('og:type', 'video.other')
+    updateMetaTag('og:url', window.location.href)
+    updateMetaTag('og:image', video.thumbnailUrl || '')
+    updateMetaTag('og:video', video.sources.streamUrl)
+    updateMetaTag('og:video:secure_url', video.sources.streamUrl)
+    updateMetaTag('og:video:type', 'video/mp4')
+    updateMetaTag('og:site_name', 'Ascents Dialog')
+    
+    if (video.description) {
+      updateMetaTag('og:description', video.description)
+    } else if (video.summary) {
+      // Use first 200 chars of summary if no description
+      const summaryText = video.summary.slice(0, 200) + (video.summary.length > 200 ? '...' : '')
+      updateMetaTag('og:description', summaryText)
+    }
+
+    // Twitter Card tags
+    updateMetaName('twitter:card', 'player')
+    updateMetaName('twitter:title', video.title)
+    updateMetaName('twitter:image', video.thumbnailUrl || '')
+    updateMetaName('twitter:player', video.sources.streamUrl)
+    updateMetaName('twitter:player:width', '1280')
+    updateMetaName('twitter:player:height', '720')
+    
+    if (video.description) {
+      updateMetaName('twitter:description', video.description)
+    } else if (video.summary) {
+      const summaryText = video.summary.slice(0, 200) + (video.summary.length > 200 ? '...' : '')
+      updateMetaName('twitter:description', summaryText)
+    }
+
+    // Cleanup function to reset title on unmount
+    return () => {
+      document.title = 'Ascents Dialog'
+    }
+  }, [video])
+
   useEffect(() => {
     const fetchTranscript = async () => {
       if (!shareId) return
