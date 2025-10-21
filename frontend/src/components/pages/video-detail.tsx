@@ -26,6 +26,38 @@ const summaryMarkdownComponents: Components = {
     />
   ),
 }
+  const parseDurationStringToSeconds = (value: string | undefined | null): number | null => {
+    if (!value) return null
+    const trimmed = value.trim()
+    if (!trimmed) return null
+
+    const segments = trimmed.split(':')
+    if (segments.length === 1) {
+      const numeric = Number(trimmed)
+      return Number.isFinite(numeric) && numeric > 0 ? numeric : null
+    }
+
+    if (segments.length > 3) {
+      return null
+    }
+
+    const numbers = segments.map(part => {
+      const parsed = Number(part)
+      return Number.isFinite(parsed) ? parsed : NaN
+    })
+
+    if (numbers.some(num => Number.isNaN(num))) {
+      return null
+    }
+
+    while (numbers.length < 3) {
+      numbers.unshift(0)
+    }
+
+    const [hours, minutes, seconds] = numbers
+    return hours * 3600 + minutes * 60 + seconds
+  }
+
 
 export default function VideoDetailPage() {
   const { slug = "", id = "" } = useParams()
@@ -145,6 +177,7 @@ export default function VideoDetailPage() {
   const isProcessing = Boolean(video?.processing ?? (video?.state && video.state.toLowerCase() === 'processing'))
 
   const videoRef = useRef<HTMLVideoElement | null>(null)
+  const hasCustomDurationRef = useRef(false)
   const [playbackError, setPlaybackError] = useState<string | null>(null)
   const [activeSegmentIndex, setActiveSegmentIndex] = useState<number | null>(null)
   const activeSegmentRef = useRef<HTMLDivElement | null>(null)
@@ -219,6 +252,53 @@ export default function VideoDetailPage() {
       // no-op
     }
   }, [streamSource])
+
+  useEffect(() => {
+    const el = videoRef.current
+    if (!el) {
+      return
+    }
+
+    const seconds = parseDurationStringToSeconds(video?.duration ?? undefined)
+
+    const applyOverride = () => {
+      if (seconds && Number.isFinite(seconds) && seconds > 0) {
+        Object.defineProperty(el, 'duration', {
+          configurable: true,
+          get: () => seconds,
+        })
+        hasCustomDurationRef.current = true
+        el.dispatchEvent(new Event('durationchange'))
+      }
+    }
+
+    const restoreDuration = () => {
+      if (hasCustomDurationRef.current && Object.prototype.hasOwnProperty.call(el, 'duration')) {
+        delete (el as unknown as Record<string, unknown>).duration
+        el.dispatchEvent(new Event('durationchange'))
+      }
+      hasCustomDurationRef.current = false
+    }
+
+    if (seconds && Number.isFinite(seconds) && seconds > 0) {
+      applyOverride()
+    } else {
+      restoreDuration()
+    }
+
+    const handleMetadata = () => {
+      if (seconds && Number.isFinite(seconds) && seconds > 0) {
+        applyOverride()
+      }
+    }
+
+    el.addEventListener('loadedmetadata', handleMetadata)
+
+    return () => {
+      el.removeEventListener('loadedmetadata', handleMetadata)
+      restoreDuration()
+    }
+  }, [video?.duration])
 
   // Update current time and active segment as video plays
   useEffect(() => {

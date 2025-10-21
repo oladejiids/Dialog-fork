@@ -88,6 +88,20 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 		}
 		logger.Info("Video downloaded for processing", "path", videoPath)
 
+		// Extract and store duration immediately (before other processing)
+		duration, err := w.extractDuration(videoPath)
+		if err != nil {
+			logger.Warn("Failed to extract duration", "error", err)
+		} else if duration != nil {
+			// Store duration using raw SQL to avoid updating updated_at
+			query := `UPDATE videos SET duration_sec = ? WHERE id = ? AND team_id = ?`
+			if err := w.db.Exec(query, *duration, videoID, teamID).Error; err != nil {
+				logger.Error("Failed to update video duration", "error", err)
+			} else {
+				logger.Info("Video duration updated", "duration_sec", *duration)
+			}
+		}
+
 		// Step 1: Update info (metadata and thumbnail)
 		if w.skipInfoProcessing {
 			logger.Info("Skipping video info update due to configuration", "env", "VIDEO_WORKER_SKIP_INFO")
