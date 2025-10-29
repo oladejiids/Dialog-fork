@@ -177,6 +177,14 @@ func (h *Handler) ensureVideoPermission(c *gin.Context, videoID string, requireO
 		return nil, false
 	}
 
-	// Allow access to videos in the same team, regardless of project membership
+	if strings.TrimSpace(video.ProjectSlug) != "" {
+		if _, ok := h.ensureProjectPermission(c, video.ProjectSlug, requireOwner); !ok {
+			return nil, false
+		}
+	} else if requireOwner {
+		respondError(c, http.StatusForbidden, "owner role required")
+		return nil, false
+	}
+
 	return &video, true
 }

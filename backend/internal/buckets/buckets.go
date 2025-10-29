@@ -3,8 +3,10 @@ package buckets
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"path"
@@ -12,10 +14,13 @@ import (
 	"strings"
 	"time"
 
+	"cloud.google.com/go/storage"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/config"
 	"github.com/google/uuid"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
+	"google.golang.org/api/iterator"
+	"google.golang.org/api/option"
 )
 
 // ObjectStore abstracts video/thumbnail storage (e.g., S3, GCS, local FS).
@@ -260,88 +265,346 @@ func (s *s3Store) Delete(ctx context.Context, key string) error {
 	return s.client.RemoveObject(ctx, s.bucket, key, minio.RemoveObjectOptions{})
 }
 
+// gcsStore implements ObjectStore using Google Cloud Storage.
+type gcsStore struct {
+	client *storage.Client
+	bucket string
+	signer *gcsSigner
+}
+
+type gcsSigner struct {
+	AccessID   string
+	PrivateKey []byte
+}
+
+type gcsUploadMetadata struct {
+	Key string `json:"key"`
+}
+
+func (g *gcsStore) Get(ctx context.Context, key string) (io.ReadCloser, int64, string, error) {
+	obj := g.client.Bucket(g.bucket).Object(key)
+	attrs, err := obj.Attrs(ctx)
+	if err != nil {
+		return nil, 0, "", err
+	}
+	reader, err := obj.NewReader(ctx)
+	if err != nil {
+		return nil, 0, "", err
+	}
+	last := attrs.Updated.UTC().Format(httpTime)
+	return reader, attrs.Size, last, nil
+}
+
+func (g *gcsStore) Put(ctx context.Context, key string, reader io.Reader, size int64, contentType string) error {
+	w := g.client.Bucket(g.bucket).Object(key).NewWriter(ctx)
+	if strings.TrimSpace(contentType) != "" {
+		w.ContentType = contentType
+	}
+	if _, err := io.Copy(w, reader); err != nil {
+		_ = w.CloseWithError(err)
+		return err
+	}
+	return w.Close()
+}
+
+func (g *gcsStore) Delete(ctx context.Context, key string) error {
+	err := g.client.Bucket(g.bucket).Object(key).Delete(ctx)
+	if errors.Is(err, storage.ErrObjectNotExist) {
+		return nil
+	}
+	return err
+}
+
+func (g *gcsStore) InitiateMultipartUpload(ctx context.Context, key string) (string, error) {
+	uploadID := uuid.New().String()
+	if err := g.saveMultipartMetadata(ctx, uploadID, key); err != nil {
+		return "", err
+	}
+	return uploadID, nil
+}
+
+func (g *gcsStore) GetMultipartUploadParts(ctx context.Context, key, uploadID string, parts []int) ([]PartURL, error) {
+	if err := g.ensureMultipartKey(ctx, uploadID, key); err != nil {
+		return nil, err
+	}
+	if g.signer == nil {
+		return nil, fmt.Errorf("gcs signer not configured")
+	}
+
+	const contentType = "application/octet-stream"
+	expiry := time.Now().Add(15 * time.Minute)
+	urls := make([]PartURL, 0, len(parts))
+	for _, partNum := range parts {
+		objectName := g.partObjectName(uploadID, partNum)
+		signed, err := storage.SignedURL(g.bucket, objectName, &storage.SignedURLOptions{
+			Scheme:         storage.SigningSchemeV4,
+			Method:         http.MethodPut,
+			Expires:        expiry,
+			GoogleAccessID: g.signer.AccessID,
+			PrivateKey:     g.signer.PrivateKey,
+			ContentType:    contentType,
+		})
+		if err != nil {
+			return nil, err
+		}
+		urls = append(urls, PartURL{
+			PartNumber: partNum,
+			URL:        signed,
+			Headers: map[string]string{
+				"Content-Type": contentType,
+			},
+		})
+	}
+	return urls, nil
+}
+
+func (g *gcsStore) CompleteMultipartUpload(ctx context.Context, key, uploadID string, parts []PartInfo) error {
+	if len(parts) == 0 {
+		return fmt.Errorf("no parts provided")
+	}
+	if err := g.ensureMultipartKey(ctx, uploadID, key); err != nil {
+		return err
+	}
+
+	writer := g.client.Bucket(g.bucket).Object(key).NewWriter(ctx)
+	writer.ContentType = "application/octet-stream"
+
+	for _, part := range parts {
+		partReader, err := g.client.Bucket(g.bucket).Object(g.partObjectName(uploadID, part.PartNumber)).NewReader(ctx)
+		if err != nil {
+			_ = writer.CloseWithError(err)
+			return err
+		}
+		if _, err := io.Copy(writer, partReader); err != nil {
+			partReader.Close()
+			_ = writer.CloseWithError(err)
+			return err
+		}
+		partReader.Close()
+	}
+
+	if err := writer.Close(); err != nil {
+		return err
+	}
+
+	return g.cleanupMultipart(ctx, uploadID)
+}
+
+func (g *gcsStore) AbortMultipartUpload(ctx context.Context, key, uploadID string) error {
+	return g.cleanupMultipart(ctx, uploadID)
+}
+
+func (g *gcsStore) saveMultipartMetadata(ctx context.Context, uploadID, key string) error {
+	meta := gcsUploadMetadata{Key: key}
+	data, err := json.Marshal(meta)
+	if err != nil {
+		return err
+	}
+	w := g.client.Bucket(g.bucket).Object(g.metadataObjectName(uploadID)).NewWriter(ctx)
+	w.ContentType = "application/json"
+	if _, err := w.Write(data); err != nil {
+		_ = w.CloseWithError(err)
+		return err
+	}
+	return w.Close()
+}
+
+func (g *gcsStore) ensureMultipartKey(ctx context.Context, uploadID, key string) error {
+	obj := g.client.Bucket(g.bucket).Object(g.metadataObjectName(uploadID))
+	r, err := obj.NewReader(ctx)
+	if err != nil {
+		if errors.Is(err, storage.ErrObjectNotExist) {
+			return fmt.Errorf("multipart upload not found")
+		}
+		return err
+	}
+	defer r.Close()
+
+	var meta gcsUploadMetadata
+	if err := json.NewDecoder(r).Decode(&meta); err != nil {
+		return err
+	}
+	if meta.Key != "" && meta.Key != key {
+		return fmt.Errorf("multipart upload key mismatch")
+	}
+	return nil
+}
+
+func (g *gcsStore) cleanupMultipart(ctx context.Context, uploadID string) error {
+	it := g.client.Bucket(g.bucket).Objects(ctx, &storage.Query{Prefix: g.partPrefix(uploadID)})
+	for {
+		attrs, err := it.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		if delErr := g.client.Bucket(g.bucket).Object(attrs.Name).Delete(ctx); delErr != nil && !errors.Is(delErr, storage.ErrObjectNotExist) {
+			return delErr
+		}
+	}
+
+	if err := g.client.Bucket(g.bucket).Object(g.metadataObjectName(uploadID)).Delete(ctx); err != nil && !errors.Is(err, storage.ErrObjectNotExist) {
+		return err
+	}
+	return nil
+}
+
+func (g *gcsStore) partObjectName(uploadID string, partNumber int) string {
+	return fmt.Sprintf("%s/part-%06d", g.partPrefix(uploadID), partNumber)
+}
+
+func (g *gcsStore) partPrefix(uploadID string) string {
+	return fmt.Sprintf(".multipart/%s/parts", uploadID)
+}
+
+func (g *gcsStore) metadataObjectName(uploadID string) string {
+	return fmt.Sprintf(".multipart/%s/metadata.json", uploadID)
+}
+
 // NewFromEnv constructs an ObjectStore based on environment variables.
 // Defaults to Local store with LOCAL_STORAGE_DIR or ./data/storage.
-// When STORAGE_PROVIDER=s3, expects S3_BUCKET, optional S3_ENDPOINT (default https://s3.amazonaws.com),
-// S3_REGION (recommended), S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_FORCE_PATH_STYLE.
+// STORAGE_PROVIDER can be: local | s3 | gcp.
 func NewFromEnv() ObjectStore {
 	provider := strings.ToLower(strings.TrimSpace(os.Getenv("STORAGE_PROVIDER")))
-	if provider == "s3" {
-		bucket := strings.TrimSpace(os.Getenv("S3_BUCKET"))
-		if bucket == "" {
-			// fall back to local if misconfigured
-			return newLocalFromEnv()
-		}
-		endpoint := strings.TrimSpace(os.Getenv("S3_ENDPOINT"))
-		if endpoint == "" {
-			endpoint = "https://s3.amazonaws.com"
-		}
-		u, err := url.Parse(endpoint)
-		secure := true
-		host := endpoint
-		if err == nil && u.Host != "" {
-			host = u.Host
-			secure = (u.Scheme == "https")
-		}
-		ak := os.Getenv("S3_ACCESS_KEY_ID")
-		sk := os.Getenv("S3_SECRET_ACCESS_KEY")
-		forcePath := strings.EqualFold(strings.TrimSpace(os.Getenv("S3_FORCE_PATH_STYLE")), "true")
-		region := strings.TrimSpace(os.Getenv("S3_REGION"))
-		if ak == "" || sk == "" {
-			// credentials missing -> fallback to local to avoid surprising anonymous access
-			return newLocalFromEnv()
-		}
-		creds := credentials.NewStaticV4(ak, sk, "")
-		// Configure bucket lookup style per env
-		lookup := minio.BucketLookupAuto
-		if forcePath {
-			lookup = minio.BucketLookupPath
-		}
-		cli, err := minio.New(host, &minio.Options{Creds: creds, Secure: secure, Region: region, BucketLookup: lookup})
-		if err != nil {
-			// fall back to local if client cannot be created
-			return newLocalFromEnv()
-		}
-		cli.SetAppInfo("ascents-dialog", "")
 
-		scheme := "https"
-		if !secure {
-			scheme = "http"
+	switch provider {
+	case "s3":
+		return newS3FromEnv()
+	case "gcp":
+		store, err := newGCSFromEnv()
+		if err == nil {
+			return store
 		}
-		pathComponent := ""
-		if err == nil && u.Path != "" {
-			trimmed := strings.TrimSuffix(u.Path, "/")
-			if trimmed != "" {
-				pathComponent = "/" + strings.TrimPrefix(trimmed, "/")
-			}
-		}
-
-		var bucketBase string
-		if forcePath {
-			bucketBase = fmt.Sprintf("%s://%s%s/%s", scheme, host, pathComponent, bucket)
-		} else {
-			bucketHost := host
-			if strings.Contains(host, ":") {
-				parts := strings.SplitN(host, ":", 2)
-				bucketHost = fmt.Sprintf("%s.%s", bucket, parts[0])
-				if len(parts) == 2 {
-					bucketHost = fmt.Sprintf("%s:%s", bucketHost, parts[1])
-				}
-			} else {
-				bucketHost = fmt.Sprintf("%s.%s", bucket, host)
-			}
-			bucketBase = fmt.Sprintf("%s://%s%s", scheme, bucketHost, pathComponent)
-		}
-
-		return &s3Store{client: cli, bucket: bucket, bucketURL: bucketBase}
+		return newLocalFromEnv()
+	default:
+		return newLocalFromEnv()
 	}
-	return newLocalFromEnv()
+}
+
+func newS3FromEnv() ObjectStore {
+	bucket := strings.TrimSpace(os.Getenv("S3_BUCKET"))
+	if bucket == "" {
+		return newLocalFromEnv()
+	}
+
+	endpoint := strings.TrimSpace(os.Getenv("S3_ENDPOINT"))
+	if endpoint == "" {
+		endpoint = "https://s3.amazonaws.com"
+	}
+	u, err := url.Parse(endpoint)
+	secure := true
+	host := endpoint
+	if err == nil && u.Host != "" {
+		host = u.Host
+		secure = (u.Scheme == "https")
+	}
+	ak := os.Getenv("S3_ACCESS_KEY_ID")
+	sk := os.Getenv("S3_SECRET_ACCESS_KEY")
+	forcePath := strings.EqualFold(strings.TrimSpace(os.Getenv("S3_FORCE_PATH_STYLE")), "true")
+	region := strings.TrimSpace(os.Getenv("S3_REGION"))
+	if ak == "" || sk == "" {
+		return newLocalFromEnv()
+	}
+
+	creds := credentials.NewStaticV4(ak, sk, "")
+	lookup := minio.BucketLookupAuto
+	if forcePath {
+		lookup = minio.BucketLookupPath
+	}
+
+	cli, err := minio.New(host, &minio.Options{Creds: creds, Secure: secure, Region: region, BucketLookup: lookup})
+	if err != nil {
+		return newLocalFromEnv()
+	}
+	cli.SetAppInfo("ascents-dialog", "")
+
+	scheme := "https"
+	if !secure {
+		scheme = "http"
+	}
+	pathComponent := ""
+	if err == nil && u.Path != "" {
+		trimmed := strings.TrimSuffix(u.Path, "/")
+		if trimmed != "" {
+			pathComponent = "/" + strings.TrimPrefix(trimmed, "/")
+		}
+	}
+
+	var bucketBase string
+	if forcePath {
+		bucketBase = fmt.Sprintf("%s://%s%s/%s", scheme, host, pathComponent, bucket)
+	} else {
+		bucketHost := host
+		if strings.Contains(host, ":") {
+			parts := strings.SplitN(host, ":", 2)
+			bucketHost = fmt.Sprintf("%s.%s", bucket, parts[0])
+			if len(parts) == 2 {
+				bucketHost = fmt.Sprintf("%s:%s", bucketHost, parts[1])
+			}
+		} else {
+			bucketHost = fmt.Sprintf("%s.%s", bucket, host)
+		}
+		bucketBase = fmt.Sprintf("%s://%s%s", scheme, bucketHost, pathComponent)
+	}
+
+	return &s3Store{client: cli, bucket: bucket, bucketURL: bucketBase}
+}
+
+func newGCSFromEnv() (ObjectStore, error) {
+	bucket := strings.TrimSpace(os.Getenv("GCP_BUCKET"))
+	if bucket == "" {
+		bucket = strings.TrimSpace(os.Getenv("S3_BUCKET"))
+	}
+	if bucket == "" {
+		return nil, fmt.Errorf("missing GCP bucket configuration")
+	}
+
+	credentialsFile := strings.TrimSpace(os.Getenv("GCP_CREDENTIALS_FILE"))
+	if credentialsFile == "" {
+		credentialsFile = strings.TrimSpace(os.Getenv("GOOGLE_APPLICATION_CREDENTIALS"))
+	}
+	if credentialsFile == "" {
+		return nil, fmt.Errorf("missing GCP credentials file")
+	}
+
+	ctx := context.Background()
+	client, err := storage.NewClient(ctx, option.WithCredentialsFile(credentialsFile))
+	if err != nil {
+		return nil, err
+	}
+
+	signer, err := loadGCSSigner(credentialsFile)
+	if err != nil {
+		client.Close()
+		return nil, err
+	}
+
+	return &gcsStore{client: client, bucket: bucket, signer: signer}, nil
+}
+
+func loadGCSSigner(credentialsFile string) (*gcsSigner, error) {
+	data, err := os.ReadFile(credentialsFile)
+	if err != nil {
+		return nil, err
+	}
+	var payload struct {
+		ClientEmail string `json:"client_email"`
+		PrivateKey  string `json:"private_key"`
+	}
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(payload.ClientEmail) == "" || strings.TrimSpace(payload.PrivateKey) == "" {
+		return nil, fmt.Errorf("service account credentials missing signing data")
+	}
+	return &gcsSigner{AccessID: payload.ClientEmail, PrivateKey: []byte(payload.PrivateKey)}, nil
 }
 
 func newLocalFromEnv() ObjectStore {
 	root := strings.TrimSpace(os.Getenv("LOCAL_STORAGE_DIR"))
 	if root == "" {
-		// backward compat: STORAGE_LOCAL_ROOT supported
 		root = strings.TrimSpace(os.Getenv("STORAGE_LOCAL_ROOT"))
 	}
 	if root == "" {
