@@ -1,0 +1,489 @@
+# Ascents Dialog
+
+<div align="center">
+
+**A modern video collaboration platform for teams**
+
+[![Go Version](https://img.shields.io/badge/Go-1.24+-00ADD8?style=flat&logo=go)](https://go.dev/)
+[![React](https://img.shields.io/badge/React-19.1-61DAFB?style=flat&logo=react)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=flat&logo=typescript)](https://www.typescriptlang.org/)
+[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
+</div>
+
+---
+
+## 📖 Overview
+
+Ascents Dialog is a comprehensive video management and collaboration platform designed for teams. It enables secure video uploads, processing, sharing, and collaboration with features like automated captioning, AI-powered summaries, and granular access controls.
+
+### ✨ Key Features
+
+- 🎥 **Video Management**: Upload, process, and organize videos within team projects
+- 🔐 **Team-Based Access Control**: Secure team workspaces with role-based permissions
+- 🎬 **Automated Processing**: Automatic thumbnail generation and video metadata extraction
+- 📝 **AI-Powered Features**:
+  - Automated caption generation (Google Cloud Speech-to-Text / OpenAI Whisper)
+  - AI-generated video summaries (OpenAI GPT)
+- 🔗 **Smart Sharing**: Generate shareable links with QR codes and expiration controls
+- 💾 **Flexible Storage**: Support for local storage, Amazon S3, and Google Cloud Storage
+- 🎨 **Modern UI**: Beautiful, responsive interface with dark mode support
+- 🔄 **Real-Time Processing**: Background workers for video processing and recovery
+
+---
+
+## 🏗️ Architecture
+
+```
+┌─────────────────────────────────────────────────────────┐
+│                    Frontend (React)                      │
+│  Vite • React Router • TailwindCSS • shadcn/ui          │
+└────────────────────┬────────────────────────────────────┘
+                     │ REST API
+┌────────────────────▼────────────────────────────────────┐
+│                  Backend (Go/Gin)                        │
+│  Gin • GORM • Swagger • Background Workers              │
+├─────────────────────────────────────────────────────────┤
+│  Authentication: Hanko (Passkey-based)                  │
+├─────────────────────────────────────────────────────────┤
+│  Storage: Local / S3 / GCS (with multipart uploads)    │
+├─────────────────────────────────────────────────────────┤
+│  AI Services: OpenAI / Google Cloud Speech              │
+├─────────────────────────────────────────────────────────┤
+│  Database: PostgreSQL / SQLite                          │
+└─────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 🚀 Quick Start
+
+### Prerequisites
+
+- **Go** 1.24 or higher
+- **Node.js** 18+ and npm
+- **PostgreSQL** (recommended) or SQLite for development
+- **FFmpeg** (for video processing)
+
+### 1. Clone the Repository
+
+```bash
+git clone https://github.com/IDS-Company/Ascents-Dialog.git
+cd Ascents-Dialog
+```
+
+### 2. Backend Setup
+
+```bash
+cd backend
+
+# Copy environment template and configure
+cp .env.example .env
+
+# Install dependencies
+go mod download
+
+# Run database migrations (automatic on first run)
+
+# Start the backend server
+go run .
+```
+
+The backend will start on `http://localhost:8080`
+
+#### Essential Environment Variables
+
+```env
+# Database
+DATABASE_URL=postgres://user:password@localhost:5432/ascents_dialog
+# or for SQLite: sqlite://./data/app.db
+
+# Authentication (Hanko)
+HANKO_API_URL=https://your-hanko-instance.hanko.io
+
+# Storage Provider (local, s3, or gcp)
+STORAGE_PROVIDER=local
+# LOCAL_STORAGE_ROOT=./data/storage
+
+# For S3:
+# S3_BUCKET=your-bucket
+# S3_REGION=us-east-1
+# AWS_ACCESS_KEY_ID=...
+# AWS_SECRET_ACCESS_KEY=...
+
+# For GCP:
+# GCP_BUCKET=your-bucket
+# GCP_CREDENTIALS_FILE=gcp.json
+
+# AI Services (Optional)
+TRANSCRIPT_PROVIDER=skip  # or: google, openai
+SUMMARY_PROVIDER=skip     # or: openai
+# OPENAI_API_KEY=sk-...
+# GOOGLE_APPLICATION_CREDENTIALS=gcp.json
+
+# Server
+PORT=8080
+```
+
+### 3. Frontend Setup
+
+```bash
+cd frontend
+
+# Install dependencies
+npm install
+
+# Start development server
+npm run dev
+```
+
+The frontend will start on `http://localhost:5173`
+
+### 4. Access the Application
+
+Open your browser and navigate to `http://localhost:5173`
+
+---
+
+## 📦 Project Structure
+
+```
+Ascents-Dialog/
+├── backend/                    # Go backend service
+│   ├── main.go                # Application entry point
+│   ├── internal/
+│   │   ├── auth/              # Hanko authentication
+│   │   ├── buckets/           # Storage abstraction (Local/S3/GCS)
+│   │   ├── config/            # Configuration management
+│   │   ├── db/                # Database setup and migrations
+│   │   ├── handlers/          # HTTP request handlers
+│   │   ├── models/            # Data models (GORM)
+│   │   ├── router/            # API routes and middleware
+│   │   ├── sharelinks/        # Share link generation logic
+│   │   ├── tcache/            # Team-based caching
+│   │   └── workers/           # Background workers
+│   │       ├── video_worker.go        # Video processing
+│   │       ├── video_recovery.go      # Failed upload detection
+│   │       └── caption_worker.go      # AI captioning
+│   ├── docs/                  # Swagger API documentation
+│   └── data/                  # Local storage and SQLite DB
+│
+├── frontend/                   # React frontend application
+│   ├── src/
+│   │   ├── components/
+│   │   │   ├── pages/         # Page components
+│   │   │   ├── partials/      # Reusable sections
+│   │   │   └── ui/            # shadcn/ui components
+│   │   ├── context/           # React context providers
+│   │   ├── hooks/             # Custom React hooks
+│   │   ├── lib/               # Utilities and API client
+│   │   └── assets/            # Static assets
+│   └── public/                # Public static files
+│
+├── docs/                       # Documentation and diagrams
+│   └── puml/                  # PlantUML architecture diagrams
+│
+└── README.md                   # This file
+```
+
+---
+
+## 🛠️ Development
+
+### Backend Development
+
+```bash
+cd backend
+
+# Run tests
+go test ./...
+
+# Run specific tests
+go test ./internal/handlers -v
+
+# Build for production
+go build -o backend .
+
+# Run with hot reload (using air or similar)
+air
+
+# Generate/update Swagger docs
+go run github.com/swaggo/swag/cmd/swag@latest init
+```
+
+### Frontend Development
+
+```bash
+cd frontend
+
+# Run development server
+npm run dev
+
+# Type checking
+npm run build
+
+# Lint code
+npm run lint
+
+# Build for production
+npm run build
+```
+
+### API Documentation
+
+When the backend is running, access the Swagger documentation at:
+- **Swagger UI**: `http://localhost:8080/swagger/index.html`
+
+### Database Migrations
+
+GORM auto-migrates models on startup. For manual control:
+
+```go
+// In backend/internal/db/db.go
+db.AutoMigrate(
+    &models.User{},
+    &models.Team{},
+    &models.Video{},
+    // ... other models
+)
+```
+
+---
+
+## 🎯 Core Features
+
+### Video Upload & Processing
+
+- **Multipart Uploads**: Large files supported via chunked uploads
+- **Automatic Processing**: 
+  - Thumbnail generation at 1-second mark
+  - Duration extraction
+  - Metadata parsing
+- **Storage Flexibility**: Local filesystem, S3, or GCS
+- **Recovery Service**: Automatic detection and cleanup of failed uploads
+
+### Team & Project Management
+
+- **Team Workspaces**: Isolated environments for different teams
+- **Projects**: Organize videos within team projects
+- **Invitations**: Email-based team invitations with expiration
+- **Role-Based Access**: Team admin and member roles
+
+### AI-Powered Features
+
+#### Automated Captioning
+- **Providers**: Google Cloud Speech-to-Text or OpenAI Whisper
+- **Multi-language Support**: Automatic language detection
+- **VTT Output**: WebVTT format for web video players
+
+#### Video Summaries
+- **OpenAI Integration**: GPT-powered video summaries from transcripts
+- **Contextual Summaries**: Timestamp-aware content analysis
+
+### Sharing & Collaboration
+
+- **Share Links**: Generate secure links with:
+  - Custom expiration dates
+  - QR code generation
+  - Password protection (planned)
+- **Public Sharing**: Share videos outside team with granular controls
+- **Embed Support**: Embeddable video player (planned)
+
+---
+
+## 🔧 Configuration
+
+### Storage Providers
+
+#### Local Storage
+```env
+STORAGE_PROVIDER=local
+LOCAL_STORAGE_ROOT=./data/storage
+```
+
+#### Amazon S3
+```env
+STORAGE_PROVIDER=s3
+S3_BUCKET=your-bucket-name
+S3_REGION=us-east-1
+AWS_ACCESS_KEY_ID=AKIA...
+AWS_SECRET_ACCESS_KEY=...
+```
+
+#### Google Cloud Storage
+```env
+STORAGE_PROVIDER=gcp
+GCP_BUCKET=your-bucket-name
+GCP_CREDENTIALS_FILE=gcp.json
+```
+
+See [`backend/internal/buckets/GCP_Buckets_note.md`](backend/internal/buckets/GCP_Buckets_note.md) for detailed GCS setup instructions.
+
+### Authentication
+
+Ascents Dialog uses [Hanko](https://www.hanko.io/) for passwordless authentication with passkeys.
+
+```env
+HANKO_API_URL=https://your-tenant.hanko.io
+```
+
+Configure your Hanko instance and update the API URL in both backend `.env` and frontend code.
+
+### AI Services
+
+#### Google Cloud Speech-to-Text
+```env
+TRANSCRIPT_PROVIDER=google
+GOOGLE_APPLICATION_CREDENTIALS=gcp.json
+```
+
+#### OpenAI (Whisper + GPT)
+```env
+TRANSCRIPT_PROVIDER=openai
+SUMMARY_PROVIDER=openai
+OPENAI_API_KEY=sk-...
+```
+
+---
+
+## 🚢 Deployment
+
+### Docker Deployment (Recommended)
+
+```bash
+# Build and run with docker-compose
+cd backend
+docker-compose up -d
+```
+
+### Manual Deployment
+
+1. **Build Frontend**:
+```bash
+cd frontend
+npm run build
+# Output in dist/
+```
+
+2. **Build Backend**:
+```bash
+cd backend
+go build -o backend .
+```
+
+3. **Deploy**:
+   - Serve frontend static files via nginx or CDN
+   - Run backend binary with environment variables
+   - Configure reverse proxy (nginx/Caddy) for API
+
+### Release Scripts
+
+```bash
+# Create release tarball
+./compress_release.sh
+
+# Extract and deploy
+./extract_release.sh
+```
+
+---
+
+## 🧪 Testing
+
+### Backend Tests
+
+```bash
+cd backend
+go test ./... -v
+
+# Run with coverage
+go test ./... -cover
+
+# Test specific package
+go test ./internal/handlers -v
+```
+
+### Frontend Tests
+
+```bash
+cd frontend
+npm run test  # If test script is configured
+```
+
+---
+
+## 🔐 Security
+
+- **Authentication**: Passkey-based (WebAuthn) via Hanko
+- **Team Isolation**: Strict team-based access control
+- **Input Validation**: Request validation and sanitization
+- **CORS**: Configurable CORS policies
+- **Signed URLs**: Time-limited signed URLs for storage access
+- **SQL Injection Protection**: Parameterized queries via GORM
+
+---
+
+## 📊 Performance
+
+- **Caching**: Team-based in-memory cache (tcache)
+- **Background Processing**: Async video processing workers
+- **Multipart Uploads**: Efficient large file handling
+- **Database Indexing**: Optimized queries with proper indexes
+- **Recovery Service**: Automatic cleanup of failed uploads every 30 minutes
+
+---
+
+## 🤝 Contributing
+
+We welcome contributions! Please follow these guidelines:
+
+1. Fork the repository
+2. Create a feature branch (`git checkout -b feature/amazing-feature`)
+3. Commit your changes (`git commit -m 'Add amazing feature'`)
+4. Push to the branch (`git push origin feature/amazing-feature`)
+5. Open a Pull Request
+
+### Development Guidelines
+
+- Follow Go best practices and `gofmt` formatting
+- Use TypeScript and follow ESLint rules
+- Write tests for new features
+- Update documentation as needed
+- Keep commits atomic and well-described
+
+---
+
+## 📝 License
+
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+
+---
+
+## 🙏 Acknowledgments
+
+- [Gin Web Framework](https://gin-gonic.com/)
+- [GORM](https://gorm.io/)
+- [React](https://react.dev/)
+- [Vite](https://vitejs.dev/)
+- [shadcn/ui](https://ui.shadcn.com/)
+- [Hanko](https://www.hanko.io/)
+- [Radix UI](https://www.radix-ui.com/)
+- [Tailwind CSS](https://tailwindcss.com/)
+
+---
+
+## 📞 Support
+
+For questions, issues, or feature requests:
+- Open an issue on [GitHub](https://github.com/IDS-Company/Ascents-Dialog/issues)
+- Contact the development team
+
+---
+
+<div align="center">
+
+**Built with ❤️ by the IDS Company team**
+
+[Documentation](docs/) • [API Reference](http://localhost:8080/swagger/index.html) • [Contributing](#-contributing)
+
+</div>
