@@ -20,12 +20,12 @@ func StartRecoveryService(ctx context.Context, db *gorm.DB) {
 }
 
 // startRecoveryService starts the video recovery service that runs on startup and every 30 minutes.
-// It scans for videos stuck in processing state and retries them.
+// It scans for failed uploads and stuck processing videos.
 func (w *VideoWorker) startRecoveryService(ctx context.Context) {
 	slog.Info("Starting video recovery service")
 
 	// Run immediately on startup
-	w.recoverStuckVideos(ctx)
+	w.recoverVideos(ctx)
 
 	// Then run every 30 minutes
 	ticker := time.NewTicker(30 * time.Minute)
@@ -37,15 +37,28 @@ func (w *VideoWorker) startRecoveryService(ctx context.Context) {
 				slog.Info("Video recovery service shutting down")
 				return
 			case <-ticker.C:
-				w.recoverStuckVideos(ctx)
+				w.recoverVideos(ctx)
 			}
 		}
 	}()
 }
 
-// recoverStuckVideos finds and retries videos that are stuck in processing state.
-func (w *VideoWorker) recoverStuckVideos(ctx context.Context) {
-	slog.Info("Scanning for stuck videos in processing state")
+// recoverVideos finds and handles both failed uploads and stuck processing videos.
+func (w *VideoWorker) recoverVideos(ctx context.Context) {
+	slog.Info("Scanning for failed uploads and stuck processing videos")
+
+	failedVideos, err := w.findFailedVideos(ctx)
+	if err != nil {
+		slog.Error("Failed to find failed videos", "error", err)
+		return
+	}
+
+	if len(failedVideos) > 0 {
+		slog.Info("Found failed videos", "count", len(failedVideos))
+		for _, video := range failedVideos {
+			w.handleFailedUpload(ctx, video)
+		}
+	}
 
 	stuckVideos, err := w.findStuckVideos(ctx)
 	if err != nil {
@@ -53,15 +66,15 @@ func (w *VideoWorker) recoverStuckVideos(ctx context.Context) {
 		return
 	}
 
-	if len(stuckVideos) == 0 {
-		slog.Info("No stuck videos found")
-		return
+	if len(stuckVideos) > 0 {
+		slog.Info("Found stuck videos", "count", len(stuckVideos))
+		for _, video := range stuckVideos {
+			w.retryVideoProcessing(ctx, video)
+		}
 	}
 
-	slog.Info("Found stuck videos", "count", len(stuckVideos))
-
-	for _, video := range stuckVideos {
-		w.retryVideoProcessing(ctx, video)
+	if len(failedVideos) == 0 && len(stuckVideos) == 0 {
+		slog.Info("No failed or stuck videos found")
 	}
 }
 
@@ -79,9 +92,38 @@ func (w *VideoWorker) findStuckVideos(ctx context.Context) ([]models.Video, erro
 		return nil, err
 	}
 
-	slog.Info("Query completed",
+	slog.Info("Query completed for stuck videos",
 		"state", models.VideoStateProcessing,
 		"threshold", stuckThreshold.Format(time.RFC3339),
+		"found", len(videos))
+
+	return videos, nil
+}
+
+// findFailedVideos queries the database for videos that are failed uploads.
+// A video is considered a failed upload if it has been in processing state for more than 5 minutes
+// and has the placeholder thumbnail.
+func (w *VideoWorker) findFailedVideos(ctx context.Context) ([]models.Video, error) {
+	var videos []models.Video
+
+	// Find videos that are:
+	// 1. In processing state
+	// 2. Missing a real thumbnail (null/empty/placeholder)
+	// 3. Created more than 5 minutes ago
+	failedThreshold := time.Now().Add(-5 * time.Minute)
+	placeholderThumbnail := "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNgYAAAAAMAASsJTYQAAAAASUVORK5CYII="
+
+	if err := w.db.WithContext(ctx).
+		Where("state = ? AND created_at < ? AND (thumbnail_url IS NULL OR thumbnail_url = '' OR thumbnail_url = ?)",
+			models.VideoStateProcessing, failedThreshold, placeholderThumbnail).
+		Find(&videos).Error; err != nil {
+		return nil, err
+	}
+
+	slog.Info("Query completed for failed videos",
+		"state", models.VideoStateProcessing,
+		"thumbnail_criteria", "nil|empty|placeholder",
+		"threshold", failedThreshold.Format(time.RFC3339),
 		"found", len(videos))
 
 	return videos, nil
@@ -115,10 +157,31 @@ func (w *VideoWorker) retryVideoProcessing(ctx context.Context, video models.Vid
 	w.ProcessVideo(video.ID, video.TeamID)
 }
 
+// handleFailedUpload marks a video as failed upload and deletes its DB entry.
+func (w *VideoWorker) handleFailedUpload(ctx context.Context, video models.Video) {
+	logger := slog.With("video_id", video.ID, "team_id", video.TeamID, "title", video.Title)
+
+	logger.Warn("Marking video as failed upload due to no thumbnail and deleting DB entry")
+
+	// Update state to failed
+	if err := w.db.WithContext(ctx).Model(&models.Video{}).Where("id = ? AND team_id = ?", video.ID, video.TeamID).Update("state", models.VideoStateFailed).Error; err != nil {
+		logger.Error("Failed to update video state to failed", "error", err)
+		return
+	}
+
+	// Delete the video record
+	if err := w.db.WithContext(ctx).Delete(&video).Error; err != nil {
+		logger.Error("Failed to delete video record", "error", err)
+		return
+	}
+
+	logger.Info("Successfully marked video as failed upload and deleted")
+}
+
 // RecoverAllProcessingVideos is a convenience function that can be called manually to recover all processing videos.
 // This is useful for administrative tasks or testing.
 func (w *VideoWorker) RecoverAllProcessingVideos() error {
 	ctx := context.Background()
-	w.recoverStuckVideos(ctx)
+	w.recoverVideos(ctx)
 	return nil
 }

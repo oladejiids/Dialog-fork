@@ -7,6 +7,7 @@ type VideoState string
 const (
 	VideoStateProcessing VideoState = "processing"
 	VideoStateReady      VideoState = "ready"
+	VideoStateFailed     VideoState = "failed"
 )
 
 type Video struct {
