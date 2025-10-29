@@ -9,6 +9,7 @@ type Project struct {
 	Description  *string   `gorm:"type:text" json:"description,omitempty"`
 	Icon         *string   `gorm:"size:255" json:"icon,omitempty"`
 	ThumbnailURL *string   `gorm:"size:1024" json:"thumbnailUrl,omitempty"`
+	VideosCount  int64     `gorm:"not null;default:0" json:"videosCount"`
 	CreatedAt    time.Time `json:"createdAt"`
 	UpdatedAt    time.Time `json:"updatedAt"`
 	// Team relation for potential cascades when a team is deleted

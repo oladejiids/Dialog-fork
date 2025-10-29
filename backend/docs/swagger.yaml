@@ -34,6 +34,26 @@ definitions:
           type: object
         type: array
     type: object
+  handlers.AddTeamMembersItem:
+    properties:
+      role:
+        example: member
+        type: string
+      userId:
+        example: user-uuid
+        type: string
+    type: object
+  handlers.AddTeamMembersResponse:
+    properties:
+      added:
+        items:
+          $ref: '#/definitions/handlers.AddTeamMembersItem'
+        type: array
+      skipped:
+        items:
+          $ref: '#/definitions/handlers.SkippedTeamMemberItem'
+        type: array
+    type: object
   handlers.AuthMeResponse:
     properties:
       avatarUrl:
@@ -186,38 +206,15 @@ definitions:
     type: object
   handlers.InviteTeamMembersRequest:
     properties:
-      emails:
-        example:
-        - '["a@example.com"'
-        - '"b@example.com"]'
-        items:
-          type: string
-        type: array
       role:
         example: member
         type: string
-    type: object
-  handlers.InviteTeamMembersResponse:
-    properties:
-      added:
+      userIds:
+        example:
+        - '["user-1"'
+        - '"user-2"]'
         items:
-          properties:
-            email:
-              type: string
-            expiresAt:
-              type: string
-            token:
-              type: string
-          type: object
-        type: array
-      skipped:
-        items:
-          properties:
-            email:
-              type: string
-            reason:
-              type: string
-          type: object
+          type: string
         type: array
     type: object
   handlers.JoinTeamResponse:
@@ -426,6 +423,15 @@ definitions:
         example: 42
         type: integer
     type: object
+  handlers.SkippedTeamMemberItem:
+    properties:
+      reason:
+        example: already_member
+        type: string
+      userId:
+        example: user-uuid
+        type: string
+    type: object
   handlers.SwitchTeamRequest:
     properties:
       teamId:
@@ -480,6 +486,28 @@ definitions:
         items: {}
         type: array
       text:
+        type: string
+    type: object
+  handlers.TranscriptResponse:
+    properties:
+      segments:
+        items:
+          $ref: '#/definitions/handlers.TranscriptSegment'
+        type: array
+      text:
+        example: Hello and welcome to this video. In this tutorial...
+        type: string
+    type: object
+  handlers.TranscriptSegment:
+    properties:
+      end:
+        example: "00:00:05.000"
+        type: string
+      start:
+        example: "00:00:00.000"
+        type: string
+      text:
+        example: Hello and welcome to this video.
         type: string
     type: object
   handlers.UpdateProjectRequest:
@@ -830,6 +858,78 @@ paths:
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
       summary: Get project team info (for auto-switching)
+      tags:
+      - projects
+  /projects/{slug}/join:
+    post:
+      parameters:
+      - description: Project slug
+        in: path
+        name: slug
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Join a project (add yourself)
+      tags:
+      - projects
+  /projects/{slug}/leave:
+    post:
+      parameters:
+      - description: Project slug
+        in: path
+        name: slug
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+          schema:
+            type: string
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Leave a project (remove yourself)
       tags:
       - projects
   /projects/{slug}/members:
@@ -1264,6 +1364,32 @@ paths:
       summary: Get video thumbnail via share link (public)
       tags:
       - public
+  /share/{id}/video/transcript:
+    get:
+      parameters:
+      - description: Share link ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TranscriptResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "410":
+          description: Gone
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Resolve a video transcript via share link (public)
+      tags:
+      - public
   /share/{id}/videos:
     get:
       parameters:
@@ -1605,7 +1731,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/handlers.InviteTeamMembersResponse'
+            $ref: '#/definitions/handlers.AddTeamMembersResponse'
         "400":
           description: Bad Request
           schema:

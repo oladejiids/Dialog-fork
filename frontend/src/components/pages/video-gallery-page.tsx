@@ -92,8 +92,11 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
             },
             ...prev,
           ]))
-          // Close modal after successful upload
-          setTimeout(() => setUploadOpen(false), 1000)
+          // Close modal after successful upload and reload page
+          setTimeout(() => {
+            setUploadOpen(false)
+            window.location.reload()
+          }, 1000)
         } else if (progress.stage === 'error') {
           setUploadError(progress.error || 'Upload failed')
         }
@@ -238,18 +241,18 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
               type="date"
               value={startDate}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => setStartDate(e.target.value)}
-              className="h-9 w-full rounded-md border bg-background px-2 text-sm sm:h-8 sm:w-auto"
+              className="h-9 w-full rounded-md border bg-background px-2 text-sm text-muted-foreground sm:h-8 sm:w-auto"
             />
             <label className="text-xs text-muted-foreground">To</label>
             <input
               type="date"
               value={endDate}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEndDate(e.target.value)}
-              className="h-9 w-full rounded-md border bg-background px-2 text-sm sm:h-8 sm:w-auto"
+              className="h-9 w-full rounded-md border bg-background px-2 text-sm text-muted-foreground sm:h-8 sm:w-auto"
             />
           </div>
           <select
-            className="h-9 w-full rounded-md border bg-background px-2 text-sm sm:h-8 sm:w-[160px]"
+            className="h-9 w-full rounded-md border bg-background px-2 text-sm text-muted-foreground sm:h-8 sm:w-[160px]"
             value={sort}
             onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setSort(e.target.value as SortKey)}
           >

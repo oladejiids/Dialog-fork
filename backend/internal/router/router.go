@@ -11,6 +11,7 @@ import (
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/auth"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/config"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/handlers"
+	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
@@ -23,6 +24,13 @@ import (
 func New(db *gorm.DB) *gin.Engine {
 	r := gin.New()
 	r.Use(gin.Recovery())
+	r.Use(cors.New(cors.Config{
+		AllowOrigins:     []string{"https://dialog.ascents.ai", "http://localhost:5173", "http://localhost:3000"},
+		AllowMethods:     []string{"GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"},
+		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", "X-Requested-With"},
+		AllowCredentials: true,
+		MaxAge:           12 * 3600, // 12 hours
+	}))
 	r.Use(func(c *gin.Context) {
 		start := time.Now()
 		c.Next()
@@ -84,6 +92,8 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.GET("/projects/:slug/members", h.ListMembers)
 	protected.POST("/projects/:slug/members", h.AddMembers)
 	protected.DELETE("/projects/:slug/members/:userId", h.RemoveMember)
+	protected.POST("/projects/:slug/join", h.JoinProject)
+	protected.POST("/projects/:slug/leave", h.LeaveProject)
 
 	// Teams
 	protected.GET("/teams", h.ListMyTeams)
@@ -148,6 +158,7 @@ func New(db *gorm.DB) *gin.Engine {
 	api.GET("/share/:id/info", h.ShareGetInfo)
 	api.GET("/share/:id/video", h.ShareGetVideo)
 	api.GET("/share/:id/videos", h.ShareProjectVideos)
+	api.GET("/share/:id/video/transcript", h.ShareGetTranscript)
 	api.GET("/share/:id/video/thumbnail", h.ShareVideoThumbnail)
 	api.GET("/share/:id/video/stream", h.ShareVideoStream)
 	api.HEAD("/share/:id/video/stream", h.ShareVideoStream)

@@ -1,2 +1,5 @@
 backend/backend
 gcp.env
+
+# Deployment
+release.tar.gz

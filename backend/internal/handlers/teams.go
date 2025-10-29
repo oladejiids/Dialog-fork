@@ -3,12 +3,12 @@ package handlers
 import (
 	"crypto/rand"
 	"fmt"
+	"log/slog"
 	"math/big"
 	"net/http"
 	"strings"
 	"time"
 
-	"github.com/IDS-Company/Ascents-Dialog/backend/internal/audit"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -162,9 +162,18 @@ func (h *Handler) UpdateTeam(c *gin.Context) {
 		return
 	}
 
-	// Audit log
+	// Log team update
 	if len(changes) > 0 {
-		audit.TeamUpdated(uid, team.ID, team.Name, changes)
+		attrs := []any{
+			"event", "team.updated",
+			"user_id", uid,
+			"team_id", team.ID,
+			"team_name", team.Name,
+		}
+		for k, v := range changes {
+			attrs = append(attrs, "change."+k, v)
+		}
+		slog.Info("team updated", attrs...)
 	}
 
 	c.JSON(http.StatusOK, gin.H{
@@ -214,8 +223,13 @@ func (h *Handler) CreateTeam(c *gin.Context) {
 	// Add creator as owner
 	_ = h.DB.Create(&models.TeamMember{TeamID: t.ID, UserID: uid, Email: email, Name: name, Role: "owner"}).Error
 
-	// Audit log
-	audit.TeamCreated(uid, t.ID, t.Name)
+	// Log team creation
+	slog.Info("team created",
+		"event", "team.created",
+		"user_id", uid,
+		"team_id", t.ID,
+		"team_name", t.Name,
+	)
 
 	c.JSON(http.StatusCreated, gin.H{
 		"id":        t.ID,
@@ -235,7 +249,7 @@ func (h *Handler) CreateTeam(c *gin.Context) {
 //	@Produce	json
 //	@Param		teamId	path		string						true	"Team ID"
 //	@Param		request	body		InviteTeamMembersRequest	true	"Add members payload"
-//	@Success	200		{object}	InviteTeamMembersResponse
+//	@Success	200		{object}	AddTeamMembersResponse
 //	@Failure	400		{object}	ErrorEnvelope
 //	@Failure	403		{object}	ErrorEnvelope
 //	@Failure	500		{object}	ErrorEnvelope
@@ -294,8 +308,15 @@ func (h *Handler) InviteTeamMembers(c *gin.Context) {
 			continue
 		}
 		added = append(added, AddTeamMembersItem{UserID: userId, Role: body.Role})
-		// Audit log for each added member
-		audit.TeamMemberAdded(uid, teamID, userId, tm.Email, body.Role)
+		// Log member addition
+		slog.Info("team member added",
+			"event", "team.member.added",
+			"user_id", uid,
+			"team_id", teamID,
+			"member_user_id", userId,
+			"member_email", tm.Email,
+			"role", body.Role,
+		)
 	}
 	c.JSON(http.StatusOK, AddTeamMembersResponse{Added: added, Skipped: skipped})
 }
@@ -361,8 +382,13 @@ func (h *Handler) SwitchTeam(c *gin.Context) {
 		return
 	}
 
-	// Audit log
-	audit.TeamSwitched(uid, fromTeamID, body.TeamID)
+	// Log team switch
+	slog.Info("team switched",
+		"event", "team.switched",
+		"user_id", uid,
+		"from_team_id", fromTeamID,
+		"to_team_id", body.TeamID,
+	)
 
 	c.JSON(http.StatusOK, gin.H{
 		"id":        team.ID,
@@ -436,8 +462,13 @@ func (h *Handler) JoinTeam(c *gin.Context) {
 		return
 	}
 
-	// Audit log
-	audit.TeamJoined(uid, inv.TeamID, code)
+	// Log team join
+	slog.Info("team joined",
+		"event", "team.joined",
+		"user_id", uid,
+		"team_id", inv.TeamID,
+		"invite_code", code,
+	)
 
 	// Load full team to return
 	var team models.Team
@@ -561,9 +592,15 @@ func (h *Handler) GenerateInviteCode(c *gin.Context) {
 		return
 	}
 
-	// Audit log
+	// Log invite creation
 	uid := currentUserID(c)
-	audit.TeamInviteCreated(uid, teamID, token, inv.ExpiresAt)
+	slog.Info("team invite created",
+		"event", "team.invite.created",
+		"user_id", uid,
+		"team_id", teamID,
+		"invite_code", token,
+		"expires_at", inv.ExpiresAt.Format(time.RFC3339),
+	)
 
 	c.JSON(http.StatusOK, GetTeamInviteCodeResponse{Code: token})
 }
@@ -616,8 +653,13 @@ func (h *Handler) RemoveTeamMember(c *gin.Context) {
 		return
 	}
 
-	// Audit log
-	audit.TeamMemberRemoved(uid, teamID, targetUserID)
+	// Log member removal
+	slog.Info("team member removed",
+		"event", "team.member.removed",
+		"user_id", uid,
+		"team_id", teamID,
+		"member_user_id", targetUserID,
+	)
 
 	// If the removed member had this team selected, clear selection
 	_ = h.DB.Where("user_id = ? AND team_id = ?", targetUserID, teamID).Delete(&models.UserCurrentTeam{}).Error
@@ -697,8 +739,13 @@ func (h *Handler) DeleteTeam(c *gin.Context) {
 		return
 	}
 
-	// Audit log
-	audit.TeamDeleted(uid, team.ID, team.Name)
+	// Log team deletion
+	slog.Info("team deleted",
+		"event", "team.deleted",
+		"user_id", uid,
+		"team_id", team.ID,
+		"team_name", team.Name,
+	)
 
 	c.Status(http.StatusNoContent)
 }

@@ -3,12 +3,12 @@ package handlers
 import (
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"path"
 	"strings"
 	"time"
 
-	"github.com/IDS-Company/Ascents-Dialog/backend/internal/audit"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/sharelinks"
 	"github.com/gin-gonic/gin"
@@ -72,8 +72,15 @@ func (h *Handler) CreateVideoShare(c *gin.Context) {
 		return
 	}
 
-	// Audit log
-	audit.ShareLinkCreated(userID, video.TeamID, sl.ID, "video", id, false, false)
+	// Log share link creation
+	slog.Info("share link created",
+		"event", "sharelink.created",
+		"user_id", userID,
+		"team_id", video.TeamID,
+		"sharelink_id", sl.ID,
+		"resource_type", "video",
+		"resource_id", id,
+	)
 
 	// Increment share count for the video
 	if err := h.DB.Model(&models.Video{}).Where("id = ?", id).UpdateColumn("shares", gorm.Expr("shares + 1")).Error; err != nil {
@@ -169,9 +176,16 @@ func (h *Handler) CreateProjectShare(c *gin.Context) {
 		return
 	}
 
-	// Audit log
+	// Log share link creation
 	userID := c.GetString("user.subject")
-	audit.ShareLinkCreated(userID, project.TeamID, sl.ID, "project", slug, false, false)
+	slog.Info("share link created",
+		"event", "sharelink.created",
+		"user_id", userID,
+		"team_id", project.TeamID,
+		"sharelink_id", sl.ID,
+		"resource_type", "project",
+		"resource_id", slug,
+	)
 
 	c.JSON(http.StatusCreated, sl)
 }
@@ -271,8 +285,14 @@ func (h *Handler) RevokeShare(c *gin.Context) {
 		return
 	}
 
-	// Audit log
-	audit.ShareLinkRevoked(userID, teamID, sl.ID, sl.ResourceType)
+	// Log share link revocation
+	slog.Info("share link revoked",
+		"event", "sharelink.revoked",
+		"user_id", userID,
+		"team_id", teamID,
+		"sharelink_id", sl.ID,
+		"resource_type", sl.ResourceType,
+	)
 
 	// Decrement share count for videos when revoking
 	if sl.ResourceType == "video" {
@@ -359,9 +379,15 @@ func (h *Handler) ShareGetVideo(c *gin.Context) {
 		c.Error(err)
 	}
 
-	// Audit log for share access
+	// Log share link access
 	ipAddress := c.ClientIP()
-	audit.ShareLinkAccessed(sl.ID, "video", sl.ResourceID, ipAddress, false)
+	slog.Info("share link accessed",
+		"event", "sharelink.accessed",
+		"sharelink_id", sl.ID,
+		"resource_type", "video",
+		"resource_id", sl.ResourceID,
+		"ip_address", ipAddress,
+	)
 
 	var v models.Video
 	if err := h.DB.First(&v, "id = ?", sl.ResourceID).Error; err != nil {
@@ -377,24 +403,96 @@ func (h *Handler) ShareGetVideo(c *gin.Context) {
 	}
 
 	response := SharedVideoDetailResponse{
-		ID:          v.ID,
-		Title:       v.Title,
-		Description: v.Description,
-		ProjectSlug: v.ProjectSlug,
-		ProjectName: projectName,
-		State:       string(v.State),
-		CreatedAt:   v.CreatedAt.Format(time.RFC3339),
-		Duration:    nil, // Duration not stored yet
-		Views:       v.Views,
-		Comments:    v.CommentsN,
-		Shares:      v.Shares,
+		ID:              v.ID,
+		Title:           v.Title,
+		Description:     v.Description,
+		Summary:         v.Summary,
+		SummaryProvider: v.SummaryProvider,
+		ProjectSlug:     v.ProjectSlug,
+		ProjectName:     projectName,
+		State:           string(v.State),
+		CreatedAt:       v.CreatedAt.Format(time.RFC3339),
+		Duration:        nil, // Duration not stored yet
+		Views:           v.Views,
+		Comments:        v.CommentsN,
+		Shares:          v.Shares,
 	}
 	response.Metrics.Views = v.Views
 	response.Sources.ThumbnailURL = h.apiURL("/share/" + id + "/video/thumbnail")
 	response.Sources.StreamURL = h.apiURL("/share/" + id + "/video/stream")
 	response.Sources.DownloadURL = h.apiURL("/share/" + id + "/video/download")
+	if v.SummaryGeneratedAt != nil {
+		formatted := v.SummaryGeneratedAt.UTC().Format(time.RFC3339)
+		response.SummaryGeneratedAt = &formatted
+	}
 
 	c.JSON(http.StatusOK, response)
+}
+
+// ShareGetTranscript godoc
+//
+//	@Summary	Resolve a video transcript via share link (public)
+//	@Tags		public
+//	@Produce	json
+//	@Param		id	path	string	true	"Share link ID"
+//	@Success	200	{object}	TranscriptResponse
+//	@Failure	404	{object}	ErrorEnvelope
+//	@Failure	410	{object}	ErrorEnvelope
+//	@Router		/share/{id}/video/transcript [get]
+func (h *Handler) ShareGetTranscript(c *gin.Context) {
+	id := c.Param("id")
+	sl, err := sharelinks.Resolve(c, h.DB, id)
+	if err != nil || sl.ResourceType != "video" {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusGone, "share link expired or revoked")
+		} else {
+			respondError(c, http.StatusNotFound, "not found")
+		}
+		return
+	}
+
+	var tracks []models.CaptionTrack
+	if err := h.DB.Where("video_id = ?", sl.ResourceID).Find(&tracks).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	if len(tracks) == 0 {
+		c.JSON(http.StatusOK, TranscriptResponse{Text: "", Segments: []TranscriptSegment{}})
+		return
+	}
+
+	var selected *models.CaptionTrack
+	for i := range tracks {
+		if tracks[i].FileUUID != nil {
+			selected = &tracks[i]
+			break
+		}
+	}
+
+	if selected == nil {
+		c.JSON(http.StatusOK, TranscriptResponse{Text: "", Segments: []TranscriptSegment{}})
+		return
+	}
+
+	key := path.Join("captions", sl.TeamID, sl.ResourceID+".vtt")
+	rc, _, _, err := h.Store.Get(c.Request.Context(), key)
+	if err != nil {
+		c.JSON(http.StatusOK, TranscriptResponse{Text: "", Segments: []TranscriptSegment{}})
+		return
+	}
+	defer rc.Close()
+
+	text, segments, err := parseVTTToTranscript(rc)
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "failed to parse caption file")
+		return
+	}
+
+	c.JSON(http.StatusOK, TranscriptResponse{
+		Text:     text,
+		Segments: segments,
+	})
 }
 
 // ShareProjectVideos godoc

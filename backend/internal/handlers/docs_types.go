@@ -254,8 +254,8 @@ type UpdateTeamRequest struct {
 	Type *string `json:"type"`
 }
 type InviteTeamMembersRequest struct {
-	Emails []string `json:"emails" example:"[\"a@example.com\",\"b@example.com\"]"`
-	Role   string   `json:"role" example:"member"`
+	UserIds []string `json:"userIds" example:"[\"user-1\",\"user-2\"]"`
+	Role    string   `json:"role" example:"member"`
 }
 type SwitchTeamRequest struct {
 	TeamID string `json:"teamId" example:"team-uuid"`
@@ -263,17 +263,6 @@ type SwitchTeamRequest struct {
 type SwitchTeamResponse Team
 
 type ListMyTeamsItem Team
-type InviteTeamMembersResponse struct {
-	Added []struct {
-		Email     string `json:"email"`
-		Token     string `json:"token"`
-		ExpiresAt string `json:"expiresAt"`
-	} `json:"added"`
-	Skipped []struct {
-		Email  string `json:"email"`
-		Reason string `json:"reason"`
-	} `json:"skipped"`
-}
 type JoinTeamRequest struct {
 	Token string `json:"token"`
 }
@@ -367,26 +356,29 @@ type GetProjectThumbnailResponse struct {
 
 // VideoDetailResponse represents a complete video with metrics and sources
 type VideoDetailResponse struct {
-	ID               string  `json:"id" example:"video-uuid"`
-	Title            string  `json:"title" example:"Release Demo"`
-	Description      *string `json:"description,omitempty" example:"Walkthrough of new release"`
-	ProjectSlug      string  `json:"projectSlug" example:"project-alpha"`
-	ProjectName      string  `json:"projectName" example:"Project Alpha"`
-	State            string  `json:"state" example:"ready"`
-	CreatedAt        string  `json:"createdAt" example:"2025-01-01T00:00:00Z"`
-	UpdatedAt        string  `json:"updatedAt" example:"2025-01-01T00:00:00Z"`
-	ThumbnailURL     string  `json:"thumbnailUrl" example:"https://example.com/thumb.jpg"`
-	Duration         *string `json:"duration,omitempty" example:"00:05:30"`
-	Views            int64   `json:"views" example:"42"`
-	Comments         int64   `json:"comments" example:"5"`
-	Shares           int64   `json:"shares" example:"3"`
-	UploadedByID     *string `json:"uploadedById,omitempty" example:"user-uuid"`
-	UploadedBy       *string `json:"uploadedBy,omitempty" example:"John Doe"`
-	UploadedByAvatar *string `json:"uploadedByAvatar,omitempty" example:"https://gravatar.com/avatar/..."`
-	Processing       bool    `json:"processing" example:"false"`
-	StreamURL        string  `json:"streamUrl" example:"https://example.com/stream"`
-	DownloadURL      string  `json:"downloadUrl" example:"https://example.com/download"`
-	Metrics          struct {
+	ID                 string  `json:"id" example:"video-uuid"`
+	Title              string  `json:"title" example:"Release Demo"`
+	Description        *string `json:"description,omitempty" example:"Walkthrough of new release"`
+	Summary            *string `json:"summary,omitempty" example:"• Key point one\n• Key point two\n\nThe video covers..."`
+	SummaryProvider    *string `json:"summaryProvider,omitempty" example:"openai"`
+	SummaryGeneratedAt *string `json:"summaryGeneratedAt,omitempty" example:"2025-01-01T00:00:00Z"`
+	ProjectSlug        string  `json:"projectSlug" example:"project-alpha"`
+	ProjectName        string  `json:"projectName" example:"Project Alpha"`
+	State              string  `json:"state" example:"ready"`
+	CreatedAt          string  `json:"createdAt" example:"2025-01-01T00:00:00Z"`
+	UpdatedAt          string  `json:"updatedAt" example:"2025-01-01T00:00:00Z"`
+	ThumbnailURL       string  `json:"thumbnailUrl" example:"https://example.com/thumb.jpg"`
+	Duration           *string `json:"duration,omitempty" example:"00:05:30"`
+	Views              int64   `json:"views" example:"42"`
+	Comments           int64   `json:"comments" example:"5"`
+	Shares             int64   `json:"shares" example:"3"`
+	UploadedByID       *string `json:"uploadedById,omitempty" example:"user-uuid"`
+	UploadedBy         *string `json:"uploadedBy,omitempty" example:"John Doe"`
+	UploadedByAvatar   *string `json:"uploadedByAvatar,omitempty" example:"https://gravatar.com/avatar/..."`
+	Processing         bool    `json:"processing" example:"false"`
+	StreamURL          string  `json:"streamUrl" example:"https://example.com/stream"`
+	DownloadURL        string  `json:"downloadUrl" example:"https://example.com/download"`
+	Metrics            struct {
 		TotalViews    int64 `json:"totalViews" example:"42"`
 		UniqueViewers int64 `json:"uniqueViewers" example:"35"`
 		RecentViews   int64 `json:"recentViews" example:"5"`
@@ -447,18 +439,21 @@ type UploadPartResponse struct {
 
 // SharedVideoDetailResponse represents a video accessed via share link
 type SharedVideoDetailResponse struct {
-	ID          string  `json:"id" example:"video-uuid"`
-	Title       string  `json:"title" example:"Release Demo"`
-	Description *string `json:"description,omitempty" example:"Walkthrough of new release"`
-	ProjectSlug string  `json:"projectSlug" example:"project-alpha"`
-	ProjectName string  `json:"projectName" example:"Project Alpha"`
-	State       string  `json:"state" example:"ready"`
-	CreatedAt   string  `json:"createdAt" example:"2025-01-01T00:00:00Z"`
-	Duration    *string `json:"duration,omitempty" example:"00:05:30"`
-	Views       int64   `json:"views" example:"42"`
-	Comments    int64   `json:"comments" example:"5"`
-	Shares      int64   `json:"shares" example:"3"`
-	Metrics     struct {
+	ID                 string  `json:"id" example:"video-uuid"`
+	Title              string  `json:"title" example:"Release Demo"`
+	Description        *string `json:"description,omitempty" example:"Walkthrough of new release"`
+	Summary            *string `json:"summary,omitempty" example:"• Highlights\n• Decisions\n\nFinal notes."`
+	SummaryProvider    *string `json:"summaryProvider,omitempty" example:"openai"`
+	SummaryGeneratedAt *string `json:"summaryGeneratedAt,omitempty" example:"2025-01-01T00:00:00Z"`
+	ProjectSlug        string  `json:"projectSlug" example:"project-alpha"`
+	ProjectName        string  `json:"projectName" example:"Project Alpha"`
+	State              string  `json:"state" example:"ready"`
+	CreatedAt          string  `json:"createdAt" example:"2025-01-01T00:00:00Z"`
+	Duration           *string `json:"duration,omitempty" example:"00:05:30"`
+	Views              int64   `json:"views" example:"42"`
+	Comments           int64   `json:"comments" example:"5"`
+	Shares             int64   `json:"shares" example:"3"`
+	Metrics            struct {
 		Views int64 `json:"views" example:"42"`
 	} `json:"metrics"`
 	Sources struct {
@@ -494,7 +489,9 @@ type ListMyProjectsItem struct {
 	Description  *string `json:"description,omitempty" example:"Project description"`
 	Icon         *string `json:"icon,omitempty" example:"folder"`
 	ThumbnailURL *string `json:"thumbnailUrl,omitempty" example:"https://example.com/thumb.jpg"`
+	VideosCount  int64   `json:"videosCount" example:"42"`
 	CreatedAt    string  `json:"createdAt" example:"2025-01-01T00:00:00Z"`
+	UpdatedAt    string  `json:"updatedAt" example:"2025-01-02T00:00:00Z"`
 	OwnerID      string  `json:"ownerId" example:"user-uuid"`
 	OwnerName    string  `json:"ownerName" example:"John Doe"`
 }

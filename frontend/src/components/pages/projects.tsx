@@ -34,6 +34,7 @@ type Project = {
   startedAt: string // ISO date
   updatedAt: string // ISO date
   videoDurations: string[] // e.g., ["03:21", "1:02:03"]
+  videosCount: number
   thumbnailUrl?: string
   iconKey?: string
   description?: string
@@ -49,6 +50,14 @@ type ProjectMemberApiResponse = {
   avatarUrl?: string
 }
 
+type ProjectMember = {
+  id: string
+  name: string
+  email?: string
+  avatar: string
+  role: string
+}
+
 type TeamMemberApiResponse = {
   userId: string
   name: string
@@ -60,6 +69,7 @@ type ProjectApiResponse = {
   slug: string
   createdAt: string
   updatedAt: string
+  videosCount: number
   thumbnailUrl?: string
   icon?: string
   description?: string
@@ -128,9 +138,9 @@ export default function ProjectsIndexPage() {
   const [membersFor, setMembersFor] = useState<Project | null>(null)
   const [removeConfirm, setRemoveConfirm] = useState<{
     project: Project
-    member: { id: string; name: string; avatar: string; role: string }
+    member: ProjectMember
   } | null>(null)
-  const [members, setMembers] = useState<Record<string, {id:string; name:string; avatar:string; role:string}[]>>({})
+  const [members, setMembers] = useState<Record<string, ProjectMember[]>>({})
   const [teamMembers, setTeamMembers] = useState<Array<{id:string; name:string; avatar:string; email:string}>>([])
   const [projectList, setProjectList] = useState<Project[]>([])
   const [loading, setLoading] = useState(true)
@@ -158,14 +168,16 @@ export default function ProjectsIndexPage() {
       }
       const data: ProjectMemberApiResponse[] = await response.json()
       const transformedMembers = data.map((m: ProjectMemberApiResponse) => {
-        const email = m.email?.trim() ?? ''
+        const email = m.email?.trim()
+        const normalizedEmail = email ? email.toLowerCase() : ''
         const fallbackAvatar = email
-          ? `https://i.pravatar.cc/48?u=${encodeURIComponent(email)}`
+          ? `https://i.pravatar.cc/48?u=${encodeURIComponent(normalizedEmail)}`
           : `https://i.pravatar.cc/48?u=${m.userId}`
         const avatar = (m.avatarUrl && m.avatarUrl.trim()) || fallbackAvatar
         return {
           id: m.userId,
           name: m.name,
+          email,
           avatar,
           role: m.role || 'member',
         }
@@ -242,6 +254,7 @@ export default function ProjectsIndexPage() {
               startedAt: p.createdAt || new Date().toISOString(),
               updatedAt: p.updatedAt || new Date().toISOString(),
               videoDurations,
+              videosCount: p.videosCount,
               thumbnailUrl: p.thumbnailUrl,
               iconKey: p.icon,
               description: p.description,
@@ -383,6 +396,7 @@ export default function ProjectsIndexPage() {
         startedAt: created.createdAt || new Date().toISOString(),
         updatedAt: created.updatedAt || new Date().toISOString(),
         videoDurations: [],
+        videosCount: created.videosCount || 0,
         thumbnailUrl: created.thumbnailUrl,
         iconKey: created.icon,
         description: created.description,
@@ -444,12 +458,67 @@ export default function ProjectsIndexPage() {
   const isMembersRoute = pathname.endsWith('/members') && typeof params.slug === 'string' && params.slug.length > 0
 
   // Available users to add to the current project (excluding existing members)
+  const currentUserIsOwner = useMemo(() => {
+    if (!membersFor) return false
+    return membersFor.ownerId === profile?.id
+  }, [membersFor, profile?.id])
+
   const availableUsersToAdd = useMemo(() => {
     if (!membersFor) return potentialUsers
     const currentMembers = members[membersFor.slug] || []
-    const memberIds = new Set(currentMembers.map(m => m.id))
-    return potentialUsers.filter(user => !memberIds.has(user.id))
-  }, [membersFor, members, potentialUsers])
+    const memberIds = new Set(currentMembers.map(m => m.id).filter(Boolean))
+    const memberEmails = new Set(
+      currentMembers
+        .map(m => m.email?.toLowerCase())
+        .filter((email): email is string => !!email)
+    )
+    const filtered = potentialUsers.filter(user => {
+      if (memberIds.has(user.id)) {
+        return false
+      }
+      const email = user.email?.toLowerCase()
+      if (email && memberEmails.has(email)) {
+        return false
+      }
+      return true
+    })
+    if (currentUserIsOwner) {
+      return filtered
+    }
+
+    const currentUserEmail = profile?.email?.toLowerCase()
+    return filtered.filter(user => {
+      if (profile?.id && user.id === profile.id) {
+        return true
+      }
+      if (currentUserEmail && user.email?.toLowerCase() === currentUserEmail) {
+        return true
+      }
+      return false
+    })
+  }, [currentUserIsOwner, members, membersFor, potentialUsers, profile?.email, profile?.id])
+
+  const currentProjectMembers = useMemo(() => {
+    if (!membersFor) return [] as ProjectMember[]
+    return members[membersFor.slug] || []
+  }, [members, membersFor])
+
+  const currentUserProjectMember = useMemo(() => {
+    if (!membersFor) return undefined
+    if (!profile?.id && !profile?.email) return undefined
+    const userEmail = profile?.email?.toLowerCase()
+    return currentProjectMembers.find(member => {
+      if (profile?.id && member.id === profile.id) {
+        return true
+      }
+      if (userEmail && member.email && member.email.toLowerCase() === userEmail) {
+        return true
+      }
+      return false
+    })
+  }, [currentProjectMembers, membersFor, profile?.email, profile?.id])
+
+  const currentUserCanManageMembers = currentUserIsOwner
 
   // Open/close the members modal based on the URL (/projects/:slug/members)
   useEffect(() => {
@@ -576,7 +645,7 @@ export default function ProjectsIndexPage() {
           {/* Project cards */}
           {projectList.map((p) => {
           const totalSeconds = p.videoDurations.reduce((acc, d) => acc + parseDurationToSeconds(d), 0)
-          const videoCount = p.videoDurations.length
+          const videoCount = p.videosCount
           return (
             <li key={p.slug}>
               <Card className="overflow-hidden">
@@ -960,16 +1029,22 @@ export default function ProjectsIndexPage() {
                   <li className="py-4 text-center text-sm text-muted-foreground">Loading members…</li>
                 ) : (members[membersFor!.slug] || []).length === 0 ? (
                   <li className="py-4 text-center text-sm text-muted-foreground">No members yet.</li>
-                ) : (members[membersFor!.slug] || []).map((m) => {
+                ) : currentProjectMembers.map((m) => {
                   const isOwner = m.role === 'owner'
-                  const canRemove = !isOwner // Only allow removing non-owners
+                  const isCurrentUser = Boolean(
+                    (profile?.id && m.id === profile.id) ||
+                    (profile?.email && m.email && m.email.toLowerCase() === profile.email.toLowerCase())
+                  )
+                  const canRemoveSelf = isCurrentUser
+                  const canRemoveOthers = currentUserCanManageMembers && !isOwner
+                  const canRemove = canRemoveSelf || canRemoveOthers
                   
                   return (
-                    <li key={m.id} className="flex items-center justify-between gap-3 py-2">
+                    <li key={m.id || m.email || m.name} className="flex items-center justify-between gap-3 py-2">
                       <div className="flex items-center gap-2">
                         <img src={m.avatar} alt={m.name} className="h-6 w-6 rounded-full" />
                         <div className="flex flex-col">
-                          <span className="text-sm">{m.name}</span>
+                          <span className="text-sm">{m.name} {isCurrentUser && '(You)'}</span>
                           <span className="text-xs text-muted-foreground capitalize">{m.role}</span>
                         </div>
                       </div>
@@ -985,7 +1060,7 @@ export default function ProjectsIndexPage() {
                             setRemoveConfirm({ project: membersFor!, member: m })
                           }}
                         >
-                          <UserMinus className="mr-1 size-3" /> Remove
+                          <UserMinus className="mr-1 size-3" /> {isCurrentUser ? 'Leave' : 'Remove'}
                         </Button>
                       )}
                     </li>
@@ -993,9 +1068,53 @@ export default function ProjectsIndexPage() {
                 })}
               </ul>
             </div>
-            <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
-              {availableUsersToAdd.length > 0 ? (
-                <>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+              {/* Join/Leave project button */}
+              {(() => {
+                const isCurrentUserMember = Boolean(currentUserProjectMember)
+                
+                if (!isCurrentUserMember) {
+                  return (
+                    <Button
+                      variant="default"
+                      size="sm"
+                      disabled={isAddingMember}
+                      onClick={async () => {
+                        setIsAddingMember(true)
+                        setMembersFeedback(null)
+                        setMembersError(null)
+                        try {
+                          const response = await fetch(apiUrl(`projects/${membersFor!.slug}/join`), {
+                            method: 'POST',
+                            credentials: 'include',
+                          })
+                          if (!response.ok) {
+                            throw new Error(await readApiError(response))
+                          }
+                          const refreshed = await fetchProjectMembers(membersFor!.slug, { silent: true })
+                          if (!refreshed) {
+                            setMembersFeedback({ kind: 'error', text: 'Joined project, but failed to refresh the list.' })
+                          } else {
+                            setMembersFeedback({ kind: 'success', text: `You joined ${membersFor!.name}.` })
+                          }
+                        } catch (error) {
+                          const message = error instanceof Error ? error.message : 'Failed to join project.'
+                          setMembersFeedback({ kind: 'error', text: message })
+                        } finally {
+                          setIsAddingMember(false)
+                        }
+                      }}
+                    >
+                      <Plus className="mr-1 size-3" /> {isAddingMember ? 'Joining…' : 'Join Project'}
+                    </Button>
+                  )
+                }
+                return null
+              })()}
+              
+              {/* Add other members (only for project owners) */}
+              {currentUserCanManageMembers && availableUsersToAdd.length > 0 ? (
+                <div className="flex items-center gap-2 ml-auto">
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button variant="outline" size="sm" className="h-8">
@@ -1032,10 +1151,10 @@ export default function ProjectsIndexPage() {
                   >
                     {isAddingMember ? 'Adding…' : 'Add member'}
                   </Button>
-                </>
-              ) : (
-                <p className="w-full text-right text-xs text-muted-foreground md:w-auto">Everyone on your team is already in this project.</p>
-              )}
+                </div>
+              ) : !currentUserCanManageMembers && availableUsersToAdd.length === 0 ? (
+                <p className="ml-auto text-xs text-muted-foreground">Everyone on your team is already in this project.</p>
+              ) : null}
             </div>
           </div>
         </div>
@@ -1058,13 +1177,17 @@ export default function ProjectsIndexPage() {
           <div className="absolute inset-0 bg-black/50" onClick={() => setRemoveConfirm(null)} />
           <div className="relative z-10 w-full max-w-md rounded-lg border bg-background p-4 shadow-lg">
             <div className="mb-3 flex items-center justify-between">
-              <div className="text-base font-medium">Remove member</div>
+              <div className="text-base font-medium">{removeConfirm.member.id === profile?.id ? 'Leave project' : 'Remove member'}</div>
               <button onClick={() => setRemoveConfirm(null)} className="text-muted-foreground hover:text-foreground">
                 <X className="size-4" />
               </button>
             </div>
             <div className="space-y-3 text-sm">
-              <p>Are you sure you want to remove <span className="font-medium">{removeConfirm.member.name}</span> from <span className="font-medium">{removeConfirm.project.name}</span>?</p>
+              {removeConfirm.member.id === profile?.id ? (
+                <p>Are you sure you want to leave <span className="font-medium">{removeConfirm.project.name}</span>?</p>
+              ) : (
+                <p>Are you sure you want to remove <span className="font-medium">{removeConfirm.member.name}</span> from <span className="font-medium">{removeConfirm.project.name}</span>?</p>
+              )}
             </div>
             <div className="mt-4 flex justify-end gap-2">
               <Button
@@ -1083,15 +1206,26 @@ export default function ProjectsIndexPage() {
                 onClick={async () => {
                   if (!removeConfirm) return
                   const { project, member } = removeConfirm
+                  const isLeavingOwn = member.id === profile?.id
                   setRemovingMemberId(member.id)
                   setMembersFeedback(null)
                   setMembersError(null)
 
                   try {
-                    const response = await fetch(apiUrl(`projects/${project.slug}/members/${member.id}`), {
-                      method: 'DELETE',
-                      credentials: 'include',
-                    })
+                    let response: Response
+                    if (isLeavingOwn) {
+                      // Use the leave endpoint for self-removal
+                      response = await fetch(apiUrl(`projects/${project.slug}/leave`), {
+                        method: 'POST',
+                        credentials: 'include',
+                      })
+                    } else {
+                      // Use the remove endpoint for removing others
+                      response = await fetch(apiUrl(`projects/${project.slug}/members/${member.id}`), {
+                        method: 'DELETE',
+                        credentials: 'include',
+                      })
+                    }
 
                     if (!response.ok) {
                       throw new Error(await readApiError(response))
@@ -1101,13 +1235,13 @@ export default function ProjectsIndexPage() {
 
                     const refreshed = await fetchProjectMembers(project.slug, { silent: true })
                     if (!refreshed) {
-                      setMembersFeedback({ kind: 'error', text: 'Member removed, but failed to refresh the list. Please reopen the modal.' })
+                      setMembersFeedback({ kind: 'error', text: `${isLeavingOwn ? 'Left' : 'Member removed'}, but failed to refresh the list. Please reopen the modal.` })
                     } else {
-                      setMembersFeedback({ kind: 'success', text: `${member.name} was removed from ${project.name}.` })
+                      setMembersFeedback({ kind: 'success', text: isLeavingOwn ? `You left ${project.name}.` : `${member.name} was removed from ${project.name}.` })
                     }
                     setRemoveConfirm(null)
                   } catch (error) {
-                    const message = error instanceof Error ? error.message : 'Failed to remove member.'
+                    const message = error instanceof Error ? error.message : `Failed to ${isLeavingOwn ? 'leave project' : 'remove member'}.`
                     setMembersFeedback({ kind: 'error', text: message })
                     setRemoveConfirm(null)
                   } finally {
@@ -1115,7 +1249,7 @@ export default function ProjectsIndexPage() {
                   }
                 }}
               >
-                {removeConfirm && removingMemberId === removeConfirm.member.id ? 'Removing…' : 'Remove'}
+                {removeConfirm && removingMemberId === removeConfirm.member.id ? (removeConfirm.member.id === profile?.id ? 'Leaving…' : 'Removing…') : (removeConfirm.member.id === profile?.id ? 'Leave' : 'Remove')}
               </Button>
             </div>
           </div>

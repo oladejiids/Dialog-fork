@@ -1,5 +1,8 @@
 "use client"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import ReactMarkdown from "react-markdown"
+import type { Components } from "react-markdown"
+import remarkGfm from "remark-gfm"
 import { useLocation, useNavigate, useParams, Link, Navigate } from "react-router-dom"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import ShareLinksModal from "@/components/partials/share-links-modal"
@@ -12,6 +15,49 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { useVideoDetail } from "@/hooks/use-video-detail"
 import { useStreamingVideoSource } from "@/hooks/use-streaming-video-source"
 import { apiUrl } from "@/lib/api"
+
+const summaryMarkdownComponents: Components = {
+  a: ({ node: _node, ...props }) => (
+    <a
+      {...props}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-primary underline decoration-dotted underline-offset-4 transition hover:decoration-solid"
+    />
+  ),
+}
+  const parseDurationStringToSeconds = (value: string | undefined | null): number | null => {
+    if (!value) return null
+    const trimmed = value.trim()
+    if (!trimmed) return null
+
+    const segments = trimmed.split(':')
+    if (segments.length === 1) {
+      const numeric = Number(trimmed)
+      return Number.isFinite(numeric) && numeric > 0 ? numeric : null
+    }
+
+    if (segments.length > 3) {
+      return null
+    }
+
+    const numbers = segments.map(part => {
+      const parsed = Number(part)
+      return Number.isFinite(parsed) ? parsed : NaN
+    })
+
+    if (numbers.some(num => Number.isNaN(num))) {
+      return null
+    }
+
+    while (numbers.length < 3) {
+      numbers.unshift(0)
+    }
+
+    const [hours, minutes, seconds] = numbers
+    return hours * 3600 + minutes * 60 + seconds
+  }
+
 
 export default function VideoDetailPage() {
   const { slug = "", id = "" } = useParams()
@@ -131,15 +177,52 @@ export default function VideoDetailPage() {
   const isProcessing = Boolean(video?.processing ?? (video?.state && video.state.toLowerCase() === 'processing'))
 
   const videoRef = useRef<HTMLVideoElement | null>(null)
+  const hasCustomDurationRef = useRef(false)
   const [playbackError, setPlaybackError] = useState<string | null>(null)
-  const [hasTrackedPlayback, setHasTrackedPlayback] = useState(false)
+  const [activeSegmentIndex, setActiveSegmentIndex] = useState<number | null>(null)
+  const activeSegmentRef = useRef<HTMLDivElement | null>(null)
+  const transcriptContainerRef = useRef<HTMLDivElement | null>(null)
+  
+  // Parse VTT timestamp (HH:MM:SS.mmm) to seconds
+  const parseVTTTimestamp = useCallback((timestamp: string): number => {
+    const parts = timestamp.split(':')
+    if (parts.length === 3) {
+      const hours = parseFloat(parts[0])
+      const minutes = parseFloat(parts[1])
+      const seconds = parseFloat(parts[2])
+      return hours * 3600 + minutes * 60 + seconds
+    }
+    return 0
+  }, [])
+  
+  // Track views using sessionStorage to persist across page reloads
+  // This ensures we only track once per session, not on every page reload
+  const getViewTrackingKey = useCallback((videoId: string) => `video_view_tracked_${videoId}`, [])
+  
+  const [hasTrackedPlayback, setHasTrackedPlayback] = useState(() => {
+    // Initialize from sessionStorage if available
+    if (id && typeof window !== 'undefined') {
+      return sessionStorage.getItem(getViewTrackingKey(id)) === 'true'
+    }
+    return false
+  })
 
-  // Disable captions if none are available
+  // Enable captions by default if they are available
   useEffect(() => {
-    if (captions.length === 0) {
+    if (captions.length > 0) {
+      setCcOn(true)
+    } else {
       setCcOn(false)
     }
   }, [captions.length])
+
+  // Sync hasTrackedPlayback state when video ID changes
+  useEffect(() => {
+    if (id && typeof window !== 'undefined') {
+      const tracked = sessionStorage.getItem(getViewTrackingKey(id)) === 'true'
+      setHasTrackedPlayback(tracked)
+    }
+  }, [id, getViewTrackingKey])
 
   useEffect(() => {
     const el = videoRef.current
@@ -154,7 +237,8 @@ export default function VideoDetailPage() {
 
   useEffect(() => {
     setPlaybackError(null)
-    setHasTrackedPlayback(false)
+    // Don't reset hasTrackedPlayback here - it's managed via sessionStorage
+    // and should persist across page reloads within the same session
   }, [video?.id, video?.streamUrl])
 
   useEffect(() => {
@@ -169,12 +253,109 @@ export default function VideoDetailPage() {
     }
   }, [streamSource])
 
+  useEffect(() => {
+    const el = videoRef.current
+    if (!el) {
+      return
+    }
+
+    const seconds = parseDurationStringToSeconds(video?.duration ?? undefined)
+
+    const applyOverride = () => {
+      if (seconds && Number.isFinite(seconds) && seconds > 0) {
+        Object.defineProperty(el, 'duration', {
+          configurable: true,
+          get: () => seconds,
+        })
+        hasCustomDurationRef.current = true
+        el.dispatchEvent(new Event('durationchange'))
+      }
+    }
+
+    const restoreDuration = () => {
+      if (hasCustomDurationRef.current && Object.prototype.hasOwnProperty.call(el, 'duration')) {
+        delete (el as unknown as Record<string, unknown>).duration
+        el.dispatchEvent(new Event('durationchange'))
+      }
+      hasCustomDurationRef.current = false
+    }
+
+    if (seconds && Number.isFinite(seconds) && seconds > 0) {
+      applyOverride()
+    } else {
+      restoreDuration()
+    }
+
+    const handleMetadata = () => {
+      if (seconds && Number.isFinite(seconds) && seconds > 0) {
+        applyOverride()
+      }
+    }
+
+    el.addEventListener('loadedmetadata', handleMetadata)
+
+    return () => {
+      el.removeEventListener('loadedmetadata', handleMetadata)
+      restoreDuration()
+    }
+  }, [video?.duration])
+
+  // Update current time and active segment as video plays
+  useEffect(() => {
+    const el = videoRef.current
+    if (!el) return
+
+    const handleTimeUpdate = () => {
+      const time = el.currentTime
+
+      // Find the active segment based on current time
+      if (transcript.segments.length > 0) {
+        const activeIndex = transcript.segments.findIndex((segment, index) => {
+          const start = parseVTTTimestamp(segment.start)
+          const nextStart = index < transcript.segments.length - 1 
+            ? parseVTTTimestamp(transcript.segments[index + 1].start) 
+            : Infinity
+          
+          return time >= start && time < nextStart
+        })
+        
+        setActiveSegmentIndex(activeIndex >= 0 ? activeIndex : null)
+      }
+    }
+
+    el.addEventListener('timeupdate', handleTimeUpdate)
+    return () => {
+      el.removeEventListener('timeupdate', handleTimeUpdate)
+    }
+  }, [transcript.segments, parseVTTTimestamp])
+
+  // Auto-scroll to active segment within the transcript container
+  useEffect(() => {
+    if (activeSegmentIndex !== null && activeSegmentRef.current && transcriptContainerRef.current) {
+      const container = transcriptContainerRef.current
+      const element = activeSegmentRef.current
+      
+      const containerRect = container.getBoundingClientRect()
+      const elementRect = element.getBoundingClientRect()
+      
+      // Calculate the scroll position to center the element in the container
+      const scrollOffset = (elementRect.top - containerRect.top) + container.scrollTop - (container.clientHeight / 2) + (element.clientHeight / 2)
+      
+      container.scrollTo({
+        top: scrollOffset,
+        behavior: 'smooth'
+      })
+    }
+  }, [activeSegmentIndex])
+
   const handlePlay = useCallback(() => {
-    if (!hasTrackedPlayback && !isProcessing) {
+    if (!hasTrackedPlayback && !isProcessing && id) {
       trackView()
       setHasTrackedPlayback(true)
+      // Persist to sessionStorage so it survives page reloads
+      sessionStorage.setItem(getViewTrackingKey(id), 'true')
     }
-  }, [hasTrackedPlayback, isProcessing, trackView])
+  }, [hasTrackedPlayback, isProcessing, trackView, id, getViewTrackingKey])
 
   const handleVideoError = useCallback(() => {
     const mediaError = videoRef.current?.error
@@ -264,14 +445,14 @@ export default function VideoDetailPage() {
             src={streamSource}
           >
             {/* Add caption tracks from API */}
-            {captions.map(caption => (
+            {captions.map((caption, index) => (
               <track
                 key={caption.id}
                 kind="captions"
                 src={caption.url}
                 srcLang={caption.language}
                 label={caption.label}
-                default={ccOn && caption.language === 'en'}
+                default={ccOn && index === 0}
               />
             ))}
             Your browser does not support the video tag. You can download the video instead.
@@ -486,9 +667,93 @@ export default function VideoDetailPage() {
         </div>
       </div>
 
+      {/* Transcript (collapsed by default) */}
+      <Collapsible defaultOpen={false}>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="text-sm font-medium">Transcript</div>
+            <CollapsibleTrigger asChild>
+              <Button variant="ghost" size="icon" className="h-8 w-8 transition-transform data-[state=open]:rotate-180">
+                <ChevronDown className="size-4" />
+              </Button>
+            </CollapsibleTrigger>
+          </div>
+          <CollapsibleContent>
+            <div ref={transcriptContainerRef} className="rounded-lg border p-3 text-sm text-muted-foreground max-h-40 overflow-auto">
+              {transcript.segments.length > 0 ? (
+                <div className="space-y-3">
+                  {transcript.segments.map((segment, index) => (
+                    <div 
+                      key={index} 
+                      ref={activeSegmentIndex === index ? activeSegmentRef : null}
+                      className={`flex gap-3 p-2 rounded transition-colors ${
+                        activeSegmentIndex === index 
+                          ? 'bg-primary/20 border border-primary/40' 
+                          : 'hover:bg-muted/50'
+                      }`}
+                    >
+                      <div className={`flex-shrink-0 font-mono text-xs min-w-[5rem] ${
+                        activeSegmentIndex === index 
+                          ? 'text-primary font-semibold' 
+                          : 'text-muted-foreground/70'
+                      }`}>
+                        {segment.start.substring(0, 8)}
+                      </div>
+                      <div className={`flex-1 ${
+                        activeSegmentIndex === index 
+                          ? 'text-foreground font-medium' 
+                          : 'text-foreground/90'
+                      }`}>
+                        {segment.text}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="whitespace-pre-wrap">
+                  {transcript.text || "No transcript available for this video."}
+                </div>
+              )}
+            </div>
+          </CollapsibleContent>
+        </div>
+      </Collapsible>
+
+      {/* Summary (always open) */}
+      <div className="space-y-2">
+        <div className="text-sm font-medium">Summary</div>
+        <div className="rounded-lg border p-3 text-sm text-muted-foreground space-y-2">
+          {video.summary ? (
+            <>
+              <div className="space-y-3 text-foreground/90 [&_*]:break-words [&_p]:leading-relaxed [&_strong]:font-semibold [&_em]:italic [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-0.5 [&_blockquote]:border-l-2 [&_blockquote]:border-muted [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_code]:rounded-md [&_code]:bg-muted [&_code]:px-1.5 [&_code]:py-0.5 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-muted [&_pre]:p-3 [&_table]:w-full [&_th]:border-b [&_th]:px-3 [&_th]:py-2 [&_td]:border-b [&_td]:px-3 [&_td]:py-2">
+                <ReactMarkdown
+                  remarkPlugins={[remarkGfm]}
+                  components={summaryMarkdownComponents}
+                >
+                  {video.summary}
+                </ReactMarkdown>
+              </div>
+              <div className="text-xs text-muted-foreground/80">
+                {video.summaryGeneratedAt ? (
+                  <>Generated on {new Date(video.summaryGeneratedAt).toLocaleString()} {video.summaryProvider ? `using ${video.summaryProvider}` : ''}</>
+                ) : (
+                  video.summaryProvider ? `Generated via ${video.summaryProvider}` : null
+                )}
+              </div>
+            </>
+          ) : video.description ? (
+            <div className="whitespace-pre-wrap">
+              {video.description}
+            </div>
+          ) : (
+            "Summary not available for this video yet."
+          )}
+        </div>
+      </div>
+
       {/* Metrics (owner only, collapsible) */}
       {isOwner && metrics && (
-        <Collapsible defaultOpen={true}>
+        <Collapsible defaultOpen={false}>
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <div className="text-sm font-medium">Video Metrics</div>
@@ -521,33 +786,6 @@ export default function VideoDetailPage() {
           </div>
         </Collapsible>
       )}
-
-      {/* Summary (always open) */}
-      <div className="space-y-2">
-        <div className="text-sm font-medium">Summary</div>
-        <div className="rounded-lg border p-3 text-sm text-muted-foreground">
-          {video.description || "No description available for this video."}
-        </div>
-      </div>
-
-      {/* Transcript (collapsed by default) */}
-      <Collapsible defaultOpen={false}>
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <div className="text-sm font-medium">Transcript</div>
-            <CollapsibleTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-8 w-8 transition-transform data-[state=open]:rotate-180">
-                <ChevronDown className="size-4" />
-              </Button>
-            </CollapsibleTrigger>
-          </div>
-          <CollapsibleContent>
-            <div className="rounded-lg border p-3 text-sm text-muted-foreground max-h-56 overflow-auto whitespace-pre-wrap">
-              {transcript || "No transcript available for this video."}
-            </div>
-          </CollapsibleContent>
-        </div>
-      </Collapsible>
 
       {/* Comments */}
       <div className="space-y-3">

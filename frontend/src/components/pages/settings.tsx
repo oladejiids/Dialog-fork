@@ -1,5 +1,4 @@
 import { useEffect, useMemo } from 'react'
-import { register } from '@teamhanko/hanko-elements'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
   Tabs,
@@ -15,7 +14,11 @@ import { AlertCircle, CheckCircle2, Users } from 'lucide-react'
 export default function SettingsPage() {
   useEffect(() => {
     const hankoApi = import.meta.env.VITE_HANKO_API_URL as string | undefined
-    if (hankoApi) register(hankoApi).catch(() => {})
+    if (hankoApi) {
+      import('@teamhanko/hanko-elements').then(({ register }) => {
+        register(hankoApi).catch(() => {})
+      })
+    }
   }, [])
 
   const location = useLocation()

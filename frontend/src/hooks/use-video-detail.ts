@@ -7,6 +7,9 @@ export interface VideoDetail {
   id: string
   title: string
   description?: string
+  summary?: string
+  summaryProvider?: string
+  summaryGeneratedAt?: string
   duration?: string
   createdAt: string
   uploadedById?: string
@@ -37,6 +40,17 @@ export interface Caption {
   language: string
   label: string
   url: string
+}
+
+export interface TranscriptSegment {
+  start: string
+  end: string
+  text: string
+}
+
+export interface Transcript {
+  text: string
+  segments: TranscriptSegment[]
 }
 
 export interface VideoMetrics {
@@ -86,6 +100,9 @@ const normalizeVideoResponse = (rawInput: unknown, fallback?: VideoDetail | null
     : (normalizedState ? normalizedState.toLowerCase() === 'processing' : previous?.processing ?? false)
 
   const createdAt = getString(raw.createdAt) ?? previous?.createdAt ?? new Date().toISOString()
+  const summary = getString(raw.summary) ?? previous?.summary
+  const summaryProvider = getString(raw.summaryProvider) ?? previous?.summaryProvider
+  const summaryGeneratedAt = getString(raw.summaryGeneratedAt) ?? previous?.summaryGeneratedAt
 
   // Extract metrics data
   const metricsObj = isJsonRecord(raw.metrics) ? raw.metrics : {}
@@ -97,6 +114,9 @@ const normalizeVideoResponse = (rawInput: unknown, fallback?: VideoDetail | null
     id: getString(raw.id) ?? previous?.id ?? '',
     title: getString(raw.title) ?? previous?.title ?? '',
     description: getString(raw.description) ?? previous?.description,
+  summary,
+  summaryProvider,
+  summaryGeneratedAt,
     duration: getString(raw.duration) ?? previous?.duration,
     createdAt,
     uploadedById,
@@ -153,6 +173,7 @@ const normalizeCommentRecord = (input: unknown): Comment | null => {
 
 const normalizeCaptionRecord = (input: unknown, toAbsoluteUrl: (value?: string | null) => string | undefined): Caption | null => {
   if (!isJsonRecord(input)) {
+    console.warn('[Captions] Not a JSON record:', input)
     return null
   }
 
@@ -163,7 +184,17 @@ const normalizeCaptionRecord = (input: unknown, toAbsoluteUrl: (value?: string |
 
   const url = rawUrl ? toAbsoluteUrl(rawUrl) : undefined
 
+  console.log('[Captions] Normalizing caption:', { 
+    input, 
+    id, 
+    language, 
+    rawUrl, 
+    url, 
+    labelValue 
+  })
+
   if (!id || !language || !url) {
+    console.warn('[Captions] Missing required fields:', { id, language, url })
     return null
   }
 
@@ -175,14 +206,35 @@ const normalizeCaptionRecord = (input: unknown, toAbsoluteUrl: (value?: string |
   }
 }
 
-const normalizeTranscriptPayload = (input: unknown): string => {
-  if (typeof input === 'string') {
-    return input
+const normalizeTranscriptPayload = (input: unknown): Transcript => {
+  // Default empty transcript
+  const emptyTranscript: Transcript = { text: '', segments: [] }
+  
+  if (!isJsonRecord(input)) {
+    return emptyTranscript
   }
-  if (isJsonRecord(input)) {
-    return getString(input.transcript) ?? getString(input.text) ?? ''
+  
+  const text = getString(input.text) ?? ''
+  
+  // Parse segments if they exist
+  const rawSegments = input.segments
+  const segments: TranscriptSegment[] = []
+  
+  if (Array.isArray(rawSegments)) {
+    for (const seg of rawSegments) {
+      if (isJsonRecord(seg)) {
+        const start = getString(seg.start)
+        const end = getString(seg.end)
+        const segText = getString(seg.text)
+        
+        if (start && end && segText) {
+          segments.push({ start, end, text: segText })
+        }
+      }
+    }
   }
-  return ''
+  
+  return { text, segments }
 }
 
 const normalizeMetricsPayload = (input: unknown): VideoMetrics | null => {
@@ -207,7 +259,7 @@ export function useVideoDetail(videoId: string) {
   const [video, setVideo] = useState<VideoDetail | null>(null)
   const [comments, setComments] = useState<Comment[]>([])
   const [captions, setCaptions] = useState<Caption[]>([])
-  const [transcript, setTranscript] = useState<string>('')
+  const [transcript, setTranscript] = useState<Transcript>({ text: '', segments: [] })
   const [metrics, setMetrics] = useState<VideoMetrics | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -309,17 +361,24 @@ export function useVideoDetail(videoId: string) {
 
         if (captionsResponse.ok) {
           const captionsData = await captionsResponse.json()
+          console.log('[Captions] Raw response:', captionsData)
+          
           const rawCaptions = Array.isArray(captionsData)
             ? captionsData
             : (isJsonRecord(captionsData) && Array.isArray(captionsData.captions)
               ? (captionsData.captions as unknown[])
               : [])
 
+          console.log('[Captions] Raw captions array:', rawCaptions)
+
           const normalizedCaptions = rawCaptions
             .map(item => normalizeCaptionRecord(item, makeAbsoluteUrl))
             .filter((caption): caption is Caption => caption !== null)
 
+          console.log('[Captions] Normalized captions:', normalizedCaptions)
           setCaptions(normalizedCaptions)
+        } else {
+          console.warn('[Captions] Failed to fetch captions:', captionsResponse.status, captionsResponse.statusText)
         }
 
         if (transcriptResponse.ok) {

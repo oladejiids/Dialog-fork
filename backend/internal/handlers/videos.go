@@ -15,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/IDS-Company/Ascents-Dialog/backend/internal/audit"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/buckets"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
@@ -231,8 +230,26 @@ func (h *Handler) CreateVideo(c *gin.Context) {
 		return
 	}
 
-	// Audit log
-	audit.VideoCreated(uploaderID, proj.TeamID, req.ProjectSlug, v.ID, v.Title)
+	// Update project's UpdatedAt timestamp and increment VideosCount
+	if err := h.DB.Model(&models.Project{}).
+		Where("slug = ? AND team_id = ?", req.ProjectSlug, proj.TeamID).
+		Updates(map[string]interface{}{
+			"updated_at":   time.Now(),
+			"videos_count": gorm.Expr("videos_count + 1"),
+		}).Error; err != nil {
+		// Log error but don't fail the video creation
+		slog.Warn("Failed to update project stats", "error", err, "project_slug", req.ProjectSlug)
+	}
+
+	// Log video creation
+	slog.Info("video created",
+		"event", "video.created",
+		"user_id", uploaderID,
+		"team_id", proj.TeamID,
+		"project_slug", req.ProjectSlug,
+		"video_id", v.ID,
+		"video_title", v.Title,
+	)
 
 	response := CreateVideoResponse{
 		ID:    v.ID,
@@ -313,6 +330,8 @@ func (h *Handler) GetVideo(c *gin.Context) {
 		ID:               v.ID,
 		Title:            v.Title,
 		Description:      v.Description,
+		Summary:          v.Summary,
+		SummaryProvider:  v.SummaryProvider,
 		ProjectSlug:      v.ProjectSlug,
 		ProjectName:      "", // Not loaded in this endpoint
 		State:            string(v.State),
@@ -336,6 +355,10 @@ func (h *Handler) GetVideo(c *gin.Context) {
 	response.Metrics.WeeklyViews = weeklyViews
 	response.Sources.StreamURL = h.apiURL("/videos/" + v.ID + "/stream")
 	response.Sources.DownloadURL = h.apiURL("/videos/" + v.ID + "/download")
+	if v.SummaryGeneratedAt != nil {
+		formatted := v.SummaryGeneratedAt.UTC().Format(time.RFC3339)
+		response.SummaryGeneratedAt = &formatted
+	}
 
 	c.JSON(http.StatusOK, response)
 }
@@ -393,10 +416,28 @@ func (h *Handler) UpdateVideo(c *gin.Context) {
 		return
 	}
 
-	// Audit log
+	// Update project's UpdatedAt timestamp if changes were made
+	if len(changes) > 0 {
+		if err := h.DB.Model(&models.Project{}).Where("slug = ? AND team_id = ?", v.ProjectSlug, v.TeamID).Update("updated_at", time.Now()).Error; err != nil {
+			// Log error but don't fail the video update
+			slog.Warn("Failed to update project timestamp", "error", err, "project_slug", v.ProjectSlug)
+		}
+	}
+
+	// Log video update
 	if len(changes) > 0 {
 		userID := currentUserID(c)
-		audit.VideoUpdated(userID, v.TeamID, v.ProjectSlug, v.ID, changes)
+		attrs := []any{
+			"event", "video.updated",
+			"user_id", userID,
+			"team_id", v.TeamID,
+			"project_slug", v.ProjectSlug,
+			"video_id", v.ID,
+		}
+		for k, val := range changes {
+			attrs = append(attrs, "change."+k, val)
+		}
+		slog.Info("video updated", attrs...)
 	}
 
 	h.GetVideo(c)
@@ -423,14 +464,66 @@ func (h *Handler) DeleteVideo(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "delete share links failed")
 		return
 	}
+	// Delete thumbnail from storage
+	thumbnailKey := fmt.Sprintf("thumbnails/%s.jpg", v.ID)
+	if err := h.Store.Delete(c.Request.Context(), thumbnailKey); err != nil {
+		// Log error but don't fail the video deletion
+		slog.Warn("Failed to delete thumbnail from storage", "error", err, "video_id", v.ID, "thumbnail_key", thumbnailKey)
+	}
+
+	// Delete caption files from storage (current format)
+	captionKey := fmt.Sprintf("captions/%s/%s.vtt", v.TeamID, v.ID)
+	if err := h.Store.Delete(c.Request.Context(), captionKey); err != nil {
+		slog.Warn("Failed to delete caption file from storage", "error", err, "video_id", v.ID, "caption_key", captionKey)
+	}
+
+	// Attempt to delete any legacy caption files that might remain
+	var captionTracks []models.CaptionTrack
+	if err := h.DB.Where("video_id = ?", v.ID).Find(&captionTracks).Error; err != nil {
+		slog.Warn("Failed to list caption tracks for deletion", "error", err, "video_id", v.ID)
+	} else {
+		for _, track := range captionTracks {
+			if track.FileUUID == nil {
+				continue
+			}
+			legacyKey := fmt.Sprintf("captions/%s/%s.vtt", v.ID, *track.FileUUID)
+			if err := h.Store.Delete(c.Request.Context(), legacyKey); err != nil {
+				slog.Debug("Legacy caption file not found", "video_id", v.ID, "caption_key", legacyKey, "error", err)
+			}
+		}
+	}
 	if err := h.DB.Delete(&models.Video{}, "id = ? AND team_id = ?", v.ID, v.TeamID).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "delete failed")
 		return
 	}
 
-	// Audit log
+	// Update project's UpdatedAt timestamp, decrement VideosCount, and subtract duration
+	updates := map[string]interface{}{
+		"updated_at":   time.Now(),
+		"videos_count": gorm.Expr("videos_count - 1"),
+	}
+
+	// If the video has a duration, subtract it from the project's total duration
+	if v.DurationSec != nil && *v.DurationSec > 0 {
+		updates["total_duration_sec"] = gorm.Expr("CASE WHEN total_duration_sec - ? < 0 THEN 0 ELSE total_duration_sec - ? END", *v.DurationSec, *v.DurationSec)
+	}
+
+	if err := h.DB.Model(&models.Project{}).
+		Where("slug = ? AND team_id = ? AND videos_count > 0", v.ProjectSlug, v.TeamID).
+		Updates(updates).Error; err != nil {
+		// Log error but don't fail the video deletion
+		slog.Warn("Failed to update project stats", "error", err, "project_slug", v.ProjectSlug)
+	}
+
+	// Log video deletion
 	userID := currentUserID(c)
-	audit.VideoDeleted(userID, v.TeamID, v.ProjectSlug, v.ID)
+	slog.Info("video deleted",
+		"event", "video.deleted",
+		"user_id", userID,
+		"team_id", v.TeamID,
+		"project_slug", v.ProjectSlug,
+		"video_id", v.ID,
+	)
 
 	c.Status(http.StatusNoContent)
 }
@@ -561,11 +654,17 @@ func (h *Handler) CompleteMultipart(c *gin.Context) {
 		// Don't fail the request, just log the error
 	}
 
-	// Audit log for upload completion
+	// Log upload completion
 	var video models.Video
 	if err := h.DB.First(&video, "id = ?", c.Param("id")).Error; err == nil {
 		userID := currentUserID(c)
-		audit.VideoUploadComplete(userID, video.TeamID, video.ProjectSlug, video.ID, 0)
+		slog.Info("video upload complete",
+			"event", "video.upload.complete",
+			"user_id", userID,
+			"team_id", video.TeamID,
+			"project_slug", video.ProjectSlug,
+			"video_id", video.ID,
+		)
 	}
 
 	// Start video processing worker
@@ -830,9 +929,16 @@ func (h *Handler) AddComment(c *gin.Context) {
 	// Increment the cached comment count on the video
 	h.DB.Model(&models.Video{}).Where("id = ?", c.Param("id")).Update("comments_n", gorm.Expr("comments_n + 1"))
 
-	// Audit log
+	// Log comment creation
 	teamID := c.GetString("team.id")
-	audit.CommentCreated(uid, teamID, c.Param("id"), cm.ID, cm.Text)
+	slog.Info("comment created",
+		"event", "comment.created",
+		"user_id", uid,
+		"team_id", teamID,
+		"video_id", c.Param("id"),
+		"comment_id", cm.ID,
+		"comment_length", len(cm.Text),
+	)
 
 	// Load the author for response
 	if err := h.DB.Preload("Author").First(&cm, "id = ?", cm.ID).Error; err != nil {
@@ -878,10 +984,16 @@ func (h *Handler) DeleteComment(c *gin.Context) {
 		return
 	}
 
-	// Audit log
+	// Log comment deletion
 	userID := currentUserID(c)
 	teamID := c.GetString("team.id")
-	audit.CommentDeleted(userID, teamID, c.Param("id"), c.Param("commentId"))
+	slog.Info("comment deleted",
+		"event", "comment.deleted",
+		"user_id", userID,
+		"team_id", teamID,
+		"video_id", c.Param("id"),
+		"comment_id", c.Param("commentId"),
+	)
 
 	// Decrement the cached comment count on the video (ensure it doesn't go below 0)
 	h.DB.Model(&models.Video{}).
@@ -948,7 +1060,8 @@ func (h *Handler) GetCaptionFile(c *gin.Context) {
 	}
 
 	// Retrieve the file from storage
-	key := path.Join("captions", c.Param("id"), *track.FileUUID+".vtt")
+	// Files are stored as: captions/{teamID}/{videoID}.vtt
+	key := fmt.Sprintf("captions/%s/%s.vtt", c.GetString("team.id"), c.Param("id"))
 	rc, size, _, err := h.Store.Get(c.Request.Context(), key)
 	if err != nil {
 		respondError(c, http.StatusNotFound, "caption file not found in storage")
@@ -1012,8 +1125,8 @@ func (h *Handler) GetTranscript(c *gin.Context) {
 		return
 	}
 
-	// Retrieve the caption file from storage
-	key := path.Join("captions", c.Param("id"), *selectedTrack.FileUUID+".vtt")
+	// Retrieve the caption file from storage (same location as caption download)
+	key := path.Join("captions", c.GetString("team.id"), c.Param("id")+".vtt")
 	rc, _, _, err := h.Store.Get(c.Request.Context(), key)
 	if err != nil {
 		c.JSON(http.StatusOK, TranscriptResponse{Text: "", Segments: []TranscriptSegment{}})

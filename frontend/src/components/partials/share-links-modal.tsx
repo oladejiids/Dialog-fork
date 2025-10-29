@@ -110,7 +110,7 @@ export default function ShareLinksModal({ resourceType, resourceId, resourceTitl
       })
       setQrDataUrl(dataUrl)
       setShowQR(shareId)
-    } catch (err) {
+    } catch {
       setFeedback({ kind: 'error', message: 'Failed to generate QR code.' })
     }
   }

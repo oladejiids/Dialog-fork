@@ -62,3 +62,14 @@ func TestNewFromEnvS3ConfiguredFallsBackWhenMissingCreds(t *testing.T) {
 		t.Fatalf("expected fallback to LocalStore when creds missing")
 	}
 }
+
+func TestNewFromEnvGCPFallsBackWhenMisconfigured(t *testing.T) {
+	t.Setenv("STORAGE_PROVIDER", "gcp")
+	t.Setenv("GCP_BUCKET", "gcs-bucket")
+	t.Setenv("GCP_CREDENTIALS_FILE", "")
+	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "")
+	s := NewFromEnv()
+	if _, ok := s.(*LocalStore); !ok {
+		t.Fatalf("expected LocalStore when GCP credentials missing")
+	}
+}
