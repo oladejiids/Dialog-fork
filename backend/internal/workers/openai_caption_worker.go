@@ -47,7 +47,7 @@ func (w *VideoWorker) generateTranscriptOpenAI(ctx context.Context, videoID, tea
 
 	// Increase timeout to 45 minutes for long videos
 	// OpenAI Whisper can take 15-45+ minutes for hour-long videos
-	apiCtx, cancel := context.WithTimeout(ctx, 45*time.Minute)
+	apiCtx, cancel := context.WithTimeout(ctx, 90*time.Minute)
 	defer cancel()
 
 	slog.Info("Calling OpenAI Whisper API", "video_id", videoID, "audio_size_mb", float64(audioInfo.Size())/(1024*1024))

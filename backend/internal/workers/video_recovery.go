@@ -27,8 +27,8 @@ func (w *VideoWorker) startRecoveryService(ctx context.Context) {
 	// Run immediately on startup
 	w.recoverVideos(ctx)
 
-	// Then run every hour
-	ticker := time.NewTicker(time.Hour)
+	// Then run every 2 hours
+	ticker := time.NewTicker(2 * time.Hour)
 	go func() {
 		defer ticker.Stop()
 		for {
