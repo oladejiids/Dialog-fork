@@ -848,10 +848,7 @@ func (h *Handler) RegisterView(c *gin.Context) {
 //	@Security	Bearer
 //	@Router		/videos/{id}/comments [get]
 func (h *Handler) ListComments(c *gin.Context) {
-	// Ensure video belongs to team
-	var v models.Video
-	if err := h.DB.Select("id").First(&v, "id = ? AND team_id = ?", c.Param("id"), c.GetString("team.id")).Error; err != nil {
-		respondError(c, http.StatusNotFound, "video not found")
+	if _, ok := h.ensureVideoPermission(c, c.Param("id"), false); !ok {
 		return
 	}
 	var cs []models.Comment
@@ -894,10 +891,7 @@ func (h *Handler) ListComments(c *gin.Context) {
 //	@Security	Bearer
 //	@Router		/videos/{id}/comments [post]
 func (h *Handler) AddComment(c *gin.Context) {
-	// Ensure video belongs to team
-	var v models.Video
-	if err := h.DB.Select("id").First(&v, "id = ? AND team_id = ?", c.Param("id"), c.GetString("team.id")).Error; err != nil {
-		respondError(c, http.StatusNotFound, "video not found")
+	if _, ok := h.ensureVideoPermission(c, c.Param("id"), false); !ok {
 		return
 	}
 	var req struct {
@@ -973,10 +967,7 @@ func (h *Handler) AddComment(c *gin.Context) {
 //	@Failure	500			{object}	ErrorEnvelope
 //	@Router		/videos/{id}/comments/{commentId} [delete]
 func (h *Handler) DeleteComment(c *gin.Context) {
-	// Ensure video belongs to team
-	var v models.Video
-	if err := h.DB.Select("id").First(&v, "id = ? AND team_id = ?", c.Param("id"), c.GetString("team.id")).Error; err != nil {
-		respondError(c, http.StatusNotFound, "video not found")
+	if _, ok := h.ensureVideoPermission(c, c.Param("id"), false); !ok {
 		return
 	}
 	if err := h.DB.Delete(&models.Comment{}, "id = ? AND video_id = ?", c.Param("commentId"), c.Param("id")).Error; err != nil {
