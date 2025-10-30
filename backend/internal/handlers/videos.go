@@ -379,7 +379,7 @@ func (h *Handler) GetVideo(c *gin.Context) {
 //	@Failure	500		{object}	ErrorEnvelope
 //	@Router		/videos/{id} [patch]
 func (h *Handler) UpdateVideo(c *gin.Context) {
-	v, ok := h.ensureVideoPermission(c, c.Param("id"), false)
+	v, ok := h.ensureVideoWritePermission(c, c.Param("id"))
 	if !ok {
 		return
 	}
@@ -540,7 +540,7 @@ func (h *Handler) DeleteVideo(c *gin.Context) {
 //	@Failure	404	{object}	ErrorEnvelope
 //	@Router		/videos/{id}/uploads/multipart/initiate [post]
 func (h *Handler) InitiateMultipart(c *gin.Context) {
-	if _, ok := h.ensureVideoPermission(c, c.Param("id"), false); !ok {
+	if _, ok := h.ensureVideoWritePermission(c, c.Param("id")); !ok {
 		return
 	}
 
@@ -572,7 +572,7 @@ func (h *Handler) InitiateMultipart(c *gin.Context) {
 //	@Failure	400		{object}	ErrorEnvelope
 //	@Router		/videos/{id}/uploads/multipart/parts [post]
 func (h *Handler) MultipartParts(c *gin.Context) {
-	if _, ok := h.ensureVideoPermission(c, c.Param("id"), false); !ok {
+	if _, ok := h.ensureVideoWritePermission(c, c.Param("id")); !ok {
 		return
 	}
 	var req struct {
@@ -618,7 +618,7 @@ func (h *Handler) MultipartParts(c *gin.Context) {
 //	@Failure	400		{object}	ErrorEnvelope
 //	@Router		/videos/{id}/uploads/multipart/complete [post]
 func (h *Handler) CompleteMultipart(c *gin.Context) {
-	if _, ok := h.ensureVideoPermission(c, c.Param("id"), false); !ok {
+	if _, ok := h.ensureVideoWritePermission(c, c.Param("id")); !ok {
 		return
 	}
 	var req struct {
@@ -687,7 +687,7 @@ func (h *Handler) CompleteMultipart(c *gin.Context) {
 //	@Failure	404	{object}	ErrorEnvelope
 //	@Router		/videos/{id}/uploads/multipart/abort [post]
 func (h *Handler) AbortMultipart(c *gin.Context) {
-	if _, ok := h.ensureVideoPermission(c, c.Param("id"), false); !ok {
+	if _, ok := h.ensureVideoWritePermission(c, c.Param("id")); !ok {
 		return
 	}
 
