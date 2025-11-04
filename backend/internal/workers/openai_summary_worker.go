@@ -60,17 +60,34 @@ func (w *VideoWorker) generateSummaryOpenAI(ctx context.Context, videoID, teamID
 
 	messages := []openai.ChatCompletionMessage{
 		{
-			Role: openai.ChatMessageRoleSystem,
-			Content: fmt.Sprintf(
-				"You are an expert video assistant summarizing a recording uploaded by %s. Refer to %s in third person (e.g., \"%s explains...\") unless the transcript explicitly identifies additional named speakers. When multiple unnamed speakers appear, acknowledge them generically (e.g., \"another speaker\") without inventing names. Do not mention the transcript or that you are summarizing text. Use Markdown formatting when helpful.",
-				uploaderDisplay, uploaderDisplay, uploaderDisplay,
-			),
+			Role:    openai.ChatMessageRoleSystem,
+			Content: "You are an expert assistant summarizing work video recordings. Focus on the content, key discussions, and outcomes rather than attributing everything to a single individual. Identify speakers by name only if explicitly mentioned in the transcript. For unnamed speakers, use descriptive terms like 'a team member,' 'the presenter,' or 'participants' based on context. Maintain a collaborative, objective tone that reflects team efforts. Use Markdown formatting extensively (bold, italic, code blocks, emoji, lists) to enhance readability and visual hierarchy. Never mention 'transcript' or 'transcription' in your response.",
 		},
 		{
 			Role: openai.ChatMessageRoleUser,
 			Content: fmt.Sprintf(
-				"Create a concise update for viewers with these requirements:\n- Provide 3-5 bullet points highlighting key topics, decisions, or actions, referring to %s when describing the primary speaker.\n- Follow with a short paragraph summarizing the main takeaways, again referencing %s.\n- If you detect that the speaker explicitly states tasks they need to complete (for example phrases like \"I need to...\", \"We should...\", \"Let's make sure to...\"), append a Markdown section titled \"Action Items\" containing bullet points for each actionable. Omit this section if no such tasks are present.\n- Be mindful of possible multiple speakers and note their involvement without assigning new names.\n- Never mention the words \"transcript\" or \"transcription\" in your response.\n\nContent to summarize:\n%s",
-				uploaderDisplay, uploaderDisplay, inputText,
+				"Create a session summary with these requirements:\n\n"+
+					"1. **Overview Section (2-3 sentences):** Start with '## 📌 Session Overview' and provide a high-level summary of the session's main themes and outcomes. Focus on what was accomplished overall and the strategic context, not specific details.\n\n"+
+					"2. **Topic Sections (2-5 sections):** Organize the content into logical topic areas (e.g., '### 🎨 UI/UX Development', '### 🔌 Backend & API', '### 💡 Planning & Exploration', '### 🐛 Bug Fixes', '### 📊 Performance'). For each section:\n"+
+					"   - Use an appropriate emoji (🎨🔌💡🐛📊🔒🎬🚀⚡️🎯, etc.) that matches the topic\n"+
+					"   - Include a **'Progress Made'** or **'Discussion Points'** subsection with bullet points highlighting what was covered\n"+
+					"   - If there are related action items for this topic, add a **'Still Needed'** or **'Action Required'** subsection with bullet points\n"+
+					"   - Use **bold** for technical terms, feature names, or key concepts (e.g., **dark mode**, **API endpoints**, **OTP input**)\n"+
+					"   - Use `code formatting` for specific code-related items (e.g., `authentication.tsx`, `POST /api/videos`)\n"+
+					"   - Attribute work to specific named speakers when mentioned in the transcript; otherwise use 'the team,' 'a developer,' or similar neutral terms\n"+
+					"   - Keep each section concise (3-5 bullets max per subsection)\n"+
+					"   - Add a horizontal rule (---) between each major section\n\n"+
+					"3. **Formatting & Style Rules:**\n"+
+					"   - The overview should NOT repeat details from the topic sections—it provides broader context and strategic direction\n"+
+					"   - Topic sections should NOT repeat information between 'Progress Made' and 'Still Needed' subsections\n"+
+					"   - Choose section titles and emojis that accurately reflect the content\n"+
+					"   - Group related topics together (don't create separate sections for closely related items)\n"+
+					"   - If a topic has no action items, omit the 'Still Needed' subsection entirely\n"+
+					"   - Focus on outcomes, decisions, and technical details—avoid vague language\n"+
+					"   - Never mention 'transcript' or 'transcription'\n\n"+
+					"**Note:** This video was uploaded by %s, but they may not be the only or primary contributor. Base all attribution on the actual content of the recording, not assumptions about the uploader's role.\n\n"+
+					"Content to summarize:\n%s",
+				uploaderDisplay, inputText,
 			),
 		},
 	}
@@ -84,8 +101,8 @@ func (w *VideoWorker) generateSummaryOpenAI(ctx context.Context, videoID, teamID
 	resp, err := client.CreateChatCompletion(apiCtx, openai.ChatCompletionRequest{
 		Model:       model,
 		Messages:    messages,
-		Temperature: 0.2,
-		MaxTokens:   512,
+		Temperature: 0.3,
+		MaxTokens:   800,
 	})
 	if err != nil {
 		return fmt.Errorf("openai summary completion failed: %w", err)

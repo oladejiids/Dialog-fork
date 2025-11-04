@@ -379,7 +379,7 @@ func (h *Handler) GetVideo(c *gin.Context) {
 //	@Failure	500		{object}	ErrorEnvelope
 //	@Router		/videos/{id} [patch]
 func (h *Handler) UpdateVideo(c *gin.Context) {
-	v, ok := h.ensureVideoPermission(c, c.Param("id"), false)
+	v, ok := h.ensureVideoWritePermission(c, c.Param("id"))
 	if !ok {
 		return
 	}
@@ -540,7 +540,7 @@ func (h *Handler) DeleteVideo(c *gin.Context) {
 //	@Failure	404	{object}	ErrorEnvelope
 //	@Router		/videos/{id}/uploads/multipart/initiate [post]
 func (h *Handler) InitiateMultipart(c *gin.Context) {
-	if _, ok := h.ensureVideoPermission(c, c.Param("id"), false); !ok {
+	if _, ok := h.ensureVideoWritePermission(c, c.Param("id")); !ok {
 		return
 	}
 
@@ -572,7 +572,7 @@ func (h *Handler) InitiateMultipart(c *gin.Context) {
 //	@Failure	400		{object}	ErrorEnvelope
 //	@Router		/videos/{id}/uploads/multipart/parts [post]
 func (h *Handler) MultipartParts(c *gin.Context) {
-	if _, ok := h.ensureVideoPermission(c, c.Param("id"), false); !ok {
+	if _, ok := h.ensureVideoWritePermission(c, c.Param("id")); !ok {
 		return
 	}
 	var req struct {
@@ -618,7 +618,7 @@ func (h *Handler) MultipartParts(c *gin.Context) {
 //	@Failure	400		{object}	ErrorEnvelope
 //	@Router		/videos/{id}/uploads/multipart/complete [post]
 func (h *Handler) CompleteMultipart(c *gin.Context) {
-	if _, ok := h.ensureVideoPermission(c, c.Param("id"), false); !ok {
+	if _, ok := h.ensureVideoWritePermission(c, c.Param("id")); !ok {
 		return
 	}
 	var req struct {
@@ -687,7 +687,7 @@ func (h *Handler) CompleteMultipart(c *gin.Context) {
 //	@Failure	404	{object}	ErrorEnvelope
 //	@Router		/videos/{id}/uploads/multipart/abort [post]
 func (h *Handler) AbortMultipart(c *gin.Context) {
-	if _, ok := h.ensureVideoPermission(c, c.Param("id"), false); !ok {
+	if _, ok := h.ensureVideoWritePermission(c, c.Param("id")); !ok {
 		return
 	}
 
@@ -848,10 +848,7 @@ func (h *Handler) RegisterView(c *gin.Context) {
 //	@Security	Bearer
 //	@Router		/videos/{id}/comments [get]
 func (h *Handler) ListComments(c *gin.Context) {
-	// Ensure video belongs to team
-	var v models.Video
-	if err := h.DB.Select("id").First(&v, "id = ? AND team_id = ?", c.Param("id"), c.GetString("team.id")).Error; err != nil {
-		respondError(c, http.StatusNotFound, "video not found")
+	if _, ok := h.ensureVideoPermission(c, c.Param("id"), false); !ok {
 		return
 	}
 	var cs []models.Comment
@@ -894,10 +891,7 @@ func (h *Handler) ListComments(c *gin.Context) {
 //	@Security	Bearer
 //	@Router		/videos/{id}/comments [post]
 func (h *Handler) AddComment(c *gin.Context) {
-	// Ensure video belongs to team
-	var v models.Video
-	if err := h.DB.Select("id").First(&v, "id = ? AND team_id = ?", c.Param("id"), c.GetString("team.id")).Error; err != nil {
-		respondError(c, http.StatusNotFound, "video not found")
+	if _, ok := h.ensureVideoPermission(c, c.Param("id"), false); !ok {
 		return
 	}
 	var req struct {
@@ -973,10 +967,7 @@ func (h *Handler) AddComment(c *gin.Context) {
 //	@Failure	500			{object}	ErrorEnvelope
 //	@Router		/videos/{id}/comments/{commentId} [delete]
 func (h *Handler) DeleteComment(c *gin.Context) {
-	// Ensure video belongs to team
-	var v models.Video
-	if err := h.DB.Select("id").First(&v, "id = ? AND team_id = ?", c.Param("id"), c.GetString("team.id")).Error; err != nil {
-		respondError(c, http.StatusNotFound, "video not found")
+	if _, ok := h.ensureVideoPermission(c, c.Param("id"), false); !ok {
 		return
 	}
 	if err := h.DB.Delete(&models.Comment{}, "id = ? AND video_id = ?", c.Param("commentId"), c.Param("id")).Error; err != nil {

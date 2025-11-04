@@ -177,13 +177,40 @@ func (h *Handler) ensureVideoPermission(c *gin.Context, videoID string, requireO
 		return nil, false
 	}
 
-	if strings.TrimSpace(video.ProjectSlug) != "" {
-		if _, ok := h.ensureProjectPermission(c, video.ProjectSlug, requireOwner); !ok {
+	// All team members can access videos (for viewing, streaming, etc.)
+	// Project membership is only required for owner-level operations
+	if requireOwner {
+		if strings.TrimSpace(video.ProjectSlug) != "" {
+			if _, ok := h.ensureProjectPermission(c, video.ProjectSlug, true); !ok {
+				return nil, false
+			}
+		} else {
+			respondError(c, http.StatusForbidden, "owner role required")
 			return nil, false
 		}
-	} else if requireOwner {
-		respondError(c, http.StatusForbidden, "owner role required")
+	}
+
+	return &video, true
+}
+
+// ensureVideoWritePermission checks if the user has write access to a video (requires project membership, but not owner role)
+func (h *Handler) ensureVideoWritePermission(c *gin.Context, videoID string) (*models.Video, bool) {
+	teamID := c.GetString("team.id")
+	var video models.Video
+	if err := h.DB.First(&video, "id = ? AND team_id = ?", videoID, teamID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			respondError(c, http.StatusNotFound, "video not found")
+		} else {
+			respondError(c, http.StatusInternalServerError, "db error")
+		}
 		return nil, false
+	}
+
+	// Write operations require project membership (but not owner role)
+	if strings.TrimSpace(video.ProjectSlug) != "" {
+		if _, ok := h.ensureProjectPermission(c, video.ProjectSlug, false); !ok {
+			return nil, false
+		}
 	}
 
 	return &video, true

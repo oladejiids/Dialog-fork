@@ -44,7 +44,10 @@ func (w *VideoWorker) generateTranscriptOpenAI(ctx context.Context, videoID, tea
 	defer audioFile.Close()
 
 	client := openai.NewClient(w.openAIAPIKey)
-	apiCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+
+	// Increase timeout to 45 minutes for long videos
+	// OpenAI Whisper can take 15-45+ minutes for hour-long videos
+	apiCtx, cancel := context.WithTimeout(ctx, 90*time.Minute)
 	defer cancel()
 
 	slog.Info("Calling OpenAI Whisper API", "video_id", videoID, "audio_size_mb", float64(audioInfo.Size())/(1024*1024))
@@ -76,7 +79,7 @@ func (w *VideoWorker) generateTranscriptOpenAI(ctx context.Context, videoID, tea
 
 	elapsed := time.Since(startTime)
 	if err != nil {
-		slog.Error("Whisper API call failed", "error", err, "elapsed_seconds", elapsed.Seconds())
+		slog.Error("Whisper API call failed", "error", err, "elapsed_seconds", elapsed.Seconds(), "audio_size_mb", float64(audioInfo.Size())/(1024*1024))
 		return fmt.Errorf("failed to create transcription: %w", err)
 	}
 
