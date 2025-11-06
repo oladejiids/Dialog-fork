@@ -175,6 +175,14 @@ func (w *VideoWorker) handleFailedUpload(ctx context.Context, video models.Video
 		return
 	}
 
+	// Update project stats - decrement videos_count since the upload failed
+	// Note: We don't need to update duration since failed uploads never had a duration set
+	if err := w.db.WithContext(ctx).Model(&models.Project{}).
+		Where("slug = ? AND team_id = ? AND videos_count > 0", video.ProjectSlug, video.TeamID).
+		Update("videos_count", gorm.Expr("videos_count - 1")).Error; err != nil {
+		logger.Warn("Failed to update project stats after failed upload cleanup", "error", err, "project_slug", video.ProjectSlug)
+	}
+
 	logger.Info("Successfully marked video as failed upload and deleted")
 }
 

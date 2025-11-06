@@ -194,17 +194,9 @@ func (w *VideoWorker) updateInfo(ctx context.Context, videoID, teamID, videoPath
 		}
 	}
 
-	// Update project's total duration if we extracted a valid duration
-	if duration != nil && *duration > 0 {
-		var video models.Video
-		if err := w.db.Select("project_slug").First(&video, "id = ? AND team_id = ?", videoID, teamID).Error; err == nil {
-			if err := w.db.Model(&models.Project{}).
-				Where("slug = ? AND team_id = ?", video.ProjectSlug, teamID).
-				Update("total_duration_sec", gorm.Expr("COALESCE(total_duration_sec, 0) + ?", *duration)).Error; err != nil {
-				slog.Warn("Failed to update project total duration", "error", err, "project_slug", video.ProjectSlug, "duration", *duration)
-			}
-		}
-	}
+	// Note: We don't update project's total_duration_sec here because we only want to
+	// count videos that successfully complete processing. The duration will be added
+	// when the video state is set to 'ready' in finalizeVideoProcessing.
 
 	slog.Info("Video info updated", "video_id", videoID, "duration", duration)
 	return nil
@@ -270,6 +262,20 @@ func (w *VideoWorker) updateVideoState(ctx context.Context, videoID, teamID stri
 		slog.Warn("No video found to update", "video_id", videoID, "team_id", teamID)
 	} else {
 		slog.Info("Successfully updated video state", "video_id", videoID, "team_id", teamID, "state", state, "rows_affected", result.RowsAffected)
+
+		// If transitioning to ready state, update project's total duration
+		if state == models.VideoStateReady && fromState != string(models.VideoStateReady) {
+			if video.DurationSec != nil && *video.DurationSec > 0 {
+				if err := w.db.Model(&models.Project{}).
+					Where("slug = ? AND team_id = ?", video.ProjectSlug, teamID).
+					Update("total_duration_sec", gorm.Expr("COALESCE(total_duration_sec, 0) + ?", *video.DurationSec)).Error; err != nil {
+					slog.Warn("Failed to update project total duration", "error", err, "project_slug", video.ProjectSlug, "duration", *video.DurationSec)
+				} else {
+					slog.Info("Updated project total duration", "project_slug", video.ProjectSlug, "added_duration", *video.DurationSec)
+				}
+			}
+		}
+
 		// Log state change
 		if fromState != "" && fromState != string(state) {
 			var projectSlug string
