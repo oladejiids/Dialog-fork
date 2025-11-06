@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react"
 import { VideoGrid } from "@/components/partials/video-grid"
 import type { VideoItem } from "@/components/partials/video-gallery"
 import { Button } from "@/components/ui/button"
-import { useSearchParams, Link } from "react-router-dom"
+import { useSearchParams } from "react-router-dom"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import Progress from "@/components/ui/progress"
@@ -58,6 +58,7 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
   const [loadingProjects, setLoadingProjects] = useState(false)
   const [isProjectMember, setIsProjectMember] = useState<boolean>(true) // Default to true for non-project pages
   const [checkingMembership, setCheckingMembership] = useState(false)
+  const [joiningProject, setJoiningProject] = useState(false)
   const canUpload = Boolean(uploadTitle.trim() && uploadProject && uploadFile)
 
   const startUpload = async () => {
@@ -189,6 +190,30 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
 
     checkMembership()
   }, [currentProjectSlug, profile?.email, profile?.id, profile?.isSuperAdmin])
+
+  // Join project function
+  const handleJoinProject = async () => {
+    if (!currentProjectSlug || joiningProject) return
+    
+    setJoiningProject(true)
+    try {
+      const response = await fetch(apiUrl(`projects/${currentProjectSlug}/join`), {
+        method: 'POST',
+        credentials: 'include',
+      })
+      
+      if (response.ok) {
+        // Reload the page to refresh the membership status
+        window.location.reload()
+      } else {
+        console.error('Failed to join project:', await response.text())
+      }
+    } catch (error) {
+      console.error('Error joining project:', error)
+    } finally {
+      setJoiningProject(false)
+    }
+  }
 
   // Sync state changes to URL
   useEffect(() => {
@@ -339,9 +364,18 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
                     </span>
                   </TooltipTrigger>
                   <TooltipContent className="max-w-xs">
-                    <p>You must be a member of this project to upload videos.</p>
-                    <p className="mt-1">
-                      <Link to="/projects" className="underline">Go to Projects page</Link> to join this project.
+                    <p>
+                      You must be a member of this project to upload videos.{' '}
+                      <a 
+                        href="#"
+                        className="underline hover:no-underline cursor-pointer"
+                        onClick={(e) => {
+                          e.preventDefault()
+                          handleJoinProject()
+                        }}
+                      >
+                        {joiningProject ? 'Joining...' : 'Join this project'}
+                      </a>
                     </p>
                   </TooltipContent>
                 </Tooltip>
