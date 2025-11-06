@@ -525,7 +525,7 @@ func newS3FromEnv() ObjectStore {
 		scheme = "http"
 	}
 	pathComponent := ""
-	if err == nil && u.Path != "" {
+	if u.Path != "" {
 		trimmed := strings.TrimSuffix(u.Path, "/")
 		if trimmed != "" {
 			pathComponent = "/" + strings.TrimPrefix(trimmed, "/")

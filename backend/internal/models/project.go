@@ -3,15 +3,16 @@ package models
 import "time"
 
 type Project struct {
-	TeamID       string    `gorm:"uniqueIndex:idx_project_team_slug;type:char(36);not null" json:"teamId"`
-	Slug         string    `gorm:"uniqueIndex:idx_project_team_slug;primaryKey;type:text" json:"slug"`
-	Name         string    `gorm:"size:255;not null" json:"name"`
-	Description  *string   `gorm:"type:text" json:"description,omitempty"`
-	Icon         *string   `gorm:"size:255" json:"icon,omitempty"`
-	ThumbnailURL *string   `gorm:"size:1024" json:"thumbnailUrl,omitempty"`
-	VideosCount  int64     `gorm:"not null;default:0" json:"videosCount"`
-	CreatedAt    time.Time `json:"createdAt"`
-	UpdatedAt    time.Time `json:"updatedAt"`
+	TeamID           string    `gorm:"uniqueIndex:idx_project_team_slug;type:char(36);not null" json:"teamId"`
+	Slug             string    `gorm:"uniqueIndex:idx_project_team_slug;primaryKey;type:text" json:"slug"`
+	Name             string    `gorm:"size:255;not null" json:"name"`
+	Description      *string   `gorm:"type:text" json:"description,omitempty"`
+	Icon             *string   `gorm:"size:255" json:"icon,omitempty"`
+	ThumbnailURL     *string   `gorm:"size:1024" json:"thumbnailUrl,omitempty"`
+	VideosCount      int64     `gorm:"not null;default:0" json:"videosCount"`
+	TotalDurationSec *float64  `gorm:"default:0" json:"totalDurationSec,omitempty"`
+	CreatedAt        time.Time `json:"createdAt"`
+	UpdatedAt        time.Time `json:"updatedAt"`
 	// Team relation for potential cascades when a team is deleted
 	Team    Team            `gorm:"foreignKey:TeamID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
 	Members []ProjectMember `gorm:"foreignKey:ProjectSlug;references:Slug;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`

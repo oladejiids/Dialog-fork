@@ -3,6 +3,7 @@ package handlers
 import (
 	"net/http"
 
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/config"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
 )
@@ -44,6 +45,16 @@ func (h *Handler) MyProjects(c *gin.Context) {
 	teamID := c.GetString("team.id")
 
 	var projects []models.Project
+
+	// Super admin sees all projects in the team
+	if config.IsSuperAdmin(uid) {
+		if err := h.DB.Where("team_id = ?", teamID).Order("created_at DESC").Find(&projects).Error; err != nil {
+			respondError(c, http.StatusInternalServerError, "db error")
+			return
+		}
+		c.JSON(http.StatusOK, projects)
+		return
+	}
 
 	// Get project slugs where user is a member
 	var memberSlugs []string

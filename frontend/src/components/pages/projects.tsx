@@ -19,6 +19,7 @@ import {
   UserMinus,
   Check,
   PenTool,
+  ArrowRightLeft,
 } from "lucide-react"
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
 import { useAuth } from "@/context/AuthContext"
@@ -62,6 +63,7 @@ type TeamMemberApiResponse = {
   userId: string
   name: string
   email: string
+  avatarUrl?: string
 }
 
 type ProjectApiResponse = {
@@ -140,6 +142,11 @@ export default function ProjectsIndexPage() {
     project: Project
     member: ProjectMember
   } | null>(null)
+  const [transferConfirm, setTransferConfirm] = useState<{
+    project: Project
+    member: ProjectMember
+  } | null>(null)
+  const [transferring, setTransferring] = useState(false)
   const [members, setMembers] = useState<Record<string, ProjectMember[]>>({})
   const [teamMembers, setTeamMembers] = useState<Array<{id:string; name:string; avatar:string; email:string}>>([])
   const [projectList, setProjectList] = useState<Project[]>([])
@@ -208,7 +215,7 @@ export default function ProjectsIndexPage() {
         const transformedMembers = data.map((m: TeamMemberApiResponse) => ({
           id: m.userId,
           name: m.name,
-          avatar: `https://i.pravatar.cc/48?u=${m.email}`,
+          avatar: m.avatarUrl || `https://i.pravatar.cc/48?u=${m.email}`,
           email: m.email
         }))
         setTeamMembers(transformedMembers)
@@ -400,8 +407,8 @@ export default function ProjectsIndexPage() {
         thumbnailUrl: created.thumbnailUrl,
         iconKey: created.icon,
         description: created.description,
-        ownerId: created.ownerId,
-        ownerName: created.ownerName,
+        ownerId: created.ownerId || profile?.id,
+        ownerName: created.ownerName || profile?.name,
       }
 
       setProjectList(prev => [createdProject, ...prev])
@@ -460,8 +467,10 @@ export default function ProjectsIndexPage() {
   // Available users to add to the current project (excluding existing members)
   const currentUserIsOwner = useMemo(() => {
     if (!membersFor) return false
+    // Super admin always has owner access
+    if (profile?.isSuperAdmin) return true
     return membersFor.ownerId === profile?.id
-  }, [membersFor, profile?.id])
+  }, [membersFor, profile?.id, profile?.isSuperAdmin])
 
   const availableUsersToAdd = useMemo(() => {
     if (!membersFor) return potentialUsers
@@ -597,8 +606,10 @@ export default function ProjectsIndexPage() {
 
   // Check if current user is owner of a project
   const isProjectOwner = useMemo(() => (project: Project) => {
+    // Super admin always has owner access
+    if (profile?.isSuperAdmin) return true
     return project.ownerId === profile?.id
-  }, [profile?.id])
+  }, [profile?.id, profile?.isSuperAdmin])
 
   const SelectedIcon = useMemo(() => {
     return iconOptions.find(i => i.key === newIcon)?.icon ?? iconOptions[0].icon
@@ -610,6 +621,7 @@ export default function ProjectsIndexPage() {
     setMembersError(null)
     setSelectedUserId(undefined)
     setRemoveConfirm(null)
+    setTransferConfirm(null)
     setRemovingMemberId(null)
     if (isMembersRoute) {
       const slug = params.slug as string
@@ -1035,7 +1047,8 @@ export default function ProjectsIndexPage() {
                     (profile?.id && m.id === profile.id) ||
                     (profile?.email && m.email && m.email.toLowerCase() === profile.email.toLowerCase())
                   )
-                  const canRemoveSelf = isCurrentUser
+                  const isCurrentUserOwner = isOwner && isCurrentUser
+                  const canRemoveSelf = isCurrentUser && !isCurrentUserOwner // Owners can't leave, they must delete the project
                   const canRemoveOthers = currentUserCanManageMembers && !isOwner
                   const canRemove = canRemoveSelf || canRemoveOthers
                   
@@ -1048,21 +1061,52 @@ export default function ProjectsIndexPage() {
                           <span className="text-xs text-muted-foreground capitalize">{m.role}</span>
                         </div>
                       </div>
-                      {canRemove && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="text-destructive hover:text-destructive"
-                          disabled={removingMemberId !== null}
-                          onClick={() => {
-                            setMembersFeedback(null)
-                            setMembersError(null)
-                            setRemoveConfirm({ project: membersFor!, member: m })
-                          }}
-                        >
-                          <UserMinus className="mr-1 size-3" /> {isCurrentUser ? 'Leave' : 'Remove'}
-                        </Button>
-                      )}
+                      <div className="flex items-center gap-2">
+                        {/* Transfer Ownership button - only for owners viewing other members */}
+                        {currentUserIsOwner && !isCurrentUser && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={transferring}
+                            onClick={() => {
+                              setMembersFeedback(null)
+                              setMembersError(null)
+                              setTransferConfirm({ project: membersFor!, member: m })
+                            }}
+                          >
+                            <ArrowRightLeft className="mr-1 size-3" /> Transfer Ownership
+                          </Button>
+                        )}
+                        {canRemove && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="text-destructive hover:text-destructive"
+                            disabled={removingMemberId !== null}
+                            onClick={() => {
+                              setMembersFeedback(null)
+                              setMembersError(null)
+                              setRemoveConfirm({ project: membersFor!, member: m })
+                            }}
+                          >
+                            <UserMinus className="mr-1 size-3" /> {isCurrentUser ? 'Leave' : 'Remove'}
+                          </Button>
+                        )}
+                        {isCurrentUserOwner && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="text-destructive hover:text-destructive"
+                            onClick={() => {
+                              closeMembersModal()
+                              setDeleteFor(membersFor!)
+                              setConfirmText("")
+                            }}
+                          >
+                            <Trash2 className="mr-1 size-3" /> Delete Project
+                          </Button>
+                        )}
+                      </div>
                     </li>
                   )
                 })}
@@ -1250,6 +1294,86 @@ export default function ProjectsIndexPage() {
                 }}
               >
                 {removeConfirm && removingMemberId === removeConfirm.member.id ? (removeConfirm.member.id === profile?.id ? 'Leaving…' : 'Removing…') : (removeConfirm.member.id === profile?.id ? 'Leave' : 'Remove')}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Transfer Ownership confirmation modal */}
+      {transferConfirm && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center">
+          <div className="absolute inset-0 bg-black/50" onClick={() => setTransferConfirm(null)} />
+          <div className="relative z-10 w-full max-w-md rounded-lg border bg-background p-4 shadow-lg">
+            <div className="mb-3 flex items-center justify-between">
+              <div className="text-base font-medium">Transfer Ownership</div>
+              <button onClick={() => setTransferConfirm(null)} className="text-muted-foreground hover:text-foreground">
+                <X className="size-4" />
+              </button>
+            </div>
+            <div className="space-y-3 text-sm">
+              <p>Are you sure you want to transfer ownership of <span className="font-medium">{transferConfirm.project.name}</span> to <span className="font-medium">{transferConfirm.member.name}</span>?</p>
+              <p className="text-muted-foreground">You will become a regular member and will no longer have owner privileges.</p>
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <Button
+                variant="outline"
+                disabled={transferring}
+                onClick={() => {
+                  if (transferring) return
+                  setTransferConfirm(null)
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                disabled={!transferConfirm || transferring}
+                onClick={async () => {
+                  if (!transferConfirm) return
+                  const { project, member } = transferConfirm
+                  setTransferring(true)
+                  setMembersFeedback(null)
+                  setMembersError(null)
+
+                  try {
+                    const response = await fetch(apiUrl(`projects/${project.slug}/transfer-ownership`), {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      credentials: 'include',
+                      body: JSON.stringify({ newOwnerUserId: member.id }),
+                    })
+
+                    if (!response.ok) {
+                      throw new Error(await readApiError(response))
+                    }
+
+                    await response.json().catch(() => null)
+
+                    // Refresh member list to show updated roles
+                    const refreshed = await fetchProjectMembers(project.slug, { silent: true })
+                    if (!refreshed) {
+                      setMembersFeedback({ kind: 'error', text: 'Ownership transferred, but failed to refresh the list. Please reopen the modal.' })
+                    } else {
+                      setMembersFeedback({ kind: 'success', text: `Ownership of ${project.name} has been transferred to ${member.name}.` })
+                      
+                      // Update the project list to reflect the new owner
+                      setProjectList(prev => prev.map(p => 
+                        p.slug === project.slug 
+                          ? { ...p, ownerId: member.id, ownerName: member.name }
+                          : p
+                      ))
+                    }
+                    setTransferConfirm(null)
+                  } catch (error) {
+                    const message = error instanceof Error ? error.message : 'Failed to transfer ownership.'
+                    setMembersFeedback({ kind: 'error', text: message })
+                    setTransferConfirm(null)
+                  } finally {
+                    setTransferring(false)
+                  }
+                }}
+              >
+                {transferring ? 'Transferring…' : 'Transfer Ownership'}
               </Button>
             </div>
           </div>

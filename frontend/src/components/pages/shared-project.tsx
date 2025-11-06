@@ -13,6 +13,9 @@ type SharedVideoResponse = {
   projectSlug: string
   projectName?: string
   teamName?: string
+  uploaderName?: string
+  uploaderEmail?: string
+  avatarUrl?: string
   createdAt: string
   thumbnailUrl?: string
   streamUrl: string
@@ -71,6 +74,8 @@ export default function SharedProjectPage() {
           views: v.views || 0,
           comments: v.comments || 0,
           shares: v.shares || 0,
+          uploadedBy: v.uploaderName,
+          uploadedByAvatar: v.avatarUrl,
         }))
 
         setVideos(mapped)
@@ -123,9 +128,18 @@ export default function SharedProjectPage() {
       <header className="border-b bg-card">
         <div className="container mx-auto px-4 py-4">
           <div className="flex items-center justify-between">
-            <div className="flex flex-col">
-              <h1 className="text-lg font-semibold">{teamName}</h1>
-              <p className="text-xs text-muted-foreground">Shared Project • {projectName}</p>
+            <div className="flex items-center gap-3">
+              <img 
+                src="/assets/favicon.png" 
+                alt="Ascents Dialog" 
+                className="h-8 w-8"
+              />
+              <div className="flex flex-col">
+                <h1 className="text-lg font-semibold">Ascents Dialog</h1>
+                <p className="text-xs text-muted-foreground">
+                  {teamName} · {projectName}
+                </p>
+              </div>
             </div>
             <Button asChild>
               <Link to="/login">

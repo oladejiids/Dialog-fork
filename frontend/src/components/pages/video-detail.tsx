@@ -17,7 +17,7 @@ import { useStreamingVideoSource } from "@/hooks/use-streaming-video-source"
 import { apiUrl } from "@/lib/api"
 
 const summaryMarkdownComponents: Components = {
-  a: ({ node: _node, ...props }) => (
+  a: ({ ...props }) => (
     <a
       {...props}
       target="_blank"

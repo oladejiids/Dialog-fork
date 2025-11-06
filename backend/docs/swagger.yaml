@@ -510,6 +510,13 @@ definitions:
         example: Hello and welcome to this video.
         type: string
     type: object
+  handlers.TransferOwnershipRequest:
+    properties:
+      newOwnerUserId:
+        type: string
+    required:
+    - newOwnerUserId
+    type: object
   handlers.UpdateProjectRequest:
     properties:
       description:
@@ -1185,6 +1192,50 @@ paths:
       summary: Upload project thumbnail
       tags:
       - projects
+  /projects/{slug}/transfer-ownership:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Project slug
+        in: path
+        name: slug
+        required: true
+        type: string
+      - description: Transfer ownership payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.TransferOwnershipRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Transfer project ownership
+      tags:
+      - projects
   /projects/{slug}/videos:
     get:
       parameters:
@@ -1418,6 +1469,37 @@ paths:
       summary: Resolve a project share link and list videos (public)
       tags:
       - public
+  /share/{id}/videos/{videoId}:
+    get:
+      parameters:
+      - description: Share link ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Video ID
+        in: path
+        name: videoId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.VideoDetail'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "410":
+          description: Gone
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Get detailed info for a specific video in a shared project (public)
+      tags:
+      - public
   /share/{id}/videos/{videoId}/download:
     get:
       parameters:
@@ -1539,6 +1621,37 @@ paths:
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
       summary: Get video thumbnail via project share link (public)
+      tags:
+      - public
+  /share/{id}/videos/{videoId}/transcript:
+    get:
+      parameters:
+      - description: Share link ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Video ID
+        in: path
+        name: videoId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TranscriptResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "410":
+          description: Gone
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Get video transcript for a video in a shared project (public)
       tags:
       - public
   /sharelinks/{id}:

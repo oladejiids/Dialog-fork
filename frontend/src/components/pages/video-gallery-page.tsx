@@ -11,6 +11,11 @@ import { Upload, RotateCcw, AlertCircle } from "lucide-react"
 import { useAuth } from "@/context/AuthContext"
 import { useMultipartUpload, type UploadProgress } from "@/hooks/use-multipart-upload"
 import { apiUrl } from "@/lib/api"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 
 type SortKey = "date" | "views" | "comments" | "shares" | "title"
 
@@ -51,6 +56,9 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [projects, setProjects] = useState<Array<{slug: string, name: string}>>([])
   const [loadingProjects, setLoadingProjects] = useState(false)
+  const [isProjectMember, setIsProjectMember] = useState<boolean>(true) // Default to true for non-project pages
+  const [checkingMembership, setCheckingMembership] = useState(false)
+  const [joiningProject, setJoiningProject] = useState(false)
   const canUpload = Boolean(uploadTitle.trim() && uploadProject && uploadFile)
 
   const startUpload = async () => {
@@ -139,6 +147,73 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
       fetchProjects()
     }
   }, [uploadOpen, currentProjectSlug])
+
+  // Check if user is a member of the current project
+  useEffect(() => {
+    if (!currentProjectSlug) {
+      setIsProjectMember(true) // Not viewing a specific project, allow upload
+      return
+    }
+
+    // Super admin always has access
+    if (profile?.isSuperAdmin) {
+      setIsProjectMember(true)
+      setCheckingMembership(false)
+      return
+    }
+
+    const checkMembership = async () => {
+      setCheckingMembership(true)
+      try {
+        const response = await fetch(apiUrl(`projects/${currentProjectSlug}/members`), { credentials: 'include' })
+        if (response.ok) {
+          const members = await response.json()
+          const userEmail = profile?.email?.toLowerCase()
+          const userId = profile?.id
+          const isMember = members.some((m: { userId: string; email?: string }) => {
+            if (userId && m.userId === userId) return true
+            if (userEmail && m.email && m.email.toLowerCase() === userEmail) return true
+            return false
+          })
+          setIsProjectMember(isMember)
+        } else {
+          // If we can't check, default to not allowing upload to be safe
+          setIsProjectMember(false)
+        }
+      } catch (error) {
+        console.error('Failed to check project membership:', error)
+        setIsProjectMember(false)
+      } finally {
+        setCheckingMembership(false)
+      }
+    }
+
+    checkMembership()
+  }, [currentProjectSlug, profile?.email, profile?.id, profile?.isSuperAdmin])
+
+  // Join project function
+  const handleJoinProject = async () => {
+    if (!currentProjectSlug || joiningProject) return
+    
+    setJoiningProject(true)
+    try {
+      const response = await fetch(apiUrl(`projects/${currentProjectSlug}/join`), {
+        method: 'POST',
+        credentials: 'include',
+      })
+      
+      if (response.ok) {
+        // Reload the page to refresh the membership status
+        window.location.reload()
+      } else {
+        console.error('Failed to join project:', await response.text())
+      }
+    } catch (error) {
+      console.error('Error joining project:', error)
+    } finally {
+      setJoiningProject(false)
+    }
+  }
 
   // Sync state changes to URL
   useEffect(() => {
@@ -278,9 +353,42 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
             <RotateCcw className="size-4" />
           </Button>
           {(currentProjectSlug || allowUpload) && (
-          <Button className="w-full sm:w-auto sm:ml-2" onClick={() => setUploadOpen(true)}>
-            <Upload className="mr-2 size-4" /> Upload Video
-          </Button>
+            <>
+              {currentProjectSlug && !isProjectMember && !checkingMembership ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span className="w-full sm:w-auto sm:ml-2">
+                      <Button className="w-full sm:w-auto" disabled>
+                        <Upload className="mr-2 size-4" /> Upload Video
+                      </Button>
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent className="max-w-xs">
+                    <p>
+                      You must be a member of this project to upload videos.{' '}
+                      <a 
+                        href="#"
+                        className="underline hover:no-underline cursor-pointer"
+                        onClick={(e) => {
+                          e.preventDefault()
+                          handleJoinProject()
+                        }}
+                      >
+                        {joiningProject ? 'Joining...' : 'Join this project'}
+                      </a>
+                    </p>
+                  </TooltipContent>
+                </Tooltip>
+              ) : (
+                <Button 
+                  className="w-full sm:w-auto sm:ml-2" 
+                  onClick={() => setUploadOpen(true)}
+                  disabled={checkingMembership}
+                >
+                  <Upload className="mr-2 size-4" /> {checkingMembership ? 'Checking...' : 'Upload Video'}
+                </Button>
+              )}
+            </>
           )}
           </div>
         </div>

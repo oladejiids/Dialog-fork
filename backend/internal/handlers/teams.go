@@ -34,10 +34,11 @@ func (h *Handler) ListTeamMembers(c *gin.Context) {
 	out := make([]TeamMemberItem, 0, len(members))
 	for _, m := range members {
 		out = append(out, TeamMemberItem{
-			UserID: m.UserID,
-			Email:  m.Email,
-			Name:   m.Name,
-			Role:   m.Role,
+			UserID:    m.UserID,
+			Email:     m.Email,
+			Name:      m.Name,
+			Role:      m.Role,
+			AvatarURL: gravatarURL(m.Email),
 		})
 	}
 	c.JSON(http.StatusOK, out)

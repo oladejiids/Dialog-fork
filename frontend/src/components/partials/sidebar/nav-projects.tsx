@@ -156,13 +156,13 @@ export function NavProjects() {
         if (response.ok) {
           const data = await response.json()
           
-          const memberProjects = data.slice(0, 10).map((project: ProjectListResponse) => ({
+          const memberProjects = data.map((project: ProjectListResponse) => ({
             name: project.name,
             url: `/projects/${project.slug}`,
             icon: iconMap[(project.icon || '').toLowerCase()] || Folder,
           }))
           
-          setProjects(memberProjects.slice(0, 4)) // Limit to 4 for sidebar
+          setProjects(memberProjects)
         }
       } catch (error) {
         console.error('Failed to fetch projects:', error)
@@ -188,13 +188,13 @@ export function NavProjects() {
         if (response.ok) {
           const data = await response.json()
           
-          const memberProjects = data.slice(0, 10).map((project: ProjectListResponse) => ({
+          const memberProjects = data.map((project: ProjectListResponse) => ({
             name: project.name,
             url: `/projects/${project.slug}`,
             icon: iconMap[(project.icon || '').toLowerCase()] || Folder,
           }))
           
-          setProjects(memberProjects.slice(0, 4))
+          setProjects(memberProjects)
         }
       } catch (error) {
         console.error('Failed to refresh projects:', error)
@@ -221,44 +221,46 @@ export function NavProjects() {
   return (
     <SidebarGroup className="group-data-[collapsible=icon]:hidden">
       <SidebarGroupLabel>Projects</SidebarGroupLabel>
-      <SidebarMenu>
-        {projects.map((item) => {
-          const active = pathname === item.url || pathname.startsWith(item.url + '/')
-          const slug = item.url.split('/').filter(Boolean).pop() || ""
-          return (
-          <SidebarMenuItem key={item.name}>
-            <SidebarMenuButton asChild isActive={active}>
-              <Link to={item.url}>
-                <item.icon />
-                <span>{item.name}</span>
-              </Link>
-            </SidebarMenuButton>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <SidebarMenuAction showOnHover>
-                  <MoreHorizontal />
-                  <span className="sr-only">More</span>
-                </SidebarMenuAction>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                className="w-48"
-                side={isMobile ? "bottom" : "right"}
-                align={isMobile ? "end" : "start"}
-              >
-                <DropdownMenuItem onClick={() => navigate(item.url + '/members')}>
-                  <Users className="text-muted-foreground" />
-                  <span>Members</span>
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setShareFor({ name: item.name, slug })}>
-                  <Share className="text-muted-foreground" />
-                  <span>Share project</span>
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </SidebarMenuItem>
-        )})}
+      <div className="max-h-64 overflow-y-auto">
+        <SidebarMenu>
+          {projects.map((item) => {
+            const active = pathname === item.url || pathname.startsWith(item.url + '/')
+            const slug = item.url.split('/').filter(Boolean).pop() || ""
+            return (
+            <SidebarMenuItem key={item.name}>
+              <SidebarMenuButton asChild isActive={active}>
+                <Link to={item.url}>
+                  <item.icon />
+                  <span>{item.name}</span>
+                </Link>
+              </SidebarMenuButton>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <SidebarMenuAction showOnHover>
+                    <MoreHorizontal />
+                    <span className="sr-only">More</span>
+                  </SidebarMenuAction>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  className="w-48"
+                  side={isMobile ? "bottom" : "right"}
+                  align={isMobile ? "end" : "start"}
+                >
+                  <DropdownMenuItem onClick={() => navigate(item.url + '/members')}>
+                    <Users className="text-muted-foreground" />
+                    <span>Members</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setShareFor({ name: item.name, slug })}>
+                    <Share className="text-muted-foreground" />
+                    <span>Share project</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </SidebarMenuItem>
+          )})}
   {/* Removed 'More' item by request */}
-      </SidebarMenu>
+        </SidebarMenu>
+      </div>
       {shareFor && (
         <ShareLinksModal
           open={!!shareFor}

@@ -503,8 +503,9 @@ func (h *Handler) DeleteVideo(c *gin.Context) {
 		"videos_count": gorm.Expr("videos_count - 1"),
 	}
 
-	// If the video has a duration, subtract it from the project's total duration
-	if v.DurationSec != nil && *v.DurationSec > 0 {
+	// Only subtract duration if the video was in ready state (meaning it was successfully processed)
+	// We only add duration when video becomes ready, so we should only subtract it for ready videos
+	if v.State == models.VideoStateReady && v.DurationSec != nil && *v.DurationSec > 0 {
 		updates["total_duration_sec"] = gorm.Expr("CASE WHEN total_duration_sec - ? < 0 THEN 0 ELSE total_duration_sec - ? END", *v.DurationSec, *v.DurationSec)
 	}
 

@@ -41,9 +41,14 @@ export default function OnboardingPage() {
 
   return (
   <div className="min-h-svh grid grid-rows-[auto,1fr,auto] gap-6 px-12 md:px-16 py-10 md:py-16">
-      <header className="max-w-3xl mx-auto text-center space-y-2">
-        <h1 className="text-3xl font-semibold tracking-tight">Welcome to Ascents Dialog!</h1>
-        <p className="text-muted-foreground">Get set up to share quick video updates—Ascents Dialog will generate AI summaries, transcripts, and highlights so teammates can search and catch up fast, while progress insights and guided prompts help you reflect, align, and plan next steps.</p>
+      <header className="max-w-3xl mx-auto text-center space-y-6">
+        <div className="flex justify-center">
+          <img src="/assets/favicon.png" alt="Ascents Dialog Logo" className="h-16 w-16 md:h-20 md:w-20" />
+        </div>
+        <div className="space-y-2">
+          <h1 className="text-3xl font-semibold tracking-tight">Welcome to Ascents Dialog!</h1>
+          <p className="text-muted-foreground">Get set up to share quick video updates—Ascents Dialog will generate AI summaries, transcripts, and highlights so teammates can search and catch up fast, while progress insights and guided prompts help you reflect, align, and plan next steps.</p>
+        </div>
       </header>
       <div className="w-full max-w-5xl mx-auto flex flex-col gap-6">
         {steps[stepIndex].key === 'intro' && (

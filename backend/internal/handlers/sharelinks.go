@@ -402,6 +402,24 @@ func (h *Handler) ShareGetVideo(c *gin.Context) {
 		projectName = project.Name
 	}
 
+	// Fetch team info
+	var team models.Team
+	teamName := ""
+	if err := h.DB.Select("id", "name").First(&team, "id = ?", sl.TeamID).Error; err == nil {
+		teamName = team.Name
+	}
+
+	// Fetch uploader info
+	var uploader models.User
+	uploaderName := ""
+	var avatarURL *string
+	if v.UploadedByID != nil {
+		if err := h.DB.Select("id", "name", "email").First(&uploader, "id = ?", *v.UploadedByID).Error; err == nil {
+			uploaderName = uploader.Name
+			avatarURL = gravatarURL(uploader.Email)
+		}
+	}
+
 	response := SharedVideoDetailResponse{
 		ID:              v.ID,
 		Title:           v.Title,
@@ -410,6 +428,9 @@ func (h *Handler) ShareGetVideo(c *gin.Context) {
 		SummaryProvider: v.SummaryProvider,
 		ProjectSlug:     v.ProjectSlug,
 		ProjectName:     projectName,
+		TeamName:        teamName,
+		UploaderName:    uploaderName,
+		UploaderAvatar:  avatarURL,
 		State:           string(v.State),
 		CreatedAt:       v.CreatedAt.Format(time.RFC3339),
 		Duration:        nil, // Duration not stored yet
@@ -529,22 +550,33 @@ func (h *Handler) ShareProjectVideos(c *gin.Context) {
 		return
 	}
 
-	// Lookup project name
+	// Lookup project and team names
 	var proj models.Project
 	_ = h.DB.Select("slug", "name").First(&proj, "slug = ?", sl.ResourceID).Error
 
+	var team models.Team
+	teamName := ""
+	if err := h.DB.Select("id", "name").First(&team, "id = ?", sl.TeamID).Error; err == nil {
+		teamName = team.Name
+	}
+
 	type SharedVideoItem struct {
-		ID          string  `json:"id"`
-		Title       string  `json:"title"`
-		ProjectSlug string  `json:"projectSlug"`
-		ProjectName string  `json:"projectName"`
-		State       string  `json:"state"`
-		CreatedAt   string  `json:"createdAt"`
-		Duration    *string `json:"duration,omitempty"`
-		Views       int64   `json:"views"`
-		Comments    int64   `json:"comments"`
-		Shares      int64   `json:"shares"`
-		Sources     struct {
+		ID            string  `json:"id"`
+		Title         string  `json:"title"`
+		ProjectSlug   string  `json:"projectSlug"`
+		ProjectName   string  `json:"projectName"`
+		TeamName      string  `json:"teamName"`
+		UploaderID    *string `json:"uploaderId,omitempty"`
+		UploaderName  string  `json:"uploaderName"`
+		UploaderEmail string  `json:"uploaderEmail"`
+		AvatarURL     *string `json:"avatarUrl,omitempty"`
+		State         string  `json:"state"`
+		CreatedAt     string  `json:"createdAt"`
+		Duration      *string `json:"duration,omitempty"`
+		Views         int64   `json:"views"`
+		Comments      int64   `json:"comments"`
+		Shares        int64   `json:"shares"`
+		Sources       struct {
 			ThumbnailURL string `json:"thumbnailUrl"`
 			StreamURL    string `json:"streamUrl"`
 			DownloadURL  string `json:"downloadUrl"`
@@ -553,17 +585,35 @@ func (h *Handler) ShareProjectVideos(c *gin.Context) {
 
 	out := make([]SharedVideoItem, 0, len(items))
 	for _, v := range items {
+		// Fetch uploader info
+		var uploader models.User
+		uploaderName := "Unknown"
+		uploaderEmail := ""
+		var avatarURL *string
+		if v.UploadedByID != nil {
+			if err := h.DB.Select("id", "name", "email").First(&uploader, "id = ?", *v.UploadedByID).Error; err == nil {
+				uploaderName = uploader.Name
+				uploaderEmail = uploader.Email
+				avatarURL = gravatarURL(uploader.Email)
+			}
+		}
+
 		item := SharedVideoItem{
-			ID:          v.ID,
-			Title:       v.Title,
-			ProjectSlug: v.ProjectSlug,
-			ProjectName: proj.Name,
-			State:       string(v.State),
-			CreatedAt:   v.CreatedAt.Format(time.RFC3339),
-			Duration:    nil,
-			Views:       v.Views,
-			Comments:    v.CommentsN,
-			Shares:      v.Shares,
+			ID:            v.ID,
+			Title:         v.Title,
+			ProjectSlug:   v.ProjectSlug,
+			ProjectName:   proj.Name,
+			TeamName:      teamName,
+			UploaderID:    v.UploadedByID,
+			UploaderName:  uploaderName,
+			UploaderEmail: uploaderEmail,
+			AvatarURL:     avatarURL,
+			State:         string(v.State),
+			CreatedAt:     v.CreatedAt.Format(time.RFC3339),
+			Duration:      nil,
+			Views:         v.Views,
+			Comments:      v.CommentsN,
+			Shares:        v.Shares,
 		}
 		item.Sources.ThumbnailURL = h.apiURL("/share/" + id + "/videos/" + v.ID + "/thumbnail")
 		item.Sources.StreamURL = h.apiURL("/share/" + id + "/videos/" + v.ID + "/stream")
@@ -571,6 +621,164 @@ func (h *Handler) ShareProjectVideos(c *gin.Context) {
 		out = append(out, item)
 	}
 	c.JSON(http.StatusOK, out)
+}
+
+// ShareProjectVideoDetail godoc
+//
+//	@Summary	Get detailed info for a specific video in a shared project (public)
+//	@Tags		public
+//	@Produce	json
+//	@Param		id		path		string	true	"Share link ID"
+//	@Param		videoId	path		string	true	"Video ID"
+//	@Success	200		{object}	VideoDetail
+//	@Failure	404		{object}	ErrorEnvelope
+//	@Failure	410		{object}	ErrorEnvelope
+//	@Router		/share/{id}/videos/{videoId} [get]
+func (h *Handler) ShareProjectVideoDetail(c *gin.Context) {
+	id := c.Param("id")
+	videoID := c.Param("videoId")
+
+	sl, err := sharelinks.Resolve(c, h.DB, id)
+	if err != nil || sl.ResourceType != "project" {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusGone, "share link expired or revoked")
+		} else {
+			respondError(c, http.StatusNotFound, "not found")
+		}
+		return
+	}
+
+	// Track analytics
+	if err := sharelinks.IncrementViewCount(c, h.DB, id); err != nil {
+		c.Error(err)
+	}
+
+	// Log access
+	slog.Info("share link accessed",
+		"event", "sharelink.accessed",
+		"sharelink_id", sl.ID,
+		"resource_type", "project",
+		"resource_id", sl.ResourceID,
+		"video_id", videoID,
+		"ip_address", c.ClientIP(),
+	)
+
+	// Fetch the video and verify it belongs to the shared project
+	var v models.Video
+	if err := h.DB.Where("id = ? AND project_slug = ? AND team_id = ?", videoID, sl.ResourceID, sl.TeamID).First(&v).Error; err != nil {
+		respondError(c, http.StatusNotFound, "video not found in this project")
+		return
+	}
+
+	// Fetch project info
+	var project models.Project
+	projectName := ""
+	if err := h.DB.Where("slug = ? AND team_id = ?", v.ProjectSlug, sl.TeamID).First(&project).Error; err == nil {
+		projectName = project.Name
+	}
+
+	response := SharedVideoDetailResponse{
+		ID:              v.ID,
+		Title:           v.Title,
+		Description:     v.Description,
+		Summary:         v.Summary,
+		SummaryProvider: v.SummaryProvider,
+		ProjectSlug:     v.ProjectSlug,
+		ProjectName:     projectName,
+		State:           string(v.State),
+		CreatedAt:       v.CreatedAt.Format(time.RFC3339),
+		Duration:        nil,
+		Views:           v.Views,
+		Comments:        v.CommentsN,
+		Shares:          v.Shares,
+	}
+	response.Metrics.Views = v.Views
+	response.Sources.ThumbnailURL = h.apiURL("/share/" + id + "/videos/" + videoID + "/thumbnail")
+	response.Sources.StreamURL = h.apiURL("/share/" + id + "/videos/" + videoID + "/stream")
+	response.Sources.DownloadURL = h.apiURL("/share/" + id + "/videos/" + videoID + "/download")
+
+	if v.SummaryGeneratedAt != nil {
+		formatted := v.SummaryGeneratedAt.UTC().Format(time.RFC3339)
+		response.SummaryGeneratedAt = &formatted
+	}
+
+	c.JSON(http.StatusOK, response)
+}
+
+// ShareProjectVideoTranscript godoc
+//
+//	@Summary	Get video transcript for a video in a shared project (public)
+//	@Tags		public
+//	@Produce	json
+//	@Param		id		path		string	true	"Share link ID"
+//	@Param		videoId	path		string	true	"Video ID"
+//	@Success	200		{object}	TranscriptResponse
+//	@Failure	404		{object}	ErrorEnvelope
+//	@Failure	410		{object}	ErrorEnvelope
+//	@Router		/share/{id}/videos/{videoId}/transcript [get]
+func (h *Handler) ShareProjectVideoTranscript(c *gin.Context) {
+	id := c.Param("id")
+	videoID := c.Param("videoId")
+
+	sl, err := sharelinks.Resolve(c, h.DB, id)
+	if err != nil || sl.ResourceType != "project" {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusGone, "share link expired or revoked")
+		} else {
+			respondError(c, http.StatusNotFound, "not found")
+		}
+		return
+	}
+
+	// Verify the video belongs to the shared project
+	var v models.Video
+	if err := h.DB.Where("id = ? AND project_slug = ? AND team_id = ?", videoID, sl.ResourceID, sl.TeamID).First(&v).Error; err != nil {
+		respondError(c, http.StatusNotFound, "video not found in this project")
+		return
+	}
+
+	var tracks []models.CaptionTrack
+	if err := h.DB.Where("video_id = ?", videoID).Find(&tracks).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	if len(tracks) == 0 {
+		c.JSON(http.StatusOK, TranscriptResponse{Text: "", Segments: []TranscriptSegment{}})
+		return
+	}
+
+	var selected *models.CaptionTrack
+	for i := range tracks {
+		if tracks[i].FileUUID != nil {
+			selected = &tracks[i]
+			break
+		}
+	}
+
+	if selected == nil {
+		c.JSON(http.StatusOK, TranscriptResponse{Text: "", Segments: []TranscriptSegment{}})
+		return
+	}
+
+	key := path.Join("captions", sl.TeamID, videoID+".vtt")
+	rc, _, _, err := h.Store.Get(c.Request.Context(), key)
+	if err != nil {
+		c.JSON(http.StatusOK, TranscriptResponse{Text: "", Segments: []TranscriptSegment{}})
+		return
+	}
+	defer rc.Close()
+
+	text, segments, err := parseVTTToTranscript(rc)
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "failed to parse caption file")
+		return
+	}
+
+	c.JSON(http.StatusOK, TranscriptResponse{
+		Text:     text,
+		Segments: segments,
+	})
 }
 
 // ShareVideoThumbnail godoc

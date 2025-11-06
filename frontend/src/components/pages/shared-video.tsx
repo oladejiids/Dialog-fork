@@ -45,7 +45,7 @@ type TranscriptResponse = {
 }
 
 const summaryMarkdownComponents: Components = {
-  a: ({ node: _node, ...props }) => (
+  a: ({ ...props }) => (
     <a
       {...props}
       target="_blank"
@@ -358,9 +358,18 @@ export default function SharedVideoPlayer() {
       <header className="border-b bg-card">
         <div className="container mx-auto px-4 py-4">
           <div className="flex items-center justify-between">
-            <div className="flex flex-col">
-              <h1 className="text-lg font-semibold">{video.teamName || 'Team'}</h1>
-              <p className="text-xs text-muted-foreground">Shared Video{video.projectName ? ` • ${video.projectName}` : ''}</p>
+            <div className="flex items-center gap-3">
+              <img 
+                src="/assets/favicon.png" 
+                alt="Ascents Dialog" 
+                className="h-8 w-8"
+              />
+              <div className="flex flex-col">
+                <h1 className="text-lg font-semibold">Ascents Dialog</h1>
+                <p className="text-xs text-muted-foreground">
+                  {video.teamName || 'Team'} · {video.projectName || 'Project'}
+                </p>
+              </div>
             </div>
             <Button asChild>
               <Link to="/login">

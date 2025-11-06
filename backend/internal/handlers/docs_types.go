@@ -280,10 +280,11 @@ type Team struct {
 
 // TeamMemberItem represents a team member in list responses
 type TeamMemberItem struct {
-	UserID string `json:"userId" example:"user-uuid"`
-	Email  string `json:"email" example:"user@example.com"`
-	Name   string `json:"name" example:"John Doe"`
-	Role   string `json:"role" example:"member"`
+	UserID    string  `json:"userId" example:"user-uuid"`
+	Email     string  `json:"email" example:"user@example.com"`
+	Name      string  `json:"name" example:"John Doe"`
+	Role      string  `json:"role" example:"member"`
+	AvatarURL *string `json:"avatarUrl,omitempty" example:"https://www.gravatar.com/avatar/205e460b479e2e5b48aec07710c08d50"`
 }
 
 // ListTeamMembersResponse represents the response for listing team members
@@ -447,6 +448,9 @@ type SharedVideoDetailResponse struct {
 	SummaryGeneratedAt *string `json:"summaryGeneratedAt,omitempty" example:"2025-01-01T00:00:00Z"`
 	ProjectSlug        string  `json:"projectSlug" example:"project-alpha"`
 	ProjectName        string  `json:"projectName" example:"Project Alpha"`
+	TeamName           string  `json:"teamName" example:"My Team"`
+	UploaderName       string  `json:"uploadedBy" example:"John Doe"`
+	UploaderAvatar     *string `json:"uploadedByAvatar,omitempty" example:"https://gravatar.com/avatar/..."`
 	State              string  `json:"state" example:"ready"`
 	CreatedAt          string  `json:"createdAt" example:"2025-01-01T00:00:00Z"`
 	Duration           *string `json:"duration,omitempty" example:"00:05:30"`

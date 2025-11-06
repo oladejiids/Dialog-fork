@@ -20,6 +20,7 @@ type UserProfile = {
     emailVerified?: boolean;
     team: TeamInfo | null;
     lastSyncedAt: number;
+    isSuperAdmin?: boolean;
 } | null;
 
 type StoredProfileEnvelope = {
@@ -82,6 +83,10 @@ const mapApiResponseToProfile = (payload: Record<string, unknown>): NonNullable<
 
     const id = idCandidate || (team?.id ? `${team.id}:${email}` : email || 'anonymous-user');
 
+    // Check if user is super admin via environment variable
+    const superAdminId = import.meta.env.VITE_SUPER_ADMIN_USER_ID as string | undefined;
+    const isSuperAdmin = Boolean(superAdminId && id === superAdminId);
+
     return {
         id,
         email,
@@ -92,6 +97,7 @@ const mapApiResponseToProfile = (payload: Record<string, unknown>): NonNullable<
         emailVerified,
         team,
         lastSyncedAt: Date.now(),
+        isSuperAdmin,
     };
 };
 

@@ -346,7 +346,7 @@ func (h *Handler) UpdateProject(c *gin.Context) {
 	if body.Icon != nil {
 		p.Icon = body.Icon
 		changes["icon"] = *body.Icon
-		projectUpdates["icon"] = body.Icon
+		projectUpdates["icon"] = *body.Icon
 	}
 
 	if len(projectUpdates) > 0 {
@@ -1000,9 +1000,13 @@ func (h *Handler) UploadProjectThumbnail(c *gin.Context) {
 	resizedData := buf.Bytes()
 	dataURL := fmt.Sprintf("data:%s;base64,%s", contentType, base64.StdEncoding.EncodeToString(resizedData))
 
-	// Update project thumbnail URL
-	project.ThumbnailURL = &dataURL
-	if err := h.DB.Save(project).Error; err != nil {
+	// Update project thumbnail URL - use Update to only modify this field
+	if err := h.DB.Model(&models.Project{}).Where("slug = ? AND team_id = ?", slug, project.TeamID).Update("thumbnail_url", dataURL).Error; err != nil {
+		slog.Error("failed to update project thumbnail",
+			"error", err,
+			"project_slug", slug,
+			"team_id", project.TeamID,
+		)
 		respondError(c, http.StatusInternalServerError, "failed to update project")
 		return
 	}
@@ -1046,4 +1050,102 @@ func (h *Handler) GetProjectThumbnail(c *gin.Context) {
 
 	// For data URLs, return the URL directly
 	c.JSON(http.StatusOK, GetProjectThumbnailResponse{ThumbnailURL: *p.ThumbnailURL})
+}
+
+// TransferOwnershipRequest represents the payload for transferring project ownership
+type TransferOwnershipRequest struct {
+	NewOwnerUserID string `json:"newOwnerUserId" binding:"required"`
+}
+
+// TransferOwnership godoc
+//
+//	@Summary	Transfer project ownership
+//	@Tags		projects
+//	@Accept		json
+//	@Produce	json
+//	@Param		slug	path		string						true	"Project slug"
+//	@Param		request	body		TransferOwnershipRequest	true	"Transfer ownership payload"
+//	@Success	200		{object}	map[string]string
+//	@Failure	400		{object}	ErrorEnvelope
+//	@Failure	403		{object}	ErrorEnvelope
+//	@Failure	404		{object}	ErrorEnvelope
+//	@Failure	500		{object}	ErrorEnvelope
+//	@Router		/projects/{slug}/transfer-ownership [post]
+func (h *Handler) TransferOwnership(c *gin.Context) {
+	slug := c.Param("slug")
+	teamID := c.GetString("team.id")
+	currentUserID := c.GetString("user.subject")
+
+	// Parse request
+	var req TransferOwnershipRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondError(c, http.StatusBadRequest, "invalid request")
+		return
+	}
+
+	// Ensure project exists and belongs to team
+	var project models.Project
+	if err := h.DB.First(&project, "slug = ? AND team_id = ?", slug, teamID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			respondError(c, http.StatusNotFound, "project not found")
+		} else {
+			respondError(c, http.StatusInternalServerError, "db error")
+		}
+		return
+	}
+
+	// Check if current user is the owner
+	var currentUserMember models.ProjectMember
+	if err := h.DB.Where("project_slug = ? AND user_id = ? AND role = ?", slug, currentUserID, "owner").First(&currentUserMember).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			respondError(c, http.StatusForbidden, "only project owner can transfer ownership")
+		} else {
+			respondError(c, http.StatusInternalServerError, "db error")
+		}
+		return
+	}
+
+	// Check if new owner is a member of the project
+	var newOwnerMember models.ProjectMember
+	if err := h.DB.Where("project_slug = ? AND user_id = ?", slug, req.NewOwnerUserID).First(&newOwnerMember).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			respondError(c, http.StatusBadRequest, "new owner must be a project member")
+		} else {
+			respondError(c, http.StatusInternalServerError, "db error")
+		}
+		return
+	}
+
+	// Start transaction
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		// Demote current owner to member
+		if err := tx.Model(&currentUserMember).Update("role", "member").Error; err != nil {
+			return err
+		}
+
+		// Promote new owner
+		if err := tx.Model(&newOwnerMember).Update("role", "owner").Error; err != nil {
+			return err
+		}
+
+		return nil
+	})
+
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "failed to transfer ownership")
+		return
+	}
+
+	// Log ownership transfer
+	slog.Info("project ownership transferred",
+		"event", "project.ownership.transferred",
+		"previous_owner_id", currentUserID,
+		"new_owner_id", req.NewOwnerUserID,
+		"team_id", teamID,
+		"project_slug", slug,
+	)
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "ownership transferred successfully",
+	})
 }
