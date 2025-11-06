@@ -156,13 +156,13 @@ export function NavProjects() {
         if (response.ok) {
           const data = await response.json()
           
-          const memberProjects = data.slice(0, 10).map((project: ProjectListResponse) => ({
+          const memberProjects = data.map((project: ProjectListResponse) => ({
             name: project.name,
             url: `/projects/${project.slug}`,
             icon: iconMap[(project.icon || '').toLowerCase()] || Folder,
           }))
           
-          setProjects(memberProjects.slice(0, 4)) // Limit to 4 for sidebar
+          setProjects(memberProjects)
         }
       } catch (error) {
         console.error('Failed to fetch projects:', error)
@@ -188,13 +188,13 @@ export function NavProjects() {
         if (response.ok) {
           const data = await response.json()
           
-          const memberProjects = data.slice(0, 10).map((project: ProjectListResponse) => ({
+          const memberProjects = data.map((project: ProjectListResponse) => ({
             name: project.name,
             url: `/projects/${project.slug}`,
             icon: iconMap[(project.icon || '').toLowerCase()] || Folder,
           }))
           
-          setProjects(memberProjects.slice(0, 4))
+          setProjects(memberProjects)
         }
       } catch (error) {
         console.error('Failed to refresh projects:', error)
