@@ -94,6 +94,7 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.DELETE("/projects/:slug/members/:userId", h.RemoveMember)
 	protected.POST("/projects/:slug/join", h.JoinProject)
 	protected.POST("/projects/:slug/leave", h.LeaveProject)
+	protected.POST("/projects/:slug/transfer-ownership", h.TransferOwnership)
 
 	// Teams
 	protected.GET("/teams", h.ListMyTeams)
