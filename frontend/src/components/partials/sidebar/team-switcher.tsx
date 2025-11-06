@@ -758,7 +758,7 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
             {!createMode && (
               <div className="space-y-2">
                 <Label>Members</Label>
-                <div className="border rounded-md divide-y">
+                <div className="border rounded-md divide-y max-h-64 overflow-y-auto">
                   {members.map((m) => (
                     <div key={m.userId || m.email} className="flex items-center gap-2 p-2 text-sm">
                       <div className="flex size-6 items-center justify-center rounded-md border">
