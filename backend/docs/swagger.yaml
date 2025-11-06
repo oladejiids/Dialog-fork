@@ -1469,6 +1469,37 @@ paths:
       summary: Resolve a project share link and list videos (public)
       tags:
       - public
+  /share/{id}/videos/{videoId}:
+    get:
+      parameters:
+      - description: Share link ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Video ID
+        in: path
+        name: videoId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.VideoDetail'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "410":
+          description: Gone
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Get detailed info for a specific video in a shared project (public)
+      tags:
+      - public
   /share/{id}/videos/{videoId}/download:
     get:
       parameters:
@@ -1590,6 +1621,37 @@ paths:
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
       summary: Get video thumbnail via project share link (public)
+      tags:
+      - public
+  /share/{id}/videos/{videoId}/transcript:
+    get:
+      parameters:
+      - description: Share link ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Video ID
+        in: path
+        name: videoId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TranscriptResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "410":
+          description: Gone
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Get video transcript for a video in a shared project (public)
       tags:
       - public
   /sharelinks/{id}:
