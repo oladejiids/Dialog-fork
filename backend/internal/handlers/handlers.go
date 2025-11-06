@@ -147,6 +147,11 @@ func (h *Handler) ensureProjectPermission(c *gin.Context, slug string, requireOw
 		return nil, false
 	}
 
+	// Check if user is super admin - they have all permissions
+	if config.IsSuperAdmin(userID) {
+		return &project, true
+	}
+
 	var member models.ProjectMember
 	if err := h.DB.Select("role").First(&member, "project_slug = ? AND user_id = ?", slug, userID).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {

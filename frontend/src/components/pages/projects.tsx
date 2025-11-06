@@ -466,8 +466,10 @@ export default function ProjectsIndexPage() {
   // Available users to add to the current project (excluding existing members)
   const currentUserIsOwner = useMemo(() => {
     if (!membersFor) return false
+    // Super admin always has owner access
+    if (profile?.isSuperAdmin) return true
     return membersFor.ownerId === profile?.id
-  }, [membersFor, profile?.id])
+  }, [membersFor, profile?.id, profile?.isSuperAdmin])
 
   const availableUsersToAdd = useMemo(() => {
     if (!membersFor) return potentialUsers
@@ -603,8 +605,10 @@ export default function ProjectsIndexPage() {
 
   // Check if current user is owner of a project
   const isProjectOwner = useMemo(() => (project: Project) => {
+    // Super admin always has owner access
+    if (profile?.isSuperAdmin) return true
     return project.ownerId === profile?.id
-  }, [profile?.id])
+  }, [profile?.id, profile?.isSuperAdmin])
 
   const SelectedIcon = useMemo(() => {
     return iconOptions.find(i => i.key === newIcon)?.icon ?? iconOptions[0].icon

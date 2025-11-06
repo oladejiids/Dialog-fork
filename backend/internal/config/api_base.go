@@ -45,3 +45,15 @@ func JoinAPIPath(base, suffix string) string {
 func APIPath(suffix string) string {
 	return JoinAPIPath(APIBasePath(), suffix)
 }
+
+// SuperAdminUserID returns the user ID that should have super admin privileges.
+// Returns empty string if SUPER_ADMIN_USER_ID is not set.
+func SuperAdminUserID() string {
+	return strings.TrimSpace(os.Getenv("SUPER_ADMIN_USER_ID"))
+}
+
+// IsSuperAdmin checks if the given user ID is the super admin.
+func IsSuperAdmin(userID string) bool {
+	superAdminID := SuperAdminUserID()
+	return superAdminID != "" && userID == superAdminID
+}

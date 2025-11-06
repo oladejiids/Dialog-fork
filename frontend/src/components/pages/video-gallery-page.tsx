@@ -154,6 +154,13 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
       return
     }
 
+    // Super admin always has access
+    if (profile?.isSuperAdmin) {
+      setIsProjectMember(true)
+      setCheckingMembership(false)
+      return
+    }
+
     const checkMembership = async () => {
       setCheckingMembership(true)
       try {
@@ -181,7 +188,7 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
     }
 
     checkMembership()
-  }, [currentProjectSlug, profile?.email, profile?.id])
+  }, [currentProjectSlug, profile?.email, profile?.id, profile?.isSuperAdmin])
 
   // Sync state changes to URL
   useEffect(() => {
