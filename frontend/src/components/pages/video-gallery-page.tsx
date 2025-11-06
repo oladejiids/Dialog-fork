@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react"
 import { VideoGrid } from "@/components/partials/video-grid"
 import type { VideoItem } from "@/components/partials/video-gallery"
 import { Button } from "@/components/ui/button"
-import { useSearchParams } from "react-router-dom"
+import { useSearchParams, Link } from "react-router-dom"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import Progress from "@/components/ui/progress"
@@ -11,6 +11,11 @@ import { Upload, RotateCcw, AlertCircle } from "lucide-react"
 import { useAuth } from "@/context/AuthContext"
 import { useMultipartUpload, type UploadProgress } from "@/hooks/use-multipart-upload"
 import { apiUrl } from "@/lib/api"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 
 type SortKey = "date" | "views" | "comments" | "shares" | "title"
 
@@ -51,6 +56,8 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [projects, setProjects] = useState<Array<{slug: string, name: string}>>([])
   const [loadingProjects, setLoadingProjects] = useState(false)
+  const [isProjectMember, setIsProjectMember] = useState<boolean>(true) // Default to true for non-project pages
+  const [checkingMembership, setCheckingMembership] = useState(false)
   const canUpload = Boolean(uploadTitle.trim() && uploadProject && uploadFile)
 
   const startUpload = async () => {
@@ -139,6 +146,42 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
       fetchProjects()
     }
   }, [uploadOpen, currentProjectSlug])
+
+  // Check if user is a member of the current project
+  useEffect(() => {
+    if (!currentProjectSlug) {
+      setIsProjectMember(true) // Not viewing a specific project, allow upload
+      return
+    }
+
+    const checkMembership = async () => {
+      setCheckingMembership(true)
+      try {
+        const response = await fetch(apiUrl(`projects/${currentProjectSlug}/members`), { credentials: 'include' })
+        if (response.ok) {
+          const members = await response.json()
+          const userEmail = profile?.email?.toLowerCase()
+          const userId = profile?.id
+          const isMember = members.some((m: { userId: string; email?: string }) => {
+            if (userId && m.userId === userId) return true
+            if (userEmail && m.email && m.email.toLowerCase() === userEmail) return true
+            return false
+          })
+          setIsProjectMember(isMember)
+        } else {
+          // If we can't check, default to not allowing upload to be safe
+          setIsProjectMember(false)
+        }
+      } catch (error) {
+        console.error('Failed to check project membership:', error)
+        setIsProjectMember(false)
+      } finally {
+        setCheckingMembership(false)
+      }
+    }
+
+    checkMembership()
+  }, [currentProjectSlug, profile?.email, profile?.id])
 
   // Sync state changes to URL
   useEffect(() => {
@@ -278,9 +321,33 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
             <RotateCcw className="size-4" />
           </Button>
           {(currentProjectSlug || allowUpload) && (
-          <Button className="w-full sm:w-auto sm:ml-2" onClick={() => setUploadOpen(true)}>
-            <Upload className="mr-2 size-4" /> Upload Video
-          </Button>
+            <>
+              {currentProjectSlug && !isProjectMember && !checkingMembership ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span className="w-full sm:w-auto sm:ml-2">
+                      <Button className="w-full sm:w-auto" disabled>
+                        <Upload className="mr-2 size-4" /> Upload Video
+                      </Button>
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent className="max-w-xs">
+                    <p>You must be a member of this project to upload videos.</p>
+                    <p className="mt-1">
+                      <Link to="/projects" className="underline">Go to Projects page</Link> to join this project.
+                    </p>
+                  </TooltipContent>
+                </Tooltip>
+              ) : (
+                <Button 
+                  className="w-full sm:w-auto sm:ml-2" 
+                  onClick={() => setUploadOpen(true)}
+                  disabled={checkingMembership}
+                >
+                  <Upload className="mr-2 size-4" /> {checkingMembership ? 'Checking...' : 'Upload Video'}
+                </Button>
+              )}
+            </>
           )}
           </div>
         </div>
