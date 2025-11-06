@@ -400,8 +400,8 @@ export default function ProjectsIndexPage() {
         thumbnailUrl: created.thumbnailUrl,
         iconKey: created.icon,
         description: created.description,
-        ownerId: created.ownerId,
-        ownerName: created.ownerName,
+        ownerId: created.ownerId || profile?.id,
+        ownerName: created.ownerName || profile?.name,
       }
 
       setProjectList(prev => [createdProject, ...prev])
