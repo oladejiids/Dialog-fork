@@ -448,6 +448,9 @@ type SharedVideoDetailResponse struct {
 	SummaryGeneratedAt *string `json:"summaryGeneratedAt,omitempty" example:"2025-01-01T00:00:00Z"`
 	ProjectSlug        string  `json:"projectSlug" example:"project-alpha"`
 	ProjectName        string  `json:"projectName" example:"Project Alpha"`
+	TeamName           string  `json:"teamName" example:"My Team"`
+	UploaderName       string  `json:"uploadedBy" example:"John Doe"`
+	UploaderAvatar     *string `json:"uploadedByAvatar,omitempty" example:"https://gravatar.com/avatar/..."`
 	State              string  `json:"state" example:"ready"`
 	CreatedAt          string  `json:"createdAt" example:"2025-01-01T00:00:00Z"`
 	Duration           *string `json:"duration,omitempty" example:"00:05:30"`
