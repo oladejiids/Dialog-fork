@@ -1000,9 +1000,13 @@ func (h *Handler) UploadProjectThumbnail(c *gin.Context) {
 	resizedData := buf.Bytes()
 	dataURL := fmt.Sprintf("data:%s;base64,%s", contentType, base64.StdEncoding.EncodeToString(resizedData))
 
-	// Update project thumbnail URL
-	project.ThumbnailURL = &dataURL
-	if err := h.DB.Save(project).Error; err != nil {
+	// Update project thumbnail URL - use Update to only modify this field
+	if err := h.DB.Model(&models.Project{}).Where("slug = ? AND team_id = ?", slug, project.TeamID).Update("thumbnail_url", dataURL).Error; err != nil {
+		slog.Error("failed to update project thumbnail",
+			"error", err,
+			"project_slug", slug,
+			"team_id", project.TeamID,
+		)
 		respondError(c, http.StatusInternalServerError, "failed to update project")
 		return
 	}
