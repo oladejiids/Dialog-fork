@@ -346,7 +346,7 @@ func (h *Handler) UpdateProject(c *gin.Context) {
 	if body.Icon != nil {
 		p.Icon = body.Icon
 		changes["icon"] = *body.Icon
-		projectUpdates["icon"] = body.Icon
+		projectUpdates["icon"] = *body.Icon
 	}
 
 	if len(projectUpdates) > 0 {
