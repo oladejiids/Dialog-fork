@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useEffect } from 'react';
 import { 
-  Video, 
+  Upload, 
   Shield, 
   Sparkles, 
   Link2, 
@@ -29,7 +29,7 @@ export default function HomeAnon() {
 
   const features = [
     {
-      icon: Video,
+      icon: Upload,
       title: 'Video Management',
       description: 'Upload, process, and organize videos within team projects with automatic thumbnail generation and metadata extraction.'
     },
@@ -89,7 +89,7 @@ export default function HomeAnon() {
       <header className="border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 sticky top-0 z-50">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Video className="h-6 w-6" />
+            <img src="/assets/favicon.png" alt="Ascents Dialog" className="h-6 w-6" />
             <span className="font-bold text-xl">Ascents Dialog</span>
           </div>
           <Link to="/login">
@@ -245,7 +245,7 @@ export default function HomeAnon() {
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8">
             <div className="flex flex-col md:flex-row justify-between items-center gap-4">
               <div className="flex items-center gap-2">
-                <Video className="h-5 w-5" />
+                <img src="/assets/favicon.png" alt="Ascents Dialog" className="h-5 w-5" />
                 <span className="font-semibold">Ascents Dialog</span>
               </div>
               <div className="flex gap-6 text-sm text-muted-foreground">

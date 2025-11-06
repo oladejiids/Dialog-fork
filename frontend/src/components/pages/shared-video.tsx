@@ -45,7 +45,7 @@ type TranscriptResponse = {
 }
 
 const summaryMarkdownComponents: Components = {
-  a: ({ node: _node, ...props }) => (
+  a: ({ ...props }) => (
     <a
       {...props}
       target="_blank"

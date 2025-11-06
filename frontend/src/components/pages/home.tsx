@@ -161,7 +161,7 @@ export default function Home() {
 
   useEffect(() => {
     fetchVideos().finally(() => setLoading(false))
-  }, [myLimit, projectLimit])
+  }, [myLimit, projectLimit, fetchVideos])
 
   if (loading) {
     return (
