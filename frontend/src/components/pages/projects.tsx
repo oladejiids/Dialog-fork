@@ -63,6 +63,7 @@ type TeamMemberApiResponse = {
   userId: string
   name: string
   email: string
+  avatarUrl?: string
 }
 
 type ProjectApiResponse = {
@@ -214,7 +215,7 @@ export default function ProjectsIndexPage() {
         const transformedMembers = data.map((m: TeamMemberApiResponse) => ({
           id: m.userId,
           name: m.name,
-          avatar: `https://i.pravatar.cc/48?u=${m.email}`,
+          avatar: m.avatarUrl || `https://i.pravatar.cc/48?u=${m.email}`,
           email: m.email
         }))
         setTeamMembers(transformedMembers)

@@ -280,10 +280,11 @@ type Team struct {
 
 // TeamMemberItem represents a team member in list responses
 type TeamMemberItem struct {
-	UserID string `json:"userId" example:"user-uuid"`
-	Email  string `json:"email" example:"user@example.com"`
-	Name   string `json:"name" example:"John Doe"`
-	Role   string `json:"role" example:"member"`
+	UserID    string  `json:"userId" example:"user-uuid"`
+	Email     string  `json:"email" example:"user@example.com"`
+	Name      string  `json:"name" example:"John Doe"`
+	Role      string  `json:"role" example:"member"`
+	AvatarURL *string `json:"avatarUrl,omitempty" example:"https://www.gravatar.com/avatar/205e460b479e2e5b48aec07710c08d50"`
 }
 
 // ListTeamMembersResponse represents the response for listing team members
