@@ -23,6 +23,7 @@ import {
 } from "lucide-react"
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
 import { useAuth } from "@/context/AuthContext"
+import { useRequireAuth } from "@/hooks/use-require-auth"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import ShareLinksModal from "@/components/partials/share-links-modal"
 import { slugify } from "@/lib/utils"
@@ -134,14 +135,11 @@ export default function ProjectsIndexPage() {
   const navigate = useNavigate()
   const { pathname, state } = useLocation() as { pathname: string; state?: { from?: string } }
   const params = useParams()
-  const { profile, loading: authLoading, isAuthenticated } = useAuth()
 
-  // Redirect to home/login if user is not authenticated
-  useEffect(() => {
-    if (!authLoading && !isAuthenticated) {
-      navigate('/', { replace: true })
-    }
-  }, [authLoading, isAuthenticated, navigate])
+  // Require authentication - will redirect to home if not authenticated
+  useRequireAuth()
+
+  const { profile } = useAuth()
 
   const [deleteFor, setDeleteFor] = useState<Project | null>(null)
   const [confirmText, setConfirmText] = useState("")

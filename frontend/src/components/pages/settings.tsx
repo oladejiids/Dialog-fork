@@ -7,6 +7,7 @@ import {
   TabsContent,
 } from '@/components/ui/tabs'
 import { useAuth } from '@/context/AuthContext'
+import { useRequireAuth } from '@/hooks/use-require-auth'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Skeleton } from '@/components/ui/skeleton'
 import { AlertCircle, CheckCircle2, Users } from 'lucide-react'
@@ -14,14 +15,11 @@ import { AlertCircle, CheckCircle2, Users } from 'lucide-react'
 export default function SettingsPage() {
   const location = useLocation()
   const navigate = useNavigate()
-  const { profile, loading, isAuthenticated } = useAuth()
 
-  // Redirect to home/login if user is not authenticated
-  useEffect(() => {
-    if (!loading && !isAuthenticated) {
-      navigate('/', { replace: true })
-    }
-  }, [loading, isAuthenticated, navigate])
+  // Require authentication - will redirect to home if not authenticated
+  useRequireAuth()
+
+  const { profile, loading } = useAuth()
 
   useEffect(() => {
     const hankoApi = import.meta.env.VITE_HANKO_API_URL as string | undefined

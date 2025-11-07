@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button"
 // removed Card imports as we redirect to 404 instead of inline message
 import { Eye, MessageSquare, Share2, CalendarDays, Clock, Captions, Gauge, MoreHorizontal, Trash2, ChevronDown, Check, X, Loader2, Download } from "lucide-react"
 import { useAuth } from "@/context/AuthContext"
+import { useRequireAuth } from "@/hooks/use-require-auth"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { useVideoDetail } from "@/hooks/use-video-detail"
@@ -64,16 +65,12 @@ export default function VideoDetailPage() {
   const navigate = useNavigate()
   const location = useLocation()
 
+  // Require authentication - will redirect to home if not authenticated
+  useRequireAuth()
+
   const { video, comments, captions, transcript, metrics, loading, error, addComment, deleteComment, updateVideo, deleteVideo, trackView, refetch } = useVideoDetail(id)
   const { src: streamSource } = useStreamingVideoSource(video?.streamUrl)
-  const { profile, loading: authLoading, isAuthenticated } = useAuth()
-
-  // Redirect to home/login if user is not authenticated
-  useEffect(() => {
-    if (!authLoading && !isAuthenticated) {
-      navigate('/', { replace: true })
-    }
-  }, [authLoading, isAuthenticated, navigate])
+  const { profile } = useAuth()
 
   // Handle 404 by checking if user is member of video's team and auto-switching
   const [checkingTeam, setCheckingTeam] = useState(false)
