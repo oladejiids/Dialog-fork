@@ -21,11 +21,6 @@ export const MAX_UPLOAD_RETRIES = 3
 export const COUNTDOWN_DURATION_MS = 3000
 
 /**
- * Default padding for UI components (in pixels)
- */
-export const DEFAULT_PADDING = 24
-
-/**
  * Recording filename prefix
  */
 export const RECORDING_FILENAME_PREFIX = 'recording-'

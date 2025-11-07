@@ -7,7 +7,7 @@ import { useSearchParams } from "react-router-dom"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import Progress from "@/components/ui/progress"
-import { Upload, RotateCcw, AlertCircle } from "lucide-react"
+import { RotateCcw, AlertCircle, Upload } from "lucide-react"
 import { useAuth } from "@/context/AuthContext"
 import { useMultipartUpload, type UploadProgress } from "@/hooks/use-multipart-upload"
 import { apiUrl } from "@/lib/api"
@@ -16,6 +16,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { NewVideoButton } from "@/components/partials/new-video-button"
 
 type SortKey = "date" | "views" | "comments" | "shares" | "title"
 
@@ -380,13 +381,12 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
                   </TooltipContent>
                 </Tooltip>
               ) : (
-                <Button 
-                  className="w-full sm:w-auto sm:ml-2" 
-                  onClick={() => setUploadOpen(true)}
+                <NewVideoButton
+                  onUploadClick={() => setUploadOpen(true)}
+                  projectSlug={currentProjectSlug}
+                  className="w-full sm:w-auto sm:ml-2"
                   disabled={checkingMembership}
-                >
-                  <Upload className="mr-2 size-4" /> {checkingMembership ? 'Checking...' : 'Upload Video'}
-                </Button>
+                />
               )}
             </>
           )}

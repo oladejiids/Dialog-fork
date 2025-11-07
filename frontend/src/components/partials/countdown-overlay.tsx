@@ -7,10 +7,9 @@ interface CountdownOverlayProps {
   show: boolean
   countdownStartTime: number | null
   onComplete: () => void
-  resumeRecording: () => void
 }
 
-export function CountdownOverlay({ show, countdownStartTime, onComplete, resumeRecording }: CountdownOverlayProps) {
+export function CountdownOverlay({ show, countdownStartTime, onComplete }: CountdownOverlayProps) {
   const [isCountdownPaused, setIsCountdownPaused] = useState(false)
   const countdownRef = useRef<any>(null)
 
@@ -24,8 +23,8 @@ export function CountdownOverlay({ show, countdownStartTime, onComplete, resumeR
       countdownRef.current.stop()
     }
     setIsCountdownPaused(false)
-    resumeRecording()
-  }, [resumeRecording])
+    onComplete() // This will hide overlay and resume recording
+  }, [onComplete])
 
   const handlePauseCountdown = useCallback(() => {
     if (countdownRef.current && !isCountdownPaused) {

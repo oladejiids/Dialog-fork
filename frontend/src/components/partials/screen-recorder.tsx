@@ -1,6 +1,6 @@
-import { useState, useCallback, useEffect, useRef } from 'react'
+import { useState, useCallback, useEffect } from 'react'
 import { createPortal } from 'react-dom'
-import { Play, AlertCircle, X, Mic, MicOff, Pause, RotateCcw, Trash2, GripVertical, Square, ChevronDown, ChevronUp } from 'lucide-react'
+import { Play, AlertCircle, X, Mic, MicOff } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
@@ -9,12 +9,9 @@ import { Separator } from '@/components/ui/separator'
 import { useScreenRecorder } from '@/hooks/use-screen-recorder'
 import {
   MAX_RECORDING_DURATION_MS,
-  COUNTDOWN_DURATION_MS,
-  DEFAULT_PADDING
+  COUNTDOWN_DURATION_MS
 } from '@/constants/recording'
-import { RecordedVideoUploadModal } from '@/components/partials/recorded-video-upload-modal'
-import { useControlPosition } from '@/hooks/use-control-position'
-import { useDraggableControls } from '@/hooks/use-draggable-controls'
+import { RecordingModal } from '@/components/partials/recording-modal'
 import { CountdownOverlay } from '@/components/partials/countdown-overlay'
 
 interface ScreenRecorderProps {
@@ -23,39 +20,11 @@ interface ScreenRecorderProps {
   projectSlug?: string
 }
 
-function formatDuration(seconds: number): string {
-  const h = Math.floor(seconds / 3600)
-  const m = Math.floor((seconds % 3600) / 60)
-  const s = Math.floor(seconds % 60)
-  if (h > 0) {
-    return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
-  }
-  return `${m}:${String(s).padStart(2, '0')}`
-}
-
 export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderProps) {
   const [microphoneEnabled, setMicrophoneEnabled] = useState(true)
-  const [showResetConfirm, setShowResetConfirm] = useState(false)
-  const [showDeleteOptions, setShowDeleteOptions] = useState(false)
   const [countdownStartTime, setCountdownStartTime] = useState<number | null>(null)
   const [showCountdownOverlay, setShowCountdownOverlay] = useState(false)
-  const [isControlsExpanded, setIsControlsExpanded] = useState(false)
   const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null)
-  const [showUploadModal, setShowUploadModal] = useState(false)
-  
-  const controlsRef = useRef<HTMLDivElement>(null)
-  const { controlsPosition, setControlsPosition } = useControlPosition(open)
-  
-  const {
-    handleDragStart,
-    handleToggleControls,
-    handleCollapsedMouseDown,
-  } = useDraggableControls({
-    controlsPosition,
-    setControlsPosition,
-    controlsRef,
-    setIsControlsExpanded,
-  })
 
   const {
     status,
@@ -73,7 +42,6 @@ export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderPro
     microphoneEnabled,
     onStop: async (blob) => {
       setRecordedBlob(blob)
-      setShowUploadModal(true)
     },
     onError: (errorMessage) => {
       console.error('Recording error:', errorMessage)
@@ -84,18 +52,15 @@ export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderPro
   useEffect(() => {
     if (!open) {
       setMicrophoneEnabled(true)
-      setShowResetConfirm(false)
-      setShowDeleteOptions(false)
       setCountdownStartTime(null)
       setShowCountdownOverlay(false)
-      setIsControlsExpanded(false)
       setRecordedBlob(null)
-      setShowUploadModal(false)
       clearError()
     }
   }, [open, clearError])
 
   useEffect(() => {
+    // When recording starts, immediately pause it and show countdown
     if (status === 'recording' && countdownStartTime === null) {
       pauseRecording()
       setShowCountdownOverlay(true)
@@ -108,51 +73,17 @@ export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderPro
     startRecording()
   }, [clearError, startRecording])
 
-  const handlePause = useCallback(() => {
-    if (isPaused) {
-      resumeRecording()
-    } else {
-      pauseRecording()
-    }
-  }, [isPaused, pauseRecording, resumeRecording])
-
-  const handleStop = useCallback(() => {
-    if (isRecording || isPaused) {
-      stopRecording()
-    }
-  }, [isRecording, isPaused, stopRecording])
-
-  const handleResetClick = useCallback(() => {
-    setShowResetConfirm(true)
-  }, [])
-
-  const handleResetConfirm = useCallback(() => {
-    setShowResetConfirm(false)
+  const handleReset = useCallback(() => {
     setCountdownStartTime(null)
     setShowCountdownOverlay(false)
     resetRecording()
   }, [resetRecording])
 
-  const handleDeleteClick = useCallback(() => {
-    setShowDeleteOptions(true)
-  }, [])
-
-  const handleDeleteResume = useCallback(() => {
-    setShowDeleteOptions(false)
-  }, [])
-
-  const handleDeleteCancel = useCallback(() => {
-    setShowDeleteOptions(false)
+  const handleDelete = useCallback(() => {
     stopRecording()
+    setRecordedBlob(null)
     onClose()
   }, [stopRecording, onClose])
-
-  const handleDeleteRestart = useCallback(() => {
-    setShowDeleteOptions(false)
-    setCountdownStartTime(null)
-    setShowCountdownOverlay(false)
-    resetRecording()
-  }, [resetRecording])
 
   const handleClose = useCallback(() => {
     if (isRecording || isPaused) {
@@ -164,42 +95,9 @@ export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderPro
     onClose()
   }, [isRecording, isPaused, stopRecording, onClose])
 
-  const showSetup = (status === 'idle' || status === 'stopped') && open && !isRecording && !isPaused
-  const showControls = (isRecording || isPaused) && open && !showCountdownOverlay && countdownStartTime !== null
-
-  useEffect(() => {
-    if (!showControls || !controlsPosition || !controlsRef.current) return
-
-    const validatePosition = () => {
-      const componentWidth = controlsRef.current?.offsetWidth || 240
-      const componentHeight = controlsRef.current?.offsetHeight || 40
-      const maxX = window.innerWidth - componentWidth - DEFAULT_PADDING
-      const maxY = window.innerHeight - componentHeight - DEFAULT_PADDING
-
-      if (controlsPosition.x + componentWidth > window.innerWidth - DEFAULT_PADDING) {
-        const adjustedX = Math.max(DEFAULT_PADDING, maxX)
-        setControlsPosition({ x: adjustedX, y: controlsPosition.y })
-      }
-
-      if (controlsPosition.y + componentHeight > window.innerHeight - DEFAULT_PADDING) {
-        const adjustedY = Math.max(DEFAULT_PADDING, maxY)
-        setControlsPosition({ x: controlsPosition.x, y: adjustedY })
-      }
-    }
-
-    const timeoutId = setTimeout(validatePosition, 100)
-
-    const handleResize = () => {
-      validatePosition()
-    }
-
-    window.addEventListener('resize', handleResize)
-
-    return () => {
-      clearTimeout(timeoutId)
-      window.removeEventListener('resize', handleResize)
-    }
-  }, [showControls, controlsPosition, setControlsPosition])
+  const showSetup = (status === 'idle' || status === 'stopped') && open && !isRecording && !isPaused && !recordedBlob
+  // Show RecordingModal immediately when recording starts (after countdown completes)
+  const showRecordingModal = (isRecording || isPaused || recordedBlob !== null) && open && !showCountdownOverlay
 
   const setupModal = showSetup ? (
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
@@ -325,239 +223,29 @@ export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderPro
   ) : null
 
 
-  const recordingControls = showControls && controlsPosition ? (
-    <div
-      ref={controlsRef}
-      className="fixed z-[70] inline-flex items-center gap-1 rounded-lg border bg-background/95 backdrop-blur-sm px-1.5 py-1.5 shadow-lg select-none transition-all duration-200"
-      style={{
-        left: `${Math.max(12, Math.min(controlsPosition.x, window.innerWidth - 240 - DEFAULT_PADDING))}px`,
-        top: `${controlsPosition.y}px`,
-        transform: 'none',
-      }}
-    >
-      {!isControlsExpanded ? (
-        <div 
-          className="inline-flex items-center gap-1.5 cursor-pointer hover:opacity-80 transition-opacity"
-          onClick={handleToggleControls}
-          onMouseDown={handleCollapsedMouseDown}
-          onTouchStart={handleCollapsedMouseDown}
-        >
-          <div className="h-2 w-2 rounded-full bg-destructive animate-pulse" />
-          <span className="font-mono text-xs font-medium tabular-nums">
-            {formatDuration(duration)}
-          </span>
-          <ChevronDown className="h-3 w-3 text-muted-foreground" />
-        </div>
-      ) : (
-        <>
-          <div 
-            className="inline-flex items-center cursor-grab active:cursor-grabbing"
-      onMouseDown={handleDragStart}
-      onTouchStart={handleDragStart}
-    >
-            <GripVertical className="h-3 w-3 text-muted-foreground" />
-      </div>
-          <div 
-            className="inline-flex items-center gap-1 cursor-pointer hover:opacity-80 transition-opacity"
-            onClick={handleToggleControls}
-            onMouseDown={(e) => e.stopPropagation()}
-            onTouchStart={(e) => e.stopPropagation()}
-          >
-            <div className="h-2 w-2 rounded-full bg-destructive animate-pulse" />
-            <span className="font-mono text-xs font-medium tabular-nums">
-          {formatDuration(duration)}
-        </span>
-            <ChevronUp className="h-3 w-3 text-muted-foreground" />
-      </div>
-          <div className="h-4 w-px bg-border mx-0.5" />
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={handlePause}
-            className="h-6 w-6 p-0 pointer-events-auto"
-        aria-label={isPaused ? 'Resume recording' : 'Pause recording'}
-        onMouseDown={(e) => e.stopPropagation()}
-        onTouchStart={(e) => e.stopPropagation()}
-      >
-        {isPaused ? (
-              <Play className="h-3 w-3" />
-        ) : (
-              <Pause className="h-3 w-3" />
-        )}
-      </Button>
-          <div className="h-4 w-px bg-border mx-0.5" />
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={handleStop}
-            className="h-6 w-6 p-0 pointer-events-auto"
-        aria-label="Stop recording"
-        title="Stop recording and save"
-        onMouseDown={(e) => e.stopPropagation()}
-        onTouchStart={(e) => e.stopPropagation()}
-      >
-            <Square className="h-3 w-3" />
-      </Button>
-          <div className="h-4 w-px bg-border mx-0.5" />
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={handleResetClick}
-            className="h-6 w-6 p-0 pointer-events-auto"
-        aria-label="Reset recording"
-        title="Reset recording (discard and restart)"
-        onMouseDown={(e) => e.stopPropagation()}
-        onTouchStart={(e) => e.stopPropagation()}
-      >
-            <RotateCcw className="h-3 w-3" />
-      </Button>
-          <div className="h-4 w-px bg-border mx-0.5" />
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={handleDeleteClick}
-            className="h-6 w-6 p-0 pointer-events-auto"
-        aria-label="Delete recording"
-        title="Delete recording"
-        onMouseDown={(e) => e.stopPropagation()}
-        onTouchStart={(e) => e.stopPropagation()}
-      >
-            <Trash2 className="h-3 w-3" />
-      </Button>
-        </>
-      )}
-    </div>
-  ) : null
-
-  const resetConfirmModal = showResetConfirm ? (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
-      <div
-        className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-        onClick={() => setShowResetConfirm(false)}
-        aria-hidden="true"
-      />
-      <Card className="relative z-10 w-full max-w-md shadow-2xl">
-        <CardHeader className="space-y-1 pb-4">
-          <div className="flex items-center justify-between">
-            <CardTitle className="text-xl">Restart Recording?</CardTitle>
-            <Button 
-              variant="ghost" 
-              size="icon" 
-              onClick={() => setShowResetConfirm(false)} 
-              className="h-8 w-8"
-              aria-label="Close"
-            >
-              <X className="h-4 w-4" />
-            </Button>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <p className="text-sm text-muted-foreground">
-            Your current video progress will be lost. The recording will restart from zero.
-          </p>
-          <div className="flex gap-3 pt-2">
-            <Button
-              variant="outline"
-              onClick={() => setShowResetConfirm(false)}
-              className="flex-1"
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={handleResetConfirm}
-              className="flex-1"
-            >
-              <RotateCcw className="mr-2 h-4 w-4" />
-              Restart Recording
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
-  ) : null
-
-  const deleteOptionsModal = showDeleteOptions ? (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
-      <div
-        className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-        onClick={() => setShowDeleteOptions(false)}
-        aria-hidden="true"
-      />
-      <Card className="relative z-10 w-full max-w-md shadow-2xl">
-        <CardHeader className="space-y-1 pb-4">
-          <div className="flex items-center justify-between">
-            <CardTitle className="text-xl">Cancel Recording?</CardTitle>
-            <Button 
-              variant="ghost" 
-              size="icon" 
-              onClick={() => setShowDeleteOptions(false)} 
-              className="h-8 w-8"
-              aria-label="Close"
-            >
-              <X className="h-4 w-4" />
-            </Button>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <p className="text-sm text-muted-foreground">
-            Your current video progress will be lost.
-          </p>
-          <div className="flex gap-3 pt-2">
-            <Button
-              variant="outline"
-              onClick={handleDeleteResume}
-              className="flex-1"
-            >
-              Resume
-            </Button>
-            <Button
-              variant="outline"
-              onClick={handleDeleteRestart}
-              className="flex-1"
-            >
-              <RotateCcw className="mr-2 h-4 w-4" />
-              Restart
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={handleDeleteCancel}
-              className="flex-1"
-            >
-              Cancel Recording
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
-  ) : null
-
   const handleCountdownComplete = useCallback(() => {
     setShowCountdownOverlay(false)
     resumeRecording()
+    // RecordingModal will show automatically when isRecording becomes true
   }, [resumeRecording])
 
-  if (typeof window === 'undefined') return null
+  const handleRecordingModalClose = useCallback(() => {
+    if (isRecording || isPaused) {
+      // If recording is active, stop it first
+      stopRecording()
+      return
+    }
+    // If recording is stopped, close modal and reset
+    setRecordedBlob(null)
+    onClose()
+  }, [isRecording, isPaused, stopRecording, onClose])
 
-  const uploadModal = showUploadModal && recordedBlob ? (
-    <RecordedVideoUploadModal
-      open={showUploadModal}
-      onClose={() => {
-        setShowUploadModal(false)
-        setRecordedBlob(null)
-        onClose()
-      }}
-      videoBlob={recordedBlob}
-      defaultProjectSlug={projectSlug}
-      onUploadComplete={() => {
-        setShowUploadModal(false)
-        setRecordedBlob(null)
-        onClose()
-        if (projectSlug) {
-          window.location.reload()
-        }
-      }}
-    />
-  ) : null
+  const handleUploadComplete = useCallback((_videoId: string) => {
+    setRecordedBlob(null)
+    onClose()
+  }, [onClose])
+
+  if (typeof window === 'undefined') return null
 
   return (
     <>
@@ -567,14 +255,27 @@ export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderPro
           show={showCountdownOverlay}
           countdownStartTime={countdownStartTime}
           onComplete={handleCountdownComplete}
-          resumeRecording={resumeRecording}
         />,
         document.body
       )}
-      {recordingControls && createPortal(recordingControls, document.body)}
-      {resetConfirmModal && createPortal(resetConfirmModal, document.body)}
-      {deleteOptionsModal && createPortal(deleteOptionsModal, document.body)}
-      {uploadModal && createPortal(uploadModal, document.body)}
+      {showRecordingModal && (
+        <RecordingModal
+          open={showRecordingModal}
+          onClose={handleRecordingModalClose}
+          isRecording={isRecording}
+          isPaused={isPaused}
+          duration={duration}
+          videoBlob={recordedBlob}
+          onStop={stopRecording}
+          onPause={pauseRecording}
+          onResume={resumeRecording}
+          onReset={handleReset}
+          onDelete={handleDelete}
+          defaultProjectSlug={projectSlug}
+          onUploadComplete={handleUploadComplete}
+          blockNavigation={isRecording || isPaused}
+        />
+      )}
     </>
   )
 }

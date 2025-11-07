@@ -12,18 +12,12 @@ import {
 import { Separator } from '@/components/ui/separator'
 import { SidebarTrigger } from '@/components/ui/sidebar'
 import { Button } from '@/components/ui/button'
-import { Video, Upload, AlertCircle } from 'lucide-react'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
+import { AlertCircle } from 'lucide-react'
 import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
 import Progress from '@/components/ui/progress'
 import { apiUrl } from '@/lib/api'
-import { ScreenRecorder } from '@/components/partials/screen-recorder'
+import { NewVideoButton } from '@/components/partials/new-video-button'
 import { useMultipartUpload, type UploadProgress } from '@/hooks/use-multipart-upload'
 
 type ProjectListResponse = {
@@ -35,6 +29,7 @@ export default function AppHeader() {
   const location = useLocation()
   const segments = location.pathname.split('/').filter(Boolean)
   const st = (location.state || {}) as { videoTitle?: string }
+  const isHome = location.pathname === '/'
   const toTitleCase = (str: string) =>
     str
       .toLowerCase()
@@ -55,8 +50,6 @@ export default function AppHeader() {
     })),
   ]
 
-  const [recorderOpen, setRecorderOpen] = useState(false)
-  const [recorderKey, setRecorderKey] = useState(0)
   const [uploadOpen, setUploadOpen] = useState(false)
   const [uploadTitle, setUploadTitle] = useState('')
   const [uploadProject, setUploadProject] = useState('')
@@ -147,35 +140,12 @@ export default function AppHeader() {
             ))}
           </BreadcrumbList>
         </Breadcrumb>
-        <div className="ml-auto">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button>
-                <Video className="mr-2 size-4" />
-                New video
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => setRecorderOpen(true)}>
-                <Video className="mr-2 size-4" />
-                Record a video
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setUploadOpen(true)}>
-                <Upload className="mr-2 size-4" />
-                Upload a video
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
+        {isHome && (
+          <div className="ml-auto">
+            <NewVideoButton onUploadClick={() => setUploadOpen(true)} />
+          </div>
+        )}
       </div>
-      <ScreenRecorder
-        key={recorderKey}
-        open={recorderOpen}
-        onClose={() => {
-          setRecorderOpen(false)
-          setRecorderKey(prev => prev + 1)
-        }}
-      />
       {uploadOpen && createPortal(
         <div className="fixed inset-0 z-[60]">
           <div className="absolute inset-0 bg-black/50" onClick={() => setUploadOpen(false)} />
