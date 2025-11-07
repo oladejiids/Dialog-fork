@@ -350,28 +350,60 @@ func (h *Handler) UpdateProject(c *gin.Context) {
 
 	if len(projectUpdates) > 0 {
 		err := h.DB.Transaction(func(tx *gorm.DB) error {
-			// Update the project record using the original slug + team ID to avoid inserting duplicates
-			if err := tx.Model(&models.Project{}).
-				Where("slug = ? AND team_id = ?", oldSlug, p.TeamID).
-				Updates(projectUpdates).Error; err != nil {
-				return err
-			}
-
 			if slugChanged {
-				// Ensure related tables reference the new slug (for stores without FK cascade)
+				// When slug changes, we need to delete the old row and insert a new one
+				// because slug is part of the primary key
+
+				// First, create a new project with the updated slug
+				newProject := *p
+				newProject.Slug = projectUpdates["slug"].(string)
+				if name, ok := projectUpdates["name"].(string); ok {
+					newProject.Name = name
+				}
+				if desc, ok := projectUpdates["description"].(*string); ok {
+					newProject.Description = desc
+				}
+				if icon, ok := projectUpdates["icon"].(*string); ok {
+					newProject.Icon = icon
+				}
+				if thumb, ok := projectUpdates["thumbnail_url"].(*string); ok {
+					newProject.ThumbnailURL = thumb
+				}
+
+				// Insert the new project record
+				if err := tx.Create(&newProject).Error; err != nil {
+					return err
+				}
+
+				// Update related tables to reference the new slug
 				if err := tx.Model(&models.ProjectMember{}).
 					Where("project_slug = ?", oldSlug).
-					Update("project_slug", p.Slug).Error; err != nil {
+					Update("project_slug", newProject.Slug).Error; err != nil {
 					return err
 				}
 				if err := tx.Model(&models.Video{}).
 					Where("team_id = ? AND project_slug = ?", p.TeamID, oldSlug).
-					Update("project_slug", p.Slug).Error; err != nil {
+					Update("project_slug", newProject.Slug).Error; err != nil {
 					return err
 				}
 				if err := tx.Model(&models.ShareLink{}).
 					Where("team_id = ? AND resource_type = ? AND resource_id = ?", p.TeamID, "project", oldSlug).
-					Update("resource_id", p.Slug).Error; err != nil {
+					Update("resource_id", newProject.Slug).Error; err != nil {
+					return err
+				}
+
+				// Delete the old project record
+				if err := tx.Where("slug = ? AND team_id = ?", oldSlug, p.TeamID).Delete(&models.Project{}).Error; err != nil {
+					return err
+				}
+
+				// Update pointer to reference the new project
+				*p = newProject
+			} else {
+				// No slug change, simple update
+				if err := tx.Model(&models.Project{}).
+					Where("slug = ? AND team_id = ?", oldSlug, p.TeamID).
+					Updates(projectUpdates).Error; err != nil {
 					return err
 				}
 			}
