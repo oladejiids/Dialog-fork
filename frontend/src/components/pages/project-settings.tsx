@@ -304,8 +304,9 @@ export default function ProjectSettingsPage() {
 
   const handleSave = useCallback(async () => {
     if (!project || saving) return
-    const isReadOnly = Boolean(project.ownerId && project.ownerId !== profile?.id)
-    if (isReadOnly) return
+    // Check read-only status with super admin support
+    const effectiveReadOnly = profile?.isSuperAdmin ? false : Boolean(project.ownerId && project.ownerId !== profile?.id)
+    if (effectiveReadOnly) return
 
     const { errors, trimmedName, trimmedDesc } = validateForm()
     if (Object.keys(errors).length > 0) {
@@ -405,7 +406,7 @@ export default function ProjectSettingsPage() {
     } finally {
       setSaving(false)
     }
-  }, [iconKey, navigate, profile?.id, project, saving, thumbnailFile, thumbnailRemoved, uploadProjectThumbnail, validateForm])
+  }, [iconKey, navigate, profile?.id, profile?.isSuperAdmin, project, saving, thumbnailFile, thumbnailRemoved, uploadProjectThumbnail, validateForm])
 
   const slugPreview = useMemo(() => {
     const trimmed = name.trim()
@@ -417,8 +418,10 @@ export default function ProjectSettingsPage() {
   }, [iconKey])
 
   const isReadOnly = useMemo(() => {
+    // Super admins can edit any project
+    if (profile?.isSuperAdmin) return false
     return Boolean(project?.ownerId && project.ownerId !== profile?.id)
-  }, [project?.ownerId, profile?.id])
+  }, [project?.ownerId, profile?.id, profile?.isSuperAdmin])
 
   const hasChanges = useMemo(() => {
     if (!project) return false
@@ -548,9 +551,9 @@ export default function ProjectSettingsPage() {
               <CardDescription>All changes apply to the whole team.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              {isReadOnly && (
-                <div className="rounded-md border border-amber-400/60 bg-amber-50 px-3 py-2 text-sm text-amber-700">
-                  You can view this project, but only the owner can make changes.
+              {!isReadOnly && profile?.isSuperAdmin && project?.ownerId !== profile?.id && (
+                <div className="rounded-md border border-blue-400/60 bg-blue-50 px-3 py-2 text-sm text-blue-700">
+                  ⚡ Super Admin Override: You have full editing permissions for this project.
                 </div>
               )}
               <div className="grid gap-1">
