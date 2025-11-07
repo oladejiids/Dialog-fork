@@ -2,16 +2,15 @@ package handlers
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"image"
 	"image/jpeg"
 	"image/png"
 	"io"
 	"log/slog"
 	"net/http"
+	"path"
 	"strings"
 	"time"
 
@@ -998,10 +997,24 @@ func (h *Handler) UploadProjectThumbnail(c *gin.Context) {
 	}
 
 	resizedData := buf.Bytes()
-	dataURL := fmt.Sprintf("data:%s;base64,%s", contentType, base64.StdEncoding.EncodeToString(resizedData))
+
+	// Store in bucket instead of data URL
+	key := path.Join("project-thumbnails", slug+".jpg")
+	reader := bytes.NewReader(resizedData)
+	if err := h.Store.Put(c.Request.Context(), key, reader, int64(len(resizedData)), contentType); err != nil {
+		slog.Error("failed to store project thumbnail",
+			"error", err,
+			"project_slug", slug,
+			"key", key,
+		)
+		respondError(c, http.StatusInternalServerError, "failed to store thumbnail")
+		return
+	}
+
+	thumbnailURL := h.apiURL("projects/" + slug + "/thumbnail")
 
 	// Update project thumbnail URL - use Update to only modify this field
-	if err := h.DB.Model(&models.Project{}).Where("slug = ? AND team_id = ?", slug, project.TeamID).Update("thumbnail_url", dataURL).Error; err != nil {
+	if err := h.DB.Model(&models.Project{}).Where("slug = ? AND team_id = ?", slug, project.TeamID).Update("thumbnail_url", thumbnailURL).Error; err != nil {
 		slog.Error("failed to update project thumbnail",
 			"error", err,
 			"project_slug", slug,
@@ -1020,7 +1033,7 @@ func (h *Handler) UploadProjectThumbnail(c *gin.Context) {
 		"project_slug", project.Slug,
 	)
 
-	c.JSON(http.StatusOK, UploadProjectThumbnailResponse{ThumbnailURL: dataURL})
+	c.JSON(http.StatusOK, UploadProjectThumbnailResponse{ThumbnailURL: thumbnailURL})
 }
 
 // GetProjectThumbnail godoc
@@ -1048,8 +1061,22 @@ func (h *Handler) GetProjectThumbnail(c *gin.Context) {
 		return
 	}
 
-	// For data URLs, return the URL directly
-	c.JSON(http.StatusOK, GetProjectThumbnailResponse{ThumbnailURL: *p.ThumbnailURL})
+	// Retrieve from storage bucket
+	key := path.Join("project-thumbnails", slug+".jpg")
+	rc, _, contentType, err := h.Store.Get(c.Request.Context(), key)
+	if err != nil {
+		respondError(c, http.StatusNotFound, "thumbnail not found")
+		return
+	}
+	defer rc.Close()
+
+	data, err := io.ReadAll(rc)
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "failed to read thumbnail")
+		return
+	}
+
+	c.Data(http.StatusOK, contentType, data)
 }
 
 // TransferOwnershipRequest represents the payload for transferring project ownership
