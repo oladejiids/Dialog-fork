@@ -354,9 +354,20 @@ func (h *Handler) UpdateProject(c *gin.Context) {
 				// When slug changes, we need to delete the old row and insert a new one
 				// because slug is part of the primary key
 
-				// First, create a new project with the updated slug
-				newProject := *p
-				newProject.Slug = projectUpdates["slug"].(string)
+				// First, delete the old project record to avoid constraint violation
+				if err := tx.Where("slug = ? AND team_id = ?", oldSlug, p.TeamID).Delete(&models.Project{}).Error; err != nil {
+					return err
+				}
+
+				// Create a new project with the updated slug
+				newProject := models.Project{
+					TeamID:       p.TeamID,
+					Slug:         projectUpdates["slug"].(string),
+					Name:         p.Name,
+					Description:  p.Description,
+					Icon:         p.Icon,
+					ThumbnailURL: p.ThumbnailURL,
+				}
 				if name, ok := projectUpdates["name"].(string); ok {
 					newProject.Name = name
 				}
@@ -389,11 +400,6 @@ func (h *Handler) UpdateProject(c *gin.Context) {
 				if err := tx.Model(&models.ShareLink{}).
 					Where("team_id = ? AND resource_type = ? AND resource_id = ?", p.TeamID, "project", oldSlug).
 					Update("resource_id", newProject.Slug).Error; err != nil {
-					return err
-				}
-
-				// Delete the old project record
-				if err := tx.Where("slug = ? AND team_id = ?", oldSlug, p.TeamID).Delete(&models.Project{}).Error; err != nil {
 					return err
 				}
 
