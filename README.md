@@ -21,13 +21,25 @@ Ascents Dialog is a comprehensive video management and collaboration platform de
 
 - 🎥 **Video Management**: Upload, process, and organize videos within team projects
 - 🔐 **Team-Based Access Control**: Secure team workspaces with role-based permissions
+  - Admin and member roles with granular permissions
+  - Super admin mode for cross-team management
 - 🎬 **Automated Processing**: Automatic thumbnail generation and video metadata extraction
+  - Project thumbnail uploads with cloud storage
+  - Video metadata extraction and duration calculation
 - 📝 **AI-Powered Features**:
   - Automated caption generation (Google Cloud Speech-to-Text / OpenAI Whisper)
   - AI-generated video summaries (OpenAI GPT)
+  - Transcript and summary viewing in player
 - 🔗 **Smart Sharing**: Generate shareable links with QR codes and expiration controls
+  - Public video and project sharing with branded pages
+  - Team branding and uploader attribution on shared content
+  - Shareable link management with analytics
 - 💾 **Flexible Storage**: Support for local storage, Amazon S3, and Google Cloud Storage
+  - Multipart upload support for large files
+  - Signed URLs for secure content delivery
 - 🎨 **Modern UI**: Beautiful, responsive interface with dark mode support
+  - Responsive video player with transcript sync
+  - Drag-and-drop file uploads
 - 🔄 **Real-Time Processing**: Background workers for video processing and recovery
 
 ---
@@ -121,8 +133,12 @@ SUMMARY_PROVIDER=skip     # or: openai
 # OPENAI_API_KEY=sk-...
 # GOOGLE_APPLICATION_CREDENTIALS=gcp.json
 
+# Super Admin (Optional)
+# SUPER_ADMIN_USER_ID=your-hanko-user-id
+
 # Server
 PORT=8080
+API_BASE_URL=http://localhost:8080  # Used for signed URLs
 ```
 
 ### 3. Frontend Setup
@@ -265,9 +281,13 @@ db.AutoMigrate(
 ### Team & Project Management
 
 - **Team Workspaces**: Isolated environments for different teams
-- **Projects**: Organize videos within team projects
+- **Projects**: Organize videos within team projects with custom thumbnails
 - **Invitations**: Email-based team invitations with expiration
 - **Role-Based Access**: Team admin and member roles
+- **Super Admin Mode**: Cross-team management capabilities for platform administrators
+  - Override permissions to manage any project
+  - Visual indicators when operating in override mode
+  - Audit logging for super admin actions
 
 ### AI-Powered Features
 
@@ -284,9 +304,18 @@ db.AutoMigrate(
 
 - **Share Links**: Generate secure links with:
   - Custom expiration dates
-  - QR code generation
+  - QR code generation for easy mobile sharing
+  - Unique shareable IDs
   - Password protection (planned)
-- **Public Sharing**: Share videos outside team with granular controls
+- **Public Sharing**: Share videos and entire projects outside team with granular controls
+  - Branded share pages with team logo and information
+  - Uploader attribution and metadata
+  - Anonymous access to shared content
+  - Full video player with transcripts on shared pages
+- **Project Sharing**: Share entire projects with all videos
+  - Video list view with thumbnails
+  - Individual video detail pages within shared projects
+  - Consistent branding across all shared pages
 - **Embed Support**: Embeddable video player (planned)
 
 ---
@@ -415,11 +444,16 @@ npm run test  # If test script is configured
 ## 🔐 Security
 
 - **Authentication**: Passkey-based (WebAuthn) via Hanko
-- **Team Isolation**: Strict team-based access control
+- **Team Isolation**: Strict team-based access control with middleware enforcement
+- **Permission System**: Multi-level permission checking
+  - Team membership validation
+  - Project-level permissions
+  - Super admin override capability with audit logging
 - **Input Validation**: Request validation and sanitization
 - **CORS**: Configurable CORS policies
 - **Signed URLs**: Time-limited signed URLs for storage access
 - **SQL Injection Protection**: Parameterized queries via GORM
+- **Composite Primary Keys**: Database-level integrity for team-scoped resources
 
 ---
 
