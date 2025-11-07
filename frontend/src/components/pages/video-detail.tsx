@@ -751,8 +751,8 @@ export default function VideoDetailPage() {
         </div>
       </div>
 
-      {/* Metrics (owner only, collapsible) */}
-      {isOwner && metrics && (
+      {/* Metrics (collapsible) */}
+      {metrics && (
         <Collapsible defaultOpen={false}>
           <div className="space-y-2">
             <div className="flex items-center justify-between">
