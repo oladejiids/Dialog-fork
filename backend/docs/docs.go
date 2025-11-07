@@ -658,13 +658,14 @@ const docTemplate = `{
         },
         "/projects/{slug}/sharelinks": {
             "get": {
+                "description": "Returns all share links for the project, created by any team member. Share links are global per resource.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "sharelinks"
                 ],
-                "summary": "List share links for a project (owner only)",
+                "summary": "List all share links for a project (owner only)",
                 "parameters": [
                     {
                         "type": "string",
@@ -2760,13 +2761,14 @@ const docTemplate = `{
         },
         "/videos/{id}/sharelinks": {
             "get": {
+                "description": "Returns all share links for the video, created by any team member. Share links are global per resource.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "sharelinks"
                 ],
-                "summary": "List share links for a video (uploader or project owner)",
+                "summary": "List all share links for a video (uploader or project owner)",
                 "parameters": [
                     {
                         "type": "string",

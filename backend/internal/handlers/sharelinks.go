@@ -93,7 +93,8 @@ func (h *Handler) CreateVideoShare(c *gin.Context) {
 
 // ListVideoShares godoc
 //
-//	@Summary	List share links for a video (uploader or project owner)
+//	@Summary	List all share links for a video (uploader or project owner)
+//	@Description	Returns all share links for the video, created by any team member. Share links are global per resource.
 //	@Tags		sharelinks
 //	@Produce	json
 //	@Param		id	path		string	true	"Video ID"
@@ -140,6 +141,7 @@ func (h *Handler) ListVideoShares(c *gin.Context) {
 		return
 	}
 
+	// Returns all share links for this video (global, not user-specific)
 	items, err := sharelinks.List(c, h.DB, video.TeamID, "video", id)
 	if err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
@@ -192,7 +194,8 @@ func (h *Handler) CreateProjectShare(c *gin.Context) {
 
 // ListProjectShares godoc
 //
-//	@Summary	List share links for a project (owner only)
+//	@Summary	List all share links for a project (owner only)
+//	@Description	Returns all share links for the project, created by any team member. Share links are global per resource.
 //	@Tags		sharelinks
 //	@Produce	json
 //	@Param		slug	path		string	true	"Project slug"
@@ -210,6 +213,7 @@ func (h *Handler) ListProjectShares(c *gin.Context) {
 		return
 	}
 
+	// Returns all share links for this project (global, not user-specific)
 	items, err := sharelinks.List(c, h.DB, project.TeamID, "project", slug)
 	if err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")

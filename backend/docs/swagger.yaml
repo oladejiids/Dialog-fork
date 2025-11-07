@@ -1059,6 +1059,8 @@ paths:
       - projects
   /projects/{slug}/sharelinks:
     get:
+      description: Returns all share links for the project, created by any team member.
+        Share links are global per resource.
       parameters:
       - description: Project slug
         in: path
@@ -1086,7 +1088,7 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
-      summary: List share links for a project (owner only)
+      summary: List all share links for a project (owner only)
       tags:
       - sharelinks
     post:
@@ -2436,6 +2438,8 @@ paths:
       - videos
   /videos/{id}/sharelinks:
     get:
+      description: Returns all share links for the video, created by any team member.
+        Share links are global per resource.
       parameters:
       - description: Video ID
         in: path
@@ -2463,7 +2467,7 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
-      summary: List share links for a video (uploader or project owner)
+      summary: List all share links for a video (uploader or project owner)
       tags:
       - sharelinks
     post:
