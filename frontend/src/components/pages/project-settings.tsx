@@ -57,7 +57,14 @@ const ensureValidIcon = (key: string | undefined): ProjectIconKey => {
 export default function ProjectSettingsPage() {
   const { slug } = useParams<{ slug: string }>()
   const navigate = useNavigate()
-  const { profile } = useAuth()
+  const { profile, loading: authLoading, isAuthenticated } = useAuth()
+
+  // Redirect to home/login if user is not authenticated
+  useEffect(() => {
+    if (!authLoading && !isAuthenticated) {
+      navigate('/', { replace: true })
+    }
+  }, [authLoading, isAuthenticated, navigate])
 
   const [loading, setLoading] = useState(true)
   const [project, setProject] = useState<ProjectDetail | null>(null)

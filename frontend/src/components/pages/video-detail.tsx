@@ -66,7 +66,14 @@ export default function VideoDetailPage() {
 
   const { video, comments, captions, transcript, metrics, loading, error, addComment, deleteComment, updateVideo, deleteVideo, trackView, refetch } = useVideoDetail(id)
   const { src: streamSource } = useStreamingVideoSource(video?.streamUrl)
-  const { profile } = useAuth()
+  const { profile, loading: authLoading, isAuthenticated } = useAuth()
+
+  // Redirect to home/login if user is not authenticated
+  useEffect(() => {
+    if (!authLoading && !isAuthenticated) {
+      navigate('/', { replace: true })
+    }
+  }, [authLoading, isAuthenticated, navigate])
 
   // Handle 404 by checking if user is member of video's team and auto-switching
   const [checkingTeam, setCheckingTeam] = useState(false)

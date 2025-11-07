@@ -134,7 +134,15 @@ export default function ProjectsIndexPage() {
   const navigate = useNavigate()
   const { pathname, state } = useLocation() as { pathname: string; state?: { from?: string } }
   const params = useParams()
-  const { profile } = useAuth()
+  const { profile, loading: authLoading, isAuthenticated } = useAuth()
+
+  // Redirect to home/login if user is not authenticated
+  useEffect(() => {
+    if (!authLoading && !isAuthenticated) {
+      navigate('/', { replace: true })
+    }
+  }, [authLoading, isAuthenticated, navigate])
+
   const [deleteFor, setDeleteFor] = useState<Project | null>(null)
   const [confirmText, setConfirmText] = useState("")
   const [membersFor, setMembersFor] = useState<Project | null>(null)

@@ -12,6 +12,17 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { AlertCircle, CheckCircle2, Users } from 'lucide-react'
 
 export default function SettingsPage() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const { profile, loading, isAuthenticated } = useAuth()
+
+  // Redirect to home/login if user is not authenticated
+  useEffect(() => {
+    if (!loading && !isAuthenticated) {
+      navigate('/', { replace: true })
+    }
+  }, [loading, isAuthenticated, navigate])
+
   useEffect(() => {
     const hankoApi = import.meta.env.VITE_HANKO_API_URL as string | undefined
     if (hankoApi) {
@@ -21,9 +32,6 @@ export default function SettingsPage() {
     }
   }, [])
 
-  const location = useLocation()
-  const navigate = useNavigate()
-  const { profile, loading } = useAuth()
   const currentTab = useMemo(() => {
     const match = location.pathname.match(/\/settings\/(account|security|billing)/)
     return match?.[1] ?? 'account'

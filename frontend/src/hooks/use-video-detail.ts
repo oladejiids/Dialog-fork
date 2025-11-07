@@ -316,6 +316,11 @@ export function useVideoDetail(videoId: string) {
       })
 
       if (!videoResponse.ok) {
+        // If user is not authenticated, redirect to home/login
+        if (videoResponse.status === 401 || videoResponse.status === 403) {
+          window.location.href = '/'
+          return
+        }
         throw new Error('Failed to fetch video details')
       }
 
