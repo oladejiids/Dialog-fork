@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiUrl } from '@/lib/api'
 
-interface WatchSegment {
+type WatchSegment = {
   sessionId: string
   startTime: number
   endTime: number
@@ -20,9 +20,23 @@ interface UseVideoWatchTrackerProps {
 export function useVideoWatchTracker({ videoId, enabled }: UseVideoWatchTrackerProps) {
   const [sessionId] = useState(() => crypto.randomUUID())
   const segmentsQueueRef = useRef<WatchSegment[]>([])
-  const currentSegmentRef = useRef<{ startTime: number; startedAt: number } | null>(null)
+  const currentSegmentRef = useRef<{ startTime: number; startedAt: number; lastTime: number } | null>(null)
   const lastPlaybackSpeedRef = useRef<number>(1.0)
   const sendTimeoutRef = useRef<NodeJS.Timeout | null>(null)
+
+  useEffect(() => {
+    if (enabled) {
+      return
+    }
+
+    currentSegmentRef.current = null
+    segmentsQueueRef.current = []
+
+    if (sendTimeoutRef.current) {
+      clearTimeout(sendTimeoutRef.current)
+      sendTimeoutRef.current = null
+    }
+  }, [enabled])
 
   // Send segments to backend
   const sendSegments = useCallback(async (segments: WatchSegment[]) => {
@@ -70,22 +84,25 @@ export function useVideoWatchTracker({ videoId, enabled }: UseVideoWatchTrackerP
     currentSegmentRef.current = {
       startTime: currentTime,
       startedAt: Date.now(),
+      lastTime: currentTime,
     }
   }, [enabled])
 
   // End tracking a segment
-  const endSegment = useCallback((currentTime: number, playbackSpeed: number) => {
+  const endSegment = useCallback((currentTime: number, playbackSpeed: number, opts?: { endTimeOverride?: number }) => {
     if (!enabled || !currentSegmentRef.current) return
 
     const segment = currentSegmentRef.current
     currentSegmentRef.current = null
 
+    const endTime = typeof opts?.endTimeOverride === 'number' ? opts.endTimeOverride : currentTime
+
     // Only record if segment is at least 0.5 seconds
-    if (currentTime - segment.startTime >= 0.5) {
+    if (endTime - segment.startTime >= 0.5) {
       segmentsQueueRef.current.push({
         sessionId,
         startTime: segment.startTime,
-        endTime: currentTime,
+        endTime,
         playbackSpeed,
       })
 
@@ -103,12 +120,12 @@ export function useVideoWatchTracker({ videoId, enabled }: UseVideoWatchTrackerP
     if (!enabled) return
 
     const newSpeed = videoElement.playbackRate
-    const currentTime = videoElement.currentTime
+    const observedTime = currentSegmentRef.current?.lastTime ?? videoElement.currentTime
 
     // If playback was active, end current segment and start new one with new speed
     if (currentSegmentRef.current && !videoElement.paused) {
-      endSegment(currentTime, lastPlaybackSpeedRef.current)
-      startSegment(currentTime)
+      endSegment(observedTime, lastPlaybackSpeedRef.current, { endTimeOverride: observedTime })
+      startSegment(observedTime)
     }
 
     lastPlaybackSpeedRef.current = newSpeed
@@ -124,7 +141,8 @@ export function useVideoWatchTracker({ videoId, enabled }: UseVideoWatchTrackerP
   // Handle pause event
   const handlePause = useCallback((videoElement: HTMLVideoElement) => {
     if (!enabled) return
-    endSegment(videoElement.currentTime, lastPlaybackSpeedRef.current)
+    const observedTime = currentSegmentRef.current?.lastTime ?? videoElement.currentTime
+    endSegment(observedTime, lastPlaybackSpeedRef.current, { endTimeOverride: observedTime })
   }, [enabled, endSegment])
 
   // Handle seeking
@@ -132,7 +150,8 @@ export function useVideoWatchTracker({ videoId, enabled }: UseVideoWatchTrackerP
     if (!enabled) return
     // End current segment before seeking
     if (currentSegmentRef.current && !videoElement.paused) {
-      endSegment(videoElement.currentTime, lastPlaybackSpeedRef.current)
+      const observedTime = currentSegmentRef.current.lastTime
+      endSegment(observedTime, lastPlaybackSpeedRef.current, { endTimeOverride: observedTime })
     }
   }, [enabled, endSegment])
 
@@ -156,7 +175,7 @@ export function useVideoWatchTracker({ videoId, enabled }: UseVideoWatchTrackerP
           segmentsQueueRef.current.push({
             sessionId,
             startTime: segment.startTime,
-            endTime: segment.startTime + 1, // Approximate end
+            endTime: segment.lastTime,
             playbackSpeed: lastPlaybackSpeedRef.current,
           })
         }
@@ -179,6 +198,10 @@ export function useVideoWatchTracker({ videoId, enabled }: UseVideoWatchTrackerP
     handleSeeking,
     handleSeeked,
     handleRateChange,
+    handleTimeUpdate: (videoElement: HTMLVideoElement) => {
+      if (!enabled || !currentSegmentRef.current) return
+      currentSegmentRef.current.lastTime = videoElement.currentTime
+    },
     flush,
     sessionId,
   }
