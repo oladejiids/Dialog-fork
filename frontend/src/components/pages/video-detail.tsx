@@ -1,5 +1,6 @@
 "use client"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import type { MouseEvent, KeyboardEvent } from "react"
 import ReactMarkdown from "react-markdown"
 import type { Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
@@ -8,12 +9,14 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import ShareLinksModal from "@/components/partials/share-links-modal"
 import { Button } from "@/components/ui/button"
 // removed Card imports as we redirect to 404 instead of inline message
-import { Eye, MessageSquare, Share2, CalendarDays, Clock, Captions, Gauge, MoreHorizontal, Trash2, ChevronDown, Check, X, Loader2, Download } from "lucide-react"
+import { Eye, MessageSquare, Share2, CalendarDays, Clock, Captions, Gauge, MoreHorizontal, Trash2, ChevronDown, Check, X, Loader2, Download, RefreshCw } from "lucide-react"
 import { useAuth } from "@/context/AuthContext"
+import { useRequireAuth } from "@/hooks/use-require-auth"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { useVideoDetail } from "@/hooks/use-video-detail"
 import { useStreamingVideoSource } from "@/hooks/use-streaming-video-source"
+import { useVideoWatchTracker } from "@/hooks/use-video-watch-tracker"
 import { apiUrl } from "@/lib/api"
 
 const summaryMarkdownComponents: Components = {
@@ -58,16 +61,34 @@ const summaryMarkdownComponents: Components = {
     return hours * 3600 + minutes * 60 + seconds
   }
 
+  const formatSecondsToTimestamp = (value: number): string => {
+    if (!Number.isFinite(value) || value < 0) return "0:00"
+    const totalSeconds = Math.floor(value)
+    const hours = Math.floor(totalSeconds / 3600)
+    const minutes = Math.floor((totalSeconds % 3600) / 60)
+    const seconds = totalSeconds % 60
+
+    if (hours > 0) {
+      return `${hours}:${minutes.toString().padStart(2, "0")}:${seconds.toString().padStart(2, "0")}`
+    }
+
+    return `${minutes}:${seconds.toString().padStart(2, "0")}`
+  }
+
 
 export default function VideoDetailPage() {
   const { slug = "", id = "" } = useParams()
   const navigate = useNavigate()
   const location = useLocation()
 
-  const { video, comments, captions, transcript, metrics, loading, error, addComment, deleteComment, updateVideo, deleteVideo, trackView, refetch } = useVideoDetail(id)
+  // Require authentication - will redirect to home if not authenticated
+  useRequireAuth()
+
+  const { video, comments, captions, transcript, metrics, watchers, timelineDurationSeconds, loading, error, addComment, deleteComment, updateVideo, deleteVideo, trackView, refetch, refreshWatchers } = useVideoDetail(id)
   const { src: streamSource } = useStreamingVideoSource(video?.streamUrl)
   const { profile } = useAuth()
-
+  const currentUserId = profile?.id ?? null
+  
   // Handle 404 by checking if user is member of video's team and auto-switching
   const [checkingTeam, setCheckingTeam] = useState(false)
   const [hasAttemptedSwitch, setHasAttemptedSwitch] = useState(false)
@@ -176,12 +197,411 @@ export default function VideoDetailPage() {
   const [playback, setPlayback] = useState<number>(1)
   const isProcessing = Boolean(video?.processing ?? (video?.state && video.state.toLowerCase() === 'processing'))
 
+  // Collapsible section states with localStorage persistence
+  const [transcriptOpen, setTranscriptOpen] = useState(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const stored = localStorage.getItem('video-detail-collapsible-states')
+        if (stored) {
+          const states = JSON.parse(stored)
+          return states.transcript ?? false
+        }
+      } catch (e) {
+        // Ignore localStorage errors
+      }
+    }
+    return false
+  })
+
+  const [summaryOpen, setSummaryOpen] = useState(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const stored = localStorage.getItem('video-detail-collapsible-states')
+        if (stored) {
+          const states = JSON.parse(stored)
+          return states.summary ?? false
+        }
+      } catch (e) {
+        // Ignore localStorage errors
+      }
+    }
+    return false
+  })
+
+  const [metricsOpen, setMetricsOpen] = useState(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const stored = localStorage.getItem('video-detail-collapsible-states')
+        if (stored) {
+          const states = JSON.parse(stored)
+          return states.metrics ?? false
+        }
+      } catch (e) {
+        // Ignore localStorage errors
+      }
+    }
+    return false
+  })
+
+  const [commentsOpen, setCommentsOpen] = useState(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const stored = localStorage.getItem('video-detail-collapsible-states')
+        if (stored) {
+          const states = JSON.parse(stored)
+          return states.comments ?? false
+        }
+      } catch (e) {
+        // Ignore localStorage errors
+      }
+    }
+    return false
+  })
+
+  // Save collapsible states to localStorage whenever they change
+  const saveCollapsibleStates = useCallback((states: { transcript: boolean; summary: boolean; metrics: boolean; comments: boolean }) => {
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('video-detail-collapsible-states', JSON.stringify(states))
+      } catch (e) {
+        // Ignore localStorage errors
+      }
+    }
+  }, [])
+
+  // Update individual states and persist to localStorage
+  const handleTranscriptToggle = useCallback((open: boolean) => {
+    setTranscriptOpen(open)
+    saveCollapsibleStates({ transcript: open, summary: summaryOpen, metrics: metricsOpen, comments: commentsOpen })
+  }, [summaryOpen, metricsOpen, commentsOpen, saveCollapsibleStates])
+
+  const handleSummaryToggle = useCallback((open: boolean) => {
+    setSummaryOpen(open)
+    saveCollapsibleStates({ transcript: transcriptOpen, summary: open, metrics: metricsOpen, comments: commentsOpen })
+  }, [transcriptOpen, metricsOpen, commentsOpen, saveCollapsibleStates])
+
+  const handleMetricsToggle = useCallback((open: boolean) => {
+    setMetricsOpen(open)
+    saveCollapsibleStates({ transcript: transcriptOpen, summary: summaryOpen, metrics: open, comments: commentsOpen })
+  }, [transcriptOpen, summaryOpen, commentsOpen, saveCollapsibleStates])
+
+  useEffect(() => {
+    if (metricsOpen) {
+      refreshWatchers({ silent: true })
+    }
+  }, [metricsOpen, refreshWatchers])
+
+  const handleCommentsToggle = useCallback((open: boolean) => {
+    setCommentsOpen(open)
+    saveCollapsibleStates({ transcript: transcriptOpen, summary: summaryOpen, metrics: metricsOpen, comments: open })
+  }, [transcriptOpen, summaryOpen, metricsOpen, saveCollapsibleStates])
+
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const hasCustomDurationRef = useRef(false)
   const [playbackError, setPlaybackError] = useState<string | null>(null)
   const [activeSegmentIndex, setActiveSegmentIndex] = useState<number | null>(null)
   const activeSegmentRef = useRef<HTMLDivElement | null>(null)
   const transcriptContainerRef = useRef<HTMLDivElement | null>(null)
+
+  const segmentColorBySpeed = (speed: number): string => {
+    if (speed < 1) return 'bg-amber-500 border-amber-600'
+    if (speed <= 1.1) return 'bg-sky-500 border-sky-600'
+    if (speed <= 1.75) return 'bg-indigo-500 border-indigo-600'
+    if (speed <= 2.5) return 'bg-fuchsia-500 border-fuchsia-600'
+    return 'bg-rose-500 border-rose-600'
+  }
+
+  const watchActivityData = useMemo(() => {
+    let currentUserFullyWatched = false
+
+    type SegmentRender = {
+      id: string
+      left: number
+      width: number
+      label: string
+      zIndex: number
+      colorClass: string
+      showLabel: boolean
+      title: string
+      start: number
+      end: number
+      speeds: number[]
+    }
+
+    type WatcherRender = {
+      watcher: typeof watchers[number]
+      segments: SegmentRender[]
+    }
+
+    if (!watchers || watchers.length === 0) {
+      return {
+        items: [] as WatcherRender[],
+        totalDuration: timelineDurationSeconds,
+        isEstimated: false,
+        currentUserFullyWatched,
+      }
+    }
+
+    const fallbackDuration = watchers.reduce((max, watcherItem) => {
+      const watcherMax = watcherItem.segments.reduce((innerMax, segment) => Math.max(innerMax, segment.endTime), 0)
+      return Math.max(max, watcherMax)
+    }, 0)
+
+    const totalDuration = (timelineDurationSeconds && timelineDurationSeconds > 0)
+      ? timelineDurationSeconds
+      : (fallbackDuration > 0 ? fallbackDuration : null)
+
+    if (!totalDuration || totalDuration <= 0) {
+      return {
+        items: [] as WatcherRender[],
+        totalDuration: null,
+        isEstimated: false,
+        currentUserFullyWatched,
+      }
+    }
+
+    const items: WatcherRender[] = watchers.map(watcherItem => {
+      const sortedSegments = [...watcherItem.segments]
+        .map(seg => ({
+          ...seg,
+          safeStart: Math.max(0, Math.min(totalDuration, seg.startTime)),
+          safeEnd: Math.max(0, Math.min(totalDuration, seg.endTime)),
+        }))
+        .filter(seg => seg.safeEnd > seg.safeStart)
+        .sort((a, b) => a.safeStart - b.safeStart || new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+
+      if (sortedSegments.length === 0) {
+        return null
+      }
+
+      const merged: Array<{
+        start: number
+        end: number
+        speeds: number[]
+        sessionIds: string[]
+        createdAt: string
+      }> = []
+
+      const overlapEpsilon = 0.05
+
+      for (const segment of sortedSegments) {
+        const last = merged[merged.length - 1]
+        if (!last) {
+          merged.push({
+            start: segment.safeStart,
+            end: segment.safeEnd,
+            speeds: [segment.playbackSpeed],
+            sessionIds: [segment.sessionId],
+            createdAt: segment.createdAt,
+          })
+          continue
+        }
+
+        if (segment.safeStart <= last.end + overlapEpsilon) {
+          last.end = Math.max(last.end, segment.safeEnd)
+          last.speeds.push(segment.playbackSpeed)
+          if (!last.sessionIds.includes(segment.sessionId)) {
+            last.sessionIds.push(segment.sessionId)
+          }
+          const lastCreated = new Date(last.createdAt).getTime()
+          const currentCreated = new Date(segment.createdAt).getTime()
+          if (currentCreated > lastCreated) {
+            last.createdAt = segment.createdAt
+          }
+        } else {
+          merged.push({
+            start: segment.safeStart,
+            end: segment.safeEnd,
+            speeds: [segment.playbackSpeed],
+            sessionIds: [segment.sessionId],
+            createdAt: segment.createdAt,
+          })
+        }
+      }
+
+      if (watcherItem.user.id === currentUserId && merged.length > 0) {
+        const coverageTolerance = Math.max(overlapEpsilon, Math.min(1, totalDuration * 0.01))
+        let previousEnd = 0
+        let fullyCovered = true
+
+        for (const segment of merged) {
+          if (segment.start > previousEnd + coverageTolerance) {
+            fullyCovered = false
+            break
+          }
+          previousEnd = Math.max(previousEnd, segment.end)
+        }
+
+        if (fullyCovered && previousEnd >= totalDuration - coverageTolerance) {
+          currentUserFullyWatched = true
+        }
+      }
+
+      const segments: SegmentRender[] = merged.map((segment, index) => {
+        const leftPercent = (segment.start / totalDuration) * 100
+        const widthPercent = ((segment.end - segment.start) / totalDuration) * 100
+        const boundedLeft = Math.min(100, Math.max(0, leftPercent))
+        const remainingSpace = Math.max(0, 100 - boundedLeft)
+        const boundedWidth = Math.min(remainingSpace, Math.max(widthPercent, 0.6))
+        if (boundedWidth <= 0) {
+          return null
+        }
+
+        const uniqueSpeeds = Array.from(new Set(segment.speeds.map(speed => Number(speed.toFixed(2)))))
+        uniqueSpeeds.sort((a, b) => a - b)
+
+        const label = uniqueSpeeds.length === 1
+          ? `${uniqueSpeeds[0] % 1 === 0 ? uniqueSpeeds[0].toFixed(0) : uniqueSpeeds[0].toFixed(1)}x`
+          : `${uniqueSpeeds[0] % 1 === 0 ? uniqueSpeeds[0].toFixed(0) : uniqueSpeeds[0].toFixed(1)}x→${uniqueSpeeds[uniqueSpeeds.length - 1] % 1 === 0 ? uniqueSpeeds[uniqueSpeeds.length - 1].toFixed(0) : uniqueSpeeds[uniqueSpeeds.length - 1].toFixed(1)}x`
+
+        const colorClass = uniqueSpeeds.length === 1
+          ? segmentColorBySpeed(uniqueSpeeds[0])
+          : 'bg-slate-600 border-slate-500'
+
+        return {
+          id: `${watcherItem.user.id}-merged-${index}-${segment.createdAt}`,
+          left: boundedLeft,
+          width: boundedWidth,
+          label,
+          zIndex: index + 1,
+          colorClass,
+          showLabel: boundedWidth >= 8,
+          title: `Watched ${formatSecondsToTimestamp(segment.start)} → ${formatSecondsToTimestamp(segment.end)} (${label})`,
+          start: segment.start,
+          end: segment.end,
+          speeds: uniqueSpeeds,
+        }
+      }).filter((segment): segment is SegmentRender => Boolean(segment))
+
+      if (segments.length === 0) {
+        return null
+      }
+
+      return {
+        watcher: watcherItem,
+        segments,
+      }
+    }).filter((item): item is WatcherRender => Boolean(item))
+
+    return {
+      items,
+      totalDuration,
+      isEstimated: !timelineDurationSeconds,
+      currentUserFullyWatched,
+    }
+  }, [watchers, timelineDurationSeconds, currentUserId])
+
+  const watchActivity = watchActivityData.items
+  const watchTimelineDuration = watchActivityData.totalDuration
+  const watchTimelineIsEstimated = watchActivityData.isEstimated
+  const hasCurrentUserWatchedCompletely = watchActivityData.currentUserFullyWatched
+
+  // Watch tracking is disabled once the user has complete coverage
+  const watchTracker = useVideoWatchTracker({
+    videoId: id,
+    enabled: !loading && !!video && !!profile && !hasCurrentUserWatchedCompletely,
+  })
+
+  const flushSegmentsAndRefresh = useCallback((options?: { silent?: boolean }) => {
+    const triggerRefresh = () => {
+      refreshWatchers({ silent: options?.silent ?? true })
+    }
+
+    if (hasCurrentUserWatchedCompletely) {
+      triggerRefresh()
+      return
+    }
+
+    watchTracker.flush()
+      .catch(() => {
+        /* ignore */
+      })
+      .finally(triggerRefresh)
+  }, [watchTracker, refreshWatchers, hasCurrentUserWatchedCompletely])
+
+  useEffect(() => {
+    if (hasCurrentUserWatchedCompletely) {
+      return
+    }
+
+    const el = videoRef.current
+    if (!el) {
+      return
+    }
+
+    let intervalId: number | null = null
+
+    const startInterval = () => {
+      if (intervalId !== null) return
+      intervalId = window.setInterval(() => {
+        flushSegmentsAndRefresh({ silent: true })
+      }, 12000)
+    }
+
+    const stopInterval = () => {
+      if (intervalId !== null) {
+        window.clearInterval(intervalId)
+        intervalId = null
+      }
+    }
+
+    const handlePlayEvent = () => {
+      startInterval()
+    }
+
+    const handlePauseEvent = () => {
+      stopInterval()
+      flushSegmentsAndRefresh({ silent: true })
+    }
+
+    const handleEndedEvent = () => {
+      stopInterval()
+      flushSegmentsAndRefresh({ silent: false })
+    }
+
+    el.addEventListener('play', handlePlayEvent)
+    el.addEventListener('pause', handlePauseEvent)
+    el.addEventListener('ended', handleEndedEvent)
+
+    if (!el.paused) {
+      startInterval()
+    }
+
+    return () => {
+      stopInterval()
+      el.removeEventListener('play', handlePlayEvent)
+      el.removeEventListener('pause', handlePauseEvent)
+      el.removeEventListener('ended', handleEndedEvent)
+    }
+  }, [flushSegmentsAndRefresh, streamSource, hasCurrentUserWatchedCompletely])
+
+  const seekToTime = useCallback((targetTime: number) => {
+    const el = videoRef.current
+    if (!el || Number.isNaN(targetTime)) return
+    const bounded = Math.max(0, Math.min(targetTime, Number.isFinite(el.duration) ? el.duration : targetTime))
+    el.currentTime = bounded
+    el.focus?.()
+  }, [])
+
+  const handleSegmentClick = useCallback((segment: { start: number; end: number }, event: MouseEvent<HTMLDivElement>) => {
+    const el = videoRef.current
+    if (!el) {
+      return
+    }
+
+    const rect = event.currentTarget.getBoundingClientRect()
+    const ratio = rect.width > 0 ? (event.clientX - rect.left) / rect.width : 0
+    const clamped = Math.max(0, Math.min(1, ratio))
+    const target = segment.start + (segment.end - segment.start) * clamped
+    seekToTime(target)
+  }, [seekToTime])
+
+  const handleSegmentKeyDown = useCallback((segment: { start: number }, event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault()
+      seekToTime(segment.start)
+    }
+  }, [seekToTime])
   
   // Parse VTT timestamp (HH:MM:SS.mmm) to seconds
   const parseVTTTimestamp = useCallback((timestamp: string): number => {
@@ -307,6 +727,7 @@ export default function VideoDetailPage() {
 
     const handleTimeUpdate = () => {
       const time = el.currentTime
+      watchTracker.handleTimeUpdate(el)
 
       // Find the active segment based on current time
       if (transcript.segments.length > 0) {
@@ -327,7 +748,7 @@ export default function VideoDetailPage() {
     return () => {
       el.removeEventListener('timeupdate', handleTimeUpdate)
     }
-  }, [transcript.segments, parseVTTTimestamp])
+  }, [transcript.segments, parseVTTTimestamp, watchTracker])
 
   // Auto-scroll to active segment within the transcript container
   useEffect(() => {
@@ -355,7 +776,39 @@ export default function VideoDetailPage() {
       // Persist to sessionStorage so it survives page reloads
       sessionStorage.setItem(getViewTrackingKey(id), 'true')
     }
-  }, [hasTrackedPlayback, isProcessing, trackView, id, getViewTrackingKey])
+    
+    // Track detailed watch segment (new analytics)
+    if (videoRef.current) {
+      watchTracker.handlePlay(videoRef.current)
+    }
+  }, [hasTrackedPlayback, isProcessing, trackView, id, getViewTrackingKey, watchTracker])
+
+  const handlePause = useCallback(() => {
+    if (videoRef.current) {
+      watchTracker.handlePause(videoRef.current)
+    }
+    flushSegmentsAndRefresh({ silent: true })
+  }, [watchTracker, flushSegmentsAndRefresh])
+
+  const handleSeeking = useCallback(() => {
+    if (videoRef.current) {
+      watchTracker.handleSeeking(videoRef.current)
+    }
+  }, [watchTracker])
+
+  const handleSeeked = useCallback(() => {
+    if (videoRef.current) {
+      watchTracker.handleSeeked(videoRef.current)
+    }
+    flushSegmentsAndRefresh({ silent: true })
+  }, [watchTracker, flushSegmentsAndRefresh])
+
+  const handleRateChange = useCallback(() => {
+    if (videoRef.current) {
+      watchTracker.handleRateChange(videoRef.current)
+    }
+    flushSegmentsAndRefresh({ silent: true })
+  }, [watchTracker, flushSegmentsAndRefresh])
 
   const handleVideoError = useCallback(() => {
     const mediaError = videoRef.current?.error
@@ -437,6 +890,10 @@ export default function VideoDetailPage() {
             preload="metadata"
             playsInline
             onPlay={handlePlay}
+            onPause={handlePause}
+            onSeeking={handleSeeking}
+            onSeeked={handleSeeked}
+            onRateChange={handleRateChange}
             onError={handleVideoError}
             onLoadedData={handlePlaybackRecovered}
             onCanPlay={handlePlaybackRecovered}
@@ -668,7 +1125,7 @@ export default function VideoDetailPage() {
       </div>
 
       {/* Transcript (collapsed by default) */}
-      <Collapsible defaultOpen={false}>
+      <Collapsible open={transcriptOpen} onOpenChange={handleTranscriptToggle}>
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <div className="text-sm font-medium">Transcript</div>
@@ -719,41 +1176,52 @@ export default function VideoDetailPage() {
         </div>
       </Collapsible>
 
-      {/* Summary (always open) */}
-      <div className="space-y-2">
-        <div className="text-sm font-medium">Summary</div>
-        <div className="rounded-lg border p-3 text-sm text-muted-foreground space-y-2">
-          {video.summary ? (
-            <>
-              <div className="space-y-3 text-foreground/90 [&_*]:break-words [&_p]:leading-relaxed [&_strong]:font-semibold [&_em]:italic [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-0.5 [&_blockquote]:border-l-2 [&_blockquote]:border-muted [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_code]:rounded-md [&_code]:bg-muted [&_code]:px-1.5 [&_code]:py-0.5 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-muted [&_pre]:p-3 [&_table]:w-full [&_th]:border-b [&_th]:px-3 [&_th]:py-2 [&_td]:border-b [&_td]:px-3 [&_td]:py-2">
-                <ReactMarkdown
-                  remarkPlugins={[remarkGfm]}
-                  components={summaryMarkdownComponents}
-                >
-                  {video.summary}
-                </ReactMarkdown>
-              </div>
-              <div className="text-xs text-muted-foreground/80">
-                {video.summaryGeneratedAt ? (
-                  <>Generated on {new Date(video.summaryGeneratedAt).toLocaleString()} {video.summaryProvider ? `using ${video.summaryProvider}` : ''}</>
-                ) : (
-                  video.summaryProvider ? `Generated via ${video.summaryProvider}` : null
-                )}
-              </div>
-            </>
-          ) : video.description ? (
-            <div className="whitespace-pre-wrap">
-              {video.description}
+      {/* Summary (collapsed by default) */}
+      <Collapsible open={summaryOpen} onOpenChange={handleSummaryToggle}>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="text-sm font-medium">Summary</div>
+            <CollapsibleTrigger asChild>
+              <Button variant="ghost" size="icon" className="h-8 w-8 transition-transform data-[state=open]:rotate-180">
+                <ChevronDown className="size-4" />
+              </Button>
+            </CollapsibleTrigger>
+          </div>
+          <CollapsibleContent>
+            <div className="rounded-lg border p-3 text-sm text-muted-foreground space-y-2">
+              {video.summary ? (
+                <>
+                  <div className="space-y-3 text-foreground/90 [&_*]:break-words [&_p]:leading-relaxed [&_strong]:font-semibold [&_em]:italic [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-0.5 [&_blockquote]:border-l-2 [&_blockquote]:border-muted [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_code]:rounded-md [&_code]:bg-muted [&_code]:px-1.5 [&_code]:py-0.5 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-muted [&_pre]:p-3 [&_table]:w-full [&_th]:border-b [&_th]:px-3 [&_th]:py-2 [&_td]:border-b [&_td]:px-3 [&_td]:py-2">
+                    <ReactMarkdown
+                      remarkPlugins={[remarkGfm]}
+                      components={summaryMarkdownComponents}
+                    >
+                      {video.summary}
+                    </ReactMarkdown>
+                  </div>
+                  <div className="text-xs text-muted-foreground/80">
+                    {video.summaryGeneratedAt ? (
+                      <>Generated on {new Date(video.summaryGeneratedAt).toLocaleString()} {video.summaryProvider ? `using ${video.summaryProvider}` : ''}</>
+                    ) : (
+                      video.summaryProvider ? `Generated via ${video.summaryProvider}` : null
+                    )}
+                  </div>
+                </>
+              ) : video.description ? (
+                <div className="whitespace-pre-wrap">
+                  {video.description}
+                </div>
+              ) : (
+                "Summary not available for this video yet."
+              )}
             </div>
-          ) : (
-            "Summary not available for this video yet."
-          )}
+          </CollapsibleContent>
         </div>
-      </div>
+      </Collapsible>
 
-      {/* Metrics (owner only, collapsible) */}
-      {isOwner && metrics && (
-        <Collapsible defaultOpen={false}>
+      {/* Metrics (collapsible) */}
+      {metrics && (
+        <Collapsible open={metricsOpen} onOpenChange={handleMetricsToggle}>
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <div className="text-sm font-medium">Video Metrics</div>
@@ -764,22 +1232,125 @@ export default function VideoDetailPage() {
               </CollapsibleTrigger>
             </div>
             <CollapsibleContent>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <div className="rounded-lg border p-3">
-                  <div className="text-2xl font-semibold">{metrics.totalViews.toLocaleString()}</div>
-                  <div className="text-xs text-muted-foreground">Total Views</div>
+              <div className="space-y-6">
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <div className="rounded-lg border p-3">
+                    <div className="text-2xl font-semibold">{metrics.totalViews.toLocaleString()}</div>
+                    <div className="text-xs text-muted-foreground">Total Views</div>
+                  </div>
+                  <div className="rounded-lg border p-3">
+                    <div className="text-2xl font-semibold">{metrics.uniqueViewers.toLocaleString()}</div>
+                    <div className="text-xs text-muted-foreground">Unique Viewers</div>
+                  </div>
+                  <div className="rounded-lg border p-3">
+                    <div className="text-2xl font-semibold">{metrics.recentViews.toLocaleString()}</div>
+                    <div className="text-xs text-muted-foreground">Last 24 Hours</div>
+                  </div>
+                  <div className="rounded-lg border p-3">
+                    <div className="text-2xl font-semibold">{metrics.weeklyViews.toLocaleString()}</div>
+                    <div className="text-xs text-muted-foreground">Last 7 Days</div>
+                  </div>
                 </div>
-                <div className="rounded-lg border p-3">
-                  <div className="text-2xl font-semibold">{metrics.uniqueViewers.toLocaleString()}</div>
-                  <div className="text-xs text-muted-foreground">Unique Viewers</div>
-                </div>
-                <div className="rounded-lg border p-3">
-                  <div className="text-2xl font-semibold">{metrics.recentViews.toLocaleString()}</div>
-                  <div className="text-xs text-muted-foreground">Last 24 Hours</div>
-                </div>
-                <div className="rounded-lg border p-3">
-                  <div className="text-2xl font-semibold">{metrics.weeklyViews.toLocaleString()}</div>
-                  <div className="text-xs text-muted-foreground">Last 7 Days</div>
+
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-sm font-medium">Watch Activity</div>
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                      {watchTimelineDuration ? (
+                        <span>Timeline length {formatSecondsToTimestamp(watchTimelineDuration)}</span>
+                      ) : null}
+                      {watchTimelineIsEstimated && (
+                        <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground/80">
+                          Duration estimated from playback
+                        </span>
+                      )}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-8 px-2"
+                        onClick={() => refreshWatchers({ silent: true })}
+                      >
+                        <RefreshCw className="mr-2 size-4" /> Refresh
+                      </Button>
+                    </div>
+                  </div>
+
+                  {watchTimelineDuration && watchActivity.length > 0 ? (
+                    <div className="max-h-[28rem] space-y-3 overflow-y-auto pr-1">
+                      {watchActivity.map(({ watcher: watcherItem, segments }) => {
+                        const lastWatchedLabel = watcherItem.lastWatchedAt ? new Date(watcherItem.lastWatchedAt).toLocaleString() : null
+                        const isCurrentUser = watcherItem.user.id === profile?.id
+                        const initials = watcherItem.user.name ? watcherItem.user.name.charAt(0).toUpperCase() : 'U'
+                        const sessionCount = new Set(watcherItem.segments.map(segment => segment.sessionId)).size
+                        const sessionLabel = `${sessionCount.toLocaleString()} view${sessionCount === 1 ? '' : 's'}`
+
+                        return (
+                          <div
+                            key={watcherItem.user.id}
+                            className="rounded-lg border bg-card/60 p-4 transition-colors"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                              <div className="flex items-center gap-3">
+                                <Avatar className="h-9 w-9">
+                                  <AvatarImage src={watcherItem.user.avatarUrl} alt={watcherItem.user.name} />
+                                  <AvatarFallback>{initials}</AvatarFallback>
+                                </Avatar>
+                                <div>
+                                  <div className="text-sm font-medium flex items-center gap-2">
+                                    {watcherItem.user.name}
+                                    {isCurrentUser && (
+                                      <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+                                        You
+                                      </span>
+                                    )}
+                                  </div>
+                                  {lastWatchedLabel && (
+                                    <div className="text-xs text-muted-foreground/80">
+                                      {sessionLabel}
+                                      <span className="mx-1">•</span>
+                                      Last watched {lastWatchedLabel}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="text-xs text-muted-foreground/80">
+                                {watcherItem.segments.length.toLocaleString()} segment{watcherItem.segments.length === 1 ? '' : 's'} tracked
+                              </div>
+                            </div>
+
+                            <div className="relative mt-3 h-10 w-full overflow-hidden rounded-md border bg-muted/70">
+                              {segments.map(segment => (
+                                <div
+                                  key={segment.id}
+                                  className={`absolute inset-y-1 flex cursor-pointer select-none items-center justify-center overflow-hidden rounded-sm px-1 text-[10px] font-semibold uppercase tracking-wide text-white shadow-sm border transition-colors hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary ${segment.colorClass}`}
+                                  style={{
+                                    left: `${segment.left}%`,
+                                    width: `${segment.width}%`,
+                                    zIndex: segment.zIndex,
+                                  }}
+                                  title={segment.title}
+                                  role="button"
+                                  tabIndex={0}
+                                  onClick={(event) => handleSegmentClick({ start: segment.start, end: segment.end }, event)}
+                                  onKeyDown={(event) => handleSegmentKeyDown({ start: segment.start }, event)}
+                                >
+                                  {segment.showLabel ? (
+                                    <span className="truncate drop-shadow-[0_1px_1px_rgba(0,0,0,0.35)]">{segment.label}</span>
+                                  ) : (
+                                    <span className="sr-only">{segment.label}</span>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  ) : (
+                    <div className="rounded-lg border border-dashed bg-muted/30 p-4 text-sm text-muted-foreground">
+                      No watch segments recorded yet. Watch activity will appear here as soon as playback starts.
+                    </div>
+                  )}
                 </div>
               </div>
             </CollapsibleContent>
@@ -787,75 +1358,86 @@ export default function VideoDetailPage() {
         </Collapsible>
       )}
 
-      {/* Comments */}
-      <div className="space-y-3">
-        <div className="text-sm font-medium">Comments ({comments.length})</div>
-        <div className="rounded-lg border">
-          <div className="p-3">
-            <div className="flex items-start gap-2">
-              <textarea
-                value={newComment}
-                onChange={(e) => setNewComment(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault()
+      {/* Comments (collapsed by default) */}
+      <Collapsible open={commentsOpen} onOpenChange={handleCommentsToggle}>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="text-sm font-medium">Comments ({comments.length})</div>
+            <CollapsibleTrigger asChild>
+              <Button variant="ghost" size="icon" className="h-8 w-8 transition-transform data-[state=open]:rotate-180">
+                <ChevronDown className="size-4" />
+              </Button>
+            </CollapsibleTrigger>
+          </div>
+          <CollapsibleContent>
+            <div className="rounded-lg border">
+              <div className="p-3">
+                <div className="flex items-start gap-2">
+                  <textarea
+                    value={newComment}
+                    onChange={(e) => setNewComment(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault()
+                        const txt = newComment.trim()
+                        if (!txt) return
+                        addComment(txt).then(success => {
+                          if (success) setNewComment("")
+                        })
+                      }
+                    }}
+                    placeholder="Add a comment"
+                    className="min-h-16 w-full rounded-md border bg-background px-2 py-1.5 text-sm"
+                  />
+                </div>
+                <div className="mt-2 flex justify-end">
+            <Button size="sm" disabled={!newComment.trim()} onClick={() => {
                     const txt = newComment.trim()
                     if (!txt) return
                     addComment(txt).then(success => {
                       if (success) setNewComment("")
                     })
-                  }
-                }}
-                placeholder="Add a comment"
-                className="min-h-16 w-full rounded-md border bg-background px-2 py-1.5 text-sm"
-              />
-            </div>
-            <div className="mt-2 flex justify-end">
-        <Button size="sm" disabled={!newComment.trim()} onClick={() => {
-                const txt = newComment.trim()
-                if (!txt) return
-                addComment(txt).then(success => {
-                  if (success) setNewComment("")
-                })
-              }}>Post</Button>
-            </div>
-          </div>
-          <div className="divide-y">
-            {comments.map(c => {
-              const isMine = c.author === myName || c.author === 'You'
-              return (
-                <div key={c.id} className="flex items-start justify-between gap-2 p-3">
-                  <div className="flex items-start gap-2">
-                    <Avatar className="h-6 w-6 mt-0.5">
-                      <AvatarImage src={c.avatar} alt={c.author} />
-                      <AvatarFallback>{((c.author?.[0]) || 'U').toUpperCase()}</AvatarFallback>
-                    </Avatar>
-                    <div>
-                      <div className="text-xs text-muted-foreground"><span className="font-medium text-foreground">{c.author}</span> — {new Date(c.createdAt).toLocaleString(undefined, { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</div>
-                      <div className="text-sm">{c.text}</div>
-                    </div>
-                  </div>
-                  {isMine ? (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button size="icon" variant="ghost" className="h-8 w-8">
-                          <MoreHorizontal className="size-4" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-40">
-                        <DropdownMenuItem className="text-destructive" onClick={() => deleteComment(c.id)}>
-                          <Trash2 className="size-4" />
-                          <span>Delete</span>
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  ) : null}
+                  }}>Post</Button>
                 </div>
-              )
-            })}
-          </div>
+              </div>
+              <div className="divide-y">
+                {comments.map(c => {
+                  const isMine = c.author === myName || c.author === 'You'
+                  return (
+                    <div key={c.id} className="flex items-start justify-between gap-2 p-3">
+                      <div className="flex items-start gap-2">
+                        <Avatar className="h-6 w-6 mt-0.5">
+                          <AvatarImage src={c.avatar} alt={c.author} />
+                          <AvatarFallback>{((c.author?.[0]) || 'U').toUpperCase()}</AvatarFallback>
+                        </Avatar>
+                        <div>
+                          <div className="text-xs text-muted-foreground"><span className="font-medium text-foreground">{c.author}</span> — {new Date(c.createdAt).toLocaleString(undefined, { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</div>
+                          <div className="text-sm">{c.text}</div>
+                        </div>
+                      </div>
+                      {isMine ? (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button size="icon" variant="ghost" className="h-8 w-8">
+                              <MoreHorizontal className="size-4" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-40">
+                            <DropdownMenuItem className="text-destructive" onClick={() => deleteComment(c.id)}>
+                              <Trash2 className="size-4" />
+                              <span>Delete</span>
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      ) : null}
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          </CollapsibleContent>
         </div>
-      </div>
+      </Collapsible>
 
       {/* Confirm Delete Modal */}
       {confirmOpen && (

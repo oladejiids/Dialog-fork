@@ -142,6 +142,8 @@ func New(db *gorm.DB) *gin.Engine {
 
 	// Interactions
 	protected.POST("/videos/:id/views", h.RegisterView)
+	protected.GET("/videos/:id/watch-segments", h.ListWatchSegments)
+	protected.POST("/videos/:id/watch-segments", h.TrackWatchSegments)
 
 	// Comments
 	protected.GET("/videos/:id/comments", h.ListComments)

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -835,6 +836,239 @@ func (h *Handler) RegisterView(c *gin.Context) {
 	h.DB.Model(&models.Video{}).Where("id = ?", videoID).Update("views", gorm.Expr("views + 1"))
 
 	c.Status(http.StatusNoContent)
+}
+
+// TrackWatchSegmentRequest represents a single watch segment
+type TrackWatchSegmentRequest struct {
+	SessionID     string  `json:"sessionId" binding:"required"`
+	StartTime     float64 `json:"startTime" binding:"min=0"`
+	EndTime       float64 `json:"endTime" binding:"required,gtfield=StartTime"`
+	PlaybackSpeed float64 `json:"playbackSpeed" binding:"required,min=0.1,max=10"`
+}
+
+// VideoWatchSegmentResponse represents a recorded watch segment in API responses
+type VideoWatchSegmentResponse struct {
+	SessionID     string    `json:"sessionId"`
+	StartTime     float64   `json:"startTime"`
+	EndTime       float64   `json:"endTime"`
+	PlaybackSpeed float64   `json:"playbackSpeed"`
+	Duration      float64   `json:"duration"`
+	CreatedAt     time.Time `json:"createdAt"`
+}
+
+// VideoWatchUser represents watcher metadata in API responses
+type VideoWatchUser struct {
+	ID        string  `json:"id"`
+	Name      string  `json:"name"`
+	AvatarURL *string `json:"avatarUrl,omitempty"`
+}
+
+// VideoWatchEntry aggregates watcher details and their segments
+type VideoWatchEntry struct {
+	User          VideoWatchUser              `json:"user"`
+	Segments      []VideoWatchSegmentResponse `json:"segments"`
+	LastWatchedAt time.Time                   `json:"lastWatchedAt"`
+}
+
+// VideoWatchersResponse envelopes watch activity payloads
+type VideoWatchersResponse struct {
+	Watchers []VideoWatchEntry `json:"watchers"`
+}
+
+// TrackWatchSegments godoc
+//
+//	@Summary	Track video watch segments
+//	@Description Records detailed playback information including start/end times and playback speed
+//	@Tags		videos
+//	@Accept		json
+//	@Produce	json
+//	@Param		id		path		string						true	"Video ID"
+//	@Param		segments	body		[]TrackWatchSegmentRequest	true	"Watch segments"
+//	@Success	204
+//	@Failure	400	{object}	ErrorEnvelope
+//	@Failure	404	{object}	ErrorEnvelope
+//	@Failure	500	{object}	ErrorEnvelope
+//	@Security	Bearer
+//	@Router		/videos/{id}/watch-segments [post]
+func (h *Handler) TrackWatchSegments(c *gin.Context) {
+	videoID := c.Param("id")
+	teamID := c.GetString("team.id")
+
+	// Verify video exists and user has access
+	var video models.Video
+	if err := h.DB.Where("id = ? AND team_id = ?", videoID, teamID).First(&video).Error; err != nil {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusNotFound, "video not found")
+		} else {
+			respondError(c, http.StatusInternalServerError, "db error")
+		}
+		return
+	}
+
+	var segments []TrackWatchSegmentRequest
+	if err := c.ShouldBindJSON(&segments); err != nil {
+		respondError(c, http.StatusBadRequest, "invalid segments: "+err.Error())
+		return
+	}
+
+	if len(segments) == 0 {
+		c.Status(http.StatusNoContent)
+		return
+	}
+
+	userID, exists := c.Get("user.subject")
+	var userIDPtr *string
+	if exists {
+		uid := userID.(string)
+		userIDPtr = &uid
+	}
+
+	// Batch insert all segments
+	watchSegments := make([]models.VideoWatchSegment, 0, len(segments))
+	now := time.Now()
+
+	for _, seg := range segments {
+		duration := (seg.EndTime - seg.StartTime) / seg.PlaybackSpeed
+		watchSegments = append(watchSegments, models.VideoWatchSegment{
+			ID:            uuid.NewString(),
+			VideoID:       videoID,
+			UserID:        userIDPtr,
+			SessionID:     seg.SessionID,
+			StartTime:     seg.StartTime,
+			EndTime:       seg.EndTime,
+			PlaybackSpeed: seg.PlaybackSpeed,
+			Duration:      duration,
+			CreatedAt:     now,
+		})
+	}
+
+	if err := h.DB.Create(&watchSegments).Error; err != nil {
+		slog.Error("failed to save watch segments", "video_id", videoID, "error", err)
+		respondError(c, http.StatusInternalServerError, "failed to record watch segments")
+		return
+	}
+
+	slog.Info("watch segments recorded",
+		"video_id", videoID,
+		"user_id", userIDPtr,
+		"segment_count", len(segments),
+	)
+
+	c.Status(http.StatusNoContent)
+}
+
+// ListWatchSegments godoc
+//
+//	@Summary	List recorded watch segments for a video
+//	@Description	Returns watch activity grouped by user with segment boundaries and playback speeds.
+//	@Tags		videos
+//	@Produce	json
+//	@Param		id	path	string	true	"Video ID"
+//	@Success	200	{object}	VideoWatchersResponse
+//	@Failure	404	{object}	ErrorEnvelope
+//	@Failure	500	{object}	ErrorEnvelope
+//	@Security	Bearer
+//	@Router		/videos/{id}/watch-segments [get]
+func (h *Handler) ListWatchSegments(c *gin.Context) {
+	video, ok := h.ensureVideoPermission(c, c.Param("id"), false)
+	if !ok {
+		return
+	}
+
+	var segments []models.VideoWatchSegment
+	if err := h.DB.Where("video_id = ? AND user_id IS NOT NULL", video.ID).
+		Order("created_at ASC").
+		Find(&segments).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	if len(segments) == 0 {
+		c.JSON(http.StatusOK, VideoWatchersResponse{Watchers: []VideoWatchEntry{}})
+		return
+	}
+
+	userSegments := make(map[string][]models.VideoWatchSegment)
+	userIDs := make([]string, 0)
+	seen := make(map[string]struct{})
+	for _, seg := range segments {
+		if seg.UserID == nil || *seg.UserID == "" {
+			continue
+		}
+		uid := *seg.UserID
+		userSegments[uid] = append(userSegments[uid], seg)
+		if _, exists := seen[uid]; !exists {
+			seen[uid] = struct{}{}
+			userIDs = append(userIDs, uid)
+		}
+	}
+
+	if len(userIDs) == 0 {
+		c.JSON(http.StatusOK, VideoWatchersResponse{Watchers: []VideoWatchEntry{}})
+		return
+	}
+
+	var users []models.User
+	if err := h.DB.Where("id IN ?", userIDs).Find(&users).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "failed to load users")
+		return
+	}
+
+	userInfo := make(map[string]models.User, len(users))
+	for _, u := range users {
+		userInfo[u.ID] = u
+	}
+
+	watchers := make([]VideoWatchEntry, 0, len(userSegments))
+	for uid, segs := range userSegments {
+		info, ok := userInfo[uid]
+		if !ok {
+			// User might have been removed; skip but continue processing others
+			continue
+		}
+
+		// Segments already ordered ASC by created_at, ensure copy respects this order
+		segmentResponses := make([]VideoWatchSegmentResponse, 0, len(segs))
+		for _, seg := range segs {
+			segmentResponses = append(segmentResponses, VideoWatchSegmentResponse{
+				SessionID:     seg.SessionID,
+				StartTime:     seg.StartTime,
+				EndTime:       seg.EndTime,
+				PlaybackSpeed: seg.PlaybackSpeed,
+				Duration:      seg.Duration,
+				CreatedAt:     seg.CreatedAt,
+			})
+		}
+
+		name := strings.TrimSpace(info.Name)
+		if name == "" {
+			name = strings.TrimSpace(info.Email)
+			if name == "" {
+				name = "Unknown User"
+			}
+		}
+
+		avatar := info.AvatarURL
+		if avatar == nil || *avatar == "" {
+			avatar = generateGravatarURL(info.Email)
+		}
+
+		watchers = append(watchers, VideoWatchEntry{
+			User: VideoWatchUser{
+				ID:        info.ID,
+				Name:      name,
+				AvatarURL: avatar,
+			},
+			Segments:      segmentResponses,
+			LastWatchedAt: segs[len(segs)-1].CreatedAt,
+		})
+	}
+
+	sort.SliceStable(watchers, func(i, j int) bool {
+		return watchers[i].LastWatchedAt.After(watchers[j].LastWatchedAt)
+	})
+
+	c.JSON(http.StatusOK, VideoWatchersResponse{Watchers: watchers})
 }
 
 // ListComments godoc

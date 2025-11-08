@@ -100,6 +100,7 @@ func main() {
 		&models.ProjectMember{},
 		&models.Video{},
 		&models.VideoView{},
+		&models.VideoWatchSegment{},
 		&models.Comment{},
 		&models.CaptionTrack{},
 		&models.ShareLink{},

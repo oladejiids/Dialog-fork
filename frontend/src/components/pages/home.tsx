@@ -31,9 +31,9 @@ type ProjectApiResponse = {
 }
 
 type ProjectWithVideos = {
-  slug: string;
-  name: string;
-  videos: VideoItem[];
+  slug: string
+  name: string
+  videos: VideoItem[]
 }
 
 export default function Home() {
@@ -101,7 +101,7 @@ export default function Home() {
                   slug: project.slug,
                   name: project.name,
                   videos: transformedVideos,
-                }
+                } as ProjectWithVideos
               }
             } catch (error) {
               console.error(`Failed to fetch videos for project ${project.slug}:`, error)
@@ -137,7 +137,7 @@ export default function Home() {
     pollingIntervalRef.current = setInterval(() => {
       console.log('Polling for video updates...')
       fetchVideos()
-    }, 1000) // Poll every second
+    }, 1000)
 
     return () => {
       if (pollingIntervalRef.current) {
@@ -148,7 +148,6 @@ export default function Home() {
     }
   }, [myVideos, projectsWithVideos, fetchVideos])
 
-  // Cleanup polling on unmount
   useEffect(() => {
     return () => {
       if (pollingIntervalRef.current) {
@@ -176,6 +175,10 @@ export default function Home() {
   return (
     <>
       <div className="flex flex-1 flex-col gap-4 p-4">
+        <div className="flex items-center justify-between">
+          <h1 className="text-2xl font-semibold">Videos</h1>
+        </div>
+
         {/* My Videos Card */}
         <VideoGallery 
           title="My Videos" 

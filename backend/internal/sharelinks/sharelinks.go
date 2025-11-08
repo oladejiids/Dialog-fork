@@ -25,6 +25,9 @@ func Create(ctx context.Context, db *gorm.DB, teamID, rtype, rid string, created
 	return sl, nil
 }
 
+// List returns all active share links for a given resource.
+// Share links are global - all team members with access to the resource can see
+// all share links for that resource, regardless of who created them.
 func List(ctx context.Context, db *gorm.DB, teamID, rtype, rid string) ([]models.ShareLink, error) {
 	var out []models.ShareLink
 	if err := db.WithContext(ctx).Where("team_id = ? AND resource_type = ? AND resource_id = ? AND revoked_at IS NULL", teamID, rtype, rid).Order("created_at DESC").Find(&out).Error; err != nil {

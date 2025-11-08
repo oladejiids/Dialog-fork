@@ -21,12 +21,14 @@ export function useShareLinks({ resourceType, resourceId }: UseShareLinksProps) 
   const [links, setLinks] = useState<ShareLink[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [hasPermission, setHasPermission] = useState(true)
 
   const fetchLinks = useCallback(async () => {
     if (!resourceId) return
 
     setLoading(true)
     setError(null)
+    setHasPermission(true)
 
     try {
       const endpoint = resourceType === 'video'
@@ -41,6 +43,7 @@ export function useShareLinks({ resourceType, resourceId }: UseShareLinksProps) 
         if (response.status === 403) {
           // User doesn't have permission to view share links
           setLinks([])
+          setHasPermission(false)
           return
         }
         throw new Error('Failed to fetch share links')
@@ -48,6 +51,7 @@ export function useShareLinks({ resourceType, resourceId }: UseShareLinksProps) 
 
       const data: ShareLink[] = await response.json()
       setLinks(data)
+      setHasPermission(true)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to fetch share links')
       setLinks([])
@@ -147,7 +151,8 @@ export function useShareLinks({ resourceType, resourceId }: UseShareLinksProps) 
   return { 
     links, 
     loading, 
-    error, 
+    error,
+    hasPermission,
     create, 
     revoke, 
     copy, 

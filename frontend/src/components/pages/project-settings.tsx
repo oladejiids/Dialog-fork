@@ -13,6 +13,7 @@ import { projectIconOptions, type ProjectIconKey } from '@/components/partials/p
 import { slugify } from '@/lib/utils'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useAuth } from '@/context/AuthContext'
+import { useRequireAuth } from '@/hooks/use-require-auth'
 import NotFound from '@/components/pages/not-found'
 import ShareLinksModal from '@/components/partials/share-links-modal'
 import { apiUrl } from '@/lib/api'
@@ -57,6 +58,10 @@ const ensureValidIcon = (key: string | undefined): ProjectIconKey => {
 export default function ProjectSettingsPage() {
   const { slug } = useParams<{ slug: string }>()
   const navigate = useNavigate()
+
+  // Require authentication - will redirect to home if not authenticated
+  useRequireAuth()
+
   const { profile } = useAuth()
 
   const [loading, setLoading] = useState(true)

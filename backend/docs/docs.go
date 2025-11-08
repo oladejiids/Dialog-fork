@@ -658,13 +658,14 @@ const docTemplate = `{
         },
         "/projects/{slug}/sharelinks": {
             "get": {
+                "description": "Returns all share links for the project, created by any team member. Share links are global per resource.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "sharelinks"
                 ],
-                "summary": "List share links for a project (owner only)",
+                "summary": "List all share links for a project (owner only)",
                 "parameters": [
                     {
                         "type": "string",
@@ -2760,13 +2761,14 @@ const docTemplate = `{
         },
         "/videos/{id}/sharelinks": {
             "get": {
+                "description": "Returns all share links for the video, created by any team member. Share links are global per resource.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "sharelinks"
                 ],
-                "summary": "List share links for a video (uploader or project owner)",
+                "summary": "List all share links for a video (uploader or project owner)",
                 "parameters": [
                     {
                         "type": "string",
@@ -3314,6 +3316,70 @@ const docTemplate = `{
                 "responses": {
                     "204": {
                         "description": "No Content"
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/videos/{id}/watch-segments": {
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Records detailed playback information including start/end times and playback speed",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "videos"
+                ],
+                "summary": "Track video watch segments",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Video ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Watch segments",
+                        "name": "segments",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/handlers.TrackWatchSegmentRequest"
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
                     },
                     "404": {
                         "description": "Not Found",
@@ -4014,6 +4080,31 @@ const docTemplate = `{
                 "updatedAt": {
                     "type": "string",
                     "example": "2025-01-01T00:00:00Z"
+                }
+            }
+        },
+        "handlers.TrackWatchSegmentRequest": {
+            "type": "object",
+            "required": [
+                "endTime",
+                "playbackSpeed",
+                "sessionId"
+            ],
+            "properties": {
+                "endTime": {
+                    "type": "number"
+                },
+                "playbackSpeed": {
+                    "type": "number",
+                    "maximum": 10,
+                    "minimum": 0.1
+                },
+                "sessionId": {
+                    "type": "string"
+                },
+                "startTime": {
+                    "type": "number",
+                    "minimum": 0
                 }
             }
         },

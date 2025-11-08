@@ -13,7 +13,7 @@ type Props = {
 }
 
 export default function ShareLinksModal({ resourceType, resourceId, resourceTitle, open, onClose }: Props) {
-  const { links, loading, error, create, revoke, copy, reload, getShareUrl } = useShareLinks({ resourceType, resourceId })
+  const { links, loading, error, hasPermission, create, revoke, copy, reload, getShareUrl } = useShareLinks({ resourceType, resourceId })
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; message: string } | null>(null)
   const [creating, setCreating] = useState(false)
   const [revokingId, setRevokingId] = useState<string | null>(null)
@@ -160,49 +160,61 @@ export default function ShareLinksModal({ resourceType, resourceId, resourceTitl
             </div>
           ) : null}
 
-          <div className="mb-4 text-sm text-muted-foreground">
-            Create and manage share links. Anyone with the link can view this {resourceType} without signing in.
-          </div>
-
-          {/* Create new share link section */}
-          <div className="mb-4">
-            <Button onClick={handleCreateLink} disabled={creating} size="sm">
-              {creating ? (
-                <>
-                  <Loader2 className="mr-2 size-4 animate-spin" /> Creating…
-                </>
-              ) : (
-                'Create new link'
-              )}
-            </Button>
-          </div>
-
-          {/* Existing share links */}
-          <div className="rounded-md border overflow-hidden">
-            <div className="bg-muted/50 px-3 py-2 text-xs font-medium text-muted-foreground">
-              Existing links {hasLinks && `(${links.length})`}
+          {/* Show permission warning if user lacks permission */}
+          {!hasPermission && !loading ? (
+            <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-4 text-sm text-amber-800">
+              <p className="font-medium mb-1">Permission required</p>
+              <p className="text-xs">
+                You need to be the {resourceType} uploader or project owner to view and manage share links.
+              </p>
             </div>
+          ) : (
+            <>
+              <div className="mb-4 text-sm text-muted-foreground">
+                Create and manage share links. Anyone with the link can view this {resourceType} without signing in.
+                <br />
+                <strong className="text-foreground">Share links are visible to all team members</strong> with permission to manage this {resourceType}.
+              </div>
+
+              {/* Create new share link section */}
+              <div className="mb-4">
+                <Button onClick={handleCreateLink} disabled={creating} size="sm">
+                  {creating ? (
+                    <>
+                      <Loader2 className="mr-2 size-4 animate-spin" /> Creating…
+                    </>
+                  ) : (
+                    'Create new link'
+                  )}
+                </Button>
+              </div>
+
+              {/* Existing share links */}
+              <div className="rounded-md border overflow-hidden">
+                <div className="bg-muted/50 px-3 py-2 text-xs font-medium text-muted-foreground">
+                  Existing links {hasLinks && `(${links.length})`}
+                </div>
             
-            {loading && (
-              <div className="px-3 py-8 text-center text-sm text-muted-foreground">
-                <Loader2 className="inline-block size-4 animate-spin mr-2" />
-                Loading share links...
-              </div>
-            )}
+                {loading && (
+                  <div className="px-3 py-8 text-center text-sm text-muted-foreground">
+                    <Loader2 className="inline-block size-4 animate-spin mr-2" />
+                    Loading share links...
+                  </div>
+                )}
 
-            {!loading && !hasLinks && (
-              <div className="px-3 py-8 text-center text-sm text-muted-foreground">
-                No share links yet. Create one above to get started.
-              </div>
-            )}
+                {!loading && !hasLinks && (
+                  <div className="px-3 py-8 text-center text-sm text-muted-foreground">
+                    No share links yet. Create one above to get started.
+                  </div>
+                )}
 
-            {!loading && hasLinks && (
-              <div className="divide-y">
-                {links.map((link) => (
-                  <div key={link.id} className="p-3 space-y-2">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 mb-1">
+                {!loading && hasLinks && (
+                  <div className="divide-y">
+                    {links.map((link) => (
+                      <div key={link.id} className="p-3 space-y-2">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-2 mb-1">
                           <code className="text-xs bg-background px-2 py-1 rounded border break-all">
                             {getShareUrl(link.id)}
                           </code>
@@ -296,11 +308,13 @@ export default function ShareLinksModal({ resourceType, resourceId, resourceTitl
                         </Button>
                       </div>
                     )}
+                      </div>
+                    ))}
                   </div>
-                ))}
+                )}
               </div>
-            )}
-          </div>
+            </>
+          )}
         </div>
       </div>
     </div>

@@ -60,6 +60,59 @@ export interface VideoMetrics {
   weeklyViews: number // last 7 days
 }
 
+export interface WatchSegment {
+  sessionId: string
+  startTime: number
+  endTime: number
+  playbackSpeed: number
+  duration: number
+  createdAt: string
+}
+
+export interface WatcherEntry {
+  user: {
+    id: string
+    name: string
+    avatarUrl?: string
+  }
+  segments: WatchSegment[]
+  lastWatchedAt: string
+}
+
+const parseDurationStringToSeconds = (value?: string | null): number | null => {
+  if (typeof value !== 'string') {
+    return null
+  }
+
+  const trimmed = value.trim()
+  if (!trimmed) {
+    return null
+  }
+
+  const parts = trimmed.split(':')
+  if (parts.length === 0 || parts.length > 3) {
+    return null
+  }
+
+  const numbers = parts.map((part) => {
+    const parsed = Number(part)
+    return Number.isFinite(parsed) ? parsed : NaN
+  })
+
+  if (numbers.some((num) => Number.isNaN(num))) {
+    return null
+  }
+
+  while (numbers.length < 3) {
+    numbers.unshift(0)
+  }
+
+  const [hours, minutes, seconds] = numbers
+  const totalSeconds = hours * 3600 + minutes * 60 + seconds
+
+  return totalSeconds > 0 ? totalSeconds : null
+}
+
 type JsonRecord = Record<string, unknown>
 
 const isJsonRecord = (value: unknown): value is JsonRecord => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -255,12 +308,82 @@ const normalizeMetricsPayload = (input: unknown): VideoMetrics | null => {
   }
 }
 
+const normalizeWatchersPayload = (input: unknown): WatcherEntry[] => {
+  if (!isJsonRecord(input)) {
+    return []
+  }
+
+  const rawWatchers = Array.isArray(input.watchers) ? input.watchers : []
+  const normalized: WatcherEntry[] = []
+
+  for (const watcher of rawWatchers) {
+    if (!isJsonRecord(watcher) || !isJsonRecord(watcher.user)) {
+      continue
+    }
+
+    const segmentsRaw = Array.isArray(watcher.segments) ? watcher.segments : []
+    const segments: WatchSegment[] = []
+
+    for (const segment of segmentsRaw) {
+      if (!isJsonRecord(segment)) {
+        continue
+      }
+
+      const sessionId = getTrimmedString(segment.sessionId)
+      const startTime = getNumber(segment.startTime)
+      const endTime = getNumber(segment.endTime)
+      const playbackSpeed = getNumber(segment.playbackSpeed)
+      const duration = getNumber(segment.duration)
+      const createdAt = getString(segment.createdAt)
+
+      if (!sessionId || typeof startTime !== 'number' || typeof endTime !== 'number' || typeof playbackSpeed !== 'number' || typeof duration !== 'number' || !createdAt) {
+        continue
+      }
+
+      segments.push({
+        sessionId,
+        startTime,
+        endTime,
+        playbackSpeed,
+        duration,
+        createdAt,
+      })
+    }
+
+    if (segments.length === 0) {
+      continue
+    }
+
+    const user = {
+      id: getTrimmedString(watcher.user.id) ?? '',
+      name: getTrimmedString(watcher.user.name) ?? 'Unknown User',
+      avatarUrl: getTrimmedString(watcher.user.avatarUrl) ?? undefined,
+    }
+
+    if (!user.id) {
+      continue
+    }
+
+    const lastWatchedAt = getString(watcher.lastWatchedAt) ?? segments[segments.length - 1].createdAt
+
+    normalized.push({
+      user,
+      segments,
+      lastWatchedAt,
+    })
+  }
+
+  return normalized
+}
+
 export function useVideoDetail(videoId: string) {
   const [video, setVideo] = useState<VideoDetail | null>(null)
   const [comments, setComments] = useState<Comment[]>([])
   const [captions, setCaptions] = useState<Caption[]>([])
   const [transcript, setTranscript] = useState<Transcript>({ text: '', segments: [] })
   const [metrics, setMetrics] = useState<VideoMetrics | null>(null)
+  const [watchers, setWatchers] = useState<WatcherEntry[]>([])
+  const [timelineDurationSeconds, setTimelineDurationSeconds] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const wasProcessingRef = useRef(false)
@@ -300,6 +423,62 @@ export function useVideoDetail(videoId: string) {
     }
   }, [resolvedApiBase])
 
+  const seedTimelineDuration = useCallback((candidate: number | null) => {
+    if (!candidate || candidate <= 0) {
+      return
+    }
+    setTimelineDurationSeconds(prev => (prev === null ? candidate : prev))
+  }, [])
+
+  const overrideTimelineDuration = useCallback((candidate: number | null) => {
+    if (!candidate || candidate <= 0) {
+      return
+    }
+    setTimelineDurationSeconds(prev => {
+      if (prev === null) {
+        return candidate
+      }
+      return candidate > prev ? candidate : prev
+    })
+  }, [])
+
+  const fetchWatchers = useCallback(async ({ silent }: { silent?: boolean } = {}): Promise<void> => {
+    if (!videoId) return
+
+    try {
+      const response = await fetch(apiUrl(`videos/${videoId}/watch-segments`), {
+        credentials: 'include',
+        cache: 'no-store',
+      })
+
+      if (!response.ok) {
+        if (!silent) {
+          console.warn('[Watchers] Failed to fetch watch segments:', response.status, response.statusText)
+        }
+        return
+      }
+
+      const payload = await response.json()
+      const normalized = normalizeWatchersPayload(payload)
+      setWatchers(normalized)
+
+      if (timelineDurationSeconds === null && normalized.length > 0) {
+        const fallback = normalized.reduce((max, watcherEntry) => {
+          const watcherMax = watcherEntry.segments.reduce((innerMax, segment) => Math.max(innerMax, segment.endTime), 0)
+          return Math.max(max, watcherMax)
+        }, 0)
+
+        if (fallback > 0) {
+          seedTimelineDuration(fallback)
+        }
+      }
+    } catch (err) {
+      if (!silent) {
+        console.warn('[Watchers] Error loading watch segments', err)
+      }
+    }
+  }, [videoId, timelineDurationSeconds, seedTimelineDuration])
+
   const fetchVideoDetail = useCallback(async (options: { silent?: boolean; includeAncillary?: boolean } = {}) => {
     const { silent = false, includeAncillary = !silent } = options
     if (!videoId) return
@@ -310,12 +489,17 @@ export function useVideoDetail(videoId: string) {
     }
 
     try {
-  const videoResponse = await fetch(apiUrl(`videos/${videoId}`), {
+      const videoResponse = await fetch(apiUrl(`videos/${videoId}`), {
         credentials: 'include',
         cache: 'no-store',
       })
 
       if (!videoResponse.ok) {
+        // If user is not authenticated, redirect to home/login
+        if (videoResponse.status === 401 || videoResponse.status === 403) {
+          window.location.href = '/'
+          return
+        }
         throw new Error('Failed to fetch video details')
       }
 
@@ -329,6 +513,10 @@ export function useVideoDetail(videoId: string) {
       
       setVideo(prev => {
         const normalized = normalizeVideoResponse(videoData, prev)
+        const derivedDuration = parseDurationStringToSeconds(normalized.duration)
+        if (derivedDuration) {
+          seedTimelineDuration(derivedDuration)
+        }
         return {
           ...normalized,
           streamUrl: makeAbsoluteUrl(normalized.streamUrl),
@@ -385,6 +573,11 @@ export function useVideoDetail(videoId: string) {
           const transcriptData = await transcriptResponse.json()
           setTranscript(normalizeTranscriptPayload(transcriptData))
         }
+
+        // Fetch watch segment data in parallel but ignore failures for resiliency
+        fetchWatchers({ silent: true }).catch(() => {
+          /* no-op */
+        })
       }
     } catch (err) {
       if (!silent) {
@@ -395,11 +588,85 @@ export function useVideoDetail(videoId: string) {
         setLoading(false)
       }
     }
-  }, [videoId, makeAbsoluteUrl])
+  }, [videoId, makeAbsoluteUrl, fetchWatchers, seedTimelineDuration])
 
   useEffect(() => {
     fetchVideoDetail()
   }, [fetchVideoDetail])
+
+  useEffect(() => {
+    if (!videoId) {
+      return
+    }
+
+    fetchWatchers({ silent: true }).catch(() => {
+      /* ignore */
+    })
+
+    const intervalId = window.setInterval(() => {
+      fetchWatchers({ silent: true }).catch(() => {
+        /* ignore */
+      })
+    }, 15000)
+
+    return () => {
+      window.clearInterval(intervalId)
+    }
+  }, [videoId, fetchWatchers])
+
+  useEffect(() => {
+    if (!video || !video.projectSlug || !video.id) {
+      return
+    }
+    if (timelineDurationSeconds !== null) {
+      return
+    }
+
+    let cancelled = false
+
+    const load = async () => {
+      try {
+        const response = await fetch(apiUrl(`projects/${video.projectSlug}/videos`), {
+          credentials: 'include',
+          cache: 'no-store',
+        })
+
+        if (!response.ok) {
+          return
+        }
+
+        const data = await response.json()
+        if (!Array.isArray(data)) {
+          return
+        }
+
+        for (const item of data) {
+          if (!isJsonRecord(item)) {
+            continue
+          }
+          const id = getTrimmedString(item.id) ?? getTrimmedString(item.ID)
+          if (!id || id !== video.id) {
+            continue
+          }
+
+          const durationStr = getString(item.duration) ?? getString(item.Duration)
+          const durationSeconds = parseDurationStringToSeconds(durationStr)
+          if (!cancelled) {
+            overrideTimelineDuration(durationSeconds)
+          }
+          break
+        }
+      } catch {
+        // Best-effort; ignore failures
+      }
+    }
+
+    load()
+
+    return () => {
+      cancelled = true
+    }
+  }, [video, timelineDurationSeconds, overrideTimelineDuration])
 
   useEffect(() => {
     const isProcessing = Boolean(video?.processing ?? (video?.state && video.state.toLowerCase() === 'processing'))
@@ -548,6 +815,8 @@ export function useVideoDetail(videoId: string) {
     captions,
     transcript,
     metrics,
+    watchers,
+    timelineDurationSeconds,
     loading,
     error,
     addComment,
@@ -556,5 +825,6 @@ export function useVideoDetail(videoId: string) {
     deleteVideo,
     trackView,
     refetch,
+    refreshWatchers: fetchWatchers,
   }
 }
