@@ -846,6 +846,11 @@ type TrackWatchSegmentRequest struct {
 	PlaybackSpeed float64 `json:"playbackSpeed" binding:"required,min=0.1,max=10"`
 }
 
+// TrackSessionRequest represents a session heartbeat without segment data
+type TrackSessionRequest struct {
+	SessionID string `json:"sessionId" binding:"required"`
+}
+
 // VideoWatchSegmentResponse represents a recorded watch segment in API responses
 type VideoWatchSegmentResponse struct {
 	SessionID     string    `json:"sessionId"`
@@ -952,6 +957,73 @@ func (h *Handler) TrackWatchSegments(c *gin.Context) {
 		"video_id", videoID,
 		"user_id", userIDPtr,
 		"segment_count", len(segments),
+	)
+
+	c.Status(http.StatusNoContent)
+}
+
+// TrackSession godoc
+//
+//	@Summary	Track video watch session without segments
+//	@Description Updates last watched timestamp for a session when video is already fully watched
+//	@Tags		videos
+//	@Accept		json
+//	@Produce	json
+//	@Param		id		path		string					true	"Video ID"
+//	@Param		session	body		TrackSessionRequest		true	"Session info"
+//	@Success	204
+//	@Failure	400	{object}	ErrorEnvelope
+//	@Failure	404	{object}	ErrorEnvelope
+//	@Failure	500	{object}	ErrorEnvelope
+//	@Security	Bearer
+//	@Router		/videos/{id}/watch-session [post]
+func (h *Handler) TrackSession(c *gin.Context) {
+	videoID := c.Param("id")
+	teamID := c.GetString("team.id")
+
+	// Verify video exists and user has access
+	var video models.Video
+	if err := h.DB.Where("id = ? AND team_id = ?", videoID, teamID).First(&video).Error; err != nil {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusNotFound, "video not found")
+		} else {
+			respondError(c, http.StatusInternalServerError, "db error")
+		}
+		return
+	}
+
+	var req TrackSessionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondError(c, http.StatusBadRequest, "invalid request: "+err.Error())
+		return
+	}
+
+	userID, exists := c.Get("user.subject")
+	if !exists {
+		respondError(c, http.StatusUnauthorized, "user not authenticated")
+		return
+	}
+
+	uid := userID.(string)
+
+	// Update the most recent segment with this session ID to refresh last watched time
+	// This ensures session count and last watched are tracked without new segments
+	result := h.DB.Model(&models.VideoWatchSegment{}).
+		Where("video_id = ? AND user_id = ? AND session_id = ?", videoID, uid, req.SessionID).
+		Order("created_at DESC").
+		Limit(1).
+		Update("created_at", time.Now())
+
+	if result.Error != nil {
+		slog.Error("failed to update session timestamp", "video_id", videoID, "session_id", req.SessionID, "error", result.Error)
+		respondError(c, http.StatusInternalServerError, "failed to update session")
+		return
+	}
+
+	slog.Info("session timestamp updated",
+		"video_id", videoID,
+		"user_id", uid,
+		"session_id", req.SessionID,
 	)
 
 	c.Status(http.StatusNoContent)

@@ -56,15 +56,39 @@ export function useVideoWatchTracker({ videoId, enabled }: UseVideoWatchTrackerP
     }
   }, [videoId])
 
+  // Send session heartbeat without segments (for fully watched videos)
+  const sendSessionHeartbeat = useCallback(async () => {
+    if (!videoId || !sessionId) return
+
+    try {
+      await fetch(apiUrl(`videos/${videoId}/watch-session`), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        credentials: 'include',
+        body: JSON.stringify({ sessionId }),
+      })
+    } catch (error) {
+      console.error('Failed to send session heartbeat:', error)
+    }
+  }, [videoId, sessionId])
+
   // Flush current segment and queued segments
   const flush = useCallback(async () => {
+    // If tracking is disabled (video fully watched), just send heartbeat
+    if (!enabled) {
+      await sendSessionHeartbeat()
+      return
+    }
+
     const segments = [...segmentsQueueRef.current]
     segmentsQueueRef.current = []
 
     if (segments.length > 0) {
       await sendSegments(segments)
     }
-  }, [sendSegments])
+  }, [sendSegments, sendSessionHeartbeat, enabled])
 
   // Schedule a flush
   const scheduleSend = useCallback(() => {
