@@ -173,6 +173,9 @@ func New(db *gorm.DB) *gin.Engine {
 	api.GET("/share/:id/videos/:videoId/stream", h.ShareProjectVideoStream)
 	api.HEAD("/share/:id/videos/:videoId/stream", h.ShareProjectVideoStream)
 	api.GET("/share/:id/videos/:videoId/download", h.ShareProjectVideoDownload)
+	// Anonymous watch tracking via share links
+	api.POST("/share/:id/watch-segments", h.ShareTrackWatchSegments)
+	api.POST("/share/:id/watch-session", h.ShareTrackSession)
 
 	return r
 }

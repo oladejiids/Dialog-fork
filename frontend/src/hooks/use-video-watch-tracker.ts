@@ -11,13 +11,15 @@ type WatchSegment = {
 interface UseVideoWatchTrackerProps {
   videoId: string
   enabled: boolean
+  shareLinkId?: string // Optional share link ID for anonymous tracking
 }
 
 /**
  * Hook to track detailed video watch segments including playback position and speed.
  * Automatically batches and sends segments to the backend.
+ * Supports both authenticated users and anonymous viewers via share links.
  */
-export function useVideoWatchTracker({ videoId, enabled }: UseVideoWatchTrackerProps) {
+export function useVideoWatchTracker({ videoId, enabled, shareLinkId }: UseVideoWatchTrackerProps) {
   const [sessionId] = useState(() => crypto.randomUUID())
   const segmentsQueueRef = useRef<WatchSegment[]>([])
   const currentSegmentRef = useRef<{ startTime: number; startedAt: number; lastTime: number } | null>(null)
@@ -42,8 +44,13 @@ export function useVideoWatchTracker({ videoId, enabled }: UseVideoWatchTrackerP
   const sendSegments = useCallback(async (segments: WatchSegment[]) => {
     if (segments.length === 0 || !videoId) return
 
+    // Use share link endpoint if shareLinkId is provided
+    const endpoint = shareLinkId 
+      ? `share/${shareLinkId}/watch-segments`
+      : `videos/${videoId}/watch-segments`
+
     try {
-      await fetch(apiUrl(`videos/${videoId}/watch-segments`), {
+      await fetch(apiUrl(endpoint), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -54,14 +61,19 @@ export function useVideoWatchTracker({ videoId, enabled }: UseVideoWatchTrackerP
     } catch (error) {
       console.error('Failed to send watch segments:', error)
     }
-  }, [videoId])
+  }, [videoId, shareLinkId])
 
   // Send session heartbeat without segments (for fully watched videos)
   const sendSessionHeartbeat = useCallback(async () => {
     if (!videoId || !sessionId) return
 
+    // Use share link endpoint if shareLinkId is provided
+    const endpoint = shareLinkId
+      ? `share/${shareLinkId}/watch-session`
+      : `videos/${videoId}/watch-session`
+
     try {
-      await fetch(apiUrl(`videos/${videoId}/watch-session`), {
+      await fetch(apiUrl(endpoint), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -72,7 +84,7 @@ export function useVideoWatchTracker({ videoId, enabled }: UseVideoWatchTrackerP
     } catch (error) {
       console.error('Failed to send session heartbeat:', error)
     }
-  }, [videoId, sessionId])
+  }, [videoId, sessionId, shareLinkId])
 
   // Flush current segment and queued segments
   const flush = useCallback(async () => {
@@ -208,13 +220,16 @@ export function useVideoWatchTracker({ videoId, enabled }: UseVideoWatchTrackerP
         // Use sendBeacon for reliable sending on unmount
         const segments = segmentsQueueRef.current
         const blob = new Blob([JSON.stringify(segments)], { type: 'application/json' })
-        navigator.sendBeacon(apiUrl(`videos/${videoId}/watch-segments`), blob)
+        const endpoint = shareLinkId 
+          ? `share/${shareLinkId}/watch-segments`
+          : `videos/${videoId}/watch-segments`
+        navigator.sendBeacon(apiUrl(endpoint), blob)
       }
       if (sendTimeoutRef.current) {
         clearTimeout(sendTimeoutRef.current)
       }
     }
-  }, [videoId, sessionId])
+  }, [videoId, sessionId, shareLinkId])
 
   return {
     handlePlay,

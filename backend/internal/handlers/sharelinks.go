@@ -12,6 +12,7 @@ import (
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/sharelinks"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -1004,3 +1005,162 @@ func (h *Handler) ShareProjectVideoDownload(c *gin.Context) {
 	key := fmt.Sprintf("videos/%s/%s", sl.TeamID, v.ID)
 	h.sendStoredDownload(c, key, filename, "video/mp4")
 }
+
+// ShareTrackWatchSegments godoc
+//
+//	@Summary	Track watch segments for anonymous viewers via share link (public)
+//	@Tags		public
+//	@Accept		json
+//	@Produce	json
+//	@Param		id		path		string						true	"Share link ID"
+//	@Param		segments	body		[]TrackWatchSegmentRequest	true	"Watch segments"
+//	@Success	204
+//	@Failure	400	{object}	ErrorEnvelope
+//	@Failure	404	{object}	ErrorEnvelope
+//	@Failure	500	{object}	ErrorEnvelope
+//	@Router		/share/{id}/watch-segments [post]
+func (h *Handler) ShareTrackWatchSegments(c *gin.Context) {
+	id := c.Param("id")
+	sl, err := sharelinks.Resolve(c, h.DB, id)
+	if err != nil {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusGone, "share link expired or revoked")
+		} else {
+			respondError(c, http.StatusNotFound, "not found")
+		}
+		return
+	}
+
+	// Get video ID based on resource type
+	var videoID string
+	if sl.ResourceType == "video" {
+		videoID = sl.ResourceID
+	} else {
+		respondError(c, http.StatusBadRequest, "share link is not for a video")
+		return
+	}
+
+	var segments []TrackWatchSegmentRequest
+	if err := c.ShouldBindJSON(&segments); err != nil {
+		respondError(c, http.StatusBadRequest, "invalid segments: "+err.Error())
+		return
+	}
+
+	if len(segments) == 0 {
+		c.Status(http.StatusNoContent)
+		return
+	}
+
+	// Get client IP for anonymous viewer identification
+	ipAddress := c.ClientIP()
+	anonymousViewerID := fmt.Sprintf("Anonymous (%s)", ipAddress)
+
+	// Batch insert all segments
+	watchSegments := make([]models.VideoWatchSegment, 0, len(segments))
+	now := time.Now()
+
+	for _, seg := range segments {
+		duration := (seg.EndTime - seg.StartTime) / seg.PlaybackSpeed
+		watchSegments = append(watchSegments, models.VideoWatchSegment{
+			ID:                uuid.NewString(),
+			VideoID:           videoID,
+			UserID:            nil,
+			AnonymousViewerID: &anonymousViewerID,
+			ShareLinkID:       &sl.ID,
+			SessionID:         seg.SessionID,
+			StartTime:         seg.StartTime,
+			EndTime:           seg.EndTime,
+			PlaybackSpeed:     seg.PlaybackSpeed,
+			Duration:          duration,
+			CreatedAt:         now,
+		})
+	}
+
+	if err := h.DB.Create(&watchSegments).Error; err != nil {
+		slog.Error("failed to save anonymous watch segments", "video_id", videoID, "share_link_id", sl.ID, "error", err)
+		respondError(c, http.StatusInternalServerError, "failed to record watch segments")
+		return
+	}
+
+	slog.Info("anonymous watch segments recorded",
+		"video_id", videoID,
+		"share_link_id", sl.ID,
+		"ip_address", ipAddress,
+		"segment_count", len(segments),
+	)
+
+	c.Status(http.StatusNoContent)
+}
+
+// ShareTrackSession godoc
+//
+//	@Summary	Track session heartbeat for anonymous viewers via share link (public)
+//	@Tags		public
+//	@Accept		json
+//	@Produce	json
+//	@Param		id		path		string					true	"Share link ID"
+//	@Param		session	body		TrackSessionRequest		true	"Session info"
+//	@Success	204
+//	@Failure	400	{object}	ErrorEnvelope
+//	@Failure	404	{object}	ErrorEnvelope
+//	@Failure	500	{object}	ErrorEnvelope
+//	@Router		/share/{id}/watch-session [post]
+func (h *Handler) ShareTrackSession(c *gin.Context) {
+	id := c.Param("id")
+	sl, err := sharelinks.Resolve(c, h.DB, id)
+	if err != nil {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusGone, "share link expired or revoked")
+		} else {
+			respondError(c, http.StatusNotFound, "not found")
+		}
+		return
+	}
+
+	// Get video ID based on resource type
+	var videoID string
+	if sl.ResourceType == "video" {
+		videoID = sl.ResourceID
+	} else {
+		respondError(c, http.StatusBadRequest, "share link is not for a video")
+		return
+	}
+
+	var req TrackSessionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondError(c, http.StatusBadRequest, "invalid request: "+err.Error())
+		return
+	}
+
+	// Get client IP for anonymous viewer identification
+	ipAddress := c.ClientIP()
+	anonymousViewerID := fmt.Sprintf("Anonymous (%s)", ipAddress)
+
+	// Update the most recent segment with this session ID to refresh last watched time
+	result := h.DB.Model(&models.VideoWatchSegment{}).
+		Where("video_id = ? AND anonymous_viewer_id = ? AND session_id = ? AND share_link_id = ?", 
+			videoID, anonymousViewerID, req.SessionID, sl.ID).
+		Order("created_at DESC").
+		Limit(1).
+		Update("created_at", time.Now())
+
+	if result.Error != nil {
+		slog.Error("failed to update anonymous session timestamp", 
+			"video_id", videoID, 
+			"session_id", req.SessionID, 
+			"share_link_id", sl.ID,
+			"error", result.Error)
+		respondError(c, http.StatusInternalServerError, "failed to update session")
+		return
+	}
+
+	slog.Info("anonymous session timestamp updated",
+		"video_id", videoID,
+		"share_link_id", sl.ID,
+		"ip_address", ipAddress,
+		"session_id", req.SessionID,
+	)
+
+	c.Status(http.StatusNoContent)
+}
+

@@ -844,11 +844,13 @@ type TrackWatchSegmentRequest struct {
 	StartTime     float64 `json:"startTime" binding:"min=0"`
 	EndTime       float64 `json:"endTime" binding:"required,gtfield=StartTime"`
 	PlaybackSpeed float64 `json:"playbackSpeed" binding:"required,min=0.1,max=10"`
+	ShareLinkID   *string `json:"shareLinkId,omitempty"` // For anonymous tracking via share links
 }
 
 // TrackSessionRequest represents a session heartbeat without segment data
 type TrackSessionRequest struct {
-	SessionID string `json:"sessionId" binding:"required"`
+	SessionID   string  `json:"sessionId" binding:"required"`
+	ShareLinkID *string `json:"shareLinkId,omitempty"` // For anonymous tracking via share links
 }
 
 // VideoWatchSegmentResponse represents a recorded watch segment in API responses
@@ -1048,7 +1050,7 @@ func (h *Handler) ListWatchSegments(c *gin.Context) {
 	}
 
 	var segments []models.VideoWatchSegment
-	if err := h.DB.Where("video_id = ? AND user_id IS NOT NULL", video.ID).
+	if err := h.DB.Where("video_id = ? AND (user_id IS NOT NULL OR anonymous_viewer_id IS NOT NULL)", video.ID).
 		Order("created_at ASC").
 		Find(&segments).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
@@ -1060,46 +1062,91 @@ func (h *Handler) ListWatchSegments(c *gin.Context) {
 		return
 	}
 
+	// Separate authenticated users and anonymous viewers
 	userSegments := make(map[string][]models.VideoWatchSegment)
+	anonymousSegments := make(map[string][]models.VideoWatchSegment)
 	userIDs := make([]string, 0)
-	seen := make(map[string]struct{})
+	seenUsers := make(map[string]struct{})
+	seenAnon := make(map[string]struct{})
+
 	for _, seg := range segments {
-		if seg.UserID == nil || *seg.UserID == "" {
-			continue
+		if seg.UserID != nil && *seg.UserID != "" {
+			uid := *seg.UserID
+			userSegments[uid] = append(userSegments[uid], seg)
+			if _, exists := seenUsers[uid]; !exists {
+				seenUsers[uid] = struct{}{}
+				userIDs = append(userIDs, uid)
+			}
+		} else if seg.AnonymousViewerID != nil && *seg.AnonymousViewerID != "" {
+			anonID := *seg.AnonymousViewerID
+			anonymousSegments[anonID] = append(anonymousSegments[anonID], seg)
+			if _, exists := seenAnon[anonID]; !exists {
+				seenAnon[anonID] = struct{}{}
+			}
 		}
-		uid := *seg.UserID
-		userSegments[uid] = append(userSegments[uid], seg)
-		if _, exists := seen[uid]; !exists {
-			seen[uid] = struct{}{}
-			userIDs = append(userIDs, uid)
-		}
 	}
 
-	if len(userIDs) == 0 {
-		c.JSON(http.StatusOK, VideoWatchersResponse{Watchers: []VideoWatchEntry{}})
-		return
-	}
+	watchers := make([]VideoWatchEntry, 0)
 
-	var users []models.User
-	if err := h.DB.Where("id IN ?", userIDs).Find(&users).Error; err != nil {
-		respondError(c, http.StatusInternalServerError, "failed to load users")
-		return
-	}
-
-	userInfo := make(map[string]models.User, len(users))
-	for _, u := range users {
-		userInfo[u.ID] = u
-	}
-
-	watchers := make([]VideoWatchEntry, 0, len(userSegments))
-	for uid, segs := range userSegments {
-		info, ok := userInfo[uid]
-		if !ok {
-			// User might have been removed; skip but continue processing others
-			continue
+	// Process authenticated users
+	if len(userIDs) > 0 {
+		var users []models.User
+		if err := h.DB.Where("id IN ?", userIDs).Find(&users).Error; err != nil {
+			respondError(c, http.StatusInternalServerError, "failed to load users")
+			return
 		}
 
-		// Segments already ordered ASC by created_at, ensure copy respects this order
+		userInfo := make(map[string]models.User, len(users))
+		for _, u := range users {
+			userInfo[u.ID] = u
+		}
+
+		for uid, segs := range userSegments {
+			info, ok := userInfo[uid]
+			if !ok {
+				// User might have been removed; skip but continue processing others
+				continue
+			}
+
+			segmentResponses := make([]VideoWatchSegmentResponse, 0, len(segs))
+			for _, seg := range segs {
+				segmentResponses = append(segmentResponses, VideoWatchSegmentResponse{
+					SessionID:     seg.SessionID,
+					StartTime:     seg.StartTime,
+					EndTime:       seg.EndTime,
+					PlaybackSpeed: seg.PlaybackSpeed,
+					Duration:      seg.Duration,
+					CreatedAt:     seg.CreatedAt,
+				})
+			}
+
+			name := strings.TrimSpace(info.Name)
+			if name == "" {
+				name = strings.TrimSpace(info.Email)
+				if name == "" {
+					name = "Unknown User"
+				}
+			}
+
+			avatar := info.AvatarURL
+			if avatar == nil || *avatar == "" {
+				avatar = generateGravatarURL(info.Email)
+			}
+
+			watchers = append(watchers, VideoWatchEntry{
+				User: VideoWatchUser{
+					ID:        info.ID,
+					Name:      name,
+					AvatarURL: avatar,
+				},
+				Segments:      segmentResponses,
+				LastWatchedAt: segs[len(segs)-1].CreatedAt,
+			})
+		}
+	}
+
+	// Process anonymous viewers
+	for anonID, segs := range anonymousSegments {
 		segmentResponses := make([]VideoWatchSegmentResponse, 0, len(segs))
 		for _, seg := range segs {
 			segmentResponses = append(segmentResponses, VideoWatchSegmentResponse{
@@ -1112,24 +1159,11 @@ func (h *Handler) ListWatchSegments(c *gin.Context) {
 			})
 		}
 
-		name := strings.TrimSpace(info.Name)
-		if name == "" {
-			name = strings.TrimSpace(info.Email)
-			if name == "" {
-				name = "Unknown User"
-			}
-		}
-
-		avatar := info.AvatarURL
-		if avatar == nil || *avatar == "" {
-			avatar = generateGravatarURL(info.Email)
-		}
-
 		watchers = append(watchers, VideoWatchEntry{
 			User: VideoWatchUser{
-				ID:        info.ID,
-				Name:      name,
-				AvatarURL: avatar,
+				ID:        "",
+				Name:      anonID,
+				AvatarURL: nil,
 			},
 			Segments:      segmentResponses,
 			LastWatchedAt: segs[len(segs)-1].CreatedAt,
