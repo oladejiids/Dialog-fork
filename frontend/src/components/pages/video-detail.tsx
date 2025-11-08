@@ -15,6 +15,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { useVideoDetail } from "@/hooks/use-video-detail"
 import { useStreamingVideoSource } from "@/hooks/use-streaming-video-source"
+import { useVideoWatchTracker } from "@/hooks/use-video-watch-tracker"
 import { apiUrl } from "@/lib/api"
 
 const summaryMarkdownComponents: Components = {
@@ -71,6 +72,12 @@ export default function VideoDetailPage() {
   const { video, comments, captions, transcript, metrics, loading, error, addComment, deleteComment, updateVideo, deleteVideo, trackView, refetch } = useVideoDetail(id)
   const { src: streamSource } = useStreamingVideoSource(video?.streamUrl)
   const { profile } = useAuth()
+  
+  // Watch tracking for analytics
+  const watchTracker = useVideoWatchTracker({ 
+    videoId: id, 
+    enabled: !loading && !!video && !!profile 
+  })
 
   // Handle 404 by checking if user is member of video's team and auto-switching
   const [checkingTeam, setCheckingTeam] = useState(false)
@@ -179,6 +186,99 @@ export default function VideoDetailPage() {
   const [ccOn, setCcOn] = useState(true)
   const [playback, setPlayback] = useState<number>(1)
   const isProcessing = Boolean(video?.processing ?? (video?.state && video.state.toLowerCase() === 'processing'))
+
+  // Collapsible section states with localStorage persistence
+  const [transcriptOpen, setTranscriptOpen] = useState(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const stored = localStorage.getItem('video-detail-collapsible-states')
+        if (stored) {
+          const states = JSON.parse(stored)
+          return states.transcript ?? false
+        }
+      } catch (e) {
+        // Ignore localStorage errors
+      }
+    }
+    return false
+  })
+
+  const [summaryOpen, setSummaryOpen] = useState(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const stored = localStorage.getItem('video-detail-collapsible-states')
+        if (stored) {
+          const states = JSON.parse(stored)
+          return states.summary ?? false
+        }
+      } catch (e) {
+        // Ignore localStorage errors
+      }
+    }
+    return false
+  })
+
+  const [metricsOpen, setMetricsOpen] = useState(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const stored = localStorage.getItem('video-detail-collapsible-states')
+        if (stored) {
+          const states = JSON.parse(stored)
+          return states.metrics ?? false
+        }
+      } catch (e) {
+        // Ignore localStorage errors
+      }
+    }
+    return false
+  })
+
+  const [commentsOpen, setCommentsOpen] = useState(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const stored = localStorage.getItem('video-detail-collapsible-states')
+        if (stored) {
+          const states = JSON.parse(stored)
+          return states.comments ?? false
+        }
+      } catch (e) {
+        // Ignore localStorage errors
+      }
+    }
+    return false
+  })
+
+  // Save collapsible states to localStorage whenever they change
+  const saveCollapsibleStates = useCallback((states: { transcript: boolean; summary: boolean; metrics: boolean; comments: boolean }) => {
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('video-detail-collapsible-states', JSON.stringify(states))
+      } catch (e) {
+        // Ignore localStorage errors
+      }
+    }
+  }, [])
+
+  // Update individual states and persist to localStorage
+  const handleTranscriptToggle = useCallback((open: boolean) => {
+    setTranscriptOpen(open)
+    saveCollapsibleStates({ transcript: open, summary: summaryOpen, metrics: metricsOpen, comments: commentsOpen })
+  }, [summaryOpen, metricsOpen, commentsOpen, saveCollapsibleStates])
+
+  const handleSummaryToggle = useCallback((open: boolean) => {
+    setSummaryOpen(open)
+    saveCollapsibleStates({ transcript: transcriptOpen, summary: open, metrics: metricsOpen, comments: commentsOpen })
+  }, [transcriptOpen, metricsOpen, commentsOpen, saveCollapsibleStates])
+
+  const handleMetricsToggle = useCallback((open: boolean) => {
+    setMetricsOpen(open)
+    saveCollapsibleStates({ transcript: transcriptOpen, summary: summaryOpen, metrics: open, comments: commentsOpen })
+  }, [transcriptOpen, summaryOpen, commentsOpen, saveCollapsibleStates])
+
+  const handleCommentsToggle = useCallback((open: boolean) => {
+    setCommentsOpen(open)
+    saveCollapsibleStates({ transcript: transcriptOpen, summary: summaryOpen, metrics: metricsOpen, comments: open })
+  }, [transcriptOpen, summaryOpen, metricsOpen, saveCollapsibleStates])
 
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const hasCustomDurationRef = useRef(false)
@@ -359,7 +459,36 @@ export default function VideoDetailPage() {
       // Persist to sessionStorage so it survives page reloads
       sessionStorage.setItem(getViewTrackingKey(id), 'true')
     }
-  }, [hasTrackedPlayback, isProcessing, trackView, id, getViewTrackingKey])
+    
+    // Track detailed watch segment (new analytics)
+    if (videoRef.current) {
+      watchTracker.handlePlay(videoRef.current)
+    }
+  }, [hasTrackedPlayback, isProcessing, trackView, id, getViewTrackingKey, watchTracker])
+
+  const handlePause = useCallback(() => {
+    if (videoRef.current) {
+      watchTracker.handlePause(videoRef.current)
+    }
+  }, [watchTracker])
+
+  const handleSeeking = useCallback(() => {
+    if (videoRef.current) {
+      watchTracker.handleSeeking(videoRef.current)
+    }
+  }, [watchTracker])
+
+  const handleSeeked = useCallback(() => {
+    if (videoRef.current) {
+      watchTracker.handleSeeked(videoRef.current)
+    }
+  }, [watchTracker])
+
+  const handleRateChange = useCallback(() => {
+    if (videoRef.current) {
+      watchTracker.handleRateChange(videoRef.current)
+    }
+  }, [watchTracker])
 
   const handleVideoError = useCallback(() => {
     const mediaError = videoRef.current?.error
@@ -441,6 +570,10 @@ export default function VideoDetailPage() {
             preload="metadata"
             playsInline
             onPlay={handlePlay}
+            onPause={handlePause}
+            onSeeking={handleSeeking}
+            onSeeked={handleSeeked}
+            onRateChange={handleRateChange}
             onError={handleVideoError}
             onLoadedData={handlePlaybackRecovered}
             onCanPlay={handlePlaybackRecovered}
@@ -672,7 +805,7 @@ export default function VideoDetailPage() {
       </div>
 
       {/* Transcript (collapsed by default) */}
-      <Collapsible defaultOpen={false}>
+      <Collapsible open={transcriptOpen} onOpenChange={handleTranscriptToggle}>
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <div className="text-sm font-medium">Transcript</div>
@@ -723,41 +856,52 @@ export default function VideoDetailPage() {
         </div>
       </Collapsible>
 
-      {/* Summary (always open) */}
-      <div className="space-y-2">
-        <div className="text-sm font-medium">Summary</div>
-        <div className="rounded-lg border p-3 text-sm text-muted-foreground space-y-2">
-          {video.summary ? (
-            <>
-              <div className="space-y-3 text-foreground/90 [&_*]:break-words [&_p]:leading-relaxed [&_strong]:font-semibold [&_em]:italic [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-0.5 [&_blockquote]:border-l-2 [&_blockquote]:border-muted [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_code]:rounded-md [&_code]:bg-muted [&_code]:px-1.5 [&_code]:py-0.5 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-muted [&_pre]:p-3 [&_table]:w-full [&_th]:border-b [&_th]:px-3 [&_th]:py-2 [&_td]:border-b [&_td]:px-3 [&_td]:py-2">
-                <ReactMarkdown
-                  remarkPlugins={[remarkGfm]}
-                  components={summaryMarkdownComponents}
-                >
-                  {video.summary}
-                </ReactMarkdown>
-              </div>
-              <div className="text-xs text-muted-foreground/80">
-                {video.summaryGeneratedAt ? (
-                  <>Generated on {new Date(video.summaryGeneratedAt).toLocaleString()} {video.summaryProvider ? `using ${video.summaryProvider}` : ''}</>
-                ) : (
-                  video.summaryProvider ? `Generated via ${video.summaryProvider}` : null
-                )}
-              </div>
-            </>
-          ) : video.description ? (
-            <div className="whitespace-pre-wrap">
-              {video.description}
+      {/* Summary (collapsed by default) */}
+      <Collapsible open={summaryOpen} onOpenChange={handleSummaryToggle}>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="text-sm font-medium">Summary</div>
+            <CollapsibleTrigger asChild>
+              <Button variant="ghost" size="icon" className="h-8 w-8 transition-transform data-[state=open]:rotate-180">
+                <ChevronDown className="size-4" />
+              </Button>
+            </CollapsibleTrigger>
+          </div>
+          <CollapsibleContent>
+            <div className="rounded-lg border p-3 text-sm text-muted-foreground space-y-2">
+              {video.summary ? (
+                <>
+                  <div className="space-y-3 text-foreground/90 [&_*]:break-words [&_p]:leading-relaxed [&_strong]:font-semibold [&_em]:italic [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-0.5 [&_blockquote]:border-l-2 [&_blockquote]:border-muted [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_code]:rounded-md [&_code]:bg-muted [&_code]:px-1.5 [&_code]:py-0.5 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-muted [&_pre]:p-3 [&_table]:w-full [&_th]:border-b [&_th]:px-3 [&_th]:py-2 [&_td]:border-b [&_td]:px-3 [&_td]:py-2">
+                    <ReactMarkdown
+                      remarkPlugins={[remarkGfm]}
+                      components={summaryMarkdownComponents}
+                    >
+                      {video.summary}
+                    </ReactMarkdown>
+                  </div>
+                  <div className="text-xs text-muted-foreground/80">
+                    {video.summaryGeneratedAt ? (
+                      <>Generated on {new Date(video.summaryGeneratedAt).toLocaleString()} {video.summaryProvider ? `using ${video.summaryProvider}` : ''}</>
+                    ) : (
+                      video.summaryProvider ? `Generated via ${video.summaryProvider}` : null
+                    )}
+                  </div>
+                </>
+              ) : video.description ? (
+                <div className="whitespace-pre-wrap">
+                  {video.description}
+                </div>
+              ) : (
+                "Summary not available for this video yet."
+              )}
             </div>
-          ) : (
-            "Summary not available for this video yet."
-          )}
+          </CollapsibleContent>
         </div>
-      </div>
+      </Collapsible>
 
       {/* Metrics (collapsible) */}
       {metrics && (
-        <Collapsible defaultOpen={false}>
+        <Collapsible open={metricsOpen} onOpenChange={handleMetricsToggle}>
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <div className="text-sm font-medium">Video Metrics</div>
@@ -791,75 +935,86 @@ export default function VideoDetailPage() {
         </Collapsible>
       )}
 
-      {/* Comments */}
-      <div className="space-y-3">
-        <div className="text-sm font-medium">Comments ({comments.length})</div>
-        <div className="rounded-lg border">
-          <div className="p-3">
-            <div className="flex items-start gap-2">
-              <textarea
-                value={newComment}
-                onChange={(e) => setNewComment(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault()
+      {/* Comments (collapsed by default) */}
+      <Collapsible open={commentsOpen} onOpenChange={handleCommentsToggle}>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="text-sm font-medium">Comments ({comments.length})</div>
+            <CollapsibleTrigger asChild>
+              <Button variant="ghost" size="icon" className="h-8 w-8 transition-transform data-[state=open]:rotate-180">
+                <ChevronDown className="size-4" />
+              </Button>
+            </CollapsibleTrigger>
+          </div>
+          <CollapsibleContent>
+            <div className="rounded-lg border">
+              <div className="p-3">
+                <div className="flex items-start gap-2">
+                  <textarea
+                    value={newComment}
+                    onChange={(e) => setNewComment(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault()
+                        const txt = newComment.trim()
+                        if (!txt) return
+                        addComment(txt).then(success => {
+                          if (success) setNewComment("")
+                        })
+                      }
+                    }}
+                    placeholder="Add a comment"
+                    className="min-h-16 w-full rounded-md border bg-background px-2 py-1.5 text-sm"
+                  />
+                </div>
+                <div className="mt-2 flex justify-end">
+            <Button size="sm" disabled={!newComment.trim()} onClick={() => {
                     const txt = newComment.trim()
                     if (!txt) return
                     addComment(txt).then(success => {
                       if (success) setNewComment("")
                     })
-                  }
-                }}
-                placeholder="Add a comment"
-                className="min-h-16 w-full rounded-md border bg-background px-2 py-1.5 text-sm"
-              />
-            </div>
-            <div className="mt-2 flex justify-end">
-        <Button size="sm" disabled={!newComment.trim()} onClick={() => {
-                const txt = newComment.trim()
-                if (!txt) return
-                addComment(txt).then(success => {
-                  if (success) setNewComment("")
-                })
-              }}>Post</Button>
-            </div>
-          </div>
-          <div className="divide-y">
-            {comments.map(c => {
-              const isMine = c.author === myName || c.author === 'You'
-              return (
-                <div key={c.id} className="flex items-start justify-between gap-2 p-3">
-                  <div className="flex items-start gap-2">
-                    <Avatar className="h-6 w-6 mt-0.5">
-                      <AvatarImage src={c.avatar} alt={c.author} />
-                      <AvatarFallback>{((c.author?.[0]) || 'U').toUpperCase()}</AvatarFallback>
-                    </Avatar>
-                    <div>
-                      <div className="text-xs text-muted-foreground"><span className="font-medium text-foreground">{c.author}</span> — {new Date(c.createdAt).toLocaleString(undefined, { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</div>
-                      <div className="text-sm">{c.text}</div>
-                    </div>
-                  </div>
-                  {isMine ? (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button size="icon" variant="ghost" className="h-8 w-8">
-                          <MoreHorizontal className="size-4" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-40">
-                        <DropdownMenuItem className="text-destructive" onClick={() => deleteComment(c.id)}>
-                          <Trash2 className="size-4" />
-                          <span>Delete</span>
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  ) : null}
+                  }}>Post</Button>
                 </div>
-              )
-            })}
-          </div>
+              </div>
+              <div className="divide-y">
+                {comments.map(c => {
+                  const isMine = c.author === myName || c.author === 'You'
+                  return (
+                    <div key={c.id} className="flex items-start justify-between gap-2 p-3">
+                      <div className="flex items-start gap-2">
+                        <Avatar className="h-6 w-6 mt-0.5">
+                          <AvatarImage src={c.avatar} alt={c.author} />
+                          <AvatarFallback>{((c.author?.[0]) || 'U').toUpperCase()}</AvatarFallback>
+                        </Avatar>
+                        <div>
+                          <div className="text-xs text-muted-foreground"><span className="font-medium text-foreground">{c.author}</span> — {new Date(c.createdAt).toLocaleString(undefined, { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</div>
+                          <div className="text-sm">{c.text}</div>
+                        </div>
+                      </div>
+                      {isMine ? (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button size="icon" variant="ghost" className="h-8 w-8">
+                              <MoreHorizontal className="size-4" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-40">
+                            <DropdownMenuItem className="text-destructive" onClick={() => deleteComment(c.id)}>
+                              <Trash2 className="size-4" />
+                              <span>Delete</span>
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      ) : null}
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          </CollapsibleContent>
         </div>
-      </div>
+      </Collapsible>
 
       {/* Confirm Delete Modal */}
       {confirmOpen && (

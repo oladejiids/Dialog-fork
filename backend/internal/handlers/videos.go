@@ -837,6 +837,96 @@ func (h *Handler) RegisterView(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
+// TrackWatchSegmentRequest represents a single watch segment
+type TrackWatchSegmentRequest struct {
+	SessionID     string  `json:"sessionId" binding:"required"`
+	StartTime     float64 `json:"startTime" binding:"min=0"`
+	EndTime       float64 `json:"endTime" binding:"required,gtfield=StartTime"`
+	PlaybackSpeed float64 `json:"playbackSpeed" binding:"required,min=0.1,max=10"`
+}
+
+// TrackWatchSegments godoc
+//
+//	@Summary	Track video watch segments
+//	@Description Records detailed playback information including start/end times and playback speed
+//	@Tags		videos
+//	@Accept		json
+//	@Produce	json
+//	@Param		id		path		string						true	"Video ID"
+//	@Param		segments	body		[]TrackWatchSegmentRequest	true	"Watch segments"
+//	@Success	204
+//	@Failure	400	{object}	ErrorEnvelope
+//	@Failure	404	{object}	ErrorEnvelope
+//	@Failure	500	{object}	ErrorEnvelope
+//	@Security	Bearer
+//	@Router		/videos/{id}/watch-segments [post]
+func (h *Handler) TrackWatchSegments(c *gin.Context) {
+	videoID := c.Param("id")
+	teamID := c.GetString("team.id")
+
+	// Verify video exists and user has access
+	var video models.Video
+	if err := h.DB.Where("id = ? AND team_id = ?", videoID, teamID).First(&video).Error; err != nil {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusNotFound, "video not found")
+		} else {
+			respondError(c, http.StatusInternalServerError, "db error")
+		}
+		return
+	}
+
+	var segments []TrackWatchSegmentRequest
+	if err := c.ShouldBindJSON(&segments); err != nil {
+		respondError(c, http.StatusBadRequest, "invalid segments: "+err.Error())
+		return
+	}
+
+	if len(segments) == 0 {
+		c.Status(http.StatusNoContent)
+		return
+	}
+
+	userID, exists := c.Get("user.subject")
+	var userIDPtr *string
+	if exists {
+		uid := userID.(string)
+		userIDPtr = &uid
+	}
+
+	// Batch insert all segments
+	watchSegments := make([]models.VideoWatchSegment, 0, len(segments))
+	now := time.Now()
+
+	for _, seg := range segments {
+		duration := (seg.EndTime - seg.StartTime) / seg.PlaybackSpeed
+		watchSegments = append(watchSegments, models.VideoWatchSegment{
+			ID:            uuid.NewString(),
+			VideoID:       videoID,
+			UserID:        userIDPtr,
+			SessionID:     seg.SessionID,
+			StartTime:     seg.StartTime,
+			EndTime:       seg.EndTime,
+			PlaybackSpeed: seg.PlaybackSpeed,
+			Duration:      duration,
+			CreatedAt:     now,
+		})
+	}
+
+	if err := h.DB.Create(&watchSegments).Error; err != nil {
+		slog.Error("failed to save watch segments", "video_id", videoID, "error", err)
+		respondError(c, http.StatusInternalServerError, "failed to record watch segments")
+		return
+	}
+
+	slog.Info("watch segments recorded",
+		"video_id", videoID,
+		"user_id", userIDPtr,
+		"segment_count", len(segments),
+	)
+
+	c.Status(http.StatusNoContent)
+}
+
 // ListComments godoc
 //
 //	@Summary	List comments for a video
