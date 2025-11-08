@@ -354,14 +354,19 @@ const normalizeWatchersPayload = (input: unknown): WatcherEntry[] => {
       continue
     }
 
-    const user = {
-      id: getTrimmedString(watcher.user.id) ?? '',
-      name: getTrimmedString(watcher.user.name) ?? 'Unknown User',
-      avatarUrl: getTrimmedString(watcher.user.avatarUrl) ?? undefined,
+    // For anonymous viewers, id is empty string and name contains "Anonymous (IP)"
+    const userId = getTrimmedString(watcher.user.id) ?? ''
+    const userName = getTrimmedString(watcher.user.name)
+    
+    // Skip if there's no name at all (shouldn't happen)
+    if (!userName) {
+      continue
     }
 
-    if (!user.id) {
-      continue
+    const user = {
+      id: userId,
+      name: userName,
+      avatarUrl: getTrimmedString(watcher.user.avatarUrl) ?? undefined,
     }
 
     const lastWatchedAt = getString(watcher.lastWatchedAt) ?? segments[segments.length - 1].createdAt

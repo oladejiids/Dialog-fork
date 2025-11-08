@@ -26,6 +26,11 @@ export function useVideoWatchTracker({ videoId, enabled, shareLinkId }: UseVideo
   const lastPlaybackSpeedRef = useRef<number>(1.0)
   const sendTimeoutRef = useRef<NodeJS.Timeout | null>(null)
 
+  // Debug log initialization
+  useEffect(() => {
+    console.log('[Watch Tracker] Initialized:', { videoId, enabled, shareLinkId, sessionId })
+  }, [videoId, enabled, shareLinkId, sessionId])
+
   useEffect(() => {
     if (enabled) {
       return
@@ -49,8 +54,10 @@ export function useVideoWatchTracker({ videoId, enabled, shareLinkId }: UseVideo
       ? `share/${shareLinkId}/watch-segments`
       : `videos/${videoId}/watch-segments`
 
+    console.log('[Watch Tracker] Sending segments:', { endpoint, count: segments.length, segments })
+
     try {
-      await fetch(apiUrl(endpoint), {
+      const response = await fetch(apiUrl(endpoint), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -58,8 +65,9 @@ export function useVideoWatchTracker({ videoId, enabled, shareLinkId }: UseVideo
         credentials: 'include',
         body: JSON.stringify(segments),
       })
+      console.log('[Watch Tracker] Segments sent successfully:', response.status)
     } catch (error) {
-      console.error('Failed to send watch segments:', error)
+      console.error('[Watch Tracker] Failed to send watch segments:', error)
     }
   }, [videoId, shareLinkId])
 
@@ -170,6 +178,7 @@ export function useVideoWatchTracker({ videoId, enabled, shareLinkId }: UseVideo
   // Handle play event
   const handlePlay = useCallback((videoElement: HTMLVideoElement) => {
     if (!enabled) return
+    console.log('[Watch Tracker] Play event - starting segment at', videoElement.currentTime)
     lastPlaybackSpeedRef.current = videoElement.playbackRate
     startSegment(videoElement.currentTime)
   }, [enabled, startSegment])
@@ -177,6 +186,7 @@ export function useVideoWatchTracker({ videoId, enabled, shareLinkId }: UseVideo
   // Handle pause event
   const handlePause = useCallback((videoElement: HTMLVideoElement) => {
     if (!enabled) return
+    console.log('[Watch Tracker] Pause event - ending segment at', videoElement.currentTime)
     const observedTime = currentSegmentRef.current?.lastTime ?? videoElement.currentTime
     endSegment(observedTime, lastPlaybackSpeedRef.current, { endTimeOverride: observedTime })
   }, [enabled, endSegment])

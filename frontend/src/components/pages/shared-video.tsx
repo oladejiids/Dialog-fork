@@ -1,5 +1,5 @@
 "use client"
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -91,6 +91,15 @@ export default function SharedVideoPlayer() {
     enabled: Boolean(video?.id), // Always enabled for share links
     shareLinkId: shareId,
   })
+
+  // Flush segments immediately on user interactions (pause, seek, rate change)
+  const flushSegments = useCallback(async () => {
+    try {
+      await tracker.flush()
+    } catch (err) {
+      console.error('[Watch Tracker] Failed to flush segments:', err)
+    }
+  }, [tracker])
 
   useEffect(() => {
     if (!shareId) {
@@ -287,10 +296,19 @@ export default function SharedVideoPlayer() {
     if (!el || !video?.id) return
 
     const onPlay = () => tracker.handlePlay(el)
-    const onPause = () => tracker.handlePause(el)
+    const onPause = () => {
+      tracker.handlePause(el)
+      flushSegments()
+    }
     const onSeeking = () => tracker.handleSeeking(el)
-    const onSeeked = () => tracker.handleSeeked(el)
-    const onRateChange = () => tracker.handleRateChange(el)
+    const onSeeked = () => {
+      tracker.handleSeeked(el)
+      flushSegments()
+    }
+    const onRateChange = () => {
+      tracker.handleRateChange(el)
+      flushSegments()
+    }
     const onTimeUpdate = () => tracker.handleTimeUpdate(el)
 
     el.addEventListener('play', onPlay)
@@ -308,7 +326,7 @@ export default function SharedVideoPlayer() {
       el.removeEventListener('ratechange', onRateChange)
       el.removeEventListener('timeupdate', onTimeUpdate)
     }
-  }, [video?.id, tracker])
+  }, [video?.id, tracker, flushSegments])
 
   useEffect(() => {
     const el = videoRef.current
