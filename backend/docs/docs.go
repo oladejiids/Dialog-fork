@@ -3333,6 +3333,50 @@ const docTemplate = `{
             }
         },
         "/videos/{id}/watch-segments": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Returns watch activity grouped by user with segment boundaries and playback speeds.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "videos"
+                ],
+                "summary": "List recorded watch segments for a video",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Video ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.VideoWatchersResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            },
             "post": {
                 "security": [
                     {
@@ -4320,6 +4364,71 @@ const docTemplate = `{
                 "views": {
                     "type": "integer",
                     "example": 0
+                }
+            }
+        },
+        "handlers.VideoWatchEntry": {
+            "type": "object",
+            "properties": {
+                "lastWatchedAt": {
+                    "type": "string"
+                },
+                "segments": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.VideoWatchSegmentResponse"
+                    }
+                },
+                "user": {
+                    "$ref": "#/definitions/handlers.VideoWatchUser"
+                }
+            }
+        },
+        "handlers.VideoWatchSegmentResponse": {
+            "type": "object",
+            "properties": {
+                "createdAt": {
+                    "type": "string"
+                },
+                "duration": {
+                    "type": "number"
+                },
+                "endTime": {
+                    "type": "number"
+                },
+                "playbackSpeed": {
+                    "type": "number"
+                },
+                "sessionId": {
+                    "type": "string"
+                },
+                "startTime": {
+                    "type": "number"
+                }
+            }
+        },
+        "handlers.VideoWatchUser": {
+            "type": "object",
+            "properties": {
+                "avatarUrl": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.VideoWatchersResponse": {
+            "type": "object",
+            "properties": {
+                "watchers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.VideoWatchEntry"
+                    }
                 }
             }
         }

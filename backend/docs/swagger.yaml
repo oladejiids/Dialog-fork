@@ -644,6 +644,48 @@ definitions:
         example: 0
         type: integer
     type: object
+  handlers.VideoWatchEntry:
+    properties:
+      lastWatchedAt:
+        type: string
+      segments:
+        items:
+          $ref: '#/definitions/handlers.VideoWatchSegmentResponse'
+        type: array
+      user:
+        $ref: '#/definitions/handlers.VideoWatchUser'
+    type: object
+  handlers.VideoWatchSegmentResponse:
+    properties:
+      createdAt:
+        type: string
+      duration:
+        type: number
+      endTime:
+        type: number
+      playbackSpeed:
+        type: number
+      sessionId:
+        type: string
+      startTime:
+        type: number
+    type: object
+  handlers.VideoWatchUser:
+    properties:
+      avatarUrl:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+    type: object
+  handlers.VideoWatchersResponse:
+    properties:
+      watchers:
+        items:
+          $ref: '#/definitions/handlers.VideoWatchEntry'
+        type: array
+    type: object
 host: localhost:8080
 info:
   contact:
@@ -2831,6 +2873,35 @@ paths:
       tags:
       - videos
   /videos/{id}/watch-segments:
+    get:
+      description: Returns watch activity grouped by user with segment boundaries
+        and playback speeds.
+      parameters:
+      - description: Video ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.VideoWatchersResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      security:
+      - Bearer: []
+      summary: List recorded watch segments for a video
+      tags:
+      - videos
     post:
       consumes:
       - application/json
