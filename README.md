@@ -18,19 +18,19 @@
 Ascents Dialog is a comprehensive video management and collaboration platform designed for teams. It enables secure video uploads, processing, sharing, and collaboration with features like automated captioning, AI-powered summaries, and granular access controls.
 
 ### ✨ Key Features
-
 - 🎥 **Video Management**: Upload, process, and organize videos within team projects
+  - Project thumbnail uploads with cloud storage
+  - Video metadata extraction and duration calculation
+  - Built-in screen recording to capture and upload walkthroughs directly from the browser
+- 📊 **Viewer Analytics**: Live watch-activity timeline per viewer with merged segments, playback-speed labels, and seekable bars
 - 🔐 **Team-Based Access Control**: Secure team workspaces with role-based permissions
   - Admin and member roles with granular permissions
   - Super admin mode for cross-team management
 - 🎬 **Automated Processing**: Automatic thumbnail generation and video metadata extraction
-  - Project thumbnail uploads with cloud storage
-  - Video metadata extraction and duration calculation
 - 📝 **AI-Powered Features**:
   - Automated caption generation (Google Cloud Speech-to-Text / OpenAI Whisper)
   - AI-generated video summaries (OpenAI GPT)
-  - Transcript and summary viewing in player
-- 🔗 **Smart Sharing**: Generate shareable links with QR codes and expiration controls
+- � **Smart Sharing**: Generate shareable links with QR codes and expiration controls
   - Public video and project sharing with branded pages
   - Team branding and uploader attribution on shared content
   - Shareable link management with analytics
@@ -277,6 +277,7 @@ db.AutoMigrate(
   - Metadata parsing
 - **Storage Flexibility**: Local filesystem, S3, or GCS
 - **Recovery Service**: Automatic detection and cleanup of failed uploads
+- **Browser Screen Recording**: Capture screen-share sessions in-app and upload instantly without external tools
 
 ### Team & Project Management
 
@@ -299,6 +300,12 @@ db.AutoMigrate(
 #### Video Summaries
 - **OpenAI Integration**: GPT-powered video summaries from transcripts
 - **Contextual Summaries**: Timestamp-aware content analysis
+
+### Viewer Analytics
+
+- **Watch Activity Timeline**: Visualize every viewer’s progress across the full video duration with automatic segment merging
+- **Playback Speed Insights**: Color-coded bars and inline labels reveal how fast each segment was watched
+- **Interactive Seeking**: Jump straight to moments of interest by clicking anywhere on a viewer’s timeline band
 
 ### Sharing & Collaboration
 
@@ -493,7 +500,29 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 ---
 
-## 🙏 Acknowledgments
+## � Changelog
+
+### v0.2d - November 8, 2025
+
+#### 🎨 UI/UX Enhancements
+- Refined watch-activity cards to match metrics styling while keeping a compact, scrollable layout for large viewer lists.
+- Added per-viewer session counts ahead of the "Last watched" label for quick context.
+
+#### 📊 Watch Analytics
+- Fixed timeline scaling to lock against the canonical video duration and avoid bar resizing as new data streams in.
+- Merged overlapping segments into continuous bands and enabled precise seeking by clicking anywhere within a segment.
+- Inline speed labels now render directly in each segment, keeping multi-speed sessions readable.
+
+#### 🛠️ Tracking Reliability
+- Prevented skipped ranges from being recorded as watched by cutting segments on seeks, pauses, and rate changes.
+- Halted new segment uploads once a viewer's merged coverage spans the full video, reducing redundant requests.
+
+#### ✨ New Feature
+- Introduced in-browser screen-share recording so teams can capture and upload walkthroughs without leaving the site.
+
+---
+
+## �🙏 Acknowledgments
 
 - [Gin Web Framework](https://gin-gonic.com/)
 - [GORM](https://gorm.io/)
