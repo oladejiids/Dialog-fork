@@ -195,3 +195,22 @@ hanko-profile {
   --link-text-decoration: underline;
   --link-text-decoration-hover: underline;
 }
+
+@keyframes countdown-pulse {
+  0% {
+    transform: scale(0.8);
+    opacity: 0;
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.countdown-number {
+  animation: countdown-pulse 1s ease-out;
+}

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useLocation } from 'react-router-dom'
 import {
@@ -12,11 +12,13 @@ import {
 import { Separator } from '@/components/ui/separator'
 import { SidebarTrigger } from '@/components/ui/sidebar'
 import { Button } from '@/components/ui/button'
-import { Upload } from 'lucide-react'
+import { AlertCircle } from 'lucide-react'
 import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
 import Progress from '@/components/ui/progress'
 import { apiUrl } from '@/lib/api'
+import { NewVideoButton } from '@/components/partials/new-video-button'
+import { useMultipartUpload, type UploadProgress } from '@/hooks/use-multipart-upload'
 
 type ProjectListResponse = {
   slug: string;
@@ -39,8 +41,7 @@ export default function AppHeader() {
     { label: 'Home', to: '/' },
     ...segments.map((seg, idx) => ({
       label: (() => {
-  // On video detail route /projects/:slug/:id, replace the last seg with title
-  const isVideoDetail = segments[0] === 'projects' && segments.length === 3
+        const isVideoDetail = segments[0] === 'projects' && segments.length === 3
         const isLast = idx === segments.length - 1
         if (isVideoDetail && isLast && st.videoTitle) return st.videoTitle
         return toTitleCase(decodeURIComponent(seg.replace(/[-_]/g, ' ')))
@@ -49,39 +50,42 @@ export default function AppHeader() {
     })),
   ]
 
-  // Local upload modal state (homepage header upload)
   const [uploadOpen, setUploadOpen] = useState(false)
   const [uploadTitle, setUploadTitle] = useState('')
   const [uploadProject, setUploadProject] = useState('')
   const [uploadFile, setUploadFile] = useState<File | null>(null)
   const [dragActive, setDragActive] = useState(false)
-  const [uploading, setUploading] = useState(false)
-  const [progress, setProgress] = useState(0)
+  const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null)
+  const [uploadError, setUploadError] = useState<string | null>(null)
   const [projects, setProjects] = useState<Array<{slug: string, name: string}>>([])
   const [loadingProjects, setLoadingProjects] = useState(false)
-  const uploadTimerRef = useRef<number | null>(null)
+  const { uploadVideo, isUploading } = useMultipartUpload()
   const canUpload = Boolean(uploadTitle.trim() && uploadProject && uploadFile)
 
 
-  const startUpload = () => {
-    if (!canUpload || uploading) return
-    setUploading(true)
-    setProgress(0)
-    uploadTimerRef.current = window.setInterval(() => {
-      setProgress((p) => {
-        const next = p + 7
-        if (next >= 100) {
-          if (uploadTimerRef.current) {
-            window.clearInterval(uploadTimerRef.current)
-            uploadTimerRef.current = null
-          }
-          // Close shortly after finishing
-          setTimeout(() => setUploadOpen(false), 400)
-          return 100
+  const startUpload = async () => {
+    if (!canUpload || isUploading) return
+
+    setUploadError(null)
+    setUploadProgress(null)
+
+    const result = await uploadVideo(uploadFile!, uploadProject, uploadTitle.trim(), {
+      onProgress: (progress) => {
+        setUploadProgress(progress)
+        if (progress.stage === 'done') {
+          setTimeout(() => {
+            setUploadOpen(false)
+            window.location.reload()
+          }, 1000)
+        } else if (progress.stage === 'error') {
+          setUploadError(progress.error || 'Upload failed')
         }
-        return next
-      })
-    }, 200)
+      }
+    })
+
+    if (!result.success && result.error) {
+      setUploadError(result.error)
+    }
   }
 
   useEffect(() => {
@@ -89,10 +93,9 @@ export default function AppHeader() {
       setUploadTitle('')
       setUploadProject('')
       setUploadFile(null)
-      setUploading(false)
-      setProgress(0)
+      setUploadProgress(null)
+      setUploadError(null)
       
-      // Fetch projects for the dropdown
       const fetchProjects = async () => {
         setLoadingProjects(true)
         try {
@@ -102,18 +105,13 @@ export default function AppHeader() {
             setProjects(data.map((p: ProjectListResponse) => ({ slug: p.slug, name: p.name })))
           }
         } catch (error) {
-          console.error('Failed to fetch projects:', error)
+          // Failed to fetch projects
         } finally {
           setLoadingProjects(false)
         }
       }
       
       fetchProjects()
-    } else {
-      if (uploadTimerRef.current) {
-        window.clearInterval(uploadTimerRef.current)
-        uploadTimerRef.current = null
-      }
     }
   }, [uploadOpen])
 
@@ -142,12 +140,9 @@ export default function AppHeader() {
             ))}
           </BreadcrumbList>
         </Breadcrumb>
-        {/* Right side actions */}
         {isHome && (
           <div className="ml-auto">
-            <Button onClick={() => setUploadOpen(true)}>
-              <Upload className="mr-2 size-4" /> Upload Video
-            </Button>
+            <NewVideoButton onUploadClick={() => setUploadOpen(true)} />
           </div>
         )}
       </div>
@@ -192,10 +187,20 @@ export default function AppHeader() {
                       </>
                     )}
                   </label>
-                  {uploading && (
+                  {(isUploading || uploadProgress) && (
                     <div className="mt-4 w-full">
-                      <Progress value={progress} />
-                      <div className="mt-1 text-xs text-muted-foreground">Uploading… {Math.round(progress)}%</div>
+                      <Progress value={uploadProgress?.progress || 0} />
+                      <div className="mt-1 text-xs text-muted-foreground">
+                        {uploadProgress?.message || 'Preparing upload...'}
+                      </div>
+                    </div>
+                  )}
+                  {uploadError && (
+                    <div className="mt-4 p-3 bg-destructive/10 border border-destructive/20 rounded-md">
+                      <div className="flex items-center gap-2 text-sm text-destructive">
+                        <AlertCircle className="size-4" />
+                        {uploadError}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -219,9 +224,10 @@ export default function AppHeader() {
                 <Label htmlFor="header-project">Project</Label>
                 <select
                   id="header-project"
-                  className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                  className="h-9 w-full rounded-md border bg-background px-2 text-sm disabled:opacity-70"
                   value={uploadProject}
                   onChange={(e) => setUploadProject(e.target.value)}
+                  disabled={loadingProjects || isUploading}
                 >
                   <option value="">
                     {loadingProjects ? 'Loading projects...' : 'Select a project'}
@@ -238,19 +244,19 @@ export default function AppHeader() {
               <Button
                 variant="outline"
                 onClick={() => {
-                  if (uploadTimerRef.current) {
-                    window.clearInterval(uploadTimerRef.current)
-                    uploadTimerRef.current = null
-                  }
-                  setUploading(false)
-                  setProgress(0)
                   setUploadOpen(false)
+                  setUploadProgress(null)
+                  setUploadError(null)
                 }}
+                disabled={isUploading}
               >
                 Cancel
               </Button>
-              <Button onClick={startUpload} disabled={!canUpload}>
-                {uploading ? 'Uploading…' : 'Upload'}
+              <Button
+                onClick={startUpload}
+                disabled={!canUpload || isUploading || uploadProgress?.stage === 'done'}
+              >
+                {isUploading ? 'Uploading…' : uploadProgress?.stage === 'done' ? 'Done' : 'Upload'}
               </Button>
             </div>
           </div>
