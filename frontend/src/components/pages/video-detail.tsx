@@ -1093,7 +1093,7 @@ export default function VideoDetailPage() {
             <span className="inline-flex items-center gap-1">• <Clock className="size-3" /> {video.duration}</span>
           )}
           {typeof (metrics?.totalViews ?? video.views) === 'number' && (
-            <span className="inline-flex items-center gap-1">• <Eye className="size-3" /> {(metrics?.totalViews ?? video.views).toLocaleString()} views</span>
+            <span className="inline-flex items-center gap-1">• <Eye className="size-3" /> {(metrics?.totalViews ?? video.views).toLocaleString()} {metrics?.totalViews ? 'viewers' : 'views'}</span>
           )}
           {typeof video.comments === 'number' && (
             <span className="inline-flex items-center gap-1">• <MessageSquare className="size-3" /> {video.comments.toLocaleString()} comments</span>
@@ -1233,14 +1233,10 @@ export default function VideoDetailPage() {
             </div>
             <CollapsibleContent>
               <div className="space-y-6">
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  <div className="rounded-lg border p-3">
-                    <div className="text-2xl font-semibold">{metrics.totalViews.toLocaleString()}</div>
-                    <div className="text-xs text-muted-foreground">Total Views</div>
-                  </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div className="rounded-lg border p-3">
                     <div className="text-2xl font-semibold">{metrics.uniqueViewers.toLocaleString()}</div>
-                    <div className="text-xs text-muted-foreground">Unique Viewers</div>
+                    <div className="text-xs text-muted-foreground">Total Viewers</div>
                   </div>
                   <div className="rounded-lg border p-3">
                     <div className="text-2xl font-semibold">{metrics.recentViews.toLocaleString()}</div>
@@ -1280,19 +1276,29 @@ export default function VideoDetailPage() {
                       {watchActivity.map(({ watcher: watcherItem, segments }) => {
                         const lastWatchedLabel = watcherItem.lastWatchedAt ? new Date(watcherItem.lastWatchedAt).toLocaleString() : null
                         const isCurrentUser = watcherItem.user.id === profile?.id
-                        const initials = watcherItem.user.name ? watcherItem.user.name.charAt(0).toUpperCase() : 'U'
+                        const isAnonymous = !watcherItem.user.id || watcherItem.user.name.startsWith('Anonymous')
+                        
+                        // For anonymous users, extract initials from "Anonymous (IP)" -> "A"
+                        // For regular users, use first letter of name
+                        const initials = isAnonymous 
+                          ? '?' 
+                          : (watcherItem.user.name ? watcherItem.user.name.charAt(0).toUpperCase() : 'U')
+                        
                         const sessionCount = new Set(watcherItem.segments.map(segment => segment.sessionId)).size
                         const sessionLabel = `${sessionCount.toLocaleString()} view${sessionCount === 1 ? '' : 's'}`
 
+                        // Use a unique key: for anonymous users, use their name (which includes IP), otherwise use ID
+                        const watcherKey = watcherItem.user.id || watcherItem.user.name
+
                         return (
                           <div
-                            key={watcherItem.user.id}
+                            key={watcherKey}
                             className="rounded-lg border bg-card/60 p-4 transition-colors"
                           >
                             <div className="flex flex-wrap items-center justify-between gap-3">
                               <div className="flex items-center gap-3">
                                 <Avatar className="h-9 w-9">
-                                  <AvatarImage src={watcherItem.user.avatarUrl} alt={watcherItem.user.name} />
+                                  {!isAnonymous && <AvatarImage src={watcherItem.user.avatarUrl} alt={watcherItem.user.name} />}
                                   <AvatarFallback>{initials}</AvatarFallback>
                                 </Avatar>
                                 <div>
@@ -1301,6 +1307,11 @@ export default function VideoDetailPage() {
                                     {isCurrentUser && (
                                       <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
                                         You
+                                      </span>
+                                    )}
+                                    {isAnonymous && (
+                                      <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                                        Via Share Link
                                       </span>
                                     )}
                                   </div>

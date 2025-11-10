@@ -144,6 +144,7 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.POST("/videos/:id/views", h.RegisterView)
 	protected.GET("/videos/:id/watch-segments", h.ListWatchSegments)
 	protected.POST("/videos/:id/watch-segments", h.TrackWatchSegments)
+	protected.POST("/videos/:id/watch-session", h.TrackSession)
 
 	// Comments
 	protected.GET("/videos/:id/comments", h.ListComments)
@@ -172,6 +173,9 @@ func New(db *gorm.DB) *gin.Engine {
 	api.GET("/share/:id/videos/:videoId/stream", h.ShareProjectVideoStream)
 	api.HEAD("/share/:id/videos/:videoId/stream", h.ShareProjectVideoStream)
 	api.GET("/share/:id/videos/:videoId/download", h.ShareProjectVideoDownload)
+	// Anonymous watch tracking via share links
+	api.POST("/share/:id/watch-segments", h.ShareTrackWatchSegments)
+	api.POST("/share/:id/watch-session", h.ShareTrackSession)
 
 	return r
 }

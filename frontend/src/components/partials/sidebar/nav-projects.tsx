@@ -86,7 +86,7 @@ import {
 const iconMap: Record<string, LucideIcon> = {
   folder: Folder,
   compass: Compass,
-  'calendar-days': CalendarDays,
+  calendar: CalendarDays,
   coins: Coins,
   target: Target,
   briefcase: Briefcase,

@@ -1,5 +1,5 @@
 "use client"
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -9,6 +9,7 @@ import { Loader2, Calendar, ChevronDown, Captions, Gauge, Check } from 'lucide-r
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { useVideoWatchTracker } from '@/hooks/use-video-watch-tracker'
 
 type VideoDetail = {
   id: string
@@ -83,6 +84,22 @@ export default function SharedVideoPlayer() {
   const [ccOn, setCcOn] = useState(false)
   const [playback, setPlayback] = useState(1)
   const hasInitializedCc = useRef(false)
+
+  // Initialize watch tracker for anonymous viewers
+  const tracker = useVideoWatchTracker({
+    videoId: video?.id || '',
+    enabled: Boolean(video?.id), // Always enabled for share links
+    shareLinkId: shareId,
+  })
+
+  // Flush segments immediately on user interactions (pause, seek, rate change)
+  const flushSegments = useCallback(async () => {
+    try {
+      await tracker.flush()
+    } catch (err) {
+      console.error('[Watch Tracker] Failed to flush segments:', err)
+    }
+  }, [tracker])
 
   useEffect(() => {
     if (!shareId) {
@@ -272,6 +289,44 @@ export default function SharedVideoPlayer() {
       tracks[i].mode = ccOn ? 'showing' : 'disabled'
     }
   }, [playback, ccOn, captionUrl])
+
+  // Attach watch tracker event handlers
+  useEffect(() => {
+    const el = videoRef.current
+    if (!el || !video?.id) return
+
+    const onPlay = () => tracker.handlePlay(el)
+    const onPause = () => {
+      tracker.handlePause(el)
+      flushSegments()
+    }
+    const onSeeking = () => tracker.handleSeeking(el)
+    const onSeeked = () => {
+      tracker.handleSeeked(el)
+      flushSegments()
+    }
+    const onRateChange = () => {
+      tracker.handleRateChange(el)
+      flushSegments()
+    }
+    const onTimeUpdate = () => tracker.handleTimeUpdate(el)
+
+    el.addEventListener('play', onPlay)
+    el.addEventListener('pause', onPause)
+    el.addEventListener('seeking', onSeeking)
+    el.addEventListener('seeked', onSeeked)
+    el.addEventListener('ratechange', onRateChange)
+    el.addEventListener('timeupdate', onTimeUpdate)
+
+    return () => {
+      el.removeEventListener('play', onPlay)
+      el.removeEventListener('pause', onPause)
+      el.removeEventListener('seeking', onSeeking)
+      el.removeEventListener('seeked', onSeeked)
+      el.removeEventListener('ratechange', onRateChange)
+      el.removeEventListener('timeupdate', onTimeUpdate)
+    }
+  }, [video?.id, tracker, flushSegments])
 
   useEffect(() => {
     const el = videoRef.current

@@ -473,10 +473,8 @@ export default function ProjectsIndexPage() {
   // Available users to add to the current project (excluding existing members)
   const currentUserIsOwner = useMemo(() => {
     if (!membersFor) return false
-    // Super admin always has owner access
-    if (profile?.isSuperAdmin) return true
     return membersFor.ownerId === profile?.id
-  }, [membersFor, profile?.id, profile?.isSuperAdmin])
+  }, [membersFor, profile?.id])
 
   const availableUsersToAdd = useMemo(() => {
     if (!membersFor) return potentialUsers

@@ -15,6 +15,9 @@ type VideoApiResponse = {
   comments: number;
   shares: number;
   duration: string;
+  uploadedById?: string;
+  uploadedBy?: string;
+  uploadedByAvatar?: string;
 }
 
 type ProjectApiResponse = {
@@ -64,6 +67,9 @@ export default function Home() {
           thumbnailUrl: v.thumbnailUrl,
           state: v.state,
           processing: v.state?.toLowerCase() === 'processing',
+          uploadedById: v.uploadedById,
+          uploadedBy: v.uploadedBy,
+          uploadedByAvatar: v.uploadedByAvatar,
         }))
         setMyVideos(transformedMyVideos)
       }
@@ -96,6 +102,9 @@ export default function Home() {
                   thumbnailUrl: v.thumbnailUrl,
                   state: v.state,
                   processing: v.state?.toLowerCase() === 'processing',
+                  uploadedById: v.uploadedById,
+                  uploadedBy: v.uploadedBy,
+                  uploadedByAvatar: v.uploadedByAvatar,
                 }))
                 return {
                   slug: project.slug,

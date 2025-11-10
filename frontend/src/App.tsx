@@ -189,7 +189,7 @@ function MyVideosPage() {
     }
 
     try {
-      const response = await fetch(apiUrl('/videos'), { credentials: 'include', cache: 'no-store' })
+      const response = await fetch(apiUrl('/videos?mine=true'), { credentials: 'include', cache: 'no-store' })
       if (!response.ok) {
         throw new Error('Failed to fetch videos')
       }
