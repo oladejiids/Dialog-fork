@@ -42,6 +42,7 @@ func generateGravatarURL(email string) *string {
 //	@Produce		json
 //	@Param			q			query		string	false	"Full text search on title"
 //	@Param			projectSlug	query		string	false	"Filter by project slug"
+//	@Param			mine		query		bool	false	"Filter to only videos uploaded by current user"
 //	@Param			from		query		string	false	"Created at from (RFC3339)"
 //	@Param			to			query		string	false	"Created at to (RFC3339)"
 //	@Param			limit		query		int		false	"Max items (default 50, max 200)"
@@ -56,6 +57,13 @@ func (h *Handler) ListVideos(c *gin.Context) {
 	tx := h.DB.Where("team_id = ?", teamID).Limit(limit).Order("created_at DESC")
 	if ps := strings.TrimSpace(c.Query("projectSlug")); ps != "" {
 		tx = tx.Where("project_slug = ?", ps)
+	}
+	if mine := c.Query("mine"); mine == "true" {
+		userID, exists := c.Get("user.subject")
+		if exists {
+			uid := userID.(string)
+			tx = tx.Where("uploaded_by_id = ?", uid)
+		}
 	}
 	if q != "" {
 		tx = tx.Where("LOWER(title) LIKE ?", "%"+strings.ToLower(q)+"%")
