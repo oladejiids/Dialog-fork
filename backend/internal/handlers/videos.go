@@ -306,24 +306,27 @@ func (h *Handler) GetVideo(c *gin.Context) {
 		}
 	}
 
-	// Calculate detailed metrics from video_views table for analytics
+	// Calculate detailed metrics from video_watch_segments table for analytics
+	// Count unique viewers from watch segments (authenticated users + anonymous viewers)
 	var uniqueViewers int64
-	h.DB.Model(&models.VideoView{}).
+	h.DB.Model(&models.VideoWatchSegment{}).
 		Where("video_id = ?", v.ID).
-		Distinct("COALESCE(user_id, ip_address)").
-		Count(&uniqueViewers)
+		Select("COUNT(DISTINCT COALESCE(user_id, anonymous_viewer_id))").
+		Row().Scan(&uniqueViewers)
 
 	oneDayAgo := time.Now().Add(-24 * time.Hour)
-	var recentViews int64
-	h.DB.Model(&models.VideoView{}).
+	var recentViewers int64
+	h.DB.Model(&models.VideoWatchSegment{}).
 		Where("video_id = ? AND created_at > ?", v.ID, oneDayAgo).
-		Count(&recentViews)
+		Select("COUNT(DISTINCT COALESCE(user_id, anonymous_viewer_id))").
+		Row().Scan(&recentViewers)
 
 	oneWeekAgo := time.Now().Add(-7 * 24 * time.Hour)
-	var weeklyViews int64
-	h.DB.Model(&models.VideoView{}).
+	var weeklyViewers int64
+	h.DB.Model(&models.VideoWatchSegment{}).
 		Where("video_id = ? AND created_at > ?", v.ID, oneWeekAgo).
-		Count(&weeklyViews)
+		Select("COUNT(DISTINCT COALESCE(user_id, anonymous_viewer_id))").
+		Row().Scan(&weeklyViewers)
 
 	// Build typed response
 	var uploaderIDPtr *string
@@ -358,10 +361,10 @@ func (h *Handler) GetVideo(c *gin.Context) {
 		StreamURL:        h.apiURL("/videos/" + v.ID + "/stream"),
 		DownloadURL:      h.apiURL("/videos/" + v.ID + "/download"),
 	}
-	response.Metrics.TotalViews = v.Views
+	response.Metrics.TotalViews = uniqueViewers
 	response.Metrics.UniqueViewers = uniqueViewers
-	response.Metrics.RecentViews = recentViews
-	response.Metrics.WeeklyViews = weeklyViews
+	response.Metrics.RecentViews = recentViewers
+	response.Metrics.WeeklyViews = weeklyViewers
 	response.Sources.StreamURL = h.apiURL("/videos/" + v.ID + "/stream")
 	response.Sources.DownloadURL = h.apiURL("/videos/" + v.ID + "/download")
 	if v.SummaryGeneratedAt != nil {

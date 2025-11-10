@@ -1093,7 +1093,7 @@ export default function VideoDetailPage() {
             <span className="inline-flex items-center gap-1">• <Clock className="size-3" /> {video.duration}</span>
           )}
           {typeof (metrics?.totalViews ?? video.views) === 'number' && (
-            <span className="inline-flex items-center gap-1">• <Eye className="size-3" /> {(metrics?.totalViews ?? video.views).toLocaleString()} views</span>
+            <span className="inline-flex items-center gap-1">• <Eye className="size-3" /> {(metrics?.totalViews ?? video.views).toLocaleString()} {metrics?.totalViews ? 'viewers' : 'views'}</span>
           )}
           {typeof video.comments === 'number' && (
             <span className="inline-flex items-center gap-1">• <MessageSquare className="size-3" /> {video.comments.toLocaleString()} comments</span>
@@ -1233,14 +1233,10 @@ export default function VideoDetailPage() {
             </div>
             <CollapsibleContent>
               <div className="space-y-6">
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  <div className="rounded-lg border p-3">
-                    <div className="text-2xl font-semibold">{metrics.totalViews.toLocaleString()}</div>
-                    <div className="text-xs text-muted-foreground">Total Views</div>
-                  </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div className="rounded-lg border p-3">
                     <div className="text-2xl font-semibold">{metrics.uniqueViewers.toLocaleString()}</div>
-                    <div className="text-xs text-muted-foreground">Unique Viewers</div>
+                    <div className="text-xs text-muted-foreground">Total Viewers</div>
                   </div>
                   <div className="rounded-lg border p-3">
                     <div className="text-2xl font-semibold">{metrics.recentViews.toLocaleString()}</div>
