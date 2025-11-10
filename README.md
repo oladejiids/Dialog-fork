@@ -23,9 +23,13 @@ Ascents Dialog is a comprehensive video management and collaboration platform de
   - Video metadata extraction and duration calculation
   - Built-in screen recording to capture and upload walkthroughs directly from the browser
 - 📊 **Viewer Analytics**: Live watch-activity timeline per viewer with merged segments, playback-speed labels, and seekable bars
+  - Anonymous viewer tracking via share links with IP-based identification
+  - Real-time segment tracking with immediate flush on user interactions
+  - Consolidated metrics based on actual watch segments for accurate engagement data
 - 🔐 **Team-Based Access Control**: Secure team workspaces with role-based permissions
   - Admin and member roles with granular permissions
   - Super admin mode for cross-team management
+  - Project-level ownership controls and member management
 - 🎬 **Automated Processing**: Automatic thumbnail generation and video metadata extraction
 - 📝 **AI-Powered Features**:
   - Automated caption generation (Google Cloud Speech-to-Text / OpenAI Whisper)
@@ -41,6 +45,8 @@ Ascents Dialog is a comprehensive video management and collaboration platform de
   - Responsive video player with transcript sync
   - Drag-and-drop file uploads
 - 🔄 **Real-Time Processing**: Background workers for video processing and recovery
+- 🎯 **Smart Filtering**: "My Videos" page for personal uploads, separate from team-wide video views
+- 👤 **User Attribution**: Video uploader information displayed on all video cards with avatar and name
 
 ---
 
@@ -303,9 +309,16 @@ db.AutoMigrate(
 
 ### Viewer Analytics
 
-- **Watch Activity Timeline**: Visualize every viewer’s progress across the full video duration with automatic segment merging
+- **Watch Activity Timeline**: Visualize every viewer's progress across the full video duration with automatic segment merging
 - **Playback Speed Insights**: Color-coded bars and inline labels reveal how fast each segment was watched
-- **Interactive Seeking**: Jump straight to moments of interest by clicking anywhere on a viewer’s timeline band
+- **Interactive Seeking**: Jump straight to moments of interest by clicking anywhere on a viewer's timeline band
+- **Anonymous Tracking**: Track anonymous viewers via share links with IP-based identification
+  - Anonymous viewers displayed with "?" avatar and "Via Share Link" badge
+  - Separate tracking for authenticated and anonymous viewers
+  - Real-time analytics with immediate segment flushing
+- **Accurate Metrics**: All view counts based on actual watch segments for precise engagement data
+  - Total viewers, 24-hour viewers, and 7-day viewers
+  - Consolidated metrics across authenticated and anonymous viewers
 
 ### Sharing & Collaboration
 
@@ -313,14 +326,15 @@ db.AutoMigrate(
   - Custom expiration dates
   - QR code generation for easy mobile sharing
   - Unique shareable IDs
+  - Anonymous viewer tracking with watch analytics
   - Password protection (planned)
 - **Public Sharing**: Share videos and entire projects outside team with granular controls
   - Branded share pages with team logo and information
   - Uploader attribution and metadata
-  - Anonymous access to shared content
+  - Anonymous access to shared content with full tracking
   - Full video player with transcripts on shared pages
 - **Project Sharing**: Share entire projects with all videos
-  - Video list view with thumbnails
+  - Video list view with thumbnails and uploader information
   - Individual video detail pages within shared projects
   - Consistent branding across all shared pages
 - **Embed Support**: Embeddable video player (planned)
@@ -500,7 +514,48 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 ---
 
-## � Changelog
+## 📝 Changelog
+
+### v0.3.0 - November 10, 2025
+
+#### 🎯 New Features
+- **Anonymous Viewer Tracking**: Full analytics support for viewers accessing videos via share links
+  - IP-based identification displayed as "Anonymous (IP address)"
+  - Separate tracking endpoints for anonymous viewers
+  - Watch segments and session tracking for non-authenticated users
+  - "Via Share Link" badge in analytics dashboard
+- **My Videos Filtering**: Dedicated page showing only videos uploaded by current user
+  - `mine=true` API parameter for personal video filtering
+  - Home page continues to show all team videos
+- **Video Uploader Display**: All video cards now show uploader name and avatar
+  - Consistent attribution across home page, project views, and listings
+
+#### 🐛 Bug Fixes
+- **Project Member Management**: Fixed transfer ownership button appearing for non-owners
+  - Removed incorrect super admin override in member listing UI
+  - Transfer ownership now only visible to actual project owners
+- **Video Metrics Consistency**: Unified view counting system
+  - All metrics now based on watch segments for accuracy
+  - Fixed discrepancy between view count and watcher list
+  - Metrics display simplified: Total Viewers, Last 24 Hours, Last 7 Days
+- **Sidebar Project Icons**: Fixed calendar icon not displaying
+  - Corrected icon key mapping to match project picker
+  - All 49 project icons now render correctly in sidebar
+
+#### ⚡ Performance Improvements
+- **Real-time Analytics**: Immediate segment flushing on user interactions
+  - Segments sent on pause, seek, and playback rate changes
+  - Reduced latency for watch activity updates
+  - Applies to both authenticated and anonymous viewers
+
+#### 🛠️ Technical Changes
+- Added `AnonymousViewerID` and `ShareLinkID` fields to `VideoWatchSegment` model
+- New public endpoints: `POST /share/:id/watch-segments` and `POST /share/:id/watch-session`
+- Enhanced `useVideoWatchTracker` hook with share link support
+- Updated metrics calculation to use `COUNT(DISTINCT COALESCE(user_id, anonymous_viewer_id))`
+- Swagger documentation regenerated with new endpoints
+
+---
 
 ### v0.2d - November 8, 2025
 
