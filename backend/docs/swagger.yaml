@@ -2239,6 +2239,10 @@ paths:
         in: query
         name: projectSlug
         type: string
+      - description: Filter to only videos uploaded by current user
+        in: query
+        name: mine
+        type: boolean
       - description: Created at from (RFC3339)
         in: query
         name: from

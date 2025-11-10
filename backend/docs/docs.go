@@ -2351,6 +2351,12 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "type": "boolean",
+                        "description": "Filter to only videos uploaded by current user",
+                        "name": "mine",
+                        "in": "query"
+                    },
+                    {
                         "type": "string",
                         "description": "Created at from (RFC3339)",
                         "name": "from",
