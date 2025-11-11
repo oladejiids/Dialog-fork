@@ -222,7 +222,7 @@ export function useScreenRecorder(options: ScreenRecorderOptions = {}): ScreenRe
           video: true,
           audio: systemAudioEnabled,
         })
-      } catch (displayMediaError: any) {
+        } catch (displayMediaError: any) {
         console.error('[ScreenRecorder] getDisplayMedia error:', displayMediaError)
         
         let errorMessage = SCREEN_RECORDING_API_ERROR
@@ -271,85 +271,35 @@ export function useScreenRecorder(options: ScreenRecorderOptions = {}): ScreenRe
         }
       }
 
-      console.log('[ScreenRecorder] Collecting audio tracks for mixing...')
       const audioTracks: Array<{ track: MediaStreamTrack; isSystemAudio: boolean }> = []
       
       if (systemAudioStream) {
-        const systemTracks = systemAudioStream.getAudioTracks()
-        console.log('[ScreenRecorder] System audio stream has', systemTracks.length, 'tracks')
-        systemTracks.forEach((track) => {
-          console.log('[ScreenRecorder] Adding system audio track:', {
-            id: track.id,
-            label: track.label,
-            enabled: track.enabled,
-            muted: track.muted,
-          })
+        systemAudioStream.getAudioTracks().forEach((track) => {
           audioTracks.push({ track, isSystemAudio: true })
         })
-      } else {
-        console.log('[ScreenRecorder] No system audio stream available')
       }
       
       if (microphoneStream) {
-        const micTracks = microphoneStream.getAudioTracks()
-        console.log('[ScreenRecorder] Microphone stream has', micTracks.length, 'tracks')
-        micTracks.forEach((track) => {
-          console.log('[ScreenRecorder] Adding microphone track:', {
-            id: track.id,
-            label: track.label,
-            enabled: track.enabled,
-            muted: track.muted,
-          })
+        microphoneStream.getAudioTracks().forEach((track) => {
           audioTracks.push({ track, isSystemAudio: false })
         })
-      } else {
-        console.log('[ScreenRecorder] No microphone stream available')
       }
-
-      console.log('[ScreenRecorder] Total audio tracks collected:', audioTracks.length)
-      console.log('[ScreenRecorder] Track breakdown:', {
-        system: audioTracks.filter(t => t.isSystemAudio).length,
-        microphone: audioTracks.filter(t => !t.isSystemAudio).length,
-      })
 
       let mixedAudioStream: MediaStream | null = null
       if (audioTracks.length > 0) {
         try {
-          console.log('[ScreenRecorder] Calling mixAudioTracks...')
           mixedAudioStream = await mixAudioTracks(audioTracks)
-          console.log('[ScreenRecorder] mixAudioTracks completed successfully')
-          
-          if (mixedAudioStream) {
-            const mixedTracks = mixedAudioStream.getAudioTracks()
-            console.log('[ScreenRecorder] Mixed audio stream has', mixedTracks.length, 'tracks')
-            mixedTracks.forEach((track, index) => {
-              console.log(`[ScreenRecorder] Mixed audio track ${index}:`, {
-                id: track.id,
-                label: track.label,
-                enabled: track.enabled,
-                muted: track.muted,
-                readyState: track.readyState,
-              })
-            })
-          }
         } catch (mixError) {
           console.error('[ScreenRecorder] Failed to mix audio tracks:', mixError)
           const trackArray = audioTracks.map(item => item.track)
           mixedAudioStream = new MediaStream(trackArray)
-          console.log('[ScreenRecorder] Using fallback: simple track combination')
         }
-      } else {
-        console.log('[ScreenRecorder] No audio tracks to mix')
       }
 
       const videoOnlyStream = new MediaStream(screenStream.getVideoTracks())
-      console.log('[ScreenRecorder] Video stream has', videoOnlyStream.getVideoTracks().length, 'tracks')
-      
       const combinedStream = mixedAudioStream
         ? combineVideoAndAudio(videoOnlyStream, mixedAudioStream)
         : videoOnlyStream
-      
-      console.log('[ScreenRecorder] Final combined stream has', combinedStream.getTracks().length, 'tracks')
 
       combinedStreamRef.current = combinedStream
 
@@ -359,47 +309,16 @@ export function useScreenRecorder(options: ScreenRecorderOptions = {}): ScreenRe
         ? 'video/webm'
         : 'video/mp4'
 
-      console.log('[ScreenRecorder] Creating MediaRecorder with:', {
-        mimeType,
-        videoTracks: combinedStream.getVideoTracks().length,
-        audioTracks: combinedStream.getAudioTracks().length,
-        audioBitsPerSecond: audioTracks.length > 0 ? 128000 : undefined,
-      })
-
-      const combinedAudioTracks = combinedStream.getAudioTracks()
-      combinedAudioTracks.forEach((track, index) => {
-        console.log(`[ScreenRecorder] Combined stream audio track ${index} (before MediaRecorder):`, {
-          id: track.id,
-          label: track.label,
-          enabled: track.enabled,
-          muted: track.muted,
-          readyState: track.readyState,
-          settings: track.getSettings(),
-        })
-      })
-
       const mediaRecorder = new MediaRecorder(combinedStream, {
         mimeType,
         videoBitsPerSecond: 2500000,
         ...(audioTracks.length > 0 && { audioBitsPerSecond: 128000 }),
       })
 
-      console.log('[ScreenRecorder] MediaRecorder created:', {
-        state: mediaRecorder.state,
-        mimeType: mediaRecorder.mimeType,
-        videoBitsPerSecond: mediaRecorder.videoBitsPerSecond,
-        audioBitsPerSecond: mediaRecorder.audioBitsPerSecond,
-      })
-
       recordedChunksRef.current = []
 
       mediaRecorder.ondataavailable = (event) => {
         if (event.data && event.data.size > 0) {
-          console.log('[ScreenRecorder] Data available:', {
-            size: event.data.size,
-            type: event.data.type,
-            chunks: recordedChunksRef.current.length + 1,
-          })
           recordedChunksRef.current.push(event.data)
         }
       }
@@ -435,24 +354,7 @@ export function useScreenRecorder(options: ScreenRecorderOptions = {}): ScreenRe
       })
 
       mediaRecorderRef.current = mediaRecorder
-      console.log('[ScreenRecorder] Starting MediaRecorder...')
-      console.log('[ScreenRecorder] Stream state before start:', {
-        videoTracks: combinedStream.getVideoTracks().map(t => ({
-          id: t.id,
-          enabled: t.enabled,
-          muted: t.muted,
-          readyState: t.readyState,
-        })),
-        audioTracks: combinedStream.getAudioTracks().map(t => ({
-          id: t.id,
-          enabled: t.enabled,
-          muted: t.muted,
-          readyState: t.readyState,
-          settings: t.getSettings(),
-        })),
-      })
       mediaRecorder.start(1000)
-      console.log('[ScreenRecorder] MediaRecorder started, state:', mediaRecorder.state)
       setStatus('recording')
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Failed to start recording'

@@ -24,8 +24,12 @@ import (
 func New(db *gorm.DB) *gin.Engine {
 	r := gin.New()
 	r.Use(gin.Recovery())
+
+	// Get CORS origins using utility function
+	corsOrigins := config.GetCORSOrigins()
+
 	r.Use(cors.New(cors.Config{
-		AllowOrigins:     []string{"https://dialog.ascents.ai", "http://localhost:5173", "http://localhost:3000"},
+		AllowOrigins:     corsOrigins,
 		AllowMethods:     []string{"GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"},
 		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", "X-Requested-With"},
 		AllowCredentials: true,
