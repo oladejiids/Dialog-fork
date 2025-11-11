@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect } from 'react'
 import { createPortal } from 'react-dom'
-import { Play, AlertCircle, X, Mic, MicOff } from 'lucide-react'
+import { Play, AlertCircle, X, Mic, Speaker } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
@@ -13,6 +13,7 @@ import {
 } from '@/constants/recording'
 import { RecordingModal } from '@/components/partials/recording-modal'
 import { CountdownOverlay } from '@/components/partials/countdown-overlay'
+import { supportsSystemAudio } from '@/lib/audio-stream-utils'
 
 interface ScreenRecorderProps {
   open: boolean
@@ -21,10 +22,19 @@ interface ScreenRecorderProps {
 }
 
 export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderProps) {
-  const [microphoneEnabled, setMicrophoneEnabled] = useState(true)
+  const [microphoneEnabled, setMicrophoneEnabled] = useState(false)
+  const [systemAudioEnabled, setSystemAudioEnabled] = useState(false)
   const [countdownStartTime, setCountdownStartTime] = useState<number | null>(null)
   const [showCountdownOverlay, setShowCountdownOverlay] = useState(false)
   const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null)
+  
+  const systemAudioSupported = supportsSystemAudio()
+
+  useEffect(() => {
+    if (!systemAudioSupported && systemAudioEnabled) {
+      setSystemAudioEnabled(false)
+    }
+  }, [systemAudioSupported, systemAudioEnabled])
 
   const {
     status,
@@ -38,20 +48,22 @@ export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderPro
     resetRecording,
     error,
     clearError,
+    isSupported,
+    supportInfo,
   } = useScreenRecorder({
     microphoneEnabled,
+    systemAudioEnabled,
     onStop: async (blob) => {
       setRecordedBlob(blob)
     },
-    onError: (errorMessage) => {
-      console.error('Recording error:', errorMessage)
-    },
+    onError: () => {},
     maxRecordingDuration: MAX_RECORDING_DURATION_MS,
   })
 
   useEffect(() => {
     if (!open) {
-      setMicrophoneEnabled(true)
+      setMicrophoneEnabled(false)
+      setSystemAudioEnabled(false)
       setCountdownStartTime(null)
       setShowCountdownOverlay(false)
       setRecordedBlob(null)
@@ -60,7 +72,6 @@ export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderPro
   }, [open, clearError])
 
   useEffect(() => {
-    // When recording starts, immediately pause it and show countdown
     if (status === 'recording' && countdownStartTime === null) {
       pauseRecording()
       setShowCountdownOverlay(true)
@@ -96,7 +107,6 @@ export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderPro
   }, [isRecording, isPaused, stopRecording, onClose])
 
   const showSetup = (status === 'idle' || status === 'stopped') && open && !isRecording && !isPaused && !recordedBlob
-  // Show RecordingModal immediately when recording starts (after countdown completes)
   const showRecordingModal = (isRecording || isPaused || recordedBlob !== null) && open && !showCountdownOverlay
 
   const setupModal = showSetup ? (
@@ -110,9 +120,9 @@ export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderPro
         <CardHeader className="space-y-1 pb-4">
           <div className="flex items-center justify-between">
             <div className="space-y-1">
-              <CardTitle className="text-xl">Record Your Screen</CardTitle>
+              <CardTitle className="text-xl">Screen Recording</CardTitle>
               <CardDescription>
-                Capture your screen with optional microphone audio
+                Configure audio sources before starting your recording.
               </CardDescription>
             </div>
             <Button 
@@ -128,6 +138,21 @@ export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderPro
         </CardHeader>
 
         <CardContent className="space-y-6">
+          {!isSupported && supportInfo.message && (
+            <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-4">
+              <div className="flex items-start gap-3">
+                <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
+                <div className="flex-1 space-y-2">
+                  <div className="font-medium text-destructive">Screen Recording Not Available</div>
+                  <p className="text-sm text-destructive/90">{supportInfo.message}</p>
+                  <p className="text-xs text-destructive/70 mt-2">
+                    You can still upload videos using the "Upload a video" option.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
           {error && (
             <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-4">
               <div className="flex items-start gap-3">
@@ -135,56 +160,101 @@ export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderPro
                 <div className="flex-1 space-y-2">
                   <div className="font-medium text-destructive">Recording Error</div>
                   <p className="text-sm text-destructive/90">{error}</p>
-                  <div className="flex gap-2 pt-1">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        clearError()
-                        handleStart()
-                      }}
-                      className="h-8 text-xs"
-                    >
-                      Retry
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={clearError}
-                      className="h-8 text-xs"
-                    >
-                      Dismiss
-                    </Button>
-                  </div>
+                  {isSupported && (
+                    <div className="flex gap-2 pt-1">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          clearError()
+                          handleStart()
+                        }}
+                        className="h-8 text-xs"
+                      >
+                        Retry
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={clearError}
+                        className="h-8 text-xs"
+                      >
+                        Dismiss
+                      </Button>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
           )}
 
-          <div className="space-y-4">
+          <div className={`space-y-4 ${!isSupported ? 'opacity-50 pointer-events-none' : ''}`}>
             <div className="space-y-3">
-              <Label htmlFor="microphone-toggle" className="text-base font-medium">
-                Audio Settings
-              </Label>
+              <div>
+                <Label className="text-base font-medium">
+                  Audio Sources
+                </Label>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Select which audio sources to include in your recording.
+                </p>
+              </div>
+              
+              <div className={`flex items-center justify-between rounded-lg border p-4 transition-colors ${
+                systemAudioSupported 
+                  ? 'bg-muted/30 hover:bg-muted/50' 
+                  : 'bg-muted/20 opacity-60'
+              }`}>
+                <div className="flex items-center gap-3 flex-1">
+                  <Speaker className="h-5 w-5 text-primary" />
+                  <div className="flex-1">
+                    <Label 
+                      htmlFor="system-audio-toggle" 
+                      className={`text-sm font-medium ${systemAudioSupported ? 'cursor-pointer' : 'cursor-not-allowed'}`}
+                    >
+                      System Audio
+                    </Label>
+                    {systemAudioSupported ? (
+                      <>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          Capture audio from applications, videos, and system sounds.
+                        </p>
+                        {systemAudioEnabled && (
+                          <p className="text-xs text-primary mt-1 font-medium">
+                          Check "Share system audio" in the browser dialog when recording starts
+                          </p>
+                        )}
+                      </>
+                    ) : (
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        System audio is not supported in this browser. Please use Chrome or Edge.
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <Switch
+                  id="system-audio-toggle"
+                  checked={systemAudioEnabled}
+                  onCheckedChange={setSystemAudioEnabled}
+                  disabled={status !== 'idle' || !systemAudioSupported}
+                />
+              </div>
+              
               <div className="flex items-center justify-between rounded-lg border bg-muted/30 p-4 transition-colors hover:bg-muted/50">
                 <div className="flex items-center gap-3 flex-1">
-                  {microphoneEnabled ? (
-                    <Mic className="h-5 w-5 text-primary" />
-                  ) : (
-                    <MicOff className="h-5 w-5 text-muted-foreground" />
-                  )}
+                  <Mic className="h-5 w-5 text-primary" />
                   <div className="flex-1">
                     <Label 
                       htmlFor="microphone-toggle" 
                       className="text-sm font-medium cursor-pointer"
                     >
-                      Record microphone audio
+                      Microphone
                     </Label>
-                    {microphoneEnabled && (
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        Microphone permission will be requested
-                      </p>
-                    )}
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Capture your voice and microphone input.
+                    </p>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Microphone permission will be requested when recording starts.
+                    </p>
                   </div>
                 </div>
                 <Switch
@@ -210,7 +280,7 @@ export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderPro
             </Button>
             <Button
               onClick={handleStart}
-              disabled={status !== 'idle'}
+              disabled={status !== 'idle' || !isSupported}
               className="flex-1"
             >
               <Play className="mr-2 h-4 w-4" />
@@ -226,16 +296,13 @@ export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderPro
   const handleCountdownComplete = useCallback(() => {
     setShowCountdownOverlay(false)
     resumeRecording()
-    // RecordingModal will show automatically when isRecording becomes true
   }, [resumeRecording])
 
   const handleRecordingModalClose = useCallback(() => {
     if (isRecording || isPaused) {
-      // If recording is active, stop it first
       stopRecording()
       return
     }
-    // If recording is stopped, close modal and reset
     setRecordedBlob(null)
     onClose()
   }, [isRecording, isPaused, stopRecording, onClose])

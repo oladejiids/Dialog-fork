@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Video, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -8,6 +8,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { ScreenRecorder } from '@/components/partials/screen-recorder'
+import { supportsScreenRecording } from '@/lib/device-utils'
 
 interface NewVideoButtonProps {
   onUploadClick: () => void
@@ -28,6 +29,18 @@ export function NewVideoButton({
 }: NewVideoButtonProps) {
   const [recorderOpen, setRecorderOpen] = useState(false)
   const [recorderKey, setRecorderKey] = useState(0)
+  const [isScreenRecordingSupported, setIsScreenRecordingSupported] = useState(true)
+
+  useEffect(() => {
+    setIsScreenRecordingSupported(supportsScreenRecording())
+  }, [])
+
+  const handleRecordClick = () => {
+    if (!isScreenRecordingSupported) {
+      return
+    }
+    setRecorderOpen(true)
+  }
 
   return (
     <>
@@ -39,25 +52,29 @@ export function NewVideoButton({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onClick={() => setRecorderOpen(true)}>
-            <Video className="mr-2 size-4" />
-            Record a video
-          </DropdownMenuItem>
+          {isScreenRecordingSupported && (
+            <DropdownMenuItem onClick={handleRecordClick}>
+              <Video className="mr-2 size-4" />
+              Record a video
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem onClick={onUploadClick}>
             <Upload className="mr-2 size-4" />
             Upload a video
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <ScreenRecorder
-        key={recorderKey}
-        open={recorderOpen}
-        projectSlug={projectSlug}
-        onClose={() => {
-          setRecorderOpen(false)
-          setRecorderKey(prev => prev + 1)
-        }}
-      />
+      {isScreenRecordingSupported && (
+        <ScreenRecorder
+          key={recorderKey}
+          open={recorderOpen}
+          projectSlug={projectSlug}
+          onClose={() => {
+            setRecorderOpen(false)
+            setRecorderKey(prev => prev + 1)
+          }}
+        />
+      )}
     </>
   )
 }
