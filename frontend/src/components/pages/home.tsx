@@ -37,6 +37,7 @@ type ProjectWithVideos = {
   slug: string
   name: string
   videos: VideoItem[]
+  videosCount: number
 }
 
 export default function Home() {
@@ -110,6 +111,7 @@ export default function Home() {
                   slug: project.slug,
                   name: project.name,
                   videos: transformedVideos,
+                  videosCount: project.videosCount ?? transformedVideos.length,
                 } as ProjectWithVideos
               }
             } catch (error) {
@@ -119,6 +121,7 @@ export default function Home() {
               slug: project.slug,
               name: project.name,
               videos: [],
+              videosCount: project.videosCount ?? 0,
             }
           })
         )
@@ -208,6 +211,8 @@ export default function Home() {
             seeMoreHref={`/projects/${project.slug}`}
             showProjectInsteadOfUploader={false}
             loading={false}
+            totalCount={project.videosCount}
+            showFooterButton={project.videosCount > project.videos.length}
           />
         ))}
       </div>

@@ -5,6 +5,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Eye, MessageSquare, Share2 } from "lucide-react"
 import { Link } from "react-router-dom"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Button } from "@/components/ui/button"
 
 export type VideoItem = {
   id: string
@@ -33,6 +34,8 @@ export type VideoGalleryProps = {
   seeMoreHref?: string
   showProjectInsteadOfUploader?: boolean
   loading?: boolean
+  totalCount?: number
+  showFooterButton?: boolean
 }
 
 function formatDate(iso?: string) {
@@ -74,23 +77,35 @@ function VideoItemSkeleton() {
   )
 }
 
-export function VideoGallery({ title = "Your Videos", items, className, onSelect, maxItems, seeMoreHref, showProjectInsteadOfUploader, loading }: VideoGalleryProps) {
+export function VideoGallery({
+  title = "Your Videos",
+  items,
+  className,
+  onSelect,
+  maxItems,
+  seeMoreHref,
+  showProjectInsteadOfUploader,
+  loading,
+  totalCount,
+  showFooterButton = false,
+}: VideoGalleryProps) {
   const initials = (name: string) => {
     const parts = name.trim().split(/\s+/)
     return (parts[0]?.[0] || "").concat(parts[1]?.[0] || "").toUpperCase() || "U"
   }
   const limited = typeof maxItems === 'number' ? items.slice(0, Math.max(0, maxItems)) : items
+  const displayCount = typeof totalCount === 'number' ? totalCount : items.length
   return (
     <Card className={cn(className)}>
       <CardHeader>
         <CardTitle className="text-base">
           {seeMoreHref ? (
             <Link to={seeMoreHref} className="hover:underline">
-              {title} <span className="text-muted-foreground">({items.length})</span>
+              {title} <span className="text-muted-foreground">({displayCount})</span>
             </Link>
           ) : (
             <>
-              {title} <span className="text-muted-foreground">({items.length})</span>
+              {title} <span className="text-muted-foreground">({displayCount})</span>
             </>
           )}
         </CardTitle>
@@ -193,6 +208,18 @@ export function VideoGallery({ title = "Your Videos", items, className, onSelect
             })}
           </ul>
         )}
+        {showFooterButton && seeMoreHref && displayCount > limited.length ? (
+          <div className="mt-4 flex justify-center">
+            <Button
+              variant="secondary"
+              size="sm"
+              asChild
+              className="bg-muted text-foreground hover:bg-muted/80"
+            >
+              <Link to={seeMoreHref}>View more</Link>
+            </Button>
+          </div>
+        ) : null}
       </CardContent>
     </Card>
   )
