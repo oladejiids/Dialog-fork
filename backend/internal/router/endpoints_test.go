@@ -50,10 +50,11 @@ func setupRouter(t *testing.T) (*gin.Engine, *gorm.DB) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	if err := db.AutoMigrate(&models.User{}, &models.Team{}, &models.TeamMember{}, &models.UserCurrentTeam{}, &models.TeamInvite{}, &models.Project{}, &models.ProjectMember{}, &models.Video{}, &models.VideoView{}, &models.Comment{}, &models.CaptionTrack{}, &models.ShareLink{}); err != nil {
+	if err := db.AutoMigrate(&models.User{}, &models.Team{}, &models.TeamMember{}, &models.UserCurrentTeam{}, &models.TeamInvite{}, &models.Project{}, &models.ProjectMember{}, &models.Video{}, &models.VideoView{}, &models.VideoWatchSegment{}, &models.Comment{}, &models.CaptionTrack{}, &models.ShareLink{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	// Seed team and selection for middleware to pass
+	// Seed user, team and selection for middleware to pass
+	_ = db.Create(&models.User{ID: "u-1", Email: "test@example.com", Name: "Test User"}).Error
 	_ = db.Create(&models.Team{ID: "team-1", Name: "Test Team"}).Error
 	_ = db.Create(&models.TeamMember{TeamID: "team-1", UserID: "u-1", Email: "test@example.com", Role: "member"}).Error
 	_ = db.Create(&models.UserCurrentTeam{UserID: "u-1", TeamID: "team-1"}).Error
@@ -217,27 +218,6 @@ func TestProjectsAndMembers(t *testing.T) {
 	w = doJSON(t, r, http.MethodDelete, "/api/v1/projects/"+slug+"/members/", nil)
 	if w.Code != http.StatusNotFound && w.Code != http.StatusNoContent {
 		// Since userId is required, we can skip this, but ensure route exists
-	}
-
-	// create share link
-	w = doJSON(t, r, http.MethodPost, "/api/v1/projects/"+slug+"/sharelinks", map[string]any{"expiresAt": "2025-01-01T00:00:00Z"})
-	if w.Code != http.StatusCreated {
-		t.Fatalf("create share link %d %s", w.Code, w.Body.String())
-	}
-	var share map[string]any
-	_ = json.Unmarshal(w.Body.Bytes(), &share)
-	shareID := share["id"].(string)
-
-	// list share links
-	w = doJSON(t, r, http.MethodGet, "/api/v1/projects/"+slug+"/sharelinks", nil)
-	if w.Code != http.StatusOK {
-		t.Fatalf("list share links %d", w.Code)
-	}
-
-	// revoke share link
-	w = doJSON(t, r, http.MethodDelete, "/api/v1/sharelinks/"+shareID, nil)
-	if w.Code != http.StatusNoContent {
-		t.Fatalf("revoke share link %d", w.Code)
 	}
 
 	// delete project

@@ -22,13 +22,12 @@ func ActivityTrackingMiddleware(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
-		// Run the update in a goroutine to avoid blocking
-		go func() {
-			now := time.Now().UTC()
-			// Use a background context with timeout to prevent hanging goroutines
-			db.Model(&models.User{}).
-				Where("id = ?", userID).
-				Update("last_authed_at", now)
-		}()
+		// For SQLite (including tests), run synchronously to avoid connection issues
+		// For production (PostgreSQL), could run async, but sync is fast enough
+		now := time.Now().UTC()
+		// Silently ignore errors since this is a best-effort update
+		_ = db.Model(&models.User{}).
+			Where("id = ?", userID).
+			Update("last_authed_at", now).Error
 	}
 }
