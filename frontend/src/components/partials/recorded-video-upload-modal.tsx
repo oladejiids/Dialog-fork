@@ -43,7 +43,7 @@ export function RecordedVideoUploadModal({
   onUploadComplete
 }: RecordedVideoUploadModalProps) {
   const { uploadVideo, isUploading } = useMultipartUpload()
-  const [title, setTitle] = useState(`Recording ${new Date().toLocaleString()}`)
+  const [title, setTitle] = useState("")
   const [projectSlug, setProjectSlug] = useState(defaultProjectSlug || "")
   const [projects, setProjects] = useState<Array<{slug: string, name: string}>>([])
   const [loadingProjects, setLoadingProjects] = useState(false)
@@ -70,7 +70,7 @@ export function RecordedVideoUploadModal({
 
   useEffect(() => {
     if (open) {
-      setTitle(`Recording ${new Date().toLocaleString()}`)
+      setTitle("")
       setProjectSlug(defaultProjectSlug || "")
       setUploadProgress(null)
       setUploadError(null)
@@ -341,7 +341,7 @@ export function RecordedVideoUploadModal({
                     handleUpload()
                   }
                 }}
-                placeholder="Enter a title"
+                placeholder="Enter a title for your recording"
                 disabled={isUploading}
               />
             </div>

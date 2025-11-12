@@ -677,7 +677,7 @@ func (h *Handler) CompleteMultipart(c *gin.Context) {
 		updates["file_size_bytes"] = fileSize
 		slog.Info("video file size captured", "video_id", c.Param("id"), "file_size_bytes", fileSize)
 	}
-	
+
 	if err := h.DB.Model(&models.Video{}).Where("id = ? AND team_id = ?", c.Param("id"), c.GetString("team.id")).Updates(updates).Error; err != nil {
 		slog.Error("failed to update video state", "err", err, "video_id", c.Param("id"))
 		// Don't fail the request, just log the error

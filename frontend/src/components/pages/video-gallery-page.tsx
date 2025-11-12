@@ -486,7 +486,7 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
                       startUpload()
                     }
                   }}
-                  placeholder="Enter a title"
+                  placeholder="Enter a title for your video"
                 />
               </div>
               <div className="space-y-2">
