@@ -71,6 +71,7 @@ func New(db *gorm.DB) *gin.Engine {
 	protected := api.Group("")
 	protected.Use(auth.Middleware(validator))
 	protected.Use(TeamScopeMiddleware(db, apiBase))
+	protected.Use(ActivityTrackingMiddleware(db)) // Track user activity on all authenticated requests
 
 	// Me
 	protected.GET("/auth/me", h.Me)

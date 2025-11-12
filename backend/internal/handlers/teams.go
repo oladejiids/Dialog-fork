@@ -50,16 +50,44 @@ func (h *Handler) ListTeamMembers(c *gin.Context) {
 		countMap[vc.UploadedByID] = int(vc.Count)
 	}
 
+	// Get last authed times for each member
+	type LastAuthedResult struct {
+		ID           string
+		LastAuthedAt *time.Time
+	}
+	var lastAuthedTimes []LastAuthedResult
+	h.DB.Model(&models.User{}).
+		Select("id, last_authed_at").
+		Where("id IN ?", func() []string {
+			ids := make([]string, len(members))
+			for i, m := range members {
+				ids[i] = m.UserID
+			}
+			return ids
+		}()).
+		Scan(&lastAuthedTimes)
+
+	// Create a map for quick lookup
+	lastSeenMap := make(map[string]*time.Time)
+	for _, lat := range lastAuthedTimes {
+		lastSeenMap[lat.ID] = lat.LastAuthedAt
+	}
+
 	out := make([]TeamMemberItem, 0, len(members))
 	for _, m := range members {
-		out = append(out, TeamMemberItem{
+		item := TeamMemberItem{
 			UserID:     m.UserID,
 			Email:      m.Email,
 			Name:       m.Name,
 			Role:       m.Role,
 			AvatarURL:  gravatarURL(m.Email),
 			VideoCount: countMap[m.UserID],
-		})
+		}
+		if lastSeen := lastSeenMap[m.UserID]; lastSeen != nil {
+			formatted := lastSeen.Format(time.RFC3339)
+			item.LastSeenAt = &formatted
+		}
+		out = append(out, item)
 	}
 	c.JSON(http.StatusOK, out)
 }

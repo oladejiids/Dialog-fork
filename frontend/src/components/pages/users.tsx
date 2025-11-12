@@ -13,6 +13,26 @@ type TeamMember = {
   role: string
   avatarUrl: string
   videoCount: number
+  lastSeenAt?: string
+}
+
+function formatLastSeen(lastSeenAt?: string): string {
+  if (!lastSeenAt) return 'Never'
+  
+  const now = new Date()
+  const lastSeen = new Date(lastSeenAt)
+  const diffMs = now.getTime() - lastSeen.getTime()
+  const diffMins = Math.floor(diffMs / 60000)
+  const diffHours = Math.floor(diffMs / 3600000)
+  const diffDays = Math.floor(diffMs / 86400000)
+  
+  if (diffMins < 1) return 'Just now'
+  if (diffMins < 60) return `${diffMins}m ago`
+  if (diffHours < 24) return `${diffHours}h ago`
+  if (diffDays < 7) return `${diffDays}d ago`
+  if (diffDays < 30) return `${Math.floor(diffDays / 7)}w ago`
+  if (diffDays < 365) return `${Math.floor(diffDays / 30)}mo ago`
+  return `${Math.floor(diffDays / 365)}y ago`
 }
 
 export default function UsersPage() {
@@ -83,7 +103,10 @@ export default function UsersPage() {
                 <div className="text-center w-full space-y-2">
                   <Skeleton className="h-5 w-32 mx-auto" />
                   <Skeleton className="h-3 w-20 mx-auto" />
-                  <Skeleton className="h-5 w-16 mx-auto mt-2" />
+                  <div className="mt-2 space-y-1">
+                    <Skeleton className="h-5 w-16 mx-auto" />
+                    <Skeleton className="h-5 w-20 mx-auto" />
+                  </div>
                 </div>
               </CardContent>
             </Card>
@@ -105,11 +128,16 @@ export default function UsersPage() {
                 <div className="text-center w-full">
                   <h3 className="font-semibold">{user.name}</h3>
                   <p className="text-xs text-muted-foreground mt-1 capitalize">{user.role}</p>
-                  {user.videoCount > 0 && (
-                    <div className="mt-2 inline-block text-[10px] text-muted-foreground/60 bg-muted/30 px-2 py-1 rounded">
-                      {user.videoCount} {user.videoCount === 1 ? 'video' : 'videos'}
+                  <div className="mt-2 space-y-1">
+                    {user.videoCount > 0 && (
+                      <div className="inline-block text-[10px] text-muted-foreground/60 bg-muted/30 px-2 py-1 rounded">
+                        {user.videoCount} {user.videoCount === 1 ? 'video' : 'videos'}
+                      </div>
+                    )}
+                    <div className="inline-block text-[10px] text-muted-foreground/60 bg-muted/30 px-2 py-1 rounded ml-1">
+                      {formatLastSeen(user.lastSeenAt)}
                     </div>
-                  )}
+                  </div>
                 </div>
               </CardContent>
             </Card>
