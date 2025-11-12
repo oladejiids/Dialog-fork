@@ -191,13 +191,13 @@ export default function Home() {
           <h1 className="text-2xl font-semibold">Videos</h1>
         </div>
 
-        {/* My Videos Card */}
+        {/* Recent Videos Card */}
         <VideoGallery 
-          title="My Videos" 
+          title="Recent Videos" 
           items={myVideos} 
           maxItems={myLimit} 
           seeMoreHref="/my" 
-          showProjectInsteadOfUploader 
+          showProjectInsteadOfUploader={false}
           loading={false} 
         />
         
