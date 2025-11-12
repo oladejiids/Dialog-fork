@@ -5,15 +5,14 @@ import { useShareLinks } from '@/hooks/use-share-links'
 import QRCode from 'qrcode'
 
 type Props = {
-  resourceType: 'video' | 'project'
   resourceId: string
   resourceTitle?: string
   open: boolean
   onClose: () => void
 }
 
-export default function ShareLinksModal({ resourceType, resourceId, resourceTitle, open, onClose }: Props) {
-  const { links, loading, error, hasPermission, create, revoke, copy, reload, getShareUrl } = useShareLinks({ resourceType, resourceId })
+export default function ShareLinksModal({ resourceId, resourceTitle, open, onClose }: Props) {
+  const { links, loading, error, hasPermission, create, revoke, copy, reload, getShareUrl } = useShareLinks({ resourceId })
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; message: string } | null>(null)
   const [creating, setCreating] = useState(false)
   const [revokingId, setRevokingId] = useState<string | null>(null)
@@ -165,15 +164,15 @@ export default function ShareLinksModal({ resourceType, resourceId, resourceTitl
             <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-4 text-sm text-amber-800">
               <p className="font-medium mb-1">Permission required</p>
               <p className="text-xs">
-                You need to be the {resourceType} uploader or project owner to view and manage share links.
+                You need to be the video uploader or project owner to view and manage share links.
               </p>
             </div>
           ) : (
             <>
               <div className="mb-4 text-sm text-muted-foreground">
-                Create and manage share links. Anyone with the link can view this {resourceType} without signing in.
+                Create and manage share links. Anyone with the link can view this video without signing in.
                 <br />
-                <strong className="text-foreground">Share links are visible to all team members</strong> with permission to manage this {resourceType}.
+                <strong className="text-foreground">Share links are visible to all team members</strong> with permission to manage this video.
               </div>
 
               {/* Create new share link section */}

@@ -23,8 +23,26 @@ func (h *Handler) Quota(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
+
+	// Calculate total storage used by summing file_size_bytes
+	var result struct {
+		TotalBytes *int64
+	}
+	if err := h.DB.Model(&models.Video{}).
+		Select("SUM(file_size_bytes) as total_bytes").
+		Where("team_id = ? AND file_size_bytes IS NOT NULL", teamID).
+		Scan(&result).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	storageBytesUsed := int64(0)
+	if result.TotalBytes != nil {
+		storageBytesUsed = *result.TotalBytes
+	}
+
 	c.JSON(http.StatusOK, gin.H{
-		"storageBytesUsed":  0,
+		"storageBytesUsed":  storageBytesUsed,
 		"storageBytesLimit": h.StorageLimit,
 		"videosCount":       videosCount,
 		"videosLimit":       h.VideosLimit,

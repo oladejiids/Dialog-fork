@@ -18,6 +18,12 @@ import {
 export default function HomeAnon() {
   const { search } = useLocation()
   const navigate = useNavigate()
+
+  // Set page title
+  useEffect(() => {
+    document.title = 'Ascents Dialog - Team Video Management Platform'
+  }, [])
+
   useEffect(() => {
     const sp = new URLSearchParams(search)
     const share = sp.get('share')

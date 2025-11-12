@@ -91,6 +91,7 @@ func (h *Handler) upsertUserProfile(id, email, name string, avatar *string) (*mo
 		user.AvatarURL = avatar
 		dirty = true
 	}
+	
 	if dirty {
 		if err := h.DB.Save(&user).Error; err != nil {
 			return nil, err

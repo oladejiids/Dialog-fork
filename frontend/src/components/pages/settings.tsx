@@ -21,6 +21,11 @@ export default function SettingsPage() {
 
   const { profile, loading } = useAuth()
 
+  // Set page title
+  useEffect(() => {
+    document.title = 'Settings - Ascents Dialog'
+  }, [])
+
   useEffect(() => {
     const hankoApi = import.meta.env.VITE_HANKO_API_URL as string | undefined
     if (hankoApi) {

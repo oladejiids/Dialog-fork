@@ -21,8 +21,8 @@ type Project struct {
 
 type ProjectMember struct {
 	ID          uint   `gorm:"primaryKey;autoIncrement" json:"id"`
-	ProjectSlug string `gorm:"size:255;not null;index" json:"projectSlug"`
-	UserID      string `gorm:"type:char(36);index" json:"userId"`
+	ProjectSlug string `gorm:"size:255;not null;uniqueIndex:idx_project_member_slug_user,priority:1" json:"projectSlug"`
+	UserID      string `gorm:"type:char(36);uniqueIndex:idx_project_member_slug_user,priority:2" json:"userId"`
 	Role        string `gorm:"size:32;not null;default:member" json:"role"`
 	// Denormalized for faster member lists
 	Email string `gorm:"size:255;not null" json:"email"`

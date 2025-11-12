@@ -72,7 +72,7 @@ export function RecordingModal({
   blockNavigation = true
 }: RecordingModalProps) {
   const { uploadVideo, isUploading } = useMultipartUpload()
-  const [title, setTitle] = useState(`Recording ${new Date().toLocaleString()}`)
+  const [title, setTitle] = useState("")
   const [projectSlug, setProjectSlug] = useState(defaultProjectSlug || "")
   const [projects, setProjects] = useState<Array<{slug: string, name: string}>>([])
   const [loadingProjects, setLoadingProjects] = useState(false)
@@ -85,6 +85,7 @@ export function RecordingModal({
   const [showConfirmClose, setShowConfirmClose] = useState(false)
   const [showResetConfirm, setShowResetConfirm] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+  const [videoDuration, setVideoDuration] = useState<number | null>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
 
   useEffect(() => {
@@ -106,18 +107,53 @@ export function RecordingModal({
     if (videoBlob && open) {
       const url = URL.createObjectURL(videoBlob)
       setVideoPreviewUrl(url)
+      setVideoDuration(null)
       return () => {
         URL.revokeObjectURL(url)
         setVideoPreviewUrl(null)
+        setVideoDuration(null)
       }
     } else {
       setVideoPreviewUrl(null)
+      setVideoDuration(null)
     }
   }, [videoBlob, open])
 
   useEffect(() => {
+    const video = videoRef.current
+    if (!video || !videoPreviewUrl) return
+
+    const handleLoadedMetadata = () => {
+      if (video.duration && isFinite(video.duration)) {
+        setVideoDuration(video.duration)
+        video.currentTime = 0
+      }
+    }
+
+    const handleLoadedData = () => {
+      video.currentTime = 0
+    }
+
+    video.addEventListener('loadedmetadata', handleLoadedMetadata)
+    video.addEventListener('loadeddata', handleLoadedData)
+    
+    if (video.readyState >= 1) {
+      handleLoadedMetadata()
+    }
+    
+    if (video.readyState >= 2) {
+      handleLoadedData()
+    }
+
+    return () => {
+      video.removeEventListener('loadedmetadata', handleLoadedMetadata)
+      video.removeEventListener('loadeddata', handleLoadedData)
+    }
+  }, [videoPreviewUrl])
+
+  useEffect(() => {
     if (open) {
-      setTitle(`Recording ${new Date().toLocaleString()}`)
+      setTitle("")
       setProjectSlug(defaultProjectSlug || "")
       setUploadProgress(null)
       setUploadError(null)
@@ -338,7 +374,9 @@ export function RecordingModal({
 
   const canUpload = Boolean(title.trim() && projectSlug && videoBlob && !quotaError && !isRecording)
   const videoSizeMB = videoBlob ? (videoBlob.size / (1024 * 1024)).toFixed(1) : '0'
-  const videoDuration = videoRef.current?.duration ? `${Math.round(videoRef.current.duration)}s` : '--'
+  const videoDurationDisplay = videoDuration !== null && isFinite(videoDuration) 
+    ? formatDuration(Math.round(videoDuration))
+    : 'Loading...'
 
   const modalContent = (
     <div className="fixed inset-0 z-[100]">
@@ -464,7 +502,7 @@ export function RecordingModal({
                   preload="metadata"
                 />
                 <div className="px-3 py-2 text-xs text-muted-foreground bg-muted/50">
-                  Size: {videoSizeMB}MB • Duration: {videoDuration}
+                  Size: {videoSizeMB}MB • Duration: {videoDurationDisplay}
                 </div>
               </>
             ) : (
@@ -516,7 +554,7 @@ export function RecordingModal({
                     handleUpload()
                   }
                 }}
-                placeholder="Enter a title"
+                placeholder="Enter a title for your recording"
                 disabled={isRecording || isPaused || isUploading}
               />
             </div>

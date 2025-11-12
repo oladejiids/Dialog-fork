@@ -19,10 +19,19 @@ import Progress from '@/components/ui/progress'
 import { apiUrl } from '@/lib/api'
 import { NewVideoButton } from '@/components/partials/new-video-button'
 import { useMultipartUpload, type UploadProgress } from '@/hooks/use-multipart-upload'
+import { useAuth } from '@/context/AuthContext'
 
 type ProjectListResponse = {
   slug: string;
   name: string;
+}
+
+type TeamMember = {
+  userId: string;
+  name: string;
+  email: string;
+  role: string;
+  avatarUrl: string;
 }
 
 export default function AppHeader() {
@@ -30,6 +39,39 @@ export default function AppHeader() {
   const segments = location.pathname.split('/').filter(Boolean)
   const st = (location.state || {}) as { videoTitle?: string }
   const isHome = location.pathname === '/'
+  const [userNames, setUserNames] = useState<Record<string, string>>({})
+  const { profile } = useAuth()
+  
+  // Fetch user names for /users/:userId routes
+  useEffect(() => {
+    const isUserRoute = segments[0] === 'users' && segments.length === 2
+    if (!isUserRoute || !profile?.team?.id) return
+    
+    const userId = segments[1]
+    if (userNames[userId]) return // Already have this user's name
+    
+    const fetchUserName = async () => {
+      if (!profile?.team?.id) return
+      
+      try {
+        const response = await fetch(apiUrl(`teams/${profile.team.id}/members`), {
+          credentials: 'include',
+        })
+        if (response.ok) {
+          const members: TeamMember[] = await response.json()
+          const user = members.find(m => m.userId === userId)
+          if (user) {
+            setUserNames(prev => ({ ...prev, [userId]: user.name }))
+          }
+        }
+      } catch (error) {
+        console.error('Failed to fetch user name:', error)
+      }
+    }
+    
+    fetchUserName()
+  }, [segments, profile?.team?.id, userNames])
+  
   const toTitleCase = (str: string) =>
     str
       .toLowerCase()
@@ -42,8 +84,10 @@ export default function AppHeader() {
     ...segments.map((seg, idx) => ({
       label: (() => {
         const isVideoDetail = segments[0] === 'projects' && segments.length === 3
+        const isUserDetail = segments[0] === 'users' && segments.length === 2
         const isLast = idx === segments.length - 1
         if (isVideoDetail && isLast && st.videoTitle) return st.videoTitle
+        if (isUserDetail && isLast && userNames[seg]) return userNames[seg]
         return toTitleCase(decodeURIComponent(seg.replace(/[-_]/g, ' ')))
       })(),
       to: '/' + segments.slice(0, idx + 1).join('/'),

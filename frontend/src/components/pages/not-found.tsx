@@ -2,9 +2,16 @@ import { Button } from "@/components/ui/button"
 import { Link } from "react-router-dom"
 import { TriangleAlert } from "lucide-react"
 import { useAuth } from "@/context/AuthContext"
+import { useEffect } from "react"
 
 export default function NotFound() {
   const { isAuthenticated } = useAuth()
+
+  // Set page title
+  useEffect(() => {
+    document.title = '404 - Page Not Found - Ascents Dialog'
+  }, [])
+
   return (
     <div className="min-h-svh p-4 pt-0 grid place-items-center">
       <div className="w-full max-w-xl rounded-lg border bg-card p-6 text-center shadow-sm">

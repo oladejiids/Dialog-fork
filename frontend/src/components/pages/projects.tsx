@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -12,7 +13,6 @@ import {
 import {
   MoreHorizontal,
   Users,
-  Share,
   Trash2,
   Plus,
   X,
@@ -25,7 +25,6 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
 import { useAuth } from "@/context/AuthContext"
 import { useRequireAuth } from "@/hooks/use-require-auth"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import ShareLinksModal from "@/components/partials/share-links-modal"
 import { slugify } from "@/lib/utils"
 import { projectIconOptions, type ProjectIconKey } from "@/components/partials/project-icon-options"
 import { apiUrl } from "@/lib/api"
@@ -141,6 +140,11 @@ export default function ProjectsIndexPage() {
 
   const { profile } = useAuth()
 
+  // Set page title
+  useEffect(() => {
+    document.title = 'Projects - Ascents Dialog'
+  }, [])
+
   const [deleteFor, setDeleteFor] = useState<Project | null>(null)
   const [confirmText, setConfirmText] = useState("")
   const [membersFor, setMembersFor] = useState<Project | null>(null)
@@ -159,7 +163,6 @@ export default function ProjectsIndexPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [newOpen, setNewOpen] = useState(false)
-  const [shareFor, setShareFor] = useState<Project | null>(null)
   const [newName, setNewName] = useState("")
   const [newDesc, setNewDesc] = useState("")
   const [creating, setCreating] = useState(false)
@@ -600,6 +603,8 @@ export default function ProjectsIndexPage() {
         setMembersFeedback({ kind: 'error', text: 'Member added, but failed to refresh the list. Please reopen the modal.' })
       } else {
         setMembersFeedback({ kind: 'success', text: `${user.name} was added to ${membersFor.name}.` })
+        // Notify sidebar to refresh project list
+        window.dispatchEvent(new CustomEvent('projects:changed'))
       }
     } catch (err: unknown) {
       setMembersFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Failed to add member.' })
@@ -638,7 +643,9 @@ export default function ProjectsIndexPage() {
     <>
   <div className="flex flex-1 flex-col gap-4 p-4">
       <div className="flex items-center justify-between">
-  <div className="text-base font-medium">Projects <span className="text-muted-foreground">({projectList.length})</span></div>
+  <div className="text-base font-medium">
+          Projects {!loading && <span className="text-muted-foreground">({projectList.length})</span>}
+        </div>
   <Button onClick={() => {
           resetCreateForm()
           setNewOpen(true)
@@ -646,20 +653,46 @@ export default function ProjectsIndexPage() {
           <Plus className="mr-2 size-4" /> New Project
         </Button>
       </div>
-      {loading && (
-        <div className="flex items-center justify-center py-8">
-          <div className="text-muted-foreground">Loading projects...</div>
-        </div>
-      )}
       {error && (
         <div className="flex items-center justify-center py-8">
           <div className="text-destructive">Error: {error}</div>
         </div>
       )}
-      {!loading && !error && (
-        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {/* Project cards */}
-          {projectList.map((p) => {
+      <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        {/* Skeleton loaders */}
+        {loading && Array.from({ length: 8 }).map((_, index) => (
+          <li key={`skeleton-${index}`}>
+            <Card className="overflow-hidden">
+              <Skeleton className="aspect-video w-full" />
+              <CardContent className="px-3 py-2">
+                <Skeleton className="h-5 w-3/4 mb-1" />
+                <Skeleton className="h-3 w-full mb-1" />
+                <Skeleton className="h-3 w-5/6 mb-2" />
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <Skeleton className="h-3 w-16" />
+                    <Skeleton className="h-3 w-8" />
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <Skeleton className="h-3 w-20" />
+                    <Skeleton className="h-3 w-12" />
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <Skeleton className="h-3 w-14" />
+                    <Skeleton className="h-3 w-16" />
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <Skeleton className="h-3 w-20" />
+                    <Skeleton className="h-3 w-16" />
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          </li>
+        ))}
+        
+        {/* Project cards */}
+        {!loading && !error && projectList.map((p) => {
           const totalSeconds = p.videoDurations.reduce((acc, d) => acc + parseDurationToSeconds(d), 0)
           const videoCount = p.videosCount
           return (
@@ -683,10 +716,6 @@ export default function ProjectsIndexPage() {
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="w-44">
-                        <DropdownMenuItem onClick={() => setShareFor(p)}>
-                          <Share className="size-4 text-muted-foreground" />
-                          <span>Share</span>
-                        </DropdownMenuItem>
                         <DropdownMenuItem onClick={() => { setMembersFor(p); navigate(`/projects/${p.slug}/members`, { state: { from: '/projects' } }) }}>
                           <Users className="size-4 text-muted-foreground" />
                           <span>Members</span>
@@ -957,7 +986,6 @@ export default function ProjectsIndexPage() {
           )}
 
       </ul>
-      )}
     </div>
       {/* Delete confirmation modal */}
       {deleteFor && (
@@ -1144,6 +1172,8 @@ export default function ProjectsIndexPage() {
                             setMembersFeedback({ kind: 'error', text: 'Joined project, but failed to refresh the list.' })
                           } else {
                             setMembersFeedback({ kind: 'success', text: `You joined ${membersFor!.name}.` })
+                            // Notify sidebar to refresh project list
+                            window.dispatchEvent(new CustomEvent('projects:changed'))
                           }
                         } catch (error) {
                           const message = error instanceof Error ? error.message : 'Failed to join project.'
@@ -1206,17 +1236,6 @@ export default function ProjectsIndexPage() {
             </div>
           </div>
         </div>
-      )}
-
-      {/* Share links modal for project */}
-      {shareFor && (
-        <ShareLinksModal
-          open={!!shareFor}
-          onClose={() => setShareFor(null)}
-          resourceType="project"
-          resourceId={shareFor.slug}
-          resourceTitle={shareFor.name}
-        />
       )}
 
       {/* Confirm remove member modal */}
@@ -1286,6 +1305,8 @@ export default function ProjectsIndexPage() {
                       setMembersFeedback({ kind: 'error', text: `${isLeavingOwn ? 'Left' : 'Member removed'}, but failed to refresh the list. Please reopen the modal.` })
                     } else {
                       setMembersFeedback({ kind: 'success', text: isLeavingOwn ? `You left ${project.name}.` : `${member.name} was removed from ${project.name}.` })
+                      // Notify sidebar to refresh project list
+                      window.dispatchEvent(new CustomEvent('projects:changed'))
                     }
                     setRemoveConfirm(null)
                   } catch (error) {

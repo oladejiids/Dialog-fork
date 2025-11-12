@@ -8,14 +8,13 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Check, ArrowLeft, ExternalLink, Share, Users } from 'lucide-react'
+import { Check, ArrowLeft, ExternalLink, Users } from 'lucide-react'
 import { projectIconOptions, type ProjectIconKey } from '@/components/partials/project-icon-options'
 import { slugify } from '@/lib/utils'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useAuth } from '@/context/AuthContext'
 import { useRequireAuth } from '@/hooks/use-require-auth'
 import NotFound from '@/components/pages/not-found'
-import ShareLinksModal from '@/components/partials/share-links-modal'
 import { apiUrl } from '@/lib/api'
 
 const iconOptions = projectIconOptions
@@ -82,9 +81,17 @@ export default function ProjectSettingsPage() {
   const [fieldErrors, setFieldErrors] = useState<ProjectFormErrors>({})
   const [formMessage, setFormMessage] = useState<FormMessage | null>(null)
   const [saving, setSaving] = useState(false)
-  const [shareModalOpen, setShareModalOpen] = useState(false)
   const [membersCount, setMembersCount] = useState<number | null>(null)
   const [membersLoading, setMembersLoading] = useState(false)
+
+  // Set page title when project loads
+  useEffect(() => {
+    if (project?.name) {
+      document.title = `${project.name} Settings - Ascents Dialog`
+    } else {
+      document.title = 'Project Settings - Ascents Dialog'
+    }
+  }, [project?.name])
 
   useEffect(() => {
     let cancelled = false
@@ -782,24 +789,6 @@ export default function ProjectSettingsPage() {
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                  <Share className="size-4" /> Share links
-                </CardTitle>
-                <CardDescription>Give external viewers access with unique URLs.</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-3 text-sm">
-                <p className="text-muted-foreground">
-                  Create links that bypass authentication for demo reviews or stakeholder previews.
-                </p>
-              </CardContent>
-              <CardFooter className="justify-end gap-2">
-                <Button variant="outline" onClick={() => setShareModalOpen(true)}>
-                  Manage share links
-                </Button>
-              </CardFooter>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
                   <Users className="size-4" /> Project members
                 </CardTitle>
                 <CardDescription>Keep your core team in sync.</CardDescription>
@@ -837,16 +826,6 @@ export default function ProjectSettingsPage() {
           We couldn't load this project. Try refreshing the page.
         </div>
       )}
-
-      {project ? (
-        <ShareLinksModal
-          open={shareModalOpen}
-          onClose={() => setShareModalOpen(false)}
-          resourceType="project"
-          resourceId={project.slug}
-          resourceTitle={project.name}
-        />
-      ) : null}
     </div>
   )
 }

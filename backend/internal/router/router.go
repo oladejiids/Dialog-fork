@@ -24,8 +24,12 @@ import (
 func New(db *gorm.DB) *gin.Engine {
 	r := gin.New()
 	r.Use(gin.Recovery())
+
+	// Get CORS origins using utility function
+	corsOrigins := config.GetCORSOrigins()
+
 	r.Use(cors.New(cors.Config{
-		AllowOrigins:     []string{"https://dialog.ascents.ai", "http://localhost:5173", "http://localhost:3000"},
+		AllowOrigins:     corsOrigins,
 		AllowMethods:     []string{"GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"},
 		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", "X-Requested-With"},
 		AllowCredentials: true,
@@ -67,6 +71,7 @@ func New(db *gorm.DB) *gin.Engine {
 	protected := api.Group("")
 	protected.Use(auth.Middleware(validator))
 	protected.Use(TeamScopeMiddleware(db, apiBase))
+	protected.Use(ActivityTrackingMiddleware(db)) // Track user activity on all authenticated requests
 
 	// Me
 	protected.GET("/auth/me", h.Me)
@@ -84,9 +89,6 @@ func New(db *gorm.DB) *gin.Engine {
 	// Project thumbnails
 	protected.POST("/projects/:slug/thumbnail", h.UploadProjectThumbnail)
 	protected.GET("/projects/:slug/thumbnail", h.GetProjectThumbnail)
-	// Project share links
-	protected.POST("/projects/:slug/sharelinks", h.CreateProjectShare)
-	protected.GET("/projects/:slug/sharelinks", h.ListProjectShares)
 
 	// Project members
 	protected.GET("/projects/:slug/members", h.ListMembers)
@@ -161,18 +163,11 @@ func New(db *gorm.DB) *gin.Engine {
 	// Public share links (no auth required)
 	api.GET("/share/:id/info", h.ShareGetInfo)
 	api.GET("/share/:id/video", h.ShareGetVideo)
-	api.GET("/share/:id/videos", h.ShareProjectVideos)
-	api.GET("/share/:id/videos/:videoId", h.ShareProjectVideoDetail)
 	api.GET("/share/:id/video/transcript", h.ShareGetTranscript)
 	api.GET("/share/:id/video/thumbnail", h.ShareVideoThumbnail)
 	api.GET("/share/:id/video/stream", h.ShareVideoStream)
 	api.HEAD("/share/:id/video/stream", h.ShareVideoStream)
 	api.GET("/share/:id/video/download", h.ShareVideoDownload)
-	api.GET("/share/:id/videos/:videoId/transcript", h.ShareProjectVideoTranscript)
-	api.GET("/share/:id/videos/:videoId/thumbnail", h.ShareProjectVideoThumbnail)
-	api.GET("/share/:id/videos/:videoId/stream", h.ShareProjectVideoStream)
-	api.HEAD("/share/:id/videos/:videoId/stream", h.ShareProjectVideoStream)
-	api.GET("/share/:id/videos/:videoId/download", h.ShareProjectVideoDownload)
 	// Anonymous watch tracking via share links
 	api.POST("/share/:id/watch-segments", h.ShareTrackWatchSegments)
 	api.POST("/share/:id/watch-session", h.ShareTrackSession)

@@ -11,17 +11,18 @@ const (
 )
 
 type Video struct {
-	TeamID      string  `gorm:"type:char(36);index;not null" json:"teamId"`
+	TeamID      string  `gorm:"type:char(36);index:idx_videos_team_created,priority:1;index:idx_videos_team_project,priority:1;index:idx_videos_team_state,priority:1;index:idx_videos_team_uploader,priority:1;not null" json:"teamId"`
 	Team        Team    `gorm:"foreignKey:TeamID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
 	ID          string  `gorm:"type:char(36);primaryKey" json:"id"`
 	Title       string  `gorm:"size:255;not null" json:"title"`
 	Description *string `gorm:"type:text" json:"description,omitempty"`
-	ProjectSlug string  `gorm:"size:255;index;not null" json:"projectSlug"`
+	ProjectSlug string  `gorm:"size:255;index:idx_videos_team_project,priority:2;not null" json:"projectSlug"`
 	// Project relation to enable FK and cascade when a project is deleted
 	Project            Project    `gorm:"foreignKey:ProjectSlug;references:Slug;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
-	UploadedByID       *string    `gorm:"type:char(36);index" json:"uploadedById,omitempty"`
+	UploadedByID       *string    `gorm:"type:char(36);index:idx_videos_team_uploader,priority:2" json:"uploadedById,omitempty"`
 	UploadedBy         *User      `gorm:"foreignKey:UploadedByID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:SET NULL;" json:"-"`
-	State              VideoState `gorm:"size:16;index;not null" json:"state"`
+	State              VideoState `gorm:"size:16;index:idx_videos_team_state,priority:2;not null" json:"state"`
+	FileSizeBytes      *int64     `json:"fileSizeBytes,omitempty"`
 	DurationSec        *float64   `json:"durationSeconds,omitempty"`
 	ThumbnailURL       *string    `gorm:"size:1024" json:"thumbnailUrl,omitempty"`
 	Summary            *string    `gorm:"type:text" json:"summary,omitempty"`
@@ -30,7 +31,7 @@ type Video struct {
 	Views              int64      `gorm:"not null;default:0" json:"views"`
 	CommentsN          int64      `gorm:"not null;default:0" json:"comments"`
 	Shares             int64      `gorm:"not null;default:0" json:"shares"`
-	CreatedAt          time.Time  `json:"createdAt"`
+	CreatedAt          time.Time  `gorm:"index:idx_videos_team_created,priority:2" json:"createdAt"`
 	UpdatedAt          time.Time  `json:"updatedAt"`
 	// Has-many associations for cascade delete
 	Comments      []Comment      `gorm:"foreignKey:VideoID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`

@@ -8,12 +8,14 @@ import {
   AudioWaveform,
   GalleryVerticalEnd,
   Home as HomeIcon,
-  Activity as ActivityIcon,
-  BarChart3 as BarChartIcon,
+  // Activity as ActivityIcon,
+  // BarChart3 as BarChartIcon,
   VideoIcon,
   Folder,
-  Target,
+  // Target,
   Bot,
+  Users,
+  Calendar,
 } from "lucide-react"
 
 import { NavMain } from "@/components/partials/sidebar/nav-main"
@@ -64,32 +66,44 @@ const data = {
       icon: Folder,
     },
     {
-      title: "Activity",
-      url: "/activity",
-      icon: ActivityIcon,
-      items: [
-        { title: "Users", url: "/activity/users" },
-        { title: "Projects", url: "/activity/projects" },
-      ],
+      title: "Calendar",
+      url: "/calendar",
+      icon: Calendar,
     },
     {
-      title: "Summaries",
-      url: "/summaries",
-      icon: BarChartIcon,
-      items: [
-        { title: "Users", url: "/summaries/users" },
-        { title: "Projects", url: "/summaries/projects" },
-      ]
+      title: "Users",
+      url: "/users",
+      icon: Users,
     },
-    {
-      title: "Goals",
-      url: "/goals",
-      icon: Target,
-      items: [
-        { title: "Users", url: "/goals/users" },
-        { title: "Projects", url: "/goals/projects" },
-      ],
-    },
+    // COMMENTED OUT FOR NOW - TO BE ADDED LATER
+    // TODO: Re-enable when features are ready
+    // {
+    //   title: "Activity",
+    //   url: "/activity",
+    //   icon: ActivityIcon,
+    //   items: [
+    //     { title: "Users", url: "/activity/users" },
+    //     { title: "Projects", url: "/activity/projects" },
+    //   ],
+    // },
+    // {
+    //   title: "Summaries",
+    //   url: "/summaries",
+    //   icon: BarChartIcon,
+    //   items: [
+    //     { title: "Users", url: "/summaries/users" },
+    //     { title: "Projects", url: "/summaries/projects" },
+    //   ]
+    // },
+    // {
+    //   title: "Goals",
+    //   url: "/goals",
+    //   icon: Target,
+    //   items: [
+    //     { title: "Users", url: "/goals/users" },
+    //     { title: "Projects", url: "/goals/projects" },
+    //   ],
+    // },
     {
       title: "Qi",
       url: "/qi",

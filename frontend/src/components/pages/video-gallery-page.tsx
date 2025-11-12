@@ -7,16 +7,12 @@ import { useSearchParams } from "react-router-dom"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import Progress from "@/components/ui/progress"
-import { RotateCcw, AlertCircle, Upload } from "lucide-react"
+import { RotateCcw, AlertCircle } from "lucide-react"
 import { useAuth } from "@/context/AuthContext"
 import { useMultipartUpload, type UploadProgress } from "@/hooks/use-multipart-upload"
 import { apiUrl } from "@/lib/api"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
 import { NewVideoButton } from "@/components/partials/new-video-button"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 
 type SortKey = "date" | "views" | "comments" | "shares" | "title"
 
@@ -34,9 +30,11 @@ export type VideoGalleryPageProps = {
   currentProjectSlug?: string
   allowUpload?: boolean
   loading?: boolean
+  userAvatar?: string
+  userName?: string
 }
 
-export default function VideoGalleryPage({ title = "Videos", items, defaultSort = "date", showProjectInsteadOfUploader, description, currentProjectSlug, allowUpload, loading }: VideoGalleryPageProps) {
+export default function VideoGalleryPage({ title = "Videos", items, defaultSort = "date", showProjectInsteadOfUploader, description, currentProjectSlug, allowUpload, loading, userAvatar, userName }: VideoGalleryPageProps) {
   const { profile } = useAuth()
   const { uploadVideo, isUploading } = useMultipartUpload()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -119,6 +117,11 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
       setUploadError(result.error)
     }
   }
+
+  // Set page title
+  useEffect(() => {
+    document.title = title ? `${title} - Ascents Dialog` : 'Videos - Ascents Dialog'
+  }, [title])
 
   // Reset and default project when opening modal
   useEffect(() => {
@@ -303,7 +306,17 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
     <div className="flex flex-1 flex-col gap-4 p-4">
       <div className="rounded-md border bg-card p-3">
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-          <div className="text-base font-medium leading-tight">{title} <span className="text-muted-foreground">({filtered.length})</span></div>
+          <div className="flex items-center gap-2">
+            {userAvatar && userName && (
+              <Avatar className="h-8 w-8">
+                <AvatarImage src={userAvatar} alt={userName} />
+                <AvatarFallback>
+                  {userName.charAt(0).toUpperCase()}
+                </AvatarFallback>
+              </Avatar>
+            )}
+            <div className="text-base font-medium leading-tight">{title} <span className="text-muted-foreground">({filtered.length})</span></div>
+          </div>
           <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
           <input
             placeholder="Search videos… Use @user to filter by uploader"
@@ -356,30 +369,13 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
           {(currentProjectSlug || allowUpload) && (
             <>
               {currentProjectSlug && !isProjectMember && !checkingMembership ? (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <span className="w-full sm:w-auto sm:ml-2">
-                      <Button className="w-full sm:w-auto" disabled>
-                        <Upload className="mr-2 size-4" /> Upload Video
-                      </Button>
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipContent className="max-w-xs">
-                    <p>
-                      You must be a member of this project to upload videos.{' '}
-                      <a 
-                        href="#"
-                        className="underline hover:no-underline cursor-pointer"
-                        onClick={(e) => {
-                          e.preventDefault()
-                          handleJoinProject()
-                        }}
-                      >
-                        {joiningProject ? 'Joining...' : 'Join this project'}
-                      </a>
-                    </p>
-                  </TooltipContent>
-                </Tooltip>
+                <Button
+                  className="w-full sm:w-auto sm:ml-2"
+                  onClick={handleJoinProject}
+                  disabled={joiningProject}
+                >
+                  {joiningProject ? 'Joining...' : '+ Join Team'}
+                </Button>
               ) : (
                 <NewVideoButton
                   onUploadClick={() => setUploadOpen(true)}
@@ -490,7 +486,7 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
                       startUpload()
                     }
                   }}
-                  placeholder="Enter a title"
+                  placeholder="Enter a title for your video"
                 />
               </div>
               <div className="space-y-2">

@@ -233,45 +233,6 @@ func TestGenerateInviteCode_ReusesActiveToken(t *testing.T) {
 	}
 }
 
-func TestRevokeShare_ProjectRequiresOwner(t *testing.T) {
-	db, h, r := setupFullHandlersTest(t)
-	teamID := "team-1"
-	projectSlug := "proj-alpha"
-
-	if err := db.Create(&models.Project{TeamID: teamID, Slug: projectSlug, Name: "Alpha"}).Error; err != nil {
-		t.Fatalf("seed project: %v", err)
-	}
-	if err := db.Create(&models.ProjectMember{ProjectSlug: projectSlug, UserID: "member-1", Role: "member"}).Error; err != nil {
-		t.Fatalf("seed member: %v", err)
-	}
-	if err := db.Create(&models.ShareLink{ID: "sl-project", TeamID: teamID, ResourceType: "project", ResourceID: projectSlug}).Error; err != nil {
-		t.Fatalf("seed share link: %v", err)
-	}
-
-	r.Use(func(c *gin.Context) {
-		c.Set("team.id", teamID)
-		c.Set("user.subject", "member-1")
-		c.Next()
-	})
-	r.DELETE("/sharelinks/:id", h.RevokeShare)
-
-	req := httptest.NewRequest(http.MethodDelete, "/sharelinks/sl-project", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("expected 403, got %d", w.Code)
-	}
-
-	var sl models.ShareLink
-	if err := db.First(&sl, "id = ?", "sl-project").Error; err != nil {
-		t.Fatalf("load share link: %v", err)
-	}
-	if sl.RevokedAt != nil {
-		t.Fatalf("share link should remain active")
-	}
-}
-
 func TestRevokeShare_VideoUploaderAllowed(t *testing.T) {
 	db, h, r := setupFullHandlersTest(t)
 	teamID := "team-1"
@@ -313,80 +274,6 @@ func TestRevokeShare_VideoUploaderAllowed(t *testing.T) {
 	}
 	if sl.RevokedAt == nil {
 		t.Fatalf("share link not revoked")
-	}
-}
-
-func TestCreateProjectShare_RequiresOwner(t *testing.T) {
-	db, h, r := setupFullHandlersTest(t)
-	teamID := "team-1"
-	projectSlug := "proj-alpha"
-	userID := "member-1"
-
-	if err := db.Create(&models.Project{TeamID: teamID, Slug: projectSlug, Name: "Alpha"}).Error; err != nil {
-		t.Fatalf("seed project: %v", err)
-	}
-	if err := db.Create(&models.ProjectMember{ProjectSlug: projectSlug, UserID: userID, Role: "member"}).Error; err != nil {
-		t.Fatalf("seed membership: %v", err)
-	}
-
-	r.Use(func(c *gin.Context) {
-		c.Set("team.id", teamID)
-		c.Set("user.subject", userID)
-		c.Next()
-	})
-	r.POST("/projects/:slug/sharelinks", h.CreateProjectShare)
-
-	req := httptest.NewRequest(http.MethodPost, "/projects/"+projectSlug+"/sharelinks", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("expected 403, got %d", w.Code)
-	}
-
-	var count int64
-	if err := db.Model(&models.ShareLink{}).Where("resource_type = ?", "project").Count(&count).Error; err != nil {
-		t.Fatalf("count share links: %v", err)
-	}
-	if count != 0 {
-		t.Fatalf("unexpected share link created")
-	}
-}
-
-func TestCreateProjectShare_AllowsOwner(t *testing.T) {
-	db, h, r := setupFullHandlersTest(t)
-	teamID := "team-1"
-	projectSlug := "proj-alpha"
-	ownerID := "owner-1"
-
-	if err := db.Create(&models.Project{TeamID: teamID, Slug: projectSlug, Name: "Alpha"}).Error; err != nil {
-		t.Fatalf("seed project: %v", err)
-	}
-	if err := db.Create(&models.ProjectMember{ProjectSlug: projectSlug, UserID: ownerID, Role: "owner"}).Error; err != nil {
-		t.Fatalf("seed owner: %v", err)
-	}
-
-	r.Use(func(c *gin.Context) {
-		c.Set("team.id", teamID)
-		c.Set("user.subject", ownerID)
-		c.Next()
-	})
-	r.POST("/projects/:slug/sharelinks", h.CreateProjectShare)
-
-	req := httptest.NewRequest(http.MethodPost, "/projects/"+projectSlug+"/sharelinks", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if w.Code != http.StatusCreated {
-		t.Fatalf("expected 201, got %d body=%s", w.Code, w.Body.String())
-	}
-
-	var count int64
-	if err := db.Model(&models.ShareLink{}).Where("resource_type = ? AND resource_id = ?", "project", projectSlug).Count(&count).Error; err != nil {
-		t.Fatalf("count share links: %v", err)
-	}
-	if count != 1 {
-		t.Fatalf("expected 1 share link, got %d", count)
 	}
 }
 

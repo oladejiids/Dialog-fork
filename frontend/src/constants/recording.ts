@@ -40,3 +40,18 @@ export const MIN_RECORDING_DURATION_BEFORE_ERROR_STOP = 1000
  */
 export const RESET_RECORDING_DELAY_MS = 100
 
+/**
+ * Error messages for screen recording
+ */
+export const SCREEN_RECORDING_NOT_SUPPORTED_MOBILE =
+  'Screen recording is not available on mobile devices. Please use a desktop browser.'
+
+export const SCREEN_RECORDING_NOT_SUPPORTED_BROWSER =
+  'Screen recording is not supported in this browser. Please use Chrome, Edge, or Firefox.'
+
+export const SCREEN_RECORDING_API_ERROR =
+  'Unable to access screen recording. Please check your browser permissions and try again.'
+
+export const SCREEN_RECORDING_PERMISSION_DENIED =
+  'Screen recording permission was denied. Please allow screen sharing in your browser settings and try again.'
+

@@ -26,6 +26,9 @@ const NotFound = lazy(() => import('@/components/pages/not-found'));
 const AuthCallbackPage = lazy(() => import('@/components/pages/auth-callback'));
 const InvitePage = lazy(() => import('@/components/pages/invite'));
 const ProjectSettingsPage = lazy(() => import('@/components/pages/project-settings'));
+const CalendarPage = lazy(() => import('@/components/pages/calendar'));
+const UsersPage = lazy(() => import('@/components/pages/users'));
+const UserVideosPage = lazy(() => import('@/components/pages/user-videos'));
 
 // Loading fallback component
 const PageLoader = () => (
@@ -146,6 +149,11 @@ function App() {
             <Route path="/projects/:slug" element={<ProjectVideosPage />} />
             <Route path="/projects/:slug/:id" element={<VideoDetailPage />} />
             <Route path="/invite/:invitecode" element={<InvitePage />} />
+            {/* Calendar route */}
+            <Route path="/calendar" element={<CalendarPage />} />
+            {/* Users routes */}
+            <Route path="/users" element={<UsersPage />} />
+            <Route path="/users/:userId" element={<UserVideosPage />} />
             {/* Insights routes -> Coming Soon */}
             <Route path="/activity" element={<ComingSoon />} />
             <Route path="/activity/*" element={<ComingSoon />} />
@@ -241,14 +249,6 @@ function MyVideosPage() {
       window.clearInterval(intervalId)
     }
   }, [items, fetchVideos])
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-8">
-        <div className="text-muted-foreground">Loading videos...</div>
-      </div>
-    )
-  }
 
   if (error) {
     return (
@@ -426,13 +426,11 @@ function ProjectVideosPage() {
     }
   }, [items, projectNotFound, slug, fetchProjectAndVideos])
 
-  // Show loading state while checking team or loading project
-  if (loading || checkingTeam) {
+  // Show loading state while checking team access
+  if (checkingTeam) {
     return (
       <div className="flex items-center justify-center py-8">
-        <div className="text-muted-foreground">
-          {checkingTeam ? 'Checking team access...' : 'Loading videos...'}
-        </div>
+        <div className="text-muted-foreground">Checking team access...</div>
       </div>
     )
   }

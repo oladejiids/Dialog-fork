@@ -31,15 +31,63 @@ func (h *Handler) ListTeamMembers(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
+
+	// Get video counts for each member
+	type VideoCountResult struct {
+		UploadedByID string
+		Count        int64
+	}
+	var videoCounts []VideoCountResult
+	h.DB.Model(&models.Video{}).
+		Select("uploaded_by_id, COUNT(*) as count").
+		Where("team_id = ? AND uploaded_by_id IS NOT NULL", teamID).
+		Group("uploaded_by_id").
+		Scan(&videoCounts)
+
+	// Create a map for quick lookup
+	countMap := make(map[string]int)
+	for _, vc := range videoCounts {
+		countMap[vc.UploadedByID] = int(vc.Count)
+	}
+
+	// Get last authed times for each member
+	type LastAuthedResult struct {
+		ID           string
+		LastAuthedAt *time.Time
+	}
+	var lastAuthedTimes []LastAuthedResult
+	h.DB.Model(&models.User{}).
+		Select("id, last_authed_at").
+		Where("id IN ?", func() []string {
+			ids := make([]string, len(members))
+			for i, m := range members {
+				ids[i] = m.UserID
+			}
+			return ids
+		}()).
+		Scan(&lastAuthedTimes)
+
+	// Create a map for quick lookup
+	lastSeenMap := make(map[string]*time.Time)
+	for _, lat := range lastAuthedTimes {
+		lastSeenMap[lat.ID] = lat.LastAuthedAt
+	}
+
 	out := make([]TeamMemberItem, 0, len(members))
 	for _, m := range members {
-		out = append(out, TeamMemberItem{
-			UserID:    m.UserID,
-			Email:     m.Email,
-			Name:      m.Name,
-			Role:      m.Role,
-			AvatarURL: gravatarURL(m.Email),
-		})
+		item := TeamMemberItem{
+			UserID:     m.UserID,
+			Email:      m.Email,
+			Name:       m.Name,
+			Role:       m.Role,
+			AvatarURL:  gravatarURL(m.Email),
+			VideoCount: countMap[m.UserID],
+		}
+		if lastSeen := lastSeenMap[m.UserID]; lastSeen != nil {
+			formatted := lastSeen.Format(time.RFC3339)
+			item.LastSeenAt = &formatted
+		}
+		out = append(out, item)
 	}
 	c.JSON(http.StatusOK, out)
 }

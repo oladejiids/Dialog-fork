@@ -9,7 +9,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import ShareLinksModal from "@/components/partials/share-links-modal"
 import { Button } from "@/components/ui/button"
 // removed Card imports as we redirect to 404 instead of inline message
-import { Eye, MessageSquare, Share2, CalendarDays, Clock, Captions, Gauge, MoreHorizontal, Trash2, ChevronDown, Check, X, Loader2, Download, RefreshCw } from "lucide-react"
+import { Eye, MessageSquare, Share2, CalendarDays, Clock, MoreHorizontal, Trash2, ChevronDown, Check, X, Loader2, Download, RefreshCw } from "lucide-react"
 import { useAuth } from "@/context/AuthContext"
 import { useRequireAuth } from "@/hooks/use-require-auth"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
@@ -17,6 +17,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { useVideoDetail } from "@/hooks/use-video-detail"
 import { useStreamingVideoSource } from "@/hooks/use-streaming-video-source"
 import { useVideoWatchTracker } from "@/hooks/use-video-watch-tracker"
+import { VideoPlayer } from "@/components/partials/video-player"
 import { apiUrl } from "@/lib/api"
 
 const summaryMarkdownComponents: Components = {
@@ -177,6 +178,13 @@ export default function VideoDetailPage() {
     setTitle(video?.title || "")
   }, [video?.title])
 
+  // Update document title when video title changes
+  useEffect(() => {
+    if (title) {
+      document.title = `${title} - Ascents Dialog`
+    }
+  }, [title])
+
   // Ensure breadcrumb uses the video title if we have it
   useEffect(() => {
     const curr = (location.state as { videoTitle?: string } | null | undefined)?.videoTitle
@@ -193,8 +201,6 @@ export default function VideoDetailPage() {
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
 
-  const [ccOn, setCcOn] = useState(true)
-  const [playback, setPlayback] = useState<number>(1)
   const isProcessing = Boolean(video?.processing ?? (video?.state && video.state.toLowerCase() === 'processing'))
 
   // Collapsible section states with localStorage persistence
@@ -627,15 +633,6 @@ export default function VideoDetailPage() {
     return false
   })
 
-  // Enable captions by default if they are available
-  useEffect(() => {
-    if (captions.length > 0) {
-      setCcOn(true)
-    } else {
-      setCcOn(false)
-    }
-  }, [captions.length])
-
   // Sync hasTrackedPlayback state when video ID changes
   useEffect(() => {
     if (id && typeof window !== 'undefined') {
@@ -643,17 +640,6 @@ export default function VideoDetailPage() {
       setHasTrackedPlayback(tracked)
     }
   }, [id, getViewTrackingKey])
-
-  useEffect(() => {
-    const el = videoRef.current
-    if (el) {
-      el.playbackRate = playback
-      const tracks = el.textTracks
-      for (let i = 0; i < tracks.length; i++) {
-        tracks[i].mode = ccOn ? 'showing' : 'disabled'
-      }
-    }
-  }, [playback, ccOn, captions.length])
 
   useEffect(() => {
     setPlaybackError(null)
@@ -812,32 +798,77 @@ export default function VideoDetailPage() {
 
   const handleVideoError = useCallback(() => {
     const mediaError = videoRef.current?.error
+    if (!mediaError) return
+
+    // VideoPlayer handles buffering logic for network errors
+    // We just need to set the appropriate error message
     let message = "We couldn't play this video."
-    if (mediaError) {
-      switch (mediaError.code) {
-        case mediaError.MEDIA_ERR_NETWORK:
-          message = "The connection was interrupted while streaming this video."
-          break
-        case mediaError.MEDIA_ERR_DECODE:
-          message = "The video file appears to be corrupted."
-          break
-        case mediaError.MEDIA_ERR_SRC_NOT_SUPPORTED:
-          message = "This video format isn't supported by your browser."
-          break
-        default:
-          message = "We couldn't play this video."
-      }
+    switch (mediaError.code) {
+      case mediaError.MEDIA_ERR_NETWORK:
+        message = "The connection was interrupted while streaming this video."
+        break
+      case mediaError.MEDIA_ERR_DECODE:
+        message = "The video file appears to be corrupted."
+        break
+      case mediaError.MEDIA_ERR_SRC_NOT_SUPPORTED:
+        message = "This video format isn't supported by your browser."
+        break
+      default:
+        message = "We couldn't play this video."
     }
     setPlaybackError(`${message} Try downloading the file instead.`)
   }, [])
 
-  const handlePlaybackRecovered = useCallback(() => {
-    setPlaybackError(null)
-  }, [])
+  const handleDownloadTranscriptAndSummary = useCallback(() => {
+    const content = []
 
-  const handleStalled = useCallback(() => {
-    setPlaybackError('Playback stalled. Check your connection or download the file instead.')
-  }, [])
+    // Add title
+    content.push(`Video: ${title}`)
+    content.push('')
+
+    // Add summary if available
+    if (video?.summary) {
+      content.push('SUMMARY')
+      content.push('-------')
+      // Strip markdown formatting for plain text
+      const plainSummary = video.summary
+        .replace(/#{1,6}\s*/g, '') // Remove headers
+        .replace(/\*\*(.*?)\*\*/g, '$1') // Remove bold
+        .replace(/\*(.*?)\*/g, '$1') // Remove italic
+        .replace(/`(.*?)`/g, '$1') // Remove inline code
+        .replace(/\[([^\]]+)\]\([^\)]+\)/g, '$1') // Remove links, keep text
+        .replace(/^\s*[-*+]\s+/gm, '') // Remove list markers
+        .replace(/^\s*\d+\.\s+/gm, '') // Remove numbered list markers
+      content.push(plainSummary)
+      content.push('')
+    }
+
+    // Add transcript
+    content.push('TRANSCRIPT')
+    content.push('-----------')
+    if (transcript.segments.length > 0) {
+      transcript.segments.forEach(segment => {
+        content.push(`${segment.start} - ${segment.end}`)
+        content.push(segment.text)
+        content.push('')
+      })
+    } else if (transcript.text) {
+      content.push(transcript.text)
+    } else {
+      content.push('No transcript available.')
+    }
+
+    // Create and download file
+    const blob = new Blob([content.join('\n')], { type: 'text/plain' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${title.replace(/[^a-z0-9]/gi, '_').toLowerCase()}_transcript_summary.txt`
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+  }, [title, video?.summary, transcript.segments, transcript.text])
 
   const hasStream = Boolean(streamSource)
   const downloadUrl = video?.downloadUrl
@@ -880,126 +911,53 @@ export default function VideoDetailPage() {
   return (
     <div className="flex flex-1 flex-col gap-4 p-4">
       {/* Video Player */}
-      <div className="w-full overflow-hidden rounded-lg border bg-muted/40">
-        <div className="relative aspect-video bg-black">
-          <video
-            ref={videoRef}
-            className="h-full w-full"
-            controls={!isProcessing && hasStream}
-            poster={posterUrl}
-            preload="metadata"
-            playsInline
-            onPlay={handlePlay}
-            onPause={handlePause}
-            onSeeking={handleSeeking}
-            onSeeked={handleSeeked}
-            onRateChange={handleRateChange}
-            onError={handleVideoError}
-            onLoadedData={handlePlaybackRecovered}
-            onCanPlay={handlePlaybackRecovered}
-            onStalled={handleStalled}
-            crossOrigin={videoCrossOrigin}
-            src={streamSource}
+      <VideoPlayer
+        videoRef={videoRef}
+        streamUrl={streamSource}
+        posterUrl={posterUrl}
+        crossOrigin={videoCrossOrigin}
+        isProcessing={isProcessing}
+        hasStream={hasStream}
+        playbackError={playbackError}
+        captions={captions}
+        downloadUrl={downloadUrl}
+        onPlay={handlePlay}
+        onPause={handlePause}
+        onSeeking={handleSeeking}
+        onSeeked={handleSeeked}
+        onRateChange={handleRateChange}
+        onError={handleVideoError}
+        processingMessage="Processing video…"
+        processingSubMessage="We'll refresh every 5 seconds."
+        noStreamMessage="Streaming isn't available yet."
+        noStreamSubMessage={downloadUrl ? "You can still download the video while we prepare the streaming version." : undefined}
+      >
+        {/* Custom action buttons in controls bar */}
+        <Button size="sm" variant="outline" onClick={handleDownloadTranscriptAndSummary} title="Download transcript & summary">
+          <Download className="mr-2 size-4" /> Download TXT
+        </Button>
+        {downloadUrl && (
+          <Button size="sm" variant="outline" asChild>
+            <a href={downloadUrl} download rel="noopener noreferrer">
+              <Download className="mr-2 size-4" /> Download
+            </a>
+          </Button>
+        )}
+        <Button size="sm" variant="outline" onClick={() => setShareOpen(true)} title="Share">
+          <Share2 className="mr-2 size-4" /> Share
+        </Button>
+        {isOwner && (
+          <Button
+            size="sm"
+            variant="destructive"
+            onClick={() => setConfirmOpen(true)}
+            title="Delete video"
+            aria-label="Delete video"
           >
-            {/* Add caption tracks from API */}
-            {captions.map((caption, index) => (
-              <track
-                key={caption.id}
-                kind="captions"
-                src={caption.url}
-                srcLang={caption.language}
-                label={caption.label}
-                default={ccOn && index === 0}
-              />
-            ))}
-            Your browser does not support the video tag. You can download the video instead.
-          </video>
-          {!isProcessing && !hasStream && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/70 p-4 text-center text-white">
-              <div className="text-sm font-semibold">Streaming isn't available yet.</div>
-              {downloadUrl && (
-                <div className="text-xs text-white/80">
-                  You can still download the video while we prepare the streaming version.
-                </div>
-              )}
-            </div>
-          )}
-          {isProcessing && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/70 text-center text-white">
-              <Loader2 className="size-10 animate-spin" />
-              <div className="text-sm font-medium">Processing video…</div>
-              <div className="text-xs text-white/80">We'll refresh every 5 seconds.</div>
-            </div>
-          )}
-          {!isProcessing && playbackError && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/80 p-4 text-center text-white">
-              <div className="text-sm font-semibold">{playbackError}</div>
-              {downloadUrl && (
-                <Button size="sm" variant="secondary" asChild>
-                  <a href={downloadUrl} download rel="noopener noreferrer">
-                    <Download className="mr-2 size-4" /> Download video
-                  </a>
-                </Button>
-              )}
-            </div>
-          )}
-        </div>
-        <div className="flex flex-wrap items-center gap-2 border-t bg-card/60 p-2 text-xs">
-          {/* Left: icon-only controls */}
-          <div className="flex items-center gap-1">
-            <Button
-              size="icon"
-              variant={ccOn ? 'default' : 'outline'}
-              onClick={() => setCcOn(v => !v)}
-              title={captions.length === 0 ? 'No captions available' : (ccOn ? 'Captions On' : 'Captions Off')}
-              aria-label="Toggle captions"
-              disabled={captions.length === 0}
-            >
-              <Captions className="size-4" />
-            </Button>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button size="icon" variant="outline" title="Playback speed" aria-label="Playback speed">
-                  <Gauge className="size-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-32">
-                {[0.5, 1, 1.5, 2, 3, 4, 8].map((s) => (
-                  <DropdownMenuItem key={s} onClick={() => setPlayback(s)}>
-                    {playback === s ? <Check className="mr-2 size-4" /> : <span className="mr-6" />}
-                    <span>{s}x</span>
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-
-          {/* Right: share and delete (if owner) */}
-          <div className="ml-auto flex items-center gap-2">
-            {downloadUrl && (
-              <Button size="sm" variant="outline" asChild>
-                <a href={downloadUrl} download rel="noopener noreferrer">
-                  <Download className="mr-2 size-4" /> Download
-                </a>
-              </Button>
-            )}
-            <Button size="sm" variant="outline" onClick={() => setShareOpen(true)} title="Share">
-              <Share2 className="mr-2 size-4" /> Share
-            </Button>
-            {isOwner && (
-              <Button
-                size="sm"
-                variant="destructive"
-                onClick={() => setConfirmOpen(true)}
-                title="Delete video"
-                aria-label="Delete video"
-              >
-                <Trash2 className="mr-2 size-4" /> Delete
-              </Button>
-            )}
-          </div>
-        </div>
-      </div>
+            <Trash2 className="mr-2 size-4" /> Delete
+          </Button>
+        )}
+      </VideoPlayer>
 
       {/* Metadata */}
       <div className="space-y-3">
@@ -1109,7 +1067,14 @@ export default function VideoDetailPage() {
                 <AvatarImage src={video.uploadedByAvatar} alt={video.uploadedBy} />
                 <AvatarFallback>{(video.uploadedBy[0] || 'U').toUpperCase()}</AvatarFallback>
               </Avatar>
-              <span className="text-muted-foreground">Uploaded by</span> <span className="font-medium">{video.uploadedBy}</span>
+              <span className="text-muted-foreground">Uploaded by</span> 
+              {video.uploadedById ? (
+                <Link to={`/users/${video.uploadedById}`} className="font-medium hover:underline">
+                  {video.uploadedBy}
+                </Link>
+              ) : (
+                <span className="font-medium">{video.uploadedBy}</span>
+              )}
             </span>
           )}
           {video.projectSlug && (
@@ -1487,7 +1452,6 @@ export default function VideoDetailPage() {
             setShareOpen(false)
             refetch()
           }}
-          resourceType="video"
           resourceId={video.id}
           resourceTitle={video.title}
         />
