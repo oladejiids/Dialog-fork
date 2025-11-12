@@ -177,6 +177,13 @@ export default function VideoDetailPage() {
     setTitle(video?.title || "")
   }, [video?.title])
 
+  // Update document title when video title changes
+  useEffect(() => {
+    if (title) {
+      document.title = `${title} - Ascents Dialog`
+    }
+  }, [title])
+
   // Ensure breadcrumb uses the video title if we have it
   useEffect(() => {
     const curr = (location.state as { videoTitle?: string } | null | undefined)?.videoTitle
