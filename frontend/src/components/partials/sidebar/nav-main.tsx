@@ -37,8 +37,8 @@ export function NavMain({
   mode?: 'both' | 'home-only' | 'insights-only'
 }) {
   const { pathname } = useLocation()
-  const homeItems = items.filter((i) => i.title === 'Home' || i.url === '/' || i.title === 'My Videos' || i.url === '/my' || i.title === 'Projects' || i.url === '/projects' || i.title === 'Users' || i.url === '/users')
-  const insightItems = items.filter((i) => !(i.title === 'Home' || i.url === '/' || i.title === 'My Videos' || i.url === '/my' || i.title === 'Projects' || i.url === '/projects' || i.title === 'Users' || i.url === '/users'))
+  const homeItems = items.filter((i) => i.title === 'Home' || i.url === '/' || i.title === 'My Videos' || i.url === '/my' || i.title === 'Projects' || i.url === '/projects' || i.title === 'Calendar' || i.url === '/calendar' || i.title === 'Users' || i.url === '/users')
+  const insightItems = items.filter((i) => !(i.title === 'Home' || i.url === '/' || i.title === 'My Videos' || i.url === '/my' || i.title === 'Projects' || i.url === '/projects' || i.title === 'Calendar' || i.url === '/calendar' || i.title === 'Users' || i.url === '/users'))
 
   const renderItems = (list: typeof items) => (
     list.map((item) => {
