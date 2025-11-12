@@ -306,6 +306,8 @@ export default function VideoDetailPage() {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const hasCustomDurationRef = useRef(false)
   const [playbackError, setPlaybackError] = useState<string | null>(null)
+  const [isBuffering, setIsBuffering] = useState(false)
+  const bufferingTimeoutRef = useRef<number | null>(null)
   const [activeSegmentIndex, setActiveSegmentIndex] = useState<number | null>(null)
   const activeSegmentRef = useRef<HTMLDivElement | null>(null)
   const transcriptContainerRef = useRef<HTMLDivElement | null>(null)
@@ -664,6 +666,12 @@ export default function VideoDetailPage() {
 
   useEffect(() => {
     setPlaybackError(null)
+    setIsBuffering(false)
+    // Clear any buffering timeouts when video changes
+    if (bufferingTimeoutRef.current) {
+      window.clearTimeout(bufferingTimeoutRef.current)
+      bufferingTimeoutRef.current = null
+    }
     // Don't reset hasTrackedPlayback here - it's managed via sessionStorage
     // and should persist across page reloads within the same session
   }, [video?.id, video?.streamUrl])
@@ -777,6 +785,13 @@ export default function VideoDetailPage() {
   }, [activeSegmentIndex])
 
   const handlePlay = useCallback(() => {
+    // Clear buffering state when playback starts
+    if (bufferingTimeoutRef.current) {
+      window.clearTimeout(bufferingTimeoutRef.current)
+      bufferingTimeoutRef.current = null
+    }
+    setIsBuffering(false)
+    
     if (!hasTrackedPlayback && !isProcessing && id) {
       trackView()
       setHasTrackedPlayback(true)
@@ -789,6 +804,30 @@ export default function VideoDetailPage() {
       watchTracker.handlePlay(videoRef.current)
     }
   }, [hasTrackedPlayback, isProcessing, trackView, id, getViewTrackingKey, watchTracker])
+
+  const handleWaiting = useCallback(() => {
+    // Show buffering indicator when video is waiting for data
+    setIsBuffering(true)
+    
+    // Pause watch tracking during buffering (video is not actually playing)
+    if (videoRef.current) {
+      watchTracker.handlePause(videoRef.current)
+    }
+  }, [watchTracker])
+
+  const handlePlaying = useCallback(() => {
+    // Clear buffering when video starts playing
+    if (bufferingTimeoutRef.current) {
+      window.clearTimeout(bufferingTimeoutRef.current)
+      bufferingTimeoutRef.current = null
+    }
+    setIsBuffering(false)
+    
+    // Resume watch tracking after buffering (video is playing again)
+    if (videoRef.current) {
+      watchTracker.handlePlay(videoRef.current)
+    }
+  }, [watchTracker])
 
   const handlePause = useCallback(() => {
     if (videoRef.current) {
@@ -819,21 +858,38 @@ export default function VideoDetailPage() {
 
   const handleVideoError = useCallback(() => {
     const mediaError = videoRef.current?.error
-    let message = "We couldn't play this video."
-    if (mediaError) {
-      switch (mediaError.code) {
-        case mediaError.MEDIA_ERR_NETWORK:
-          message = "The connection was interrupted while streaming this video."
-          break
-        case mediaError.MEDIA_ERR_DECODE:
-          message = "The video file appears to be corrupted."
-          break
-        case mediaError.MEDIA_ERR_SRC_NOT_SUPPORTED:
-          message = "This video format isn't supported by your browser."
-          break
-        default:
-          message = "We couldn't play this video."
+    if (!mediaError) return
+
+    // Network errors should show buffering instead of error
+    if (mediaError.code === mediaError.MEDIA_ERR_NETWORK) {
+      setIsBuffering(true)
+      setPlaybackError(null)
+      
+      // Clear any existing timeout
+      if (bufferingTimeoutRef.current) {
+        window.clearTimeout(bufferingTimeoutRef.current)
       }
+      
+      // Only show error after 15 seconds of buffering
+      bufferingTimeoutRef.current = window.setTimeout(() => {
+        setIsBuffering(false)
+        setPlaybackError("The connection was interrupted while streaming this video. Try downloading the file instead.")
+      }, 15000)
+      return
+    }
+
+    // For other errors, show immediately
+    setIsBuffering(false)
+    let message = "We couldn't play this video."
+    switch (mediaError.code) {
+      case mediaError.MEDIA_ERR_DECODE:
+        message = "The video file appears to be corrupted."
+        break
+      case mediaError.MEDIA_ERR_SRC_NOT_SUPPORTED:
+        message = "This video format isn't supported by your browser."
+        break
+      default:
+        message = "We couldn't play this video."
     }
     setPlaybackError(`${message} Try downloading the file instead.`)
   }, [])
@@ -890,11 +946,44 @@ export default function VideoDetailPage() {
   }, [title, video?.summary, transcript.segments, transcript.text])
 
   const handlePlaybackRecovered = useCallback(() => {
+    // Clear any buffering timeouts
+    if (bufferingTimeoutRef.current) {
+      window.clearTimeout(bufferingTimeoutRef.current)
+      bufferingTimeoutRef.current = null
+    }
+    setIsBuffering(false)
     setPlaybackError(null)
   }, [])
 
   const handleStalled = useCallback(() => {
-    setPlaybackError('Playback stalled. Check your connection or download the file instead.')
+    // Show buffering instead of error for stalled playback
+    setIsBuffering(true)
+    setPlaybackError(null)
+    
+    // Pause watch tracking during stall (video is not playing)
+    if (videoRef.current) {
+      watchTracker.handlePause(videoRef.current)
+    }
+    
+    // Clear any existing timeout
+    if (bufferingTimeoutRef.current) {
+      window.clearTimeout(bufferingTimeoutRef.current)
+    }
+    
+    // Only show error after 15 seconds of stalling
+    bufferingTimeoutRef.current = window.setTimeout(() => {
+      setIsBuffering(false)
+      setPlaybackError('Playback stalled. Check your connection or download the file instead.')
+    }, 15000)
+  }, [watchTracker])
+
+  // Cleanup buffering timeout on unmount
+  useEffect(() => {
+    return () => {
+      if (bufferingTimeoutRef.current) {
+        window.clearTimeout(bufferingTimeoutRef.current)
+      }
+    }
   }, [])
 
   const hasStream = Boolean(streamSource)
@@ -956,6 +1045,8 @@ export default function VideoDetailPage() {
             onLoadedData={handlePlaybackRecovered}
             onCanPlay={handlePlaybackRecovered}
             onStalled={handleStalled}
+            onWaiting={handleWaiting}
+            onPlaying={handlePlaying}
             crossOrigin={videoCrossOrigin}
             src={streamSource}
           >
@@ -987,6 +1078,12 @@ export default function VideoDetailPage() {
               <Loader2 className="size-10 animate-spin" />
               <div className="text-sm font-medium">Processing video…</div>
               <div className="text-xs text-white/80">We'll refresh every 5 seconds.</div>
+            </div>
+          )}
+          {!isProcessing && isBuffering && !playbackError && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/50 text-center text-white">
+              <Loader2 className="size-10 animate-spin" />
+              <div className="text-sm font-medium">Buffering…</div>
             </div>
           )}
           {!isProcessing && playbackError && (

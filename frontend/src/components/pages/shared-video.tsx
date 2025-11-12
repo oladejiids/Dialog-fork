@@ -84,6 +84,8 @@ export default function SharedVideoPlayer() {
   const [ccOn, setCcOn] = useState(false)
   const [playback, setPlayback] = useState(1)
   const hasInitializedCc = useRef(false)
+  const [isBuffering, setIsBuffering] = useState(false)
+  const bufferingTimeoutRef = useRef<number | null>(null)
 
   // Initialize watch tracker for anonymous viewers
   const tracker = useVideoWatchTracker({
@@ -290,6 +292,97 @@ export default function SharedVideoPlayer() {
     }
   }, [playback, ccOn, captionUrl])
 
+  const handleVideoError = useCallback(() => {
+    const mediaError = videoRef.current?.error
+    if (!mediaError) return
+
+    // Network errors should show buffering instead of error
+    if (mediaError.code === mediaError.MEDIA_ERR_NETWORK) {
+      setIsBuffering(true)
+      
+      // Clear any existing timeout
+      if (bufferingTimeoutRef.current) {
+        window.clearTimeout(bufferingTimeoutRef.current)
+      }
+      
+      // Only show error after 15 seconds of buffering
+      bufferingTimeoutRef.current = window.setTimeout(() => {
+        setIsBuffering(false)
+        console.error('Video network error: The connection was interrupted')
+      }, 15000)
+      return
+    }
+
+    // For other errors, log immediately
+    setIsBuffering(false)
+    let message = "We couldn't play this video."
+    switch (mediaError.code) {
+      case mediaError.MEDIA_ERR_DECODE:
+        message = "The video file appears to be corrupted."
+        break
+      case mediaError.MEDIA_ERR_SRC_NOT_SUPPORTED:
+        message = "This video format isn't supported by your browser."
+        break
+      default:
+        message = "We couldn't play this video."
+    }
+    console.error('Video playback error:', message)
+  }, [])
+
+  const handleWaiting = useCallback(() => {
+    // Show buffering indicator when video is waiting for data
+    setIsBuffering(true)
+    
+    // Pause watch tracking during buffering (video is not actually playing)
+    if (videoRef.current) {
+      tracker.handlePause(videoRef.current)
+    }
+  }, [tracker])
+
+  const handlePlaying = useCallback(() => {
+    // Clear buffering when video starts playing
+    if (bufferingTimeoutRef.current) {
+      window.clearTimeout(bufferingTimeoutRef.current)
+      bufferingTimeoutRef.current = null
+    }
+    setIsBuffering(false)
+    
+    // Resume watch tracking after buffering (video is playing again)
+    if (videoRef.current) {
+      tracker.handlePlay(videoRef.current)
+    }
+  }, [tracker])
+
+  const handleStalled = useCallback(() => {
+    // Show buffering instead of error for stalled playback
+    setIsBuffering(true)
+
+    // Pause watch tracking during stall (video is not playing)
+    if (videoRef.current) {
+      tracker.handlePause(videoRef.current)
+    }
+
+    // Clear any existing timeout
+    if (bufferingTimeoutRef.current) {
+      window.clearTimeout(bufferingTimeoutRef.current)
+    }
+    
+    // Only show error after 15 seconds of buffering
+    bufferingTimeoutRef.current = window.setTimeout(() => {
+      setIsBuffering(false)
+      console.error('Video playback stalled. Check your connection')
+    }, 15000)
+  }, [tracker])
+
+  // Cleanup buffering timeout on unmount
+  useEffect(() => {
+    return () => {
+      if (bufferingTimeoutRef.current) {
+        window.clearTimeout(bufferingTimeoutRef.current)
+      }
+    }
+  }, [])
+
   // Attach watch tracker event handlers
   useEffect(() => {
     const el = videoRef.current
@@ -440,7 +533,7 @@ export default function SharedVideoPlayer() {
         <div className="space-y-6">
           {/* Video */}
           <div className="w-full overflow-hidden rounded-lg border bg-muted/40">
-            <div className="aspect-video bg-black">
+            <div className="relative aspect-video bg-black">
               {video.state === 'processing' ? (
                 <div className="flex h-full items-center justify-center">
                   <div className="text-center text-white">
@@ -450,26 +543,38 @@ export default function SharedVideoPlayer() {
                   </div>
                 </div>
               ) : (
-                <video
-                  ref={videoRef}
-                  className="h-full w-full"
-                  controls
-                  poster={video.thumbnailUrl}
-                  src={video.sources.streamUrl}
-                  preload="metadata"
-                >
-                  {captionUrl ? (
-                    <track
-                      key={captionUrl}
-                      kind="captions"
-                      src={captionUrl}
-                      srcLang="en"
-                      label="Transcript"
-                      default={ccOn}
-                    />
-                  ) : null}
-                  Your browser does not support the video tag.
-                </video>
+                <>
+                  <video
+                    ref={videoRef}
+                    className="h-full w-full"
+                    controls
+                    poster={video.thumbnailUrl}
+                    src={video.sources.streamUrl}
+                    preload="metadata"
+                    onError={handleVideoError}
+                    onWaiting={handleWaiting}
+                    onPlaying={handlePlaying}
+                    onStalled={handleStalled}
+                  >
+                    {captionUrl ? (
+                      <track
+                        key={captionUrl}
+                        kind="captions"
+                        src={captionUrl}
+                        srcLang="en"
+                        label="Transcript"
+                        default={ccOn}
+                      />
+                    ) : null}
+                    Your browser does not support the video tag.
+                  </video>
+                  {isBuffering && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/50 text-center text-white">
+                      <Loader2 className="size-10 animate-spin" />
+                      <div className="text-sm font-medium">Buffering…</div>
+                    </div>
+                  )}
+                </>
               )}
             </div>
             <div className="flex flex-wrap items-center gap-2 border-t bg-card/60 p-2 text-xs">
