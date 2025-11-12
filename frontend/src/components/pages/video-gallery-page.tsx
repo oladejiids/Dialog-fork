@@ -12,6 +12,7 @@ import { useAuth } from "@/context/AuthContext"
 import { useMultipartUpload, type UploadProgress } from "@/hooks/use-multipart-upload"
 import { apiUrl } from "@/lib/api"
 import { NewVideoButton } from "@/components/partials/new-video-button"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 
 type SortKey = "date" | "views" | "comments" | "shares" | "title"
 
@@ -29,9 +30,11 @@ export type VideoGalleryPageProps = {
   currentProjectSlug?: string
   allowUpload?: boolean
   loading?: boolean
+  userAvatar?: string
+  userName?: string
 }
 
-export default function VideoGalleryPage({ title = "Videos", items, defaultSort = "date", showProjectInsteadOfUploader, description, currentProjectSlug, allowUpload, loading }: VideoGalleryPageProps) {
+export default function VideoGalleryPage({ title = "Videos", items, defaultSort = "date", showProjectInsteadOfUploader, description, currentProjectSlug, allowUpload, loading, userAvatar, userName }: VideoGalleryPageProps) {
   const { profile } = useAuth()
   const { uploadVideo, isUploading } = useMultipartUpload()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -303,7 +306,17 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
     <div className="flex flex-1 flex-col gap-4 p-4">
       <div className="rounded-md border bg-card p-3">
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-          <div className="text-base font-medium leading-tight">{title} <span className="text-muted-foreground">({filtered.length})</span></div>
+          <div className="flex items-center gap-2">
+            {userAvatar && userName && (
+              <Avatar className="h-8 w-8">
+                <AvatarImage src={userAvatar} alt={userName} />
+                <AvatarFallback>
+                  {userName.charAt(0).toUpperCase()}
+                </AvatarFallback>
+              </Avatar>
+            )}
+            <div className="text-base font-medium leading-tight">{title} <span className="text-muted-foreground">({filtered.length})</span></div>
+          </div>
           <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
           <input
             placeholder="Search videos… Use @user to filter by uploader"

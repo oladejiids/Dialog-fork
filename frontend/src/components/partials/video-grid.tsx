@@ -118,7 +118,17 @@ export function VideoGrid({ items, className, onSelect, showProjectInsteadOfUplo
                           <AvatarImage src={v.uploadedByAvatar} alt={v.uploadedBy} />
                           <AvatarFallback>{initials(v.uploadedBy)}</AvatarFallback>
                         </Avatar>
-                        <span>{v.uploadedBy}</span>
+                        {v.uploadedById ? (
+                          <Link 
+                            to={`/users/${v.uploadedById}`} 
+                            className="hover:underline"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {v.uploadedBy}
+                          </Link>
+                        ) : (
+                          <span>{v.uploadedBy}</span>
+                        )}
                       </span>
                     )}
                   </div>

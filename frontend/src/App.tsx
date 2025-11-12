@@ -26,6 +26,8 @@ const NotFound = lazy(() => import('@/components/pages/not-found'));
 const AuthCallbackPage = lazy(() => import('@/components/pages/auth-callback'));
 const InvitePage = lazy(() => import('@/components/pages/invite'));
 const ProjectSettingsPage = lazy(() => import('@/components/pages/project-settings'));
+const UsersPage = lazy(() => import('@/components/pages/users'));
+const UserVideosPage = lazy(() => import('@/components/pages/user-videos'));
 
 // Loading fallback component
 const PageLoader = () => (
@@ -146,6 +148,9 @@ function App() {
             <Route path="/projects/:slug" element={<ProjectVideosPage />} />
             <Route path="/projects/:slug/:id" element={<VideoDetailPage />} />
             <Route path="/invite/:invitecode" element={<InvitePage />} />
+            {/* Users routes */}
+            <Route path="/users" element={<UsersPage />} />
+            <Route path="/users/:userId" element={<UserVideosPage />} />
             {/* Insights routes -> Coming Soon */}
             <Route path="/activity" element={<ComingSoon />} />
             <Route path="/activity/*" element={<ComingSoon />} />

@@ -14,6 +14,7 @@ import {
   Folder,
   Target,
   Bot,
+  Users,
 } from "lucide-react"
 
 import { NavMain } from "@/components/partials/sidebar/nav-main"
@@ -62,6 +63,11 @@ const data = {
       title: "Projects",
       url: "/projects",
       icon: Folder,
+    },
+    {
+      title: "Users",
+      url: "/users",
+      icon: Users,
     },
     // COMMENTED OUT FOR NOW - TO BE ADDED LATER
     // TODO: Re-enable when features are ready

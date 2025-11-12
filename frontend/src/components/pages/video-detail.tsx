@@ -1067,7 +1067,14 @@ export default function VideoDetailPage() {
                 <AvatarImage src={video.uploadedByAvatar} alt={video.uploadedBy} />
                 <AvatarFallback>{(video.uploadedBy[0] || 'U').toUpperCase()}</AvatarFallback>
               </Avatar>
-              <span className="text-muted-foreground">Uploaded by</span> <span className="font-medium">{video.uploadedBy}</span>
+              <span className="text-muted-foreground">Uploaded by</span> 
+              {video.uploadedById ? (
+                <Link to={`/users/${video.uploadedById}`} className="font-medium hover:underline">
+                  {video.uploadedBy}
+                </Link>
+              ) : (
+                <span className="font-medium">{video.uploadedBy}</span>
+              )}
             </span>
           )}
           {video.projectSlug && (
