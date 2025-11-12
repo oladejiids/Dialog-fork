@@ -8,6 +8,11 @@ export default function LoginPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
 
+  // Set page title
+  useEffect(() => {
+    document.title = 'Login - Ascents Dialog'
+  }, [])
+
   useEffect(() => {
     if (isAuthenticated) {
       const redirect = searchParams.get('redirect')

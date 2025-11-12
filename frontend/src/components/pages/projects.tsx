@@ -139,6 +139,11 @@ export default function ProjectsIndexPage() {
 
   const { profile } = useAuth()
 
+  // Set page title
+  useEffect(() => {
+    document.title = 'Projects - Ascents Dialog'
+  }, [])
+
   const [deleteFor, setDeleteFor] = useState<Project | null>(null)
   const [confirmText, setConfirmText] = useState("")
   const [membersFor, setMembersFor] = useState<Project | null>(null)

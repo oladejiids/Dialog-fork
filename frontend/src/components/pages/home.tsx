@@ -49,6 +49,11 @@ export default function Home() {
   const [loading, setLoading] = useState(true)
   const pollingIntervalRef = useRef<NodeJS.Timeout | null>(null)
 
+  // Set page title
+  useEffect(() => {
+    document.title = 'Home - Ascents Dialog'
+  }, [])
+
   const fetchVideos = useCallback(async () => {
     try {
       // Fetch "My Videos"

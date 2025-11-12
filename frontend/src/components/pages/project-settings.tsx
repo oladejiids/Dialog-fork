@@ -84,6 +84,15 @@ export default function ProjectSettingsPage() {
   const [membersCount, setMembersCount] = useState<number | null>(null)
   const [membersLoading, setMembersLoading] = useState(false)
 
+  // Set page title when project loads
+  useEffect(() => {
+    if (project?.name) {
+      document.title = `${project.name} Settings - Ascents Dialog`
+    } else {
+      document.title = 'Project Settings - Ascents Dialog'
+    }
+  }, [project?.name])
+
   useEffect(() => {
     let cancelled = false
     const load = async () => {

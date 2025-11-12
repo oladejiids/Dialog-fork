@@ -115,6 +115,11 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
     }
   }
 
+  // Set page title
+  useEffect(() => {
+    document.title = title ? `${title} - Ascents Dialog` : 'Videos - Ascents Dialog'
+  }, [title])
+
   // Reset and default project when opening modal
   useEffect(() => {
     if (uploadOpen) {
