@@ -63,33 +63,35 @@ const data = {
       url: "/projects",
       icon: Folder,
     },
-    {
-      title: "Activity",
-      url: "/activity",
-      icon: ActivityIcon,
-      items: [
-        { title: "Users", url: "/activity/users" },
-        { title: "Projects", url: "/activity/projects" },
-      ],
-    },
-    {
-      title: "Summaries",
-      url: "/summaries",
-      icon: BarChartIcon,
-      items: [
-        { title: "Users", url: "/summaries/users" },
-        { title: "Projects", url: "/summaries/projects" },
-      ]
-    },
-    {
-      title: "Goals",
-      url: "/goals",
-      icon: Target,
-      items: [
-        { title: "Users", url: "/goals/users" },
-        { title: "Projects", url: "/goals/projects" },
-      ],
-    },
+    // COMMENTED OUT FOR NOW - TO BE ADDED LATER
+    // TODO: Re-enable when features are ready
+    // {
+    //   title: "Activity",
+    //   url: "/activity",
+    //   icon: ActivityIcon,
+    //   items: [
+    //     { title: "Users", url: "/activity/users" },
+    //     { title: "Projects", url: "/activity/projects" },
+    //   ],
+    // },
+    // {
+    //   title: "Summaries",
+    //   url: "/summaries",
+    //   icon: BarChartIcon,
+    //   items: [
+    //     { title: "Users", url: "/summaries/users" },
+    //     { title: "Projects", url: "/summaries/projects" },
+    //   ]
+    // },
+    // {
+    //   title: "Goals",
+    //   url: "/goals",
+    //   icon: Target,
+    //   items: [
+    //     { title: "Users", url: "/goals/users" },
+    //     { title: "Projects", url: "/goals/projects" },
+    //   ],
+    // },
     {
       title: "Qi",
       url: "/qi",
