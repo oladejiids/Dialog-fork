@@ -5,11 +5,11 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { Components } from 'react-markdown'
 import { apiUrl } from '@/lib/api'
-import { Loader2, Calendar, ChevronDown, Captions, Gauge, Check } from 'lucide-react'
+import { Loader2, Calendar, ChevronDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useVideoWatchTracker } from '@/hooks/use-video-watch-tracker'
+import { VideoPlayer } from '@/components/partials/video-player'
 
 type VideoDetail = {
   id: string
@@ -81,11 +81,7 @@ export default function SharedVideoPlayer() {
   const [activeSegmentIndex, setActiveSegmentIndex] = useState<number | null>(null)
   const [transcriptLoading, setTranscriptLoading] = useState(false)
   const [captionUrl, setCaptionUrl] = useState<string | null>(null)
-  const [ccOn, setCcOn] = useState(false)
-  const [playback, setPlayback] = useState(1)
   const hasInitializedCc = useRef(false)
-  const [isBuffering, setIsBuffering] = useState(false)
-  const bufferingTimeoutRef = useRef<number | null>(null)
 
   // Initialize watch tracker for anonymous viewers
   const tracker = useVideoWatchTracker({
@@ -250,7 +246,6 @@ export default function SharedVideoPlayer() {
 
     if (transcript.segments.length === 0) {
       setCaptionUrl(null)
-      setCcOn(false)
       hasInitializedCc.current = false
       return
     }
@@ -269,7 +264,6 @@ export default function SharedVideoPlayer() {
     setCaptionUrl(url)
 
     if (!hasInitializedCc.current) {
-      setCcOn(true)
       hasInitializedCc.current = true
     }
 
@@ -281,42 +275,50 @@ export default function SharedVideoPlayer() {
     }
   }, [transcript.segments])
 
-  useEffect(() => {
-    const el = videoRef.current
-    if (!el) return
-
-    el.playbackRate = playback
-    const tracks = el.textTracks
-    for (let i = 0; i < tracks.length; i += 1) {
-      tracks[i].mode = ccOn ? 'showing' : 'disabled'
+  const handlePlay = useCallback(() => {
+    if (videoRef.current) {
+      tracker.handlePlay(videoRef.current)
     }
-  }, [playback, ccOn, captionUrl])
+  }, [tracker])
+
+  const handlePause = useCallback(() => {
+    if (videoRef.current) {
+      tracker.handlePause(videoRef.current)
+    }
+    flushSegments()
+  }, [tracker, flushSegments])
+
+  const handleSeeking = useCallback(() => {
+    if (videoRef.current) {
+      tracker.handleSeeking(videoRef.current)
+    }
+  }, [tracker])
+
+  const handleSeeked = useCallback(() => {
+    if (videoRef.current) {
+      tracker.handleSeeked(videoRef.current)
+    }
+    flushSegments()
+  }, [tracker, flushSegments])
+
+  const handleRateChange = useCallback(() => {
+    if (videoRef.current) {
+      tracker.handleRateChange(videoRef.current)
+    }
+    flushSegments()
+  }, [tracker, flushSegments])
 
   const handleVideoError = useCallback(() => {
     const mediaError = videoRef.current?.error
     if (!mediaError) return
 
-    // Network errors should show buffering instead of error
-    if (mediaError.code === mediaError.MEDIA_ERR_NETWORK) {
-      setIsBuffering(true)
-      
-      // Clear any existing timeout
-      if (bufferingTimeoutRef.current) {
-        window.clearTimeout(bufferingTimeoutRef.current)
-      }
-      
-      // Only show error after 15 seconds of buffering
-      bufferingTimeoutRef.current = window.setTimeout(() => {
-        setIsBuffering(false)
-        console.error('Video network error: The connection was interrupted')
-      }, 15000)
-      return
-    }
-
-    // For other errors, log immediately
-    setIsBuffering(false)
+    // VideoPlayer handles buffering logic for network errors
+    // We just need to log the appropriate error message
     let message = "We couldn't play this video."
     switch (mediaError.code) {
+      case mediaError.MEDIA_ERR_NETWORK:
+        message = "The connection was interrupted while streaming this video."
+        break
       case mediaError.MEDIA_ERR_DECODE:
         message = "The video file appears to be corrupted."
         break
@@ -329,104 +331,17 @@ export default function SharedVideoPlayer() {
     console.error('Video playback error:', message)
   }, [])
 
-  const handleWaiting = useCallback(() => {
-    // Show buffering indicator when video is waiting for data
-    setIsBuffering(true)
-    
-    // Pause watch tracking during buffering (video is not actually playing)
-    if (videoRef.current) {
-      tracker.handlePause(videoRef.current)
-    }
-  }, [tracker])
-
-  const handlePlaying = useCallback(() => {
-    // Clear buffering when video starts playing
-    if (bufferingTimeoutRef.current) {
-      window.clearTimeout(bufferingTimeoutRef.current)
-      bufferingTimeoutRef.current = null
-    }
-    setIsBuffering(false)
-    
-    // Resume watch tracking after buffering (video is playing again)
-    if (videoRef.current) {
-      tracker.handlePlay(videoRef.current)
-    }
-  }, [tracker])
-
-  const handleStalled = useCallback(() => {
-    // Show buffering instead of error for stalled playback
-    setIsBuffering(true)
-
-    // Pause watch tracking during stall (video is not playing)
-    if (videoRef.current) {
-      tracker.handlePause(videoRef.current)
-    }
-
-    // Clear any existing timeout
-    if (bufferingTimeoutRef.current) {
-      window.clearTimeout(bufferingTimeoutRef.current)
-    }
-    
-    // Only show error after 15 seconds of buffering
-    bufferingTimeoutRef.current = window.setTimeout(() => {
-      setIsBuffering(false)
-      console.error('Video playback stalled. Check your connection')
-    }, 15000)
-  }, [tracker])
-
-  // Cleanup buffering timeout on unmount
-  useEffect(() => {
-    return () => {
-      if (bufferingTimeoutRef.current) {
-        window.clearTimeout(bufferingTimeoutRef.current)
-      }
-    }
-  }, [])
-
-  // Attach watch tracker event handlers
-  useEffect(() => {
-    const el = videoRef.current
-    if (!el || !video?.id) return
-
-    const onPlay = () => tracker.handlePlay(el)
-    const onPause = () => {
-      tracker.handlePause(el)
-      flushSegments()
-    }
-    const onSeeking = () => tracker.handleSeeking(el)
-    const onSeeked = () => {
-      tracker.handleSeeked(el)
-      flushSegments()
-    }
-    const onRateChange = () => {
-      tracker.handleRateChange(el)
-      flushSegments()
-    }
-    const onTimeUpdate = () => tracker.handleTimeUpdate(el)
-
-    el.addEventListener('play', onPlay)
-    el.addEventListener('pause', onPause)
-    el.addEventListener('seeking', onSeeking)
-    el.addEventListener('seeked', onSeeked)
-    el.addEventListener('ratechange', onRateChange)
-    el.addEventListener('timeupdate', onTimeUpdate)
-
-    return () => {
-      el.removeEventListener('play', onPlay)
-      el.removeEventListener('pause', onPause)
-      el.removeEventListener('seeking', onSeeking)
-      el.removeEventListener('seeked', onSeeked)
-      el.removeEventListener('ratechange', onRateChange)
-      el.removeEventListener('timeupdate', onTimeUpdate)
-    }
-  }, [video?.id, tracker, flushSegments])
-
+  // Track active transcript segment based on video time
   useEffect(() => {
     const el = videoRef.current
     if (!el) return
 
     const handleTimeUpdate = () => {
       const current = el.currentTime
+      
+      // Track watch segments
+      tracker.handleTimeUpdate(el)
+      
       if (transcript.segments.length === 0) {
         setActiveSegmentIndex(null)
         return
@@ -447,7 +362,7 @@ export default function SharedVideoPlayer() {
     return () => {
       el.removeEventListener('timeupdate', handleTimeUpdate)
     }
-  }, [transcript.segments])
+  }, [transcript.segments, tracker])
 
   useEffect(() => {
     if (activeSegmentIndex === null || !transcriptContainerRef.current || !activeSegmentRef.current) {
@@ -532,81 +447,28 @@ export default function SharedVideoPlayer() {
       <main className="flex-1 container mx-auto px-4 py-6 max-w-5xl">
         <div className="space-y-6">
           {/* Video */}
-          <div className="w-full overflow-hidden rounded-lg border bg-muted/40">
-            <div className="relative aspect-video bg-black">
-              {video.state === 'processing' ? (
-                <div className="flex h-full items-center justify-center">
-                  <div className="text-center text-white">
-                    <Loader2 className="mx-auto h-12 w-12 animate-spin mb-4" />
-                    <p className="text-lg font-medium">Video is processing...</p>
-                    <p className="text-sm text-gray-400">Please check back later</p>
-                  </div>
-                </div>
-              ) : (
-                <>
-                  <video
-                    ref={videoRef}
-                    className="h-full w-full"
-                    controls
-                    poster={video.thumbnailUrl}
-                    src={video.sources.streamUrl}
-                    preload="metadata"
-                    onError={handleVideoError}
-                    onWaiting={handleWaiting}
-                    onPlaying={handlePlaying}
-                    onStalled={handleStalled}
-                  >
-                    {captionUrl ? (
-                      <track
-                        key={captionUrl}
-                        kind="captions"
-                        src={captionUrl}
-                        srcLang="en"
-                        label="Transcript"
-                        default={ccOn}
-                      />
-                    ) : null}
-                    Your browser does not support the video tag.
-                  </video>
-                  {isBuffering && (
-                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/50 text-center text-white">
-                      <Loader2 className="size-10 animate-spin" />
-                      <div className="text-sm font-medium">Buffering…</div>
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center gap-2 border-t bg-card/60 p-2 text-xs">
-              <div className="flex items-center gap-1">
-                <Button
-                  size="icon"
-                  variant={ccOn ? 'default' : 'outline'}
-                  onClick={() => setCcOn((value) => !value)}
-                  title={captionUrl ? (ccOn ? 'Captions on' : 'Captions off') : 'No captions available'}
-                  aria-label="Toggle captions"
-                  disabled={!captionUrl}
-                >
-                  <Captions className="size-4" />
-                </Button>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button size="icon" variant="outline" title="Playback speed" aria-label="Playback speed">
-                      <Gauge className="size-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" className="w-32">
-                    {[0.5, 1, 1.5, 2, 3, 4, 8].map((speed) => (
-                      <DropdownMenuItem key={speed} onClick={() => setPlayback(speed)}>
-                        {playback === speed ? <Check className="mr-2 size-4" /> : <span className="mr-6" />}
-                        {speed}×
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
-            </div>
-          </div>
+          <VideoPlayer
+            videoRef={videoRef}
+            streamUrl={video.sources.streamUrl}
+            posterUrl={video.thumbnailUrl}
+            isProcessing={video.state === 'processing'}
+            hasStream={true}
+            playbackError={null}
+            captions={captionUrl ? [{
+              id: 'transcript',
+              url: captionUrl,
+              language: 'en',
+              label: 'Transcript'
+            }] : []}
+            onPlay={handlePlay}
+            onPause={handlePause}
+            onSeeking={handleSeeking}
+            onSeeked={handleSeeked}
+            onRateChange={handleRateChange}
+            onError={handleVideoError}
+            processingMessage="Video is processing..."
+            processingSubMessage="Please check back later"
+          />
 
           {/* Video Info */}
           <div className="space-y-4">

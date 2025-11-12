@@ -9,7 +9,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import ShareLinksModal from "@/components/partials/share-links-modal"
 import { Button } from "@/components/ui/button"
 // removed Card imports as we redirect to 404 instead of inline message
-import { Eye, MessageSquare, Share2, CalendarDays, Clock, Captions, Gauge, MoreHorizontal, Trash2, ChevronDown, Check, X, Loader2, Download, RefreshCw } from "lucide-react"
+import { Eye, MessageSquare, Share2, CalendarDays, Clock, MoreHorizontal, Trash2, ChevronDown, Check, X, Loader2, Download, RefreshCw } from "lucide-react"
 import { useAuth } from "@/context/AuthContext"
 import { useRequireAuth } from "@/hooks/use-require-auth"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
@@ -17,6 +17,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { useVideoDetail } from "@/hooks/use-video-detail"
 import { useStreamingVideoSource } from "@/hooks/use-streaming-video-source"
 import { useVideoWatchTracker } from "@/hooks/use-video-watch-tracker"
+import { VideoPlayer } from "@/components/partials/video-player"
 import { apiUrl } from "@/lib/api"
 
 const summaryMarkdownComponents: Components = {
@@ -200,8 +201,6 @@ export default function VideoDetailPage() {
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
 
-  const [ccOn, setCcOn] = useState(true)
-  const [playback, setPlayback] = useState<number>(1)
   const isProcessing = Boolean(video?.processing ?? (video?.state && video.state.toLowerCase() === 'processing'))
 
   // Collapsible section states with localStorage persistence
@@ -306,8 +305,6 @@ export default function VideoDetailPage() {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const hasCustomDurationRef = useRef(false)
   const [playbackError, setPlaybackError] = useState<string | null>(null)
-  const [isBuffering, setIsBuffering] = useState(false)
-  const bufferingTimeoutRef = useRef<number | null>(null)
   const [activeSegmentIndex, setActiveSegmentIndex] = useState<number | null>(null)
   const activeSegmentRef = useRef<HTMLDivElement | null>(null)
   const transcriptContainerRef = useRef<HTMLDivElement | null>(null)
@@ -636,15 +633,6 @@ export default function VideoDetailPage() {
     return false
   })
 
-  // Enable captions by default if they are available
-  useEffect(() => {
-    if (captions.length > 0) {
-      setCcOn(true)
-    } else {
-      setCcOn(false)
-    }
-  }, [captions.length])
-
   // Sync hasTrackedPlayback state when video ID changes
   useEffect(() => {
     if (id && typeof window !== 'undefined') {
@@ -654,24 +642,7 @@ export default function VideoDetailPage() {
   }, [id, getViewTrackingKey])
 
   useEffect(() => {
-    const el = videoRef.current
-    if (el) {
-      el.playbackRate = playback
-      const tracks = el.textTracks
-      for (let i = 0; i < tracks.length; i++) {
-        tracks[i].mode = ccOn ? 'showing' : 'disabled'
-      }
-    }
-  }, [playback, ccOn, captions.length])
-
-  useEffect(() => {
     setPlaybackError(null)
-    setIsBuffering(false)
-    // Clear any buffering timeouts when video changes
-    if (bufferingTimeoutRef.current) {
-      window.clearTimeout(bufferingTimeoutRef.current)
-      bufferingTimeoutRef.current = null
-    }
     // Don't reset hasTrackedPlayback here - it's managed via sessionStorage
     // and should persist across page reloads within the same session
   }, [video?.id, video?.streamUrl])
@@ -785,13 +756,6 @@ export default function VideoDetailPage() {
   }, [activeSegmentIndex])
 
   const handlePlay = useCallback(() => {
-    // Clear buffering state when playback starts
-    if (bufferingTimeoutRef.current) {
-      window.clearTimeout(bufferingTimeoutRef.current)
-      bufferingTimeoutRef.current = null
-    }
-    setIsBuffering(false)
-    
     if (!hasTrackedPlayback && !isProcessing && id) {
       trackView()
       setHasTrackedPlayback(true)
@@ -804,30 +768,6 @@ export default function VideoDetailPage() {
       watchTracker.handlePlay(videoRef.current)
     }
   }, [hasTrackedPlayback, isProcessing, trackView, id, getViewTrackingKey, watchTracker])
-
-  const handleWaiting = useCallback(() => {
-    // Show buffering indicator when video is waiting for data
-    setIsBuffering(true)
-    
-    // Pause watch tracking during buffering (video is not actually playing)
-    if (videoRef.current) {
-      watchTracker.handlePause(videoRef.current)
-    }
-  }, [watchTracker])
-
-  const handlePlaying = useCallback(() => {
-    // Clear buffering when video starts playing
-    if (bufferingTimeoutRef.current) {
-      window.clearTimeout(bufferingTimeoutRef.current)
-      bufferingTimeoutRef.current = null
-    }
-    setIsBuffering(false)
-    
-    // Resume watch tracking after buffering (video is playing again)
-    if (videoRef.current) {
-      watchTracker.handlePlay(videoRef.current)
-    }
-  }, [watchTracker])
 
   const handlePause = useCallback(() => {
     if (videoRef.current) {
@@ -860,28 +800,13 @@ export default function VideoDetailPage() {
     const mediaError = videoRef.current?.error
     if (!mediaError) return
 
-    // Network errors should show buffering instead of error
-    if (mediaError.code === mediaError.MEDIA_ERR_NETWORK) {
-      setIsBuffering(true)
-      setPlaybackError(null)
-      
-      // Clear any existing timeout
-      if (bufferingTimeoutRef.current) {
-        window.clearTimeout(bufferingTimeoutRef.current)
-      }
-      
-      // Only show error after 15 seconds of buffering
-      bufferingTimeoutRef.current = window.setTimeout(() => {
-        setIsBuffering(false)
-        setPlaybackError("The connection was interrupted while streaming this video. Try downloading the file instead.")
-      }, 15000)
-      return
-    }
-
-    // For other errors, show immediately
-    setIsBuffering(false)
+    // VideoPlayer handles buffering logic for network errors
+    // We just need to set the appropriate error message
     let message = "We couldn't play this video."
     switch (mediaError.code) {
+      case mediaError.MEDIA_ERR_NETWORK:
+        message = "The connection was interrupted while streaming this video."
+        break
       case mediaError.MEDIA_ERR_DECODE:
         message = "The video file appears to be corrupted."
         break
@@ -945,47 +870,6 @@ export default function VideoDetailPage() {
     URL.revokeObjectURL(url)
   }, [title, video?.summary, transcript.segments, transcript.text])
 
-  const handlePlaybackRecovered = useCallback(() => {
-    // Clear any buffering timeouts
-    if (bufferingTimeoutRef.current) {
-      window.clearTimeout(bufferingTimeoutRef.current)
-      bufferingTimeoutRef.current = null
-    }
-    setIsBuffering(false)
-    setPlaybackError(null)
-  }, [])
-
-  const handleStalled = useCallback(() => {
-    // Show buffering instead of error for stalled playback
-    setIsBuffering(true)
-    setPlaybackError(null)
-    
-    // Pause watch tracking during stall (video is not playing)
-    if (videoRef.current) {
-      watchTracker.handlePause(videoRef.current)
-    }
-    
-    // Clear any existing timeout
-    if (bufferingTimeoutRef.current) {
-      window.clearTimeout(bufferingTimeoutRef.current)
-    }
-    
-    // Only show error after 15 seconds of stalling
-    bufferingTimeoutRef.current = window.setTimeout(() => {
-      setIsBuffering(false)
-      setPlaybackError('Playback stalled. Check your connection or download the file instead.')
-    }, 15000)
-  }, [watchTracker])
-
-  // Cleanup buffering timeout on unmount
-  useEffect(() => {
-    return () => {
-      if (bufferingTimeoutRef.current) {
-        window.clearTimeout(bufferingTimeoutRef.current)
-      }
-    }
-  }, [])
-
   const hasStream = Boolean(streamSource)
   const downloadUrl = video?.downloadUrl
   const posterUrl = video?.thumbnailUrl
@@ -1027,137 +911,53 @@ export default function VideoDetailPage() {
   return (
     <div className="flex flex-1 flex-col gap-4 p-4">
       {/* Video Player */}
-      <div className="w-full overflow-hidden rounded-lg border bg-muted/40">
-        <div className="relative aspect-video bg-black">
-          <video
-            ref={videoRef}
-            className="h-full w-full"
-            controls={!isProcessing && hasStream}
-            poster={posterUrl}
-            preload="metadata"
-            playsInline
-            onPlay={handlePlay}
-            onPause={handlePause}
-            onSeeking={handleSeeking}
-            onSeeked={handleSeeked}
-            onRateChange={handleRateChange}
-            onError={handleVideoError}
-            onLoadedData={handlePlaybackRecovered}
-            onCanPlay={handlePlaybackRecovered}
-            onStalled={handleStalled}
-            onWaiting={handleWaiting}
-            onPlaying={handlePlaying}
-            crossOrigin={videoCrossOrigin}
-            src={streamSource}
+      <VideoPlayer
+        videoRef={videoRef}
+        streamUrl={streamSource}
+        posterUrl={posterUrl}
+        crossOrigin={videoCrossOrigin}
+        isProcessing={isProcessing}
+        hasStream={hasStream}
+        playbackError={playbackError}
+        captions={captions}
+        downloadUrl={downloadUrl}
+        onPlay={handlePlay}
+        onPause={handlePause}
+        onSeeking={handleSeeking}
+        onSeeked={handleSeeked}
+        onRateChange={handleRateChange}
+        onError={handleVideoError}
+        processingMessage="Processing video…"
+        processingSubMessage="We'll refresh every 5 seconds."
+        noStreamMessage="Streaming isn't available yet."
+        noStreamSubMessage={downloadUrl ? "You can still download the video while we prepare the streaming version." : undefined}
+      >
+        {/* Custom action buttons in controls bar */}
+        <Button size="sm" variant="outline" onClick={handleDownloadTranscriptAndSummary} title="Download transcript & summary">
+          <Download className="mr-2 size-4" /> Download TXT
+        </Button>
+        {downloadUrl && (
+          <Button size="sm" variant="outline" asChild>
+            <a href={downloadUrl} download rel="noopener noreferrer">
+              <Download className="mr-2 size-4" /> Download
+            </a>
+          </Button>
+        )}
+        <Button size="sm" variant="outline" onClick={() => setShareOpen(true)} title="Share">
+          <Share2 className="mr-2 size-4" /> Share
+        </Button>
+        {isOwner && (
+          <Button
+            size="sm"
+            variant="destructive"
+            onClick={() => setConfirmOpen(true)}
+            title="Delete video"
+            aria-label="Delete video"
           >
-            {/* Add caption tracks from API */}
-            {captions.map((caption, index) => (
-              <track
-                key={caption.id}
-                kind="captions"
-                src={caption.url}
-                srcLang={caption.language}
-                label={caption.label}
-                default={ccOn && index === 0}
-              />
-            ))}
-            Your browser does not support the video tag. You can download the video instead.
-          </video>
-          {!isProcessing && !hasStream && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/70 p-4 text-center text-white">
-              <div className="text-sm font-semibold">Streaming isn't available yet.</div>
-              {downloadUrl && (
-                <div className="text-xs text-white/80">
-                  You can still download the video while we prepare the streaming version.
-                </div>
-              )}
-            </div>
-          )}
-          {isProcessing && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/70 text-center text-white">
-              <Loader2 className="size-10 animate-spin" />
-              <div className="text-sm font-medium">Processing video…</div>
-              <div className="text-xs text-white/80">We'll refresh every 5 seconds.</div>
-            </div>
-          )}
-          {!isProcessing && isBuffering && !playbackError && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/50 text-center text-white">
-              <Loader2 className="size-10 animate-spin" />
-              <div className="text-sm font-medium">Buffering…</div>
-            </div>
-          )}
-          {!isProcessing && playbackError && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/80 p-4 text-center text-white">
-              <div className="text-sm font-semibold">{playbackError}</div>
-              {downloadUrl && (
-                <Button size="sm" variant="secondary" asChild>
-                  <a href={downloadUrl} download rel="noopener noreferrer">
-                    <Download className="mr-2 size-4" /> Download video
-                  </a>
-                </Button>
-              )}
-            </div>
-          )}
-        </div>
-        <div className="flex flex-wrap items-center gap-2 border-t bg-card/60 p-2 text-xs">
-          {/* Left: icon-only controls */}
-          <div className="flex items-center gap-1">
-            <Button
-              size="icon"
-              variant={ccOn ? 'default' : 'outline'}
-              onClick={() => setCcOn(v => !v)}
-              title={captions.length === 0 ? 'No captions available' : (ccOn ? 'Captions On' : 'Captions Off')}
-              aria-label="Toggle captions"
-              disabled={captions.length === 0}
-            >
-              <Captions className="size-4" />
-            </Button>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button size="icon" variant="outline" title="Playback speed" aria-label="Playback speed">
-                  <Gauge className="size-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-32">
-                {[0.5, 1, 1.5, 2, 3, 4, 8].map((s) => (
-                  <DropdownMenuItem key={s} onClick={() => setPlayback(s)}>
-                    {playback === s ? <Check className="mr-2 size-4" /> : <span className="mr-6" />}
-                    <span>{s}x</span>
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-
-          {/* Right: share and delete (if owner) */}
-          <div className="ml-auto flex items-center gap-2">
-            <Button size="sm" variant="outline" onClick={handleDownloadTranscriptAndSummary} title="Download transcript & summary">
-              <Download className="mr-2 size-4" /> Download TXT
-            </Button>
-            {downloadUrl && (
-              <Button size="sm" variant="outline" asChild>
-                <a href={downloadUrl} download rel="noopener noreferrer">
-                  <Download className="mr-2 size-4" /> Download
-                </a>
-              </Button>
-            )}
-            <Button size="sm" variant="outline" onClick={() => setShareOpen(true)} title="Share">
-              <Share2 className="mr-2 size-4" /> Share
-            </Button>
-            {isOwner && (
-              <Button
-                size="sm"
-                variant="destructive"
-                onClick={() => setConfirmOpen(true)}
-                title="Delete video"
-                aria-label="Delete video"
-              >
-                <Trash2 className="mr-2 size-4" /> Delete
-              </Button>
-            )}
-          </div>
-        </div>
-      </div>
+            <Trash2 className="mr-2 size-4" /> Delete
+          </Button>
+        )}
+      </VideoPlayer>
 
       {/* Metadata */}
       <div className="space-y-3">
