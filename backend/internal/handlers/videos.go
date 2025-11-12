@@ -661,8 +661,24 @@ func (h *Handler) CompleteMultipart(c *gin.Context) {
 		return
 	}
 
-	// Update video state to processing
-	if err := h.DB.Model(&models.Video{}).Where("id = ? AND team_id = ?", c.Param("id"), c.GetString("team.id")).Update("state", models.VideoStateProcessing).Error; err != nil {
+	// Get the file size after upload completion
+	fileSize, err := h.Store.GetObjectSize(c.Request.Context(), key)
+	if err != nil {
+		slog.Warn("failed to get uploaded video file size", "err", err, "video_id", c.Param("id"))
+		// Don't fail the request if we can't get file size, just log it
+		fileSize = 0
+	}
+
+	// Update video state to processing and store file size
+	updates := map[string]interface{}{
+		"state": models.VideoStateProcessing,
+	}
+	if fileSize > 0 {
+		updates["file_size_bytes"] = fileSize
+		slog.Info("video file size captured", "video_id", c.Param("id"), "file_size_bytes", fileSize)
+	}
+	
+	if err := h.DB.Model(&models.Video{}).Where("id = ? AND team_id = ?", c.Param("id"), c.GetString("team.id")).Updates(updates).Error; err != nil {
 		slog.Error("failed to update video state", "err", err, "video_id", c.Param("id"))
 		// Don't fail the request, just log the error
 	}

@@ -28,6 +28,7 @@ type ObjectStore interface {
 	Get(ctx context.Context, key string) (io.ReadCloser, int64, string, error)
 	Put(ctx context.Context, key string, reader io.Reader, size int64, contentType string) error
 	Delete(ctx context.Context, key string) error
+	GetObjectSize(ctx context.Context, key string) (int64, error)
 	InitiateMultipartUpload(ctx context.Context, key string) (string, error)
 	GetMultipartUploadParts(ctx context.Context, key, uploadID string, parts []int) ([]PartURL, error)
 	CompleteMultipartUpload(ctx context.Context, key, uploadID string, parts []PartInfo) error
@@ -82,6 +83,15 @@ func (l *LocalStore) Put(ctx context.Context, key string, reader io.Reader, size
 	// Copy data from reader to file
 	_, err = io.Copy(f, reader)
 	return err
+}
+
+func (l *LocalStore) GetObjectSize(ctx context.Context, key string) (int64, error) {
+	fullPath := path.Join(l.Root, key)
+	fi, err := os.Stat(fullPath)
+	if err != nil {
+		return 0, err
+	}
+	return fi.Size(), nil
 }
 
 func (l *LocalStore) InitiateMultipartUpload(ctx context.Context, key string) (string, error) {
@@ -223,6 +233,14 @@ func (s *s3Store) Put(ctx context.Context, key string, reader io.Reader, size in
 	return err
 }
 
+func (s *s3Store) GetObjectSize(ctx context.Context, key string) (int64, error) {
+	info, err := s.client.StatObject(ctx, s.bucket, key, minio.StatObjectOptions{})
+	if err != nil {
+		return 0, err
+	}
+	return info.Size, nil
+}
+
 func (s *s3Store) InitiateMultipartUpload(ctx context.Context, key string) (string, error) {
 	// For now, return a mock upload ID since minio-go v7 may not have the expected API
 	// In a real implementation, this would use the correct minio multipart API
@@ -305,6 +323,14 @@ func (g *gcsStore) Put(ctx context.Context, key string, reader io.Reader, size i
 		return err
 	}
 	return w.Close()
+}
+
+func (g *gcsStore) GetObjectSize(ctx context.Context, key string) (int64, error) {
+	attrs, err := g.client.Bucket(g.bucket).Object(key).Attrs(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return attrs.Size, nil
 }
 
 func (g *gcsStore) Delete(ctx context.Context, key string) error {

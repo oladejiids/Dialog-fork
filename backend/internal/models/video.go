@@ -22,6 +22,7 @@ type Video struct {
 	UploadedByID       *string    `gorm:"type:char(36);index" json:"uploadedById,omitempty"`
 	UploadedBy         *User      `gorm:"foreignKey:UploadedByID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:SET NULL;" json:"-"`
 	State              VideoState `gorm:"size:16;index;not null" json:"state"`
+	FileSizeBytes      *int64     `gorm:"index" json:"fileSizeBytes,omitempty"`
 	DurationSec        *float64   `json:"durationSeconds,omitempty"`
 	ThumbnailURL       *string    `gorm:"size:1024" json:"thumbnailUrl,omitempty"`
 	Summary            *string    `gorm:"type:text" json:"summary,omitempty"`
