@@ -12,7 +12,6 @@ import {
 import {
   MoreHorizontal,
   Users,
-  Share,
   Trash2,
   Plus,
   X,
@@ -25,7 +24,6 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
 import { useAuth } from "@/context/AuthContext"
 import { useRequireAuth } from "@/hooks/use-require-auth"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import ShareLinksModal from "@/components/partials/share-links-modal"
 import { slugify } from "@/lib/utils"
 import { projectIconOptions, type ProjectIconKey } from "@/components/partials/project-icon-options"
 import { apiUrl } from "@/lib/api"
@@ -159,7 +157,6 @@ export default function ProjectsIndexPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [newOpen, setNewOpen] = useState(false)
-  const [shareFor, setShareFor] = useState<Project | null>(null)
   const [newName, setNewName] = useState("")
   const [newDesc, setNewDesc] = useState("")
   const [creating, setCreating] = useState(false)
@@ -685,10 +682,6 @@ export default function ProjectsIndexPage() {
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="w-44">
-                        <DropdownMenuItem onClick={() => setShareFor(p)}>
-                          <Share className="size-4 text-muted-foreground" />
-                          <span>Share</span>
-                        </DropdownMenuItem>
                         <DropdownMenuItem onClick={() => { setMembersFor(p); navigate(`/projects/${p.slug}/members`, { state: { from: '/projects' } }) }}>
                           <Users className="size-4 text-muted-foreground" />
                           <span>Members</span>
@@ -1210,17 +1203,6 @@ export default function ProjectsIndexPage() {
             </div>
           </div>
         </div>
-      )}
-
-      {/* Share links modal for project */}
-      {shareFor && (
-        <ShareLinksModal
-          open={!!shareFor}
-          onClose={() => setShareFor(null)}
-          resourceType="project"
-          resourceId={shareFor.slug}
-          resourceTitle={shareFor.name}
-        />
       )}
 
       {/* Confirm remove member modal */}

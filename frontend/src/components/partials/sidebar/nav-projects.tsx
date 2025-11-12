@@ -2,7 +2,6 @@
 
 import {
   MoreHorizontal,
-  Share,
   Users,
   Folder,
   Compass,
@@ -56,7 +55,6 @@ import {
   type LucideIcon,
 } from "lucide-react"
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import ShareLinksModal from "@/components/partials/share-links-modal"
 import { useAuth } from "@/context/AuthContext"
 import { useState, useEffect } from "react"
 import { apiUrl } from "@/lib/api"
@@ -140,7 +138,6 @@ export function NavProjects() {
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const { profile } = useAuth()
-  const [shareFor, setShareFor] = useState<{ name: string; slug: string } | null>(null)
   const [projects, setProjects] = useState<Array<{
     name: string
     url: string
@@ -225,7 +222,6 @@ export function NavProjects() {
         <SidebarMenu>
           {projects.map((item) => {
             const active = pathname === item.url || pathname.startsWith(item.url + '/')
-            const slug = item.url.split('/').filter(Boolean).pop() || ""
             return (
             <SidebarMenuItem key={item.name}>
               <SidebarMenuButton asChild isActive={active}>
@@ -250,10 +246,6 @@ export function NavProjects() {
                     <Users className="text-muted-foreground" />
                     <span>Members</span>
                   </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setShareFor({ name: item.name, slug })}>
-                    <Share className="text-muted-foreground" />
-                    <span>Share project</span>
-                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             </SidebarMenuItem>
@@ -261,15 +253,6 @@ export function NavProjects() {
   {/* Removed 'More' item by request */}
         </SidebarMenu>
       </div>
-      {shareFor && (
-        <ShareLinksModal
-          open={!!shareFor}
-          onClose={() => setShareFor(null)}
-          resourceType="project"
-          resourceId={shareFor.slug}
-          resourceTitle={shareFor.name}
-        />
-      )}
     </SidebarGroup>
   )
 }

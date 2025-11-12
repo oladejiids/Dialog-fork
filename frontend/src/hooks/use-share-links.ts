@@ -13,11 +13,10 @@ export type ShareLink = {
 }
 
 type UseShareLinksProps = {
-  resourceType: 'video' | 'project'
   resourceId: string
 }
 
-export function useShareLinks({ resourceType, resourceId }: UseShareLinksProps) {
+export function useShareLinks({ resourceId }: UseShareLinksProps) {
   const [links, setLinks] = useState<ShareLink[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -31,11 +30,7 @@ export function useShareLinks({ resourceType, resourceId }: UseShareLinksProps) 
     setHasPermission(true)
 
     try {
-      const endpoint = resourceType === 'video'
-        ? `/videos/${resourceId}/sharelinks`
-        : `/projects/${resourceId}/sharelinks`
-
-      const response = await fetch(apiUrl(endpoint), {
+      const response = await fetch(apiUrl(`/videos/${resourceId}/sharelinks`), {
         credentials: 'include',
       })
 
@@ -58,7 +53,7 @@ export function useShareLinks({ resourceType, resourceId }: UseShareLinksProps) 
     } finally {
       setLoading(false)
     }
-  }, [resourceType, resourceId])
+  }, [resourceId])
 
   useEffect(() => {
     fetchLinks()
@@ -70,11 +65,7 @@ export function useShareLinks({ resourceType, resourceId }: UseShareLinksProps) 
     setError(null)
 
     try {
-      const endpoint = resourceType === 'video'
-        ? `/videos/${resourceId}/sharelinks`
-        : `/projects/${resourceId}/sharelinks`
-
-      const response = await fetch(apiUrl(endpoint), {
+      const response = await fetch(apiUrl(`/videos/${resourceId}/sharelinks`), {
         method: 'POST',
         credentials: 'include',
       })
@@ -91,7 +82,7 @@ export function useShareLinks({ resourceType, resourceId }: UseShareLinksProps) 
       setError(err instanceof Error ? err.message : 'Failed to create share link')
       return null
     }
-  }, [resourceType, resourceId])
+  }, [resourceId])
 
   const revoke = useCallback(async (id: string): Promise<boolean> => {
     if (!id) return false

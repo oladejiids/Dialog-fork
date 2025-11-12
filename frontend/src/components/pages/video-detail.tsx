@@ -1548,7 +1548,6 @@ export default function VideoDetailPage() {
             setShareOpen(false)
             refetch()
           }}
-          resourceType="video"
           resourceId={video.id}
           resourceTitle={video.title}
         />
