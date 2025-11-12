@@ -7,15 +7,10 @@ import { useSearchParams } from "react-router-dom"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import Progress from "@/components/ui/progress"
-import { RotateCcw, AlertCircle, Upload } from "lucide-react"
+import { RotateCcw, AlertCircle } from "lucide-react"
 import { useAuth } from "@/context/AuthContext"
 import { useMultipartUpload, type UploadProgress } from "@/hooks/use-multipart-upload"
 import { apiUrl } from "@/lib/api"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
 import { NewVideoButton } from "@/components/partials/new-video-button"
 
 type SortKey = "date" | "views" | "comments" | "shares" | "title"
@@ -356,30 +351,13 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
           {(currentProjectSlug || allowUpload) && (
             <>
               {currentProjectSlug && !isProjectMember && !checkingMembership ? (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <span className="w-full sm:w-auto sm:ml-2">
-                      <Button className="w-full sm:w-auto" disabled>
-                        <Upload className="mr-2 size-4" /> Upload Video
-                      </Button>
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipContent className="max-w-xs">
-                    <p>
-                      You must be a member of this project to upload videos.{' '}
-                      <a 
-                        href="#"
-                        className="underline hover:no-underline cursor-pointer"
-                        onClick={(e) => {
-                          e.preventDefault()
-                          handleJoinProject()
-                        }}
-                      >
-                        {joiningProject ? 'Joining...' : 'Join this project'}
-                      </a>
-                    </p>
-                  </TooltipContent>
-                </Tooltip>
+                <Button
+                  className="w-full sm:w-auto sm:ml-2"
+                  onClick={handleJoinProject}
+                  disabled={joiningProject}
+                >
+                  {joiningProject ? 'Joining...' : '+ Join Team'}
+                </Button>
               ) : (
                 <NewVideoButton
                   onUploadClick={() => setUploadOpen(true)}
