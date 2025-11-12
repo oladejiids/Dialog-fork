@@ -600,6 +600,8 @@ export default function ProjectsIndexPage() {
         setMembersFeedback({ kind: 'error', text: 'Member added, but failed to refresh the list. Please reopen the modal.' })
       } else {
         setMembersFeedback({ kind: 'success', text: `${user.name} was added to ${membersFor.name}.` })
+        // Notify sidebar to refresh project list
+        window.dispatchEvent(new CustomEvent('projects:changed'))
       }
     } catch (err: unknown) {
       setMembersFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Failed to add member.' })
@@ -1144,6 +1146,8 @@ export default function ProjectsIndexPage() {
                             setMembersFeedback({ kind: 'error', text: 'Joined project, but failed to refresh the list.' })
                           } else {
                             setMembersFeedback({ kind: 'success', text: `You joined ${membersFor!.name}.` })
+                            // Notify sidebar to refresh project list
+                            window.dispatchEvent(new CustomEvent('projects:changed'))
                           }
                         } catch (error) {
                           const message = error instanceof Error ? error.message : 'Failed to join project.'
@@ -1286,6 +1290,8 @@ export default function ProjectsIndexPage() {
                       setMembersFeedback({ kind: 'error', text: `${isLeavingOwn ? 'Left' : 'Member removed'}, but failed to refresh the list. Please reopen the modal.` })
                     } else {
                       setMembersFeedback({ kind: 'success', text: isLeavingOwn ? `You left ${project.name}.` : `${member.name} was removed from ${project.name}.` })
+                      // Notify sidebar to refresh project list
+                      window.dispatchEvent(new CustomEvent('projects:changed'))
                     }
                     setRemoveConfirm(null)
                   } catch (error) {
