@@ -838,6 +838,57 @@ export default function VideoDetailPage() {
     setPlaybackError(`${message} Try downloading the file instead.`)
   }, [])
 
+  const handleDownloadTranscriptAndSummary = useCallback(() => {
+    const content = []
+
+    // Add title
+    content.push(`Video: ${title}`)
+    content.push('')
+
+    // Add summary if available
+    if (video?.summary) {
+      content.push('SUMMARY')
+      content.push('-------')
+      // Strip markdown formatting for plain text
+      const plainSummary = video.summary
+        .replace(/#{1,6}\s*/g, '') // Remove headers
+        .replace(/\*\*(.*?)\*\*/g, '$1') // Remove bold
+        .replace(/\*(.*?)\*/g, '$1') // Remove italic
+        .replace(/`(.*?)`/g, '$1') // Remove inline code
+        .replace(/\[([^\]]+)\]\([^\)]+\)/g, '$1') // Remove links, keep text
+        .replace(/^\s*[-*+]\s+/gm, '') // Remove list markers
+        .replace(/^\s*\d+\.\s+/gm, '') // Remove numbered list markers
+      content.push(plainSummary)
+      content.push('')
+    }
+
+    // Add transcript
+    content.push('TRANSCRIPT')
+    content.push('-----------')
+    if (transcript.segments.length > 0) {
+      transcript.segments.forEach(segment => {
+        content.push(`${segment.start} - ${segment.end}`)
+        content.push(segment.text)
+        content.push('')
+      })
+    } else if (transcript.text) {
+      content.push(transcript.text)
+    } else {
+      content.push('No transcript available.')
+    }
+
+    // Create and download file
+    const blob = new Blob([content.join('\n')], { type: 'text/plain' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${title.replace(/[^a-z0-9]/gi, '_').toLowerCase()}_transcript_summary.txt`
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+  }, [title, video?.summary, transcript.segments, transcript.text])
+
   const handlePlaybackRecovered = useCallback(() => {
     setPlaybackError(null)
   }, [])
@@ -983,6 +1034,9 @@ export default function VideoDetailPage() {
 
           {/* Right: share and delete (if owner) */}
           <div className="ml-auto flex items-center gap-2">
+            <Button size="sm" variant="outline" onClick={handleDownloadTranscriptAndSummary} title="Download transcript & summary">
+              <Download className="mr-2 size-4" /> Download TXT
+            </Button>
             {downloadUrl && (
               <Button size="sm" variant="outline" asChild>
                 <a href={downloadUrl} download rel="noopener noreferrer">
