@@ -250,14 +250,6 @@ function MyVideosPage() {
     }
   }, [items, fetchVideos])
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-8">
-        <div className="text-muted-foreground">Loading videos...</div>
-      </div>
-    )
-  }
-
   if (error) {
     return (
       <div className="flex items-center justify-center py-8">
@@ -434,13 +426,11 @@ function ProjectVideosPage() {
     }
   }, [items, projectNotFound, slug, fetchProjectAndVideos])
 
-  // Show loading state while checking team or loading project
-  if (loading || checkingTeam) {
+  // Show loading state while checking team access
+  if (checkingTeam) {
     return (
       <div className="flex items-center justify-center py-8">
-        <div className="text-muted-foreground">
-          {checkingTeam ? 'Checking team access...' : 'Loading videos...'}
-        </div>
+        <div className="text-muted-foreground">Checking team access...</div>
       </div>
     )
   }

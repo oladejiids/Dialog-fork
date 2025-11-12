@@ -179,16 +179,6 @@ export default function Home() {
     fetchVideos().finally(() => setLoading(false))
   }, [myLimit, projectLimit, fetchVideos])
 
-  if (loading) {
-    return (
-      <div className="flex flex-1 flex-col gap-4 p-4">
-        <div className="flex items-center justify-center py-8">
-          <div className="text-muted-foreground">Loading...</div>
-        </div>
-      </div>
-    )
-  }
-
   return (
     <>
       <div className="flex flex-1 flex-col gap-4 p-4">
@@ -203,23 +193,43 @@ export default function Home() {
           maxItems={myLimit} 
           seeMoreHref="/my" 
           showProjectInsteadOfUploader={false}
-          loading={false} 
+          loading={loading} 
         />
         
         {/* Project Video Cards */}
-        {projectsWithVideos.map((project) => (
-          <VideoGallery
-            key={project.slug}
-            title={project.name}
-            items={project.videos}
-            maxItems={projectLimit}
-            seeMoreHref={`/projects/${project.slug}`}
-            showProjectInsteadOfUploader={false}
-            loading={false}
-            totalCount={project.videosCount}
-            showFooterButton={project.videosCount > project.videos.length}
-          />
-        ))}
+        {loading ? (
+          // Show skeleton loaders for projects while loading
+          <>
+            <VideoGallery
+              title="Loading..."
+              items={[]}
+              maxItems={projectLimit}
+              showProjectInsteadOfUploader={false}
+              loading={true}
+            />
+            <VideoGallery
+              title="Loading..."
+              items={[]}
+              maxItems={projectLimit}
+              showProjectInsteadOfUploader={false}
+              loading={true}
+            />
+          </>
+        ) : (
+          projectsWithVideos.map((project) => (
+            <VideoGallery
+              key={project.slug}
+              title={project.name}
+              items={project.videos}
+              maxItems={projectLimit}
+              seeMoreHref={`/projects/${project.slug}`}
+              showProjectInsteadOfUploader={false}
+              loading={false}
+              totalCount={project.videosCount}
+              showFooterButton={project.videosCount > project.videos.length}
+            />
+          ))
+        )}
       </div>
     </>
   )

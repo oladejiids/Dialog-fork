@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { apiUrl } from '@/lib/api'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Card, CardContent } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
 import { useAuth } from '@/context/AuthContext'
 
 type TeamMember = {
@@ -11,6 +12,7 @@ type TeamMember = {
   name: string
   role: string
   avatarUrl: string
+  videoCount: number
 }
 
 export default function UsersPage() {
@@ -55,14 +57,6 @@ export default function UsersPage() {
     fetchUsers()
   }, [profile?.team?.id])
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-8">
-        <div className="text-muted-foreground">Loading users...</div>
-      </div>
-    )
-  }
-
   if (error) {
     return (
       <div className="flex items-center justify-center py-8">
@@ -74,30 +68,53 @@ export default function UsersPage() {
   return (
     <div className="flex flex-1 flex-col gap-4 p-4">
       <div className="flex items-center justify-between">
-        <div className="text-base font-medium">Users <span className="text-muted-foreground">({users.length})</span></div>
+        <div className="text-base font-medium">
+          Users {!loading && <span className="text-muted-foreground">({users.length})</span>}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
-        {users.map((user) => (
-          <Card
-            key={user.userId}
-            className="cursor-pointer hover:shadow-md transition-shadow"
-            onClick={() => navigate(`/users/${user.userId}`)}
-          >
-            <CardContent className="flex flex-col items-center justify-center p-6 gap-3">
-              <Avatar className="h-20 w-20">
-                <AvatarImage src={user.avatarUrl} alt={user.name} />
-                <AvatarFallback className="text-2xl">
-                  {user.name ? user.name.charAt(0).toUpperCase() : 'U'}
-                </AvatarFallback>
-              </Avatar>
-              <div className="text-center">
-                <h3 className="font-semibold">{user.name}</h3>
-                <p className="text-xs text-muted-foreground mt-1 capitalize">{user.role}</p>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
+        {loading ? (
+          // Skeleton loaders
+          Array.from({ length: 10 }).map((_, index) => (
+            <Card key={`skeleton-${index}`}>
+              <CardContent className="flex flex-col items-center justify-center p-6 gap-3">
+                <Skeleton className="h-20 w-20 rounded-full" />
+                <div className="text-center w-full space-y-2">
+                  <Skeleton className="h-5 w-32 mx-auto" />
+                  <Skeleton className="h-3 w-20 mx-auto" />
+                  <Skeleton className="h-5 w-16 mx-auto mt-2" />
+                </div>
+              </CardContent>
+            </Card>
+          ))
+        ) : (
+          users.map((user) => (
+            <Card
+              key={user.userId}
+              className="cursor-pointer hover:shadow-md transition-shadow"
+              onClick={() => navigate(`/users/${user.userId}`)}
+            >
+              <CardContent className="flex flex-col items-center justify-center p-6 gap-3">
+                <Avatar className="h-20 w-20">
+                  <AvatarImage src={user.avatarUrl} alt={user.name} />
+                  <AvatarFallback className="text-2xl">
+                    {user.name ? user.name.charAt(0).toUpperCase() : 'U'}
+                  </AvatarFallback>
+                </Avatar>
+                <div className="text-center w-full">
+                  <h3 className="font-semibold">{user.name}</h3>
+                  <p className="text-xs text-muted-foreground mt-1 capitalize">{user.role}</p>
+                  {user.videoCount > 0 && (
+                    <div className="mt-2 inline-block text-[10px] text-muted-foreground/60 bg-muted/30 px-2 py-1 rounded">
+                      {user.videoCount} {user.videoCount === 1 ? 'video' : 'videos'}
+                    </div>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          ))
+        )}
       </div>
 
       {users.length === 0 && !loading && (

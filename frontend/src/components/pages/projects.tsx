@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -642,7 +643,9 @@ export default function ProjectsIndexPage() {
     <>
   <div className="flex flex-1 flex-col gap-4 p-4">
       <div className="flex items-center justify-between">
-  <div className="text-base font-medium">Projects <span className="text-muted-foreground">({projectList.length})</span></div>
+  <div className="text-base font-medium">
+          Projects {!loading && <span className="text-muted-foreground">({projectList.length})</span>}
+        </div>
   <Button onClick={() => {
           resetCreateForm()
           setNewOpen(true)
@@ -650,20 +653,46 @@ export default function ProjectsIndexPage() {
           <Plus className="mr-2 size-4" /> New Project
         </Button>
       </div>
-      {loading && (
-        <div className="flex items-center justify-center py-8">
-          <div className="text-muted-foreground">Loading projects...</div>
-        </div>
-      )}
       {error && (
         <div className="flex items-center justify-center py-8">
           <div className="text-destructive">Error: {error}</div>
         </div>
       )}
-      {!loading && !error && (
-        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {/* Project cards */}
-          {projectList.map((p) => {
+      <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        {/* Skeleton loaders */}
+        {loading && Array.from({ length: 8 }).map((_, index) => (
+          <li key={`skeleton-${index}`}>
+            <Card className="overflow-hidden">
+              <Skeleton className="aspect-video w-full" />
+              <CardContent className="px-3 py-2">
+                <Skeleton className="h-5 w-3/4 mb-1" />
+                <Skeleton className="h-3 w-full mb-1" />
+                <Skeleton className="h-3 w-5/6 mb-2" />
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <Skeleton className="h-3 w-16" />
+                    <Skeleton className="h-3 w-8" />
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <Skeleton className="h-3 w-20" />
+                    <Skeleton className="h-3 w-12" />
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <Skeleton className="h-3 w-14" />
+                    <Skeleton className="h-3 w-16" />
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <Skeleton className="h-3 w-20" />
+                    <Skeleton className="h-3 w-16" />
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          </li>
+        ))}
+        
+        {/* Project cards */}
+        {!loading && !error && projectList.map((p) => {
           const totalSeconds = p.videoDurations.reduce((acc, d) => acc + parseDurationToSeconds(d), 0)
           const videoCount = p.videosCount
           return (
@@ -957,7 +986,6 @@ export default function ProjectsIndexPage() {
           )}
 
       </ul>
-      )}
     </div>
       {/* Delete confirmation modal */}
       {deleteFor && (
