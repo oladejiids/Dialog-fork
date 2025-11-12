@@ -15,9 +15,9 @@ if [ -f "backend" ]; then
     rm -f backend
 fi
 
-# Build without debug symbols
+# Build without debug symbols, CGO needed for go-sqlite3
 echo "🔨 Building backend without debug symbols..."
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -trimpath -o backend .
+CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -trimpath -o backend .
 
 if [ ! -f "backend" ]; then
     echo "❌ Build failed - backend executable not found"
