@@ -310,6 +310,8 @@ export default function VideoDetailPage() {
   const activeSegmentRef = useRef<HTMLDivElement | null>(null)
   const transcriptContainerRef = useRef<HTMLDivElement | null>(null)
   const [transcriptDenseMode, setTranscriptDenseMode] = useState(false)
+  const wasPlayingBeforeDenseModeRef = useRef(false)
+  const denseModePendingRef = useRef(false)
 
   const segmentColorBySpeed = (speed: number): string => {
     if (speed < 1) return 'bg-amber-500 border-amber-600'
@@ -738,6 +740,29 @@ export default function VideoDetailPage() {
     }
   }, [transcript.segments, parseVTTTimestamp, watchTracker])
 
+  // Exit dense mode when video starts playing
+  useEffect(() => {
+    const el = videoRef.current
+    if (!el) return
+
+    const handlePlay = () => {
+      // If in dense mode when user plays video, exit dense mode
+      setTranscriptDenseMode(prevMode => {
+        if (prevMode) {
+          console.log('[Dense Mode] Exiting due to video play')
+          wasPlayingBeforeDenseModeRef.current = false
+          denseModePendingRef.current = false
+        }
+        return false
+      })
+    }
+
+    el.addEventListener('play', handlePlay)
+    return () => {
+      el.removeEventListener('play', handlePlay)
+    }
+  }, [])
+
   // Initialize first segment as active when transcript loads
   useEffect(() => {
     if (transcript.segments.length > 0 && activeSegmentIndex === null) {
@@ -756,9 +781,6 @@ export default function VideoDetailPage() {
       
       // Calculate the scroll position to center the element in the container
       const scrollOffset = (elementRect.top - containerRect.top) + container.scrollTop - (container.clientHeight / 2) + (element.clientHeight / 2)
-      
-      // Exit dense mode when video playback auto-scrolls to a new segment
-      setTranscriptDenseMode(false)
       
       container.scrollTo({
         top: scrollOffset,
@@ -781,9 +803,45 @@ export default function VideoDetailPage() {
       // Check if scrolled to the top (with small threshold)
       const isAtTop = container.scrollTop <= 10
       
-      // If at top, switch back to normal mode regardless of dense mode state
+      // If at top, switch back to normal mode
       if (isAtTop) {
-        setTranscriptDenseMode(false)
+        setTranscriptDenseMode(prevMode => {
+          if (prevMode) {
+            // Exiting dense mode
+            console.log('[Dense Mode Exit] wasPlayingBeforeDenseMode:', wasPlayingBeforeDenseModeRef.current)
+            console.log('[Dense Mode Exit] video paused?:', videoRef.current?.paused)
+            
+            // Resume video if we paused it
+            if (wasPlayingBeforeDenseModeRef.current && videoRef.current?.paused) {
+              console.log('[Dense Mode Exit] Attempting to resume playback')
+              videoRef.current.play().catch((error) => {
+                console.error('[Dense Mode Exit] Failed to resume playback:', error)
+              })
+            }
+            wasPlayingBeforeDenseModeRef.current = false
+            denseModePendingRef.current = false
+            
+            // Trigger a re-scroll to active segment
+            setTimeout(() => {
+              if (activeSegmentRef.current && transcriptContainerRef.current) {
+                const container = transcriptContainerRef.current
+                const element = activeSegmentRef.current
+                
+                const containerRect = container.getBoundingClientRect()
+                const elementRect = element.getBoundingClientRect()
+                
+                // Use the same scroll calculation as the auto-scroll effect
+                const scrollOffset = (elementRect.top - containerRect.top) + container.scrollTop - (container.clientHeight / 2) + (element.clientHeight / 2) + (2.5*element.clientHeight)
+                
+                container.scrollTo({
+                  top: scrollOffset,
+                  behavior: 'smooth'
+                })
+              }
+            }, 100)
+          }
+          return false
+        })
         return
       }
       
@@ -791,7 +849,13 @@ export default function VideoDetailPage() {
       setTranscriptDenseMode(prevMode => {
         if (prevMode) {
           // Already in dense mode, stay in dense mode (only exit at top)
+          denseModePendingRef.current = false // Clear pending flag now that we're in dense mode
           return true
+        }
+        
+        // Check if we're already in the process of entering dense mode
+        if (denseModePendingRef.current) {
+          return true // Return true to enter dense mode (state transition in progress)
         }
         
         // Not in dense mode yet, check if we should enter it
@@ -801,7 +865,25 @@ export default function VideoDetailPage() {
         // Check if active segment is above the visible area (user scrolled past it)
         const isActiveAboveView = activeRect.bottom < containerRect.top + 50 // 50px buffer
         
-        return isActiveAboveView
+        if (isActiveAboveView) {
+          // Entering dense mode - pause video if it's playing
+          // Check BEFORE we change the mode, so video state is still accurate
+          const wasPlaying = videoRef.current && !videoRef.current.paused
+          console.log('[Dense Mode Enter] Video was playing:', wasPlaying)
+          
+          // Store state BEFORE pausing
+          wasPlayingBeforeDenseModeRef.current = !!wasPlaying
+          denseModePendingRef.current = true
+          
+          if (wasPlaying) {
+            console.log('[Dense Mode Enter] Pausing video')
+            videoRef.current!.pause()
+          }
+          
+          return true // Enter dense mode
+        }
+        
+        return false // Stay in normal mode
       })
     }
 
@@ -1281,18 +1363,26 @@ export default function VideoDetailPage() {
               }`}
               tabIndex={0}
               onKeyDown={(e) => {
-                // Handle Ctrl+A / Cmd+A in dense mode to select all transcript text
-                if (transcriptDenseMode && (e.ctrlKey || e.metaKey) && e.key === 'a') {
+                // Handle Ctrl+A / Cmd+A to select all transcript text (not timestamps)
+                if ((e.ctrlKey || e.metaKey) && e.key === 'a') {
                   e.preventDefault()
+                  e.stopPropagation()
                   
-                  // Select all text content within the transcript container
-                  const range = document.createRange()
-                  const selection = window.getSelection()
-                  
-                  if (transcriptContainerRef.current) {
-                    range.selectNodeContents(transcriptContainerRef.current)
-                    selection?.removeAllRanges()
-                    selection?.addRange(range)
+                  // Select only the text spans (not timestamps)
+                  const container = transcriptContainerRef.current
+                  if (container) {
+                    const textElements = container.querySelectorAll('.select-text')
+                    if (textElements.length > 0) {
+                      const range = document.createRange()
+                      const selection = window.getSelection()
+                      
+                      // Select from first to last text element
+                      range.setStartBefore(textElements[0])
+                      range.setEndAfter(textElements[textElements.length - 1])
+                      
+                      selection?.removeAllRanges()
+                      selection?.addRange(range)
+                    }
                   }
                 }
               }}
@@ -1303,22 +1393,40 @@ export default function VideoDetailPage() {
                     const isActive = activeSegmentIndex === index
                     
                     if (transcriptDenseMode) {
-                      // Dense mode: compact layout, text-only, selectable
+                      // Dense mode: compact layout with non-selectable timestamps
                       return (
                         <div 
                           key={index} 
                           ref={isActive ? activeSegmentRef : null}
-                          className={`transition-all duration-200 ${
+                          className={`flex gap-2 items-center transition-all duration-200 ${
                             isActive 
                               ? 'bg-primary/20 border-l-2 border-primary pl-2 py-0.5' 
-                              : ''
+                              : 'py-0.5'
                           }`}
                         >
-                          <span className={`select-text ${
-                            isActive 
-                              ? 'text-foreground font-medium' 
-                              : 'text-foreground/90'
-                          }`}>
+                          <button
+                            onClick={() => {
+                              const targetTime = parseVTTTimestamp(segment.start) - 0.1
+                              seekToTime(Math.max(0, targetTime))
+                              // Auto-play if paused
+                              if (videoRef.current?.paused) {
+                                videoRef.current.play()
+                              }
+                            }}
+                            className="select-none pointer-events-auto font-mono text-xs text-muted-foreground/60 hover:text-primary hover:underline flex-shrink-0 min-w-[3.5rem] text-left cursor-pointer transition-colors"
+                            title="Jump to this time"
+                            style={{ userSelect: 'none', WebkitUserSelect: 'none', MozUserSelect: 'none', msUserSelect: 'none' }}
+                          >
+                            {segment.start.substring(0, 8)}
+                          </button>
+                          <span 
+                            className={`select-text ${
+                              isActive 
+                                ? 'text-foreground font-medium' 
+                                : 'text-foreground/90'
+                            }`}
+                            style={{ userSelect: 'text', WebkitUserSelect: 'text' }}
+                          >
                             {segment.text}
                           </span>
                         </div>
