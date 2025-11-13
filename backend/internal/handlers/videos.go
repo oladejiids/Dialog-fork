@@ -500,6 +500,13 @@ func (h *Handler) DeleteVideo(c *gin.Context) {
 		return
 	}
 
+	// If the video is currently being processed, cancel the processing job
+	if v.State == models.VideoStateProcessing {
+		if h.VideoWorker.CancelVideo(v.ID) {
+			slog.Info("Cancelled video processing job", "video_id", v.ID)
+		}
+	}
+
 	// Delete associated share links
 	if err := h.DB.Delete(&models.ShareLink{}, "resource_type = ? AND resource_id = ?", "video", v.ID).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "delete share links failed")

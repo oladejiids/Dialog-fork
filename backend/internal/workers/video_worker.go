@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/7fffffff/ffthumb"
@@ -33,7 +34,9 @@ type VideoWorker struct {
 	summaryProvider    string
 	summaryModel       string
 	skipInfoProcessing bool
-	processingSlots    chan struct{} // Semaphore to limit concurrent video processing
+	processingSlots    chan struct{}                 // Semaphore to limit concurrent video processing
+	cancelFuncs        map[string]context.CancelFunc // Map of videoID to cancel functions
+	cancelMutex        sync.RWMutex                  // Protects cancelFuncs map
 }
 
 // NewVideoWorker creates a new video worker instance
@@ -85,6 +88,7 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 		summaryModel:       summaryModel,
 		skipInfoProcessing: skipInfo,
 		processingSlots:    make(chan struct{}, maxConcurrentJobs),
+		cancelFuncs:        make(map[string]context.CancelFunc),
 	}
 }
 
@@ -97,7 +101,22 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 			<-w.processingSlots // Release the slot when done
 		}()
 
-		ctx := context.Background()
+		// Create a cancellable context for this video processing job
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel() // Ensure cancel is called when processing completes
+
+		// Register the cancel function so we can cancel this job if the video is deleted
+		w.cancelMutex.Lock()
+		w.cancelFuncs[videoID] = cancel
+		w.cancelMutex.Unlock()
+
+		// Clean up the cancel function when done
+		defer func() {
+			w.cancelMutex.Lock()
+			delete(w.cancelFuncs, videoID)
+			w.cancelMutex.Unlock()
+		}()
+
 		logger := slog.With("video_id", videoID, "team_id", teamID)
 
 		logger.Info("Starting video processing")
@@ -120,6 +139,12 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 		}
 		logger.Info("Video downloaded for processing", "path", videoPath)
 
+		// Check if context was cancelled (video deleted during download)
+		if ctx.Err() != nil {
+			logger.Info("Video processing cancelled during download", "reason", ctx.Err())
+			return
+		}
+
 		// Extract and store duration immediately (before other processing)
 		duration, err := w.extractDuration(videoPath)
 		if err != nil {
@@ -134,6 +159,12 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 			}
 		}
 
+		// Check if context was cancelled
+		if ctx.Err() != nil {
+			logger.Info("Video processing cancelled after duration extraction", "reason", ctx.Err())
+			return
+		}
+
 		// Step 1: Update info (metadata and thumbnail)
 		if w.skipInfoProcessing {
 			logger.Info("Skipping video info update due to configuration", "env", "VIDEO_WORKER_SKIP_INFO")
@@ -145,6 +176,12 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 			logger.Info("Info update completed")
 		}
 
+		// Check if context was cancelled
+		if ctx.Err() != nil {
+			logger.Info("Video processing cancelled after info update", "reason", ctx.Err())
+			return
+		}
+
 		// Step 2: Generate transcript
 		if err := w.generateTranscript(ctx, videoID, teamID, videoPath, tmpDir); err != nil {
 			logger.Error("Failed to generate transcript", "error", err)
@@ -152,11 +189,23 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 		}
 		logger.Info("Transcript generation completed")
 
+		// Check if context was cancelled
+		if ctx.Err() != nil {
+			logger.Info("Video processing cancelled after transcript generation", "reason", ctx.Err())
+			return
+		}
+
 		// Step 3: Generate summary
 		if err := w.generateSummary(ctx, videoID, teamID, videoPath, tmpDir); err != nil {
 			logger.Error("Failed to generate summary", "error", err)
 		} else {
 			logger.Info("Summary generation completed")
+		}
+
+		// Check if context was cancelled
+		if ctx.Err() != nil {
+			logger.Info("Video processing cancelled after summary generation", "reason", ctx.Err())
+			return
 		}
 
 		// Step 4: Update video state to ready
@@ -326,4 +375,19 @@ func (w *VideoWorker) updateVideoState(ctx context.Context, videoID, teamID stri
 	}
 
 	return nil
+}
+
+// CancelVideo cancels the processing of a video if it's currently being processed
+func (w *VideoWorker) CancelVideo(videoID string) bool {
+	w.cancelMutex.RLock()
+	cancel, exists := w.cancelFuncs[videoID]
+	w.cancelMutex.RUnlock()
+
+	if exists {
+		slog.Info("Cancelling video processing", "video_id", videoID)
+		cancel()
+		return true
+	}
+
+	return false
 }
