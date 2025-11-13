@@ -205,9 +205,10 @@ func (h *Handler) ListProjectVideos(c *gin.Context) {
 //	@Router		/videos [post]
 func (h *Handler) CreateVideo(c *gin.Context) {
 	var req struct {
-		Title       string  `json:"title"`
-		ProjectSlug string  `json:"projectSlug"`
-		Description *string `json:"description"`
+		Title       string   `json:"title"`
+		ProjectSlug string   `json:"projectSlug"`
+		Description *string  `json:"description"`
+		Duration    *float64 `json:"duration"` // Duration in seconds (optional, for recorded videos)
 	}
 	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Title) == "" || strings.TrimSpace(req.ProjectSlug) == "" {
 		respondError(c, http.StatusBadRequest, "invalid request")
@@ -234,7 +235,7 @@ func (h *Handler) CreateVideo(c *gin.Context) {
 		uploaderID = strings.TrimSpace(uploaderID)
 		uploadedByPtr = &uploaderID
 	}
-	v := models.Video{ID: uuid.NewString(), Title: strings.TrimSpace(req.Title), ProjectSlug: req.ProjectSlug, Description: req.Description, State: models.VideoStateProcessing, TeamID: proj.TeamID, UploadedByID: uploadedByPtr}
+	v := models.Video{ID: uuid.NewString(), Title: strings.TrimSpace(req.Title), ProjectSlug: req.ProjectSlug, Description: req.Description, State: models.VideoStateProcessing, TeamID: proj.TeamID, UploadedByID: uploadedByPtr, DurationSec: req.Duration}
 	if err := h.DB.Create(&v).Error; err != nil {
 		respondError(c, http.StatusBadRequest, "could not create video")
 		return

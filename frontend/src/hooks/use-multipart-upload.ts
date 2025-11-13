@@ -55,13 +55,14 @@ export function useMultipartUpload() {
     file: File,
     projectSlug: string,
     title: string,
-    options: MultipartUploadOptions = {}
+    options: MultipartUploadOptions & { duration?: number } = {}
   ): Promise<MultipartUploadResult> => {
     const {
       onProgress,
       chunkSize: optionChunkSize,
       maxRetries: optionMaxRetries,
-      concurrency: optionConcurrency
+      concurrency: optionConcurrency,
+      duration
     } = options
 
     const chunkSize = optionChunkSize ?? DEFAULT_CHUNK_SIZE
@@ -86,7 +87,8 @@ export function useMultipartUpload() {
           projectSlug,
           title,
           filename: file.name,
-          size: file.size
+          size: file.size,
+          duration: duration // Send duration if available
         })
       })
 
