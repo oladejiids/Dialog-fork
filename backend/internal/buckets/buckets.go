@@ -26,6 +26,7 @@ import (
 // ObjectStore abstracts video/thumbnail storage (e.g., S3, GCS, local FS).
 type ObjectStore interface {
 	Get(ctx context.Context, key string) (io.ReadCloser, int64, string, error)
+	GetRange(ctx context.Context, key string, offset, length int64) (io.ReadCloser, int64, string, error)
 	Put(ctx context.Context, key string, reader io.Reader, size int64, contentType string) error
 	Delete(ctx context.Context, key string) error
 	GetObjectSize(ctx context.Context, key string) (int64, error)
@@ -63,6 +64,14 @@ func (l *LocalStore) Get(ctx context.Context, key string) (io.ReadCloser, int64,
 		return nil, 0, "", err
 	}
 	return f, fi.Size(), fi.ModTime().UTC().Format(httpTime), nil
+}
+
+// GetRange gets a specific byte range from a local file
+// For local files, we return the whole file since it already supports seeking
+func (l *LocalStore) GetRange(ctx context.Context, key string, offset, length int64) (io.ReadCloser, int64, string, error) {
+	// For local files, just return the file handle - it supports seeking
+	// The stream handler will use Seek() on it
+	return l.Get(ctx, key)
 }
 
 func (l *LocalStore) Put(ctx context.Context, key string, reader io.Reader, size int64, contentType string) error {
@@ -225,6 +234,14 @@ func (s *s3Store) Get(ctx context.Context, key string) (io.ReadCloser, int64, st
 	return obj, info.Size, last, nil
 }
 
+// GetRange gets a specific byte range from an S3 object
+// For S3, we return the whole object since minio.Object already supports seeking
+func (s *s3Store) GetRange(ctx context.Context, key string, offset, length int64) (io.ReadCloser, int64, string, error) {
+	// For S3/MinIO, just return the object - it supports seeking
+	// The stream handler will use Seek() on it
+	return s.Get(ctx, key)
+}
+
 func (s *s3Store) Put(ctx context.Context, key string, reader io.Reader, size int64, contentType string) error {
 	opts := minio.PutObjectOptions{
 		ContentType: contentType,
@@ -309,6 +326,25 @@ func (g *gcsStore) Get(ctx context.Context, key string) (io.ReadCloser, int64, s
 	if err != nil {
 		return nil, 0, "", err
 	}
+	last := attrs.Updated.UTC().Format(httpTime)
+	return reader, attrs.Size, last, nil
+}
+
+// GetRange gets a specific byte range from a GCS object
+// This is critical for efficient video streaming with byte-range requests
+func (g *gcsStore) GetRange(ctx context.Context, key string, offset, length int64) (io.ReadCloser, int64, string, error) {
+	obj := g.client.Bucket(g.bucket).Object(key)
+	attrs, err := obj.Attrs(ctx)
+	if err != nil {
+		return nil, 0, "", err
+	}
+	
+	// Create a reader with the specific byte range
+	reader, err := obj.NewRangeReader(ctx, offset, length)
+	if err != nil {
+		return nil, 0, "", err
+	}
+	
 	last := attrs.Updated.UTC().Format(httpTime)
 	return reader, attrs.Size, last, nil
 }

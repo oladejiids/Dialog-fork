@@ -2,9 +2,9 @@ package handlers
 
 import (
 	"bufio"
-	"bytes"
 	"crypto/md5"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/buckets"
@@ -1879,69 +1880,105 @@ func (h *Handler) DownloadVideo(c *gin.Context) {
 }
 
 func (h *Handler) streamStoredVideo(c *gin.Context, key, filename string) {
+	rangeHeader := c.GetHeader("Range")
+	
+	// If no range header, stream the whole file
+	if rangeHeader == "" {
+		rc, size, lastMod, err := h.Store.Get(c.Request.Context(), key)
+		if err != nil {
+			slog.Warn("stream video: media not found", "key", key, "err", err)
+			respondError(c, http.StatusNotFound, "video media not found")
+			return
+		}
+		defer rc.Close()
+		
+		contentType := guessVideoContentType(filename)
+		if lastMod != "" {
+			c.Header("Last-Modified", lastMod)
+		}
+		c.Header("Accept-Ranges", "bytes")
+		c.Header("Content-Type", contentType)
+		c.Header("Content-Length", strconv.FormatInt(size, 10))
+		c.Status(http.StatusOK)
+		
+		if c.Request.Method == http.MethodHead {
+			return
+		}
+		
+		if _, err := io.Copy(c.Writer, rc); err != nil {
+			// Check if the error is due to client disconnecting (expected behavior)
+			if errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET) {
+				return
+			}
+			slog.Warn("stream video: copy failed", "key", key, "err", err)
+		}
+		return
+	}
+	
+	// Parse the range header
 	rc, size, lastMod, err := h.Store.Get(c.Request.Context(), key)
 	if err != nil {
 		slog.Warn("stream video: media not found", "key", key, "err", err)
 		respondError(c, http.StatusNotFound, "video media not found")
 		return
 	}
-	defer rc.Close()
 
-	status := http.StatusOK
-	contentType := guessVideoContentType(filename)
-	contentLength := size
-	reader := io.Reader(rc)
-	rangeHeader := c.GetHeader("Range")
-
-	if rangeHeader != "" {
-		start, end, err := parseByteRange(rangeHeader, size)
-		if err != nil {
-			c.Header("Accept-Ranges", "bytes")
-			respondError(c, http.StatusRequestedRangeNotSatisfiable, "invalid range")
+	start, end, err := parseByteRange(rangeHeader, size)
+	if err != nil {
+		rc.Close() // Clean up before error response
+		c.Header("Accept-Ranges", "bytes")
+		respondError(c, http.StatusRequestedRangeNotSatisfiable, "invalid range")
+		return
+	}
+	
+	contentLength := end - start + 1
+	var reader io.Reader
+	var finalRC io.ReadCloser
+	
+	// Check if the reader supports seeking (local files, S3)
+	if seeker, ok := rc.(io.ReadSeeker); ok {
+		if _, err := seeker.Seek(start, io.SeekStart); err != nil {
+			rc.Close()
+			slog.Warn("stream video: seek failed", "key", key, "err", err)
+			respondError(c, http.StatusInternalServerError, "seek failed")
 			return
 		}
-		status = http.StatusPartialContent
-		contentLength = end - start + 1
-		if seeker, ok := rc.(io.ReadSeeker); ok {
-			if _, err := seeker.Seek(start, io.SeekStart); err != nil {
-				slog.Warn("stream video: seek failed", "key", key, "err", err)
-				respondError(c, http.StatusInternalServerError, "seek failed")
-				return
-			}
-			reader = io.LimitReader(seeker, contentLength)
-		} else {
-			buf, err := io.ReadAll(rc)
-			if err != nil {
-				slog.Warn("stream video: read failed", "key", key, "err", err)
-				respondError(c, http.StatusInternalServerError, "read failed")
-				return
-			}
-			if start >= int64(len(buf)) {
-				respondError(c, http.StatusRequestedRangeNotSatisfiable, "invalid range")
-				return
-			}
-			if end >= int64(len(buf)) {
-				end = int64(len(buf)) - 1
-				contentLength = end - start + 1
-			}
-			reader = bytes.NewReader(buf[start : end+1])
+		reader = io.LimitReader(seeker, contentLength)
+		finalRC = rc
+	} else {
+		// For GCS and other non-seekable stores, use GetRange
+		rc.Close() // Close the full-file reader
+		rangeRC, _, rangeMod, err := h.Store.GetRange(c.Request.Context(), key, start, contentLength)
+		if err != nil {
+			slog.Warn("stream video: range request failed", "key", key, "err", err)
+			respondError(c, http.StatusInternalServerError, "range request failed")
+			return
 		}
-		c.Header("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, size))
+		reader = rangeRC
+		finalRC = rangeRC
+		lastMod = rangeMod // Use the last modified from range request
 	}
+	defer finalRC.Close()
 
+	contentType := guessVideoContentType(filename)
 	if lastMod != "" {
 		c.Header("Last-Modified", lastMod)
 	}
 	c.Header("Accept-Ranges", "bytes")
 	c.Header("Content-Type", contentType)
 	c.Header("Content-Length", strconv.FormatInt(contentLength, 10))
-
-	c.Status(status)
+	c.Header("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, size))
+	c.Status(http.StatusPartialContent)
+	
 	if c.Request.Method == http.MethodHead {
 		return
 	}
 
 	if _, err := io.Copy(c.Writer, reader); err != nil {
+		// Check if the error is due to client disconnecting (expected behavior)
+		if errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET) {
+			return
+		}
 		slog.Warn("stream video: copy failed", "key", key, "err", err)
 	}
 }
