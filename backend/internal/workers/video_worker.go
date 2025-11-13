@@ -307,15 +307,33 @@ func (w *VideoWorker) downloadVideo(ctx context.Context, teamID, videoID, destPa
 
 // extractDuration extracts video duration using ffprobe
 func (w *VideoWorker) extractDuration(videoPath string) (*float64, error) {
+	// Try format duration first
 	cmd := exec.Command("ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", videoPath)
 	output, err := cmd.Output()
 	if err != nil {
 		return nil, err
 	}
 	durStr := strings.TrimSpace(string(output))
+	
+	// Check if duration is N/A or empty (common with WebM files that lack duration metadata)
+	if durStr == "N/A" || durStr == "" {
+		// Try alternative method: get duration from video stream
+		cmd = exec.Command("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=duration", "-of", "default=noprint_wrappers=1:nokey=1", videoPath)
+		output, err = cmd.Output()
+		if err != nil {
+			return nil, fmt.Errorf("failed to extract duration from stream: %w", err)
+		}
+		durStr = strings.TrimSpace(string(output))
+		
+		// If still N/A or empty, return nil (duration will be set from frontend or remain unknown)
+		if durStr == "N/A" || durStr == "" {
+			return nil, fmt.Errorf("duration not available in video metadata")
+		}
+	}
+	
 	dur, err := strconv.ParseFloat(durStr, 64)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to parse duration '%s': %w", durStr, err)
 	}
 	return &dur, nil
 }

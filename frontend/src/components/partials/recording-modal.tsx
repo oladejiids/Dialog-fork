@@ -276,6 +276,7 @@ export function RecordingModal({
     
     try {
       const result = await uploadVideo(file, projectSlug, title.trim(), {
+        duration: duration, // Duration is already in seconds from the recorder
         onProgress: (progress) => {
           setUploadProgress(progress)
           if (progress.stage === 'error') {
@@ -308,7 +309,7 @@ export function RecordingModal({
         setCanRetry(true)
       }
     }
-  }, [title, projectSlug, videoBlob, checkQuota, validateFileSize, uploadVideo, retryCount, cleanupBlob, onUploadComplete, onClose])
+  }, [title, projectSlug, videoBlob, checkQuota, validateFileSize, uploadVideo, retryCount, cleanupBlob, onUploadComplete, onClose, duration])
 
   const handleRetry = useCallback(() => {
     if (retryCount >= MAX_UPLOAD_RETRIES) {

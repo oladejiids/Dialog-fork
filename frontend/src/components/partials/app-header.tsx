@@ -12,7 +12,7 @@ import {
 import { Separator } from '@/components/ui/separator'
 import { SidebarTrigger } from '@/components/ui/sidebar'
 import { Button } from '@/components/ui/button'
-import { AlertCircle } from 'lucide-react'
+import { AlertCircle, X } from 'lucide-react'
 import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
 import Progress from '@/components/ui/progress'
@@ -194,7 +194,22 @@ export default function AppHeader() {
         <div className="fixed inset-0 z-[60]">
           <div className="absolute inset-0 bg-black/50" onClick={() => setUploadOpen(false)} />
           <div className="absolute left-1/2 top-1/2 w-full max-w-2xl -translate-x-1/2 -translate-y-1/2 rounded-lg border bg-background p-4 shadow-lg">
-            <div className="text-base font-medium">Upload Video</div>
+            <div className="flex items-center justify-between">
+              <div className="text-base font-medium">Upload Video</div>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setUploadOpen(false)
+                  setUploadProgress(null)
+                  setUploadError(null)
+                }}
+                aria-label="Close upload modal"
+                disabled={isUploading}
+              >
+                <X className="size-4" />
+              </Button>
+            </div>
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               {/* Large top dropzone */}
               <div className="sm:col-span-2">
