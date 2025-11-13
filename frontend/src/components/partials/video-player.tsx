@@ -117,12 +117,15 @@ export function VideoPlayer({
   }, [])
 
   const handleWaiting = useCallback(() => {
-    // Show buffering indicator when video is waiting for data
-    setIsBuffering(true)
+    // Only show buffering if video is actually paused
+    // Don't show buffering spinner if video is actively playing (too distracting)
+    if (videoRef.current && videoRef.current.paused) {
+      setIsBuffering(true)
+    }
     
     // Note: Parent component's onPause handler will be called by the video element
     // which will handle pausing the watch tracker
-  }, [])
+  }, [videoRef])
 
   const handlePlaying = useCallback(() => {
     // Clear buffering when video starts playing
@@ -137,8 +140,11 @@ export function VideoPlayer({
   }, [])
 
   const handleStalled = useCallback(() => {
-    // Show buffering instead of error for stalled playback
-    setIsBuffering(true)
+    // Only show buffering if video is actually paused
+    // Don't show buffering spinner if video is actively playing (too distracting)
+    if (videoRef.current && videoRef.current.paused) {
+      setIsBuffering(true)
+    }
 
     // Note: Parent component's onPause handler should handle pausing watch tracker
 
@@ -147,33 +153,40 @@ export function VideoPlayer({
       window.clearTimeout(bufferingTimeoutRef.current)
     }
     
-    // Only show error after 15 seconds of buffering
+    // Only show error after 15 seconds of buffering (and only if paused)
     bufferingTimeoutRef.current = window.setTimeout(() => {
-      setIsBuffering(false)
-      if (onError) {
-        onError()
+      if (videoRef.current && videoRef.current.paused) {
+        setIsBuffering(false)
+        if (onError) {
+          onError()
+        }
       }
     }, 15000)
-  }, [onError])
+  }, [videoRef, onError])
 
   const handleVideoError = useCallback(() => {
     const mediaError = videoRef.current?.error
     if (!mediaError) return
 
-    // Network errors should show buffering instead of error
+    // Network errors should show buffering instead of error (but only if paused)
     if (mediaError.code === mediaError.MEDIA_ERR_NETWORK) {
-      setIsBuffering(true)
+      // Only show buffering if video is paused (don't distract during playback)
+      if (videoRef.current && videoRef.current.paused) {
+        setIsBuffering(true)
+      }
       
       // Clear any existing timeout
       if (bufferingTimeoutRef.current) {
         window.clearTimeout(bufferingTimeoutRef.current)
       }
       
-      // Only show error after 15 seconds of buffering
+      // Only show error after 15 seconds of buffering (and only if paused)
       bufferingTimeoutRef.current = window.setTimeout(() => {
-        setIsBuffering(false)
-        if (onError) {
-          onError()
+        if (videoRef.current && videoRef.current.paused) {
+          setIsBuffering(false)
+          if (onError) {
+            onError()
+          }
         }
       }, 15000)
       return
