@@ -159,13 +159,6 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
       return
     }
 
-    // Super admin always has access
-    if (profile?.isSuperAdmin) {
-      setIsProjectMember(true)
-      setCheckingMembership(false)
-      return
-    }
-
     const checkMembership = async () => {
       setCheckingMembership(true)
       try {
@@ -193,7 +186,7 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
     }
 
     checkMembership()
-  }, [currentProjectSlug, profile?.email, profile?.id, profile?.isSuperAdmin])
+  }, [currentProjectSlug, profile?.email, profile?.id])
 
   // Join project function
   const handleJoinProject = async () => {
@@ -374,7 +367,7 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
                   onClick={handleJoinProject}
                   disabled={joiningProject}
                 >
-                  {joiningProject ? 'Joining...' : '+ Join Team'}
+                  {joiningProject ? 'Joining...' : '+ Join Project'}
                 </Button>
               ) : (
                 <NewVideoButton
