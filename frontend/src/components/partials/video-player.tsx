@@ -224,7 +224,7 @@ export function VideoPlayer({
         <video
           ref={videoRef}
           className="h-full w-full"
-          controls={!isProcessing && hasStream}
+          controls={!isProcessing && hasStream && !isBuffering}
           poster={posterUrl}
           preload="metadata"
           playsInline
