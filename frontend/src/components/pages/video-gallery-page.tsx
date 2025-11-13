@@ -7,7 +7,7 @@ import { useSearchParams } from "react-router-dom"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import Progress from "@/components/ui/progress"
-import { RotateCcw, AlertCircle } from "lucide-react"
+import { RotateCcw, AlertCircle, X } from "lucide-react"
 import { useAuth } from "@/context/AuthContext"
 import { useMultipartUpload, type UploadProgress } from "@/hooks/use-multipart-upload"
 import { apiUrl } from "@/lib/api"
@@ -159,13 +159,6 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
       return
     }
 
-    // Super admin always has access
-    if (profile?.isSuperAdmin) {
-      setIsProjectMember(true)
-      setCheckingMembership(false)
-      return
-    }
-
     const checkMembership = async () => {
       setCheckingMembership(true)
       try {
@@ -193,7 +186,7 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
     }
 
     checkMembership()
-  }, [currentProjectSlug, profile?.email, profile?.id, profile?.isSuperAdmin])
+  }, [currentProjectSlug, profile?.email, profile?.id])
 
   // Join project function
   const handleJoinProject = async () => {
@@ -374,7 +367,7 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
                   onClick={handleJoinProject}
                   disabled={joiningProject}
                 >
-                  {joiningProject ? 'Joining...' : '+ Join Team'}
+                  {joiningProject ? 'Joining...' : '+ Join Project'}
                 </Button>
               ) : (
                 <NewVideoButton
@@ -419,7 +412,22 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
         <div className="fixed inset-0 z-50">
           <div className="absolute inset-0 bg-black/50" />
           <div className="absolute left-1/2 top-1/2 w-full max-w-2xl -translate-x-1/2 -translate-y-1/2 rounded-lg border bg-background p-4 shadow-lg">
-            <div className="text-base font-medium">Upload Video</div>
+            <div className="flex items-center justify-between">
+              <div className="text-base font-medium">Upload Video</div>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setUploadOpen(false)
+                  setUploadProgress(null)
+                  setUploadError(null)
+                }}
+                aria-label="Close upload modal"
+                disabled={isUploading}
+              >
+                <X className="size-4" />
+              </Button>
+            </div>
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               {/* Large top dropzone */}
               <div className="sm:col-span-2">

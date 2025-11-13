@@ -13,12 +13,14 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/7fffffff/ffthumb"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/buckets"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/nfnt/resize"
+	openai "github.com/sashabaranov/go-openai"
 	"gorm.io/gorm"
 )
 
@@ -27,10 +29,14 @@ type VideoWorker struct {
 	db                 *gorm.DB
 	store              buckets.ObjectStore
 	openAIAPIKey       string
+	openAIClient       *openai.Client // Reusable HTTP client to prevent connection pool multiplication
 	transcriptProvider string
 	summaryProvider    string
 	summaryModel       string
 	skipInfoProcessing bool
+	processingSlots    chan struct{}                 // Semaphore to limit concurrent video processing
+	cancelFuncs        map[string]context.CancelFunc // Map of videoID to cancel functions
+	cancelMutex        sync.RWMutex                  // Protects cancelFuncs map
 }
 
 // NewVideoWorker creates a new video worker instance
@@ -51,21 +57,66 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 	}
 
 	skipInfo := strings.EqualFold(strings.TrimSpace(os.Getenv("VIDEO_WORKER_SKIP_INFO")), "true")
+
+	// Configure maximum concurrent video processing jobs
+	maxConcurrentJobs := 3 // Safe default for 8GB RAM systems
+	if envMax := os.Getenv("MAX_CONCURRENT_VIDEO_PROCESSING"); envMax != "" {
+		if parsed, err := strconv.Atoi(envMax); err == nil && parsed > 0 {
+			maxConcurrentJobs = parsed
+		}
+	}
+
+	// Initialize OpenAI client once to reuse HTTP connection pool
+	var openAIClient *openai.Client
+	apiKey := os.Getenv("OPENAI_API_KEY")
+	if apiKey != "" {
+		openAIClient = openai.NewClient(apiKey)
+	}
+
+	slog.Info("video worker initialized",
+		"max_concurrent_jobs", maxConcurrentJobs,
+		"transcript_provider", provider,
+		"summary_provider", summaryProvider)
+
 	return &VideoWorker{
 		db:                 db,
 		store:              store,
-		openAIAPIKey:       os.Getenv("OPENAI_API_KEY"),
+		openAIAPIKey:       apiKey,
+		openAIClient:       openAIClient,
 		transcriptProvider: provider,
 		summaryProvider:    summaryProvider,
 		summaryModel:       summaryModel,
 		skipInfoProcessing: skipInfo,
+		processingSlots:    make(chan struct{}, maxConcurrentJobs),
+		cancelFuncs:        make(map[string]context.CancelFunc),
 	}
 }
 
 // ProcessVideo starts processing a video in a goroutine
 func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 	go func() {
-		ctx := context.Background()
+		// Acquire a processing slot (blocks if all slots are in use)
+		w.processingSlots <- struct{}{}
+		defer func() {
+			<-w.processingSlots // Release the slot when done
+		}()
+
+		// Create a cancellable context for this video processing job
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel() // Ensure cancel is called when processing completes
+
+		// Register the cancel function so we can cancel this job if the video is deleted
+		w.cancelMutex.Lock()
+		w.cancelFuncs[videoID] = cancel
+		w.cancelMutex.Unlock()
+
+		// Clean up the cancel function when done
+		defer func() {
+			w.cancelMutex.Lock()
+			delete(w.cancelFuncs, videoID)
+			w.cancelMutex.Unlock()
+		}()
+
 		logger := slog.With("video_id", videoID, "team_id", teamID)
 
 		logger.Info("Starting video processing")
@@ -88,6 +139,12 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 		}
 		logger.Info("Video downloaded for processing", "path", videoPath)
 
+		// Check if context was cancelled (video deleted during download)
+		if ctx.Err() != nil {
+			logger.Info("Video processing cancelled during download", "reason", ctx.Err())
+			return
+		}
+
 		// Extract and store duration immediately (before other processing)
 		duration, err := w.extractDuration(videoPath)
 		if err != nil {
@@ -102,6 +159,12 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 			}
 		}
 
+		// Check if context was cancelled
+		if ctx.Err() != nil {
+			logger.Info("Video processing cancelled after duration extraction", "reason", ctx.Err())
+			return
+		}
+
 		// Step 1: Update info (metadata and thumbnail)
 		if w.skipInfoProcessing {
 			logger.Info("Skipping video info update due to configuration", "env", "VIDEO_WORKER_SKIP_INFO")
@@ -113,6 +176,12 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 			logger.Info("Info update completed")
 		}
 
+		// Check if context was cancelled
+		if ctx.Err() != nil {
+			logger.Info("Video processing cancelled after info update", "reason", ctx.Err())
+			return
+		}
+
 		// Step 2: Generate transcript
 		if err := w.generateTranscript(ctx, videoID, teamID, videoPath, tmpDir); err != nil {
 			logger.Error("Failed to generate transcript", "error", err)
@@ -120,11 +189,23 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 		}
 		logger.Info("Transcript generation completed")
 
+		// Check if context was cancelled
+		if ctx.Err() != nil {
+			logger.Info("Video processing cancelled after transcript generation", "reason", ctx.Err())
+			return
+		}
+
 		// Step 3: Generate summary
 		if err := w.generateSummary(ctx, videoID, teamID, videoPath, tmpDir); err != nil {
 			logger.Error("Failed to generate summary", "error", err)
 		} else {
 			logger.Info("Summary generation completed")
+		}
+
+		// Check if context was cancelled
+		if ctx.Err() != nil {
+			logger.Info("Video processing cancelled after summary generation", "reason", ctx.Err())
+			return
 		}
 
 		// Step 4: Update video state to ready
@@ -226,15 +307,33 @@ func (w *VideoWorker) downloadVideo(ctx context.Context, teamID, videoID, destPa
 
 // extractDuration extracts video duration using ffprobe
 func (w *VideoWorker) extractDuration(videoPath string) (*float64, error) {
+	// Try format duration first
 	cmd := exec.Command("ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", videoPath)
 	output, err := cmd.Output()
 	if err != nil {
 		return nil, err
 	}
 	durStr := strings.TrimSpace(string(output))
+	
+	// Check if duration is N/A or empty (common with WebM files that lack duration metadata)
+	if durStr == "N/A" || durStr == "" {
+		// Try alternative method: get duration from video stream
+		cmd = exec.Command("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=duration", "-of", "default=noprint_wrappers=1:nokey=1", videoPath)
+		output, err = cmd.Output()
+		if err != nil {
+			return nil, fmt.Errorf("failed to extract duration from stream: %w", err)
+		}
+		durStr = strings.TrimSpace(string(output))
+		
+		// If still N/A or empty, return nil (duration will be set from frontend or remain unknown)
+		if durStr == "N/A" || durStr == "" {
+			return nil, fmt.Errorf("duration not available in video metadata")
+		}
+	}
+	
 	dur, err := strconv.ParseFloat(durStr, 64)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to parse duration '%s': %w", durStr, err)
 	}
 	return &dur, nil
 }
@@ -294,4 +393,19 @@ func (w *VideoWorker) updateVideoState(ctx context.Context, videoID, teamID stri
 	}
 
 	return nil
+}
+
+// CancelVideo cancels the processing of a video if it's currently being processed
+func (w *VideoWorker) CancelVideo(videoID string) bool {
+	w.cancelMutex.RLock()
+	cancel, exists := w.cancelFuncs[videoID]
+	w.cancelMutex.RUnlock()
+
+	if exists {
+		slog.Info("Cancelling video processing", "video_id", videoID)
+		cancel()
+		return true
+	}
+
+	return false
 }

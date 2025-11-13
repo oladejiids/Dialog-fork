@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	_ "net/http/pprof" // Enable pprof endpoints for memory profiling
 	"os"
 	"os/signal"
 	"strings"

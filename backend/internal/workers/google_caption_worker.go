@@ -39,6 +39,14 @@ func (w *VideoWorker) generateTranscriptGoogle(ctx context.Context, videoID, tea
 
 	slog.Info("Generating transcript with Google Speech-to-Text", "video_id", videoID, "team_id", teamID)
 
+	// Check if video has audio stream first
+	checkCmd := exec.Command("ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_type", "-of", "default=noprint_wrappers=1:nokey=1", videoPath)
+	checkOutput, err := checkCmd.CombinedOutput()
+	if err != nil || strings.TrimSpace(string(checkOutput)) == "" {
+		slog.Info("Video has no audio stream, skipping transcript generation", "video_id", videoID)
+		return nil
+	}
+
 	// Extract audio from video to OGG Opus (efficient and well-supported)
 	audioPath := filepath.Join(tmpDir, "audio.ogg")
 	cmd := exec.Command("ffmpeg",

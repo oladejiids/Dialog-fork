@@ -56,11 +56,27 @@ export function RecordedVideoUploadModal({
   const [showConfirmClose, setShowConfirmClose] = useState(false)
   const recordedBlob = videoBlob
   const videoRef = useRef<HTMLVideoElement>(null)
+  const [videoDuration, setVideoDuration] = useState<number | null>(null)
 
   useEffect(() => {
     if (recordedBlob && open) {
       const url = URL.createObjectURL(recordedBlob)
       setVideoPreviewUrl(url)
+      
+      // Extract duration from video blob
+      const video = document.createElement('video')
+      video.preload = 'metadata'
+      video.onloadedmetadata = () => {
+        if (Number.isFinite(video.duration) && video.duration > 0) {
+          setVideoDuration(video.duration)
+        }
+        URL.revokeObjectURL(video.src)
+      }
+      video.onerror = () => {
+        URL.revokeObjectURL(video.src)
+      }
+      video.src = url
+      
       return () => {
         URL.revokeObjectURL(url)
         setVideoPreviewUrl(null)
@@ -191,6 +207,7 @@ export function RecordedVideoUploadModal({
     
     try {
       const result = await uploadVideo(file, projectSlug, title.trim(), {
+        duration: videoDuration ?? undefined,
         onProgress: (progress) => {
           setUploadProgress(progress)
           if (progress.stage === 'error') {

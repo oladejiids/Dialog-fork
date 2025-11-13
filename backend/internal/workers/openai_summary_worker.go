@@ -51,7 +51,10 @@ func (w *VideoWorker) generateSummaryOpenAI(ctx context.Context, videoID, teamID
 		}
 	}
 
-	client := openai.NewClient(w.openAIAPIKey)
+	// Reuse the initialized OpenAI client to avoid creating new HTTP connection pools
+	if w.openAIClient == nil {
+		return fmt.Errorf("OpenAI client not initialized")
+	}
 
 	model := strings.TrimSpace(w.summaryModel)
 	if model == "" {
@@ -98,7 +101,7 @@ func (w *VideoWorker) generateSummaryOpenAI(ctx context.Context, videoID, teamID
 	startTime := time.Now()
 	slog.Info("Calling OpenAI for summary", "video_id", videoID, "model", model, "characters", len(inputText))
 
-	resp, err := client.CreateChatCompletion(apiCtx, openai.ChatCompletionRequest{
+	resp, err := w.openAIClient.CreateChatCompletion(apiCtx, openai.ChatCompletionRequest{
 		Model:       model,
 		Messages:    messages,
 		Temperature: 0.3,

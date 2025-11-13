@@ -8,6 +8,7 @@ import { useLocation, useNavigate, useParams, Link, Navigate } from "react-route
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import ShareLinksModal from "@/components/partials/share-links-modal"
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 // removed Card imports as we redirect to 404 instead of inline message
 import { Eye, MessageSquare, Share2, CalendarDays, Clock, MoreHorizontal, Trash2, ChevronDown, Check, X, Loader2, Download, RefreshCw } from "lucide-react"
 import { useAuth } from "@/context/AuthContext"
@@ -308,6 +309,9 @@ export default function VideoDetailPage() {
   const [activeSegmentIndex, setActiveSegmentIndex] = useState<number | null>(null)
   const activeSegmentRef = useRef<HTMLDivElement | null>(null)
   const transcriptContainerRef = useRef<HTMLDivElement | null>(null)
+  const [transcriptDenseMode, setTranscriptDenseMode] = useState(false)
+  const wasPlayingBeforeDenseModeRef = useRef(false)
+  const denseModePendingRef = useRef(false)
 
   const segmentColorBySpeed = (speed: number): string => {
     if (speed < 1) return 'bg-amber-500 border-amber-600'
@@ -736,6 +740,36 @@ export default function VideoDetailPage() {
     }
   }, [transcript.segments, parseVTTTimestamp, watchTracker])
 
+  // Exit dense mode when video starts playing
+  useEffect(() => {
+    const el = videoRef.current
+    if (!el) return
+
+    const handlePlay = () => {
+      // If in dense mode when user plays video, exit dense mode
+      setTranscriptDenseMode(prevMode => {
+        if (prevMode) {
+          console.log('[Dense Mode] Exiting due to video play')
+          wasPlayingBeforeDenseModeRef.current = false
+          denseModePendingRef.current = false
+        }
+        return false
+      })
+    }
+
+    el.addEventListener('play', handlePlay)
+    return () => {
+      el.removeEventListener('play', handlePlay)
+    }
+  }, [])
+
+  // Initialize first segment as active when transcript loads
+  useEffect(() => {
+    if (transcript.segments.length > 0 && activeSegmentIndex === null) {
+      setActiveSegmentIndex(0)
+    }
+  }, [transcript.segments, activeSegmentIndex])
+
   // Auto-scroll to active segment within the transcript container
   useEffect(() => {
     if (activeSegmentIndex !== null && activeSegmentRef.current && transcriptContainerRef.current) {
@@ -752,6 +786,113 @@ export default function VideoDetailPage() {
         top: scrollOffset,
         behavior: 'smooth'
       })
+    }
+  }, [activeSegmentIndex])
+
+  // Detect when user scrolls past the active segment to enable dense mode
+  useEffect(() => {
+    const container = transcriptContainerRef.current
+    if (!container) return
+
+    const handleScroll = () => {
+      if (activeSegmentIndex === null || !activeSegmentRef.current) {
+        setTranscriptDenseMode(false)
+        return
+      }
+
+      // Check if scrolled to the top (with small threshold)
+      const isAtTop = container.scrollTop <= 10
+      
+      // If at top, switch back to normal mode
+      if (isAtTop) {
+        setTranscriptDenseMode(prevMode => {
+          if (prevMode) {
+            // Exiting dense mode
+            console.log('[Dense Mode Exit] wasPlayingBeforeDenseMode:', wasPlayingBeforeDenseModeRef.current)
+            console.log('[Dense Mode Exit] video paused?:', videoRef.current?.paused)
+            
+            // Resume video if we paused it
+            if (wasPlayingBeforeDenseModeRef.current && videoRef.current?.paused) {
+              console.log('[Dense Mode Exit] Attempting to resume playback')
+              videoRef.current.play().catch((error) => {
+                console.error('[Dense Mode Exit] Failed to resume playback:', error)
+              })
+            }
+            wasPlayingBeforeDenseModeRef.current = false
+            denseModePendingRef.current = false
+            
+            // Trigger a re-scroll to active segment
+            setTimeout(() => {
+              if (activeSegmentRef.current && transcriptContainerRef.current) {
+                const container = transcriptContainerRef.current
+                const element = activeSegmentRef.current
+                
+                const containerRect = container.getBoundingClientRect()
+                const elementRect = element.getBoundingClientRect()
+                
+                // Use the same scroll calculation as the auto-scroll effect
+                const scrollOffset = (elementRect.top - containerRect.top) + container.scrollTop - (container.clientHeight / 2) + (element.clientHeight / 2) + (2.5*element.clientHeight)
+                
+                container.scrollTo({
+                  top: scrollOffset,
+                  behavior: 'smooth'
+                })
+              }
+            }, 100)
+          }
+          return false
+        })
+        return
+      }
+      
+      // Only check if we should enter dense mode if not already in it
+      setTranscriptDenseMode(prevMode => {
+        if (prevMode) {
+          // Already in dense mode, stay in dense mode (only exit at top)
+          denseModePendingRef.current = false // Clear pending flag now that we're in dense mode
+          return true
+        }
+        
+        // Check if we're already in the process of entering dense mode
+        if (denseModePendingRef.current) {
+          return true // Return true to enter dense mode (state transition in progress)
+        }
+        
+        // Not in dense mode yet, check if we should enter it
+        const containerRect = container.getBoundingClientRect()
+        const activeRect = activeSegmentRef.current!.getBoundingClientRect()
+        
+        // Check if active segment is above the visible area (user scrolled past it)
+        const isActiveAboveView = activeRect.bottom < containerRect.top + 50 // 50px buffer
+        
+        if (isActiveAboveView) {
+          // Entering dense mode - pause video if it's playing
+          // Check BEFORE we change the mode, so video state is still accurate
+          const wasPlaying = videoRef.current && !videoRef.current.paused
+          console.log('[Dense Mode Enter] Video was playing:', wasPlaying)
+          
+          // Store state BEFORE pausing
+          wasPlayingBeforeDenseModeRef.current = !!wasPlaying
+          denseModePendingRef.current = true
+          
+          if (wasPlaying) {
+            console.log('[Dense Mode Enter] Pausing video')
+            videoRef.current!.pause()
+          }
+          
+          return true // Enter dense mode
+        }
+        
+        return false // Stay in normal mode
+      })
+    }
+
+    container.addEventListener('scroll', handleScroll)
+    // Initial check
+    handleScroll()
+
+    return () => {
+      container.removeEventListener('scroll', handleScroll)
     }
   }, [activeSegmentIndex])
 
@@ -883,10 +1024,124 @@ export default function VideoDetailPage() {
 
   if (loading || checkingTeam) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-4 p-4">
-        <Loader2 className="size-8 animate-spin" />
-        <div className="text-sm text-muted-foreground">
-          {checkingTeam ? 'Checking team access...' : 'Loading video...'}
+      <div className="flex flex-1 flex-col gap-4 p-4">
+        {/* Video Player Skeleton */}
+        <Skeleton className="aspect-video w-full rounded-lg" />
+        
+        {/* Metadata Skeleton */}
+        <div className="space-y-3">
+          <Skeleton className="h-6 w-3/4" />
+          <div className="flex flex-wrap items-center gap-3">
+            <Skeleton className="h-4 w-24" />
+            <Skeleton className="h-4 w-20" />
+            <Skeleton className="h-4 w-28" />
+            <Skeleton className="h-4 w-32" />
+          </div>
+          <div className="flex items-center gap-2">
+            <Skeleton className="h-6 w-6 rounded-full" />
+            <Skeleton className="h-4 w-48" />
+          </div>
+        </div>
+
+        {/* Transcript Skeleton */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <Skeleton className="h-5 w-24" />
+            <Skeleton className="h-8 w-8 rounded-md" />
+          </div>
+          <div className="rounded-lg border p-3 space-y-3">
+            <div className="flex gap-3">
+              <Skeleton className="h-4 w-20 flex-shrink-0" />
+              <Skeleton className="h-4 flex-1" />
+            </div>
+            <div className="flex gap-3">
+              <Skeleton className="h-4 w-20 flex-shrink-0" />
+              <Skeleton className="h-4 flex-1" />
+            </div>
+            <div className="flex gap-3">
+              <Skeleton className="h-4 w-20 flex-shrink-0" />
+              <Skeleton className="h-4 flex-1" />
+            </div>
+          </div>
+        </div>
+
+        {/* Summary Skeleton */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <Skeleton className="h-5 w-20" />
+            <Skeleton className="h-8 w-8 rounded-md" />
+          </div>
+          <div className="rounded-lg border p-3 space-y-2">
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-4 w-3/4" />
+          </div>
+        </div>
+
+        {/* Metrics Skeleton */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <Skeleton className="h-5 w-28" />
+            <Skeleton className="h-8 w-8 rounded-md" />
+          </div>
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="rounded-lg border p-3 space-y-2">
+                <Skeleton className="h-8 w-16" />
+                <Skeleton className="h-3 w-24" />
+              </div>
+              <div className="rounded-lg border p-3 space-y-2">
+                <Skeleton className="h-8 w-16" />
+                <Skeleton className="h-3 w-24" />
+              </div>
+              <div className="rounded-lg border p-3 space-y-2">
+                <Skeleton className="h-8 w-16" />
+                <Skeleton className="h-3 w-24" />
+              </div>
+            </div>
+            <div className="space-y-3">
+              <Skeleton className="h-5 w-32" />
+              <div className="rounded-lg border p-4 space-y-3">
+                <div className="flex items-center gap-3">
+                  <Skeleton className="h-9 w-9 rounded-full" />
+                  <Skeleton className="h-4 w-32" />
+                </div>
+                <Skeleton className="h-10 w-full rounded-md" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Comments Skeleton */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <Skeleton className="h-5 w-32" />
+            <Skeleton className="h-8 w-8 rounded-md" />
+          </div>
+          <div className="rounded-lg border">
+            <div className="p-3 space-y-2">
+              <Skeleton className="h-16 w-full rounded-md" />
+              <div className="flex justify-end">
+                <Skeleton className="h-9 w-16" />
+              </div>
+            </div>
+            <div className="divide-y">
+              <div className="flex items-start gap-2 p-3">
+                <Skeleton className="h-6 w-6 rounded-full flex-shrink-0 mt-0.5" />
+                <div className="space-y-1 flex-1">
+                  <Skeleton className="h-3 w-48" />
+                  <Skeleton className="h-4 w-full" />
+                </div>
+              </div>
+              <div className="flex items-start gap-2 p-3">
+                <Skeleton className="h-6 w-6 rounded-full flex-shrink-0 mt-0.5" />
+                <div className="space-y-1 flex-1">
+                  <Skeleton className="h-3 w-48" />
+                  <Skeleton className="h-4 w-full" />
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     )
@@ -1101,35 +1356,111 @@ export default function VideoDetailPage() {
             </CollapsibleTrigger>
           </div>
           <CollapsibleContent>
-            <div ref={transcriptContainerRef} className="rounded-lg border p-3 text-sm text-muted-foreground max-h-40 overflow-auto">
+            <div 
+              ref={transcriptContainerRef} 
+              className={`rounded-lg border p-3 text-sm text-muted-foreground overflow-auto transition-all duration-300 ease-in-out ${
+                transcriptDenseMode ? 'max-h-96' : 'max-h-40'
+              }`}
+              tabIndex={0}
+              onKeyDown={(e) => {
+                // Handle Ctrl+A / Cmd+A to select all transcript text (not timestamps)
+                if ((e.ctrlKey || e.metaKey) && e.key === 'a') {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  
+                  // Select only the text spans (not timestamps)
+                  const container = transcriptContainerRef.current
+                  if (container) {
+                    const textElements = container.querySelectorAll('.select-text')
+                    if (textElements.length > 0) {
+                      const range = document.createRange()
+                      const selection = window.getSelection()
+                      
+                      // Select from first to last text element
+                      range.setStartBefore(textElements[0])
+                      range.setEndAfter(textElements[textElements.length - 1])
+                      
+                      selection?.removeAllRanges()
+                      selection?.addRange(range)
+                    }
+                  }
+                }
+              }}
+            >
               {transcript.segments.length > 0 ? (
-                <div className="space-y-3">
-                  {transcript.segments.map((segment, index) => (
-                    <div 
-                      key={index} 
-                      ref={activeSegmentIndex === index ? activeSegmentRef : null}
-                      className={`flex gap-3 p-2 rounded transition-colors ${
-                        activeSegmentIndex === index 
-                          ? 'bg-primary/20 border border-primary/40' 
-                          : 'hover:bg-muted/50'
-                      }`}
-                    >
-                      <div className={`flex-shrink-0 font-mono text-xs min-w-[5rem] ${
-                        activeSegmentIndex === index 
-                          ? 'text-primary font-semibold' 
-                          : 'text-muted-foreground/70'
-                      }`}>
-                        {segment.start.substring(0, 8)}
+                <div className={`transition-all duration-200 ${transcriptDenseMode ? 'space-y-0' : 'space-y-3'}`}>
+                  {transcript.segments.map((segment, index) => {
+                    const isActive = activeSegmentIndex === index
+                    
+                    if (transcriptDenseMode) {
+                      // Dense mode: compact layout with non-selectable timestamps
+                      return (
+                        <div 
+                          key={index} 
+                          ref={isActive ? activeSegmentRef : null}
+                          className={`flex gap-2 items-center transition-all duration-200 ${
+                            isActive 
+                              ? 'bg-primary/20 border-l-2 border-primary pl-2 py-0.5' 
+                              : 'py-0.5'
+                          }`}
+                        >
+                          <button
+                            onClick={() => {
+                              const targetTime = parseVTTTimestamp(segment.start) - 0.1
+                              seekToTime(Math.max(0, targetTime))
+                              // Auto-play if paused
+                              if (videoRef.current?.paused) {
+                                videoRef.current.play()
+                              }
+                            }}
+                            className="select-none pointer-events-auto font-mono text-xs text-muted-foreground/60 hover:text-primary hover:underline flex-shrink-0 min-w-[3.5rem] text-left cursor-pointer transition-colors"
+                            title="Jump to this time"
+                            style={{ userSelect: 'none', WebkitUserSelect: 'none', MozUserSelect: 'none', msUserSelect: 'none' }}
+                          >
+                            {segment.start.substring(0, 8)}
+                          </button>
+                          <span 
+                            className={`select-text ${
+                              isActive 
+                                ? 'text-foreground font-medium' 
+                                : 'text-foreground/90'
+                            }`}
+                            style={{ userSelect: 'text', WebkitUserSelect: 'text' }}
+                          >
+                            {segment.text}
+                          </span>
+                        </div>
+                      )
+                    }
+                    
+                    // Normal mode: spacious layout with timestamps
+                    return (
+                      <div 
+                        key={index} 
+                        ref={isActive ? activeSegmentRef : null}
+                        className={`flex gap-3 p-2 rounded transition-colors ${
+                          isActive 
+                            ? 'bg-primary/20 border border-primary/40' 
+                            : 'hover:bg-muted/50'
+                        }`}
+                      >
+                        <div className={`flex-shrink-0 font-mono text-xs min-w-[5rem] ${
+                          isActive 
+                            ? 'text-primary font-semibold' 
+                            : 'text-muted-foreground/70'
+                        }`}>
+                          {segment.start.substring(0, 8)}
+                        </div>
+                        <div className={`flex-1 select-text ${
+                          isActive 
+                            ? 'text-foreground font-medium' 
+                            : 'text-foreground/90'
+                        }`}>
+                          {segment.text}
+                        </div>
                       </div>
-                      <div className={`flex-1 ${
-                        activeSegmentIndex === index 
-                          ? 'text-foreground font-medium' 
-                          : 'text-foreground/90'
-                      }`}>
-                        {segment.text}
-                      </div>
-                    </div>
-                  ))}
+                    )
+                  })}
                 </div>
               ) : (
                 <div className="whitespace-pre-wrap">

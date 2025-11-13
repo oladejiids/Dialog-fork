@@ -24,6 +24,14 @@ func (w *VideoWorker) generateTranscriptOpenAI(ctx context.Context, videoID, tea
 
 	slog.Info("Generating transcript with OpenAI", "video_id", videoID, "team_id", teamID, "video_path", videoPath)
 
+	// Check if video has audio stream first
+	checkCmd := exec.Command("ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_type", "-of", "default=noprint_wrappers=1:nokey=1", videoPath)
+	checkOutput, err := checkCmd.CombinedOutput()
+	if err != nil || strings.TrimSpace(string(checkOutput)) == "" {
+		slog.Info("Video has no audio stream, skipping transcript generation", "video_id", videoID)
+		return nil
+	}
+
 	audioPath := filepath.Join(tmpDir, "audio.webm")
 	cmd := exec.Command("ffmpeg", "-i", videoPath, "-vn", "-c:a", "libopus", "-b:a", "16k", "-ac", "1", "-ar", "16000", "-y", audioPath)
 	if output, err := cmd.CombinedOutput(); err != nil {
@@ -43,7 +51,10 @@ func (w *VideoWorker) generateTranscriptOpenAI(ctx context.Context, videoID, tea
 	}
 	defer audioFile.Close()
 
-	client := openai.NewClient(w.openAIAPIKey)
+	// Reuse the initialized OpenAI client to avoid creating new HTTP connection pools
+	if w.openAIClient == nil {
+		return fmt.Errorf("OpenAI client not initialized")
+	}
 
 	// Increase timeout to 45 minutes for long videos
 	// OpenAI Whisper can take 15-45+ minutes for hour-long videos
@@ -68,7 +79,7 @@ func (w *VideoWorker) generateTranscriptOpenAI(ctx context.Context, videoID, tea
 		}
 	}()
 
-	resp, err := client.CreateTranscription(apiCtx, openai.AudioRequest{
+	resp, err := w.openAIClient.CreateTranscription(apiCtx, openai.AudioRequest{
 		Model:    openai.Whisper1,
 		FilePath: audioPath,
 		Format:   openai.AudioResponseFormatVerboseJSON,

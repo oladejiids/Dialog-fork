@@ -279,3 +279,199 @@ func TestTrackWatchSegments(t *testing.T) {
 		}
 	})
 }
+
+// TestDeleteProcessingVideo tests that deleting a processing video cancels the processing job
+func TestDeleteProcessingVideo(t *testing.T) {
+	db, h, _ := setup(t)
+
+	// Create test user, team, and project
+	user := models.User{
+		ID:    "user-delete-test",
+		Name:  "Test User",
+		Email: "delete@test.com",
+	}
+	if err := db.Create(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	team := models.Team{
+		ID:   "team-delete-test",
+		Name: "Test Team",
+	}
+	if err := db.Create(&team).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.AutoMigrate(&models.TeamMember{}); err != nil {
+		t.Fatal(err)
+	}
+
+	teamMember := models.TeamMember{
+		UserID: user.ID,
+		TeamID: team.ID,
+		Role:   "owner",
+		Email:  user.Email,
+		Name:   user.Name,
+	}
+	if err := db.Create(&teamMember).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	project := models.Project{
+		Slug:        "test-project-delete",
+		TeamID:      team.ID,
+		Name:        "Test Project",
+		VideosCount: 1,
+	}
+	if err := db.Create(&project).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.AutoMigrate(&models.ProjectMember{}); err != nil {
+		t.Fatal(err)
+	}
+
+	projectMember := models.ProjectMember{
+		UserID:      user.ID,
+		ProjectSlug: project.Slug,
+		Role:        "owner",
+		Email:       user.Email,
+		Name:        user.Name,
+	}
+	if err := db.Create(&projectMember).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	// Create a processing video
+	videoID := "video-processing-delete"
+	video := models.Video{
+		ID:           videoID,
+		TeamID:       team.ID,
+		ProjectSlug:  project.Slug,
+		Title:        "Processing Video to Delete",
+		State:        models.VideoStateProcessing,
+		UploadedByID: &user.ID,
+	}
+	if err := db.Create(&video).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	// Setup router with middleware
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Set("user.subject", user.ID)
+		c.Set("team.id", team.ID)
+		c.Next()
+	})
+	r.DELETE("/videos/:id", h.DeleteVideo)
+
+	// Delete the processing video
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodDelete, "/videos/"+videoID, nil)
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("expected 204 status, got %d: %s", w.Code, w.Body.String())
+	}
+
+	// Verify video was deleted from database
+	var deletedVideo models.Video
+	err := db.First(&deletedVideo, "id = ?", videoID).Error
+	if err == nil {
+		t.Error("expected video to be deleted, but it still exists")
+	}
+
+	// Note: We can't directly verify that CancelVideo was called since it's internal,
+	// but the test verifies that the deletion succeeds for a processing video
+	t.Log("Successfully deleted processing video")
+}
+
+// TestDeleteProcessingVideo_UploaderCanDelete tests that video uploader can delete their processing video
+func TestDeleteProcessingVideo_UploaderCanDelete(t *testing.T) {
+	db, h, _ := setup(t)
+
+	// Create test user and team
+	uploaderID := "uploader-user"
+	user := models.User{
+		ID:    uploaderID,
+		Name:  "Uploader User",
+		Email: "uploader@test.com",
+	}
+	if err := db.Create(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	team := models.Team{
+		ID:   "team-uploader-test",
+		Name: "Uploader Team",
+	}
+	if err := db.Create(&team).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.AutoMigrate(&models.TeamMember{}); err != nil {
+		t.Fatal(err)
+	}
+
+	teamMember := models.TeamMember{
+		UserID: uploaderID,
+		TeamID: team.ID,
+		Role:   "member", // Not owner
+		Email:  user.Email,
+		Name:   user.Name,
+	}
+	if err := db.Create(&teamMember).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	project := models.Project{
+		Slug:        "project-uploader-test",
+		TeamID:      team.ID,
+		Name:        "Test Project",
+		VideosCount: 1,
+	}
+	if err := db.Create(&project).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	// Create a processing video uploaded by this user
+	videoID := "video-uploader-processing"
+	video := models.Video{
+		ID:           videoID,
+		TeamID:       team.ID,
+		ProjectSlug:  project.Slug,
+		Title:        "Uploader's Processing Video",
+		State:        models.VideoStateProcessing,
+		UploadedByID: &uploaderID,
+	}
+	if err := db.Create(&video).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	// Setup router with middleware
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Set("user.subject", uploaderID)
+		c.Set("team.id", team.ID)
+		c.Next()
+	})
+	r.DELETE("/videos/:id", h.DeleteVideo)
+
+	// Uploader should be able to delete their own processing video
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodDelete, "/videos/"+videoID, nil)
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("expected 204 status for uploader deletion, got %d: %s", w.Code, w.Body.String())
+	}
+
+	// Verify video was deleted
+	var deletedVideo models.Video
+	err := db.First(&deletedVideo, "id = ?", videoID).Error
+	if err == nil {
+		t.Error("expected video to be deleted by uploader, but it still exists")
+	}
+
+	t.Log("Uploader successfully deleted their processing video")
+}

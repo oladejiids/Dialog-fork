@@ -74,7 +74,6 @@ export function VideoPlayer({
 }: VideoPlayerProps) {
   const [ccOn, setCcOn] = useState(true)
   const [playback, setPlayback] = useState(1)
-  const [isBuffering, setIsBuffering] = useState(false)
   const bufferingTimeoutRef = useRef<number | null>(null)
 
   // Enable captions by default if they are available
@@ -98,15 +97,6 @@ export function VideoPlayer({
     }
   }, [playback, ccOn, captions.length, videoRef])
 
-  // Clear buffering state when video changes
-  useEffect(() => {
-    setIsBuffering(false)
-    if (bufferingTimeoutRef.current) {
-      window.clearTimeout(bufferingTimeoutRef.current)
-      bufferingTimeoutRef.current = null
-    }
-  }, [streamUrl])
-
   // Cleanup buffering timeout on unmount
   useEffect(() => {
     return () => {
@@ -116,62 +106,39 @@ export function VideoPlayer({
     }
   }, [])
 
-  const handleWaiting = useCallback(() => {
-    // Show buffering indicator when video is waiting for data
-    setIsBuffering(true)
-    
-    // Note: Parent component's onPause handler will be called by the video element
-    // which will handle pausing the watch tracker
-  }, [])
-
-  const handlePlaying = useCallback(() => {
-    // Clear buffering when video starts playing
-    if (bufferingTimeoutRef.current) {
-      window.clearTimeout(bufferingTimeoutRef.current)
-      bufferingTimeoutRef.current = null
-    }
-    setIsBuffering(false)
-    
-    // Note: Parent component's onPlay handler will be called by the video element
-    // which will handle resuming the watch tracker
-  }, [])
-
   const handleStalled = useCallback(() => {
-    // Show buffering instead of error for stalled playback
-    setIsBuffering(true)
-
-    // Note: Parent component's onPause handler should handle pausing watch tracker
-
     // Clear any existing timeout
     if (bufferingTimeoutRef.current) {
       window.clearTimeout(bufferingTimeoutRef.current)
     }
     
-    // Only show error after 15 seconds of buffering
+    // Show error after 15 seconds of stalling
     bufferingTimeoutRef.current = window.setTimeout(() => {
-      setIsBuffering(false)
       if (onError) {
         onError()
       }
     }, 15000)
   }, [onError])
 
+  const handlePlaying = useCallback(() => {
+    // Clear buffering timeout when video starts playing
+    if (bufferingTimeoutRef.current) {
+      window.clearTimeout(bufferingTimeoutRef.current)
+      bufferingTimeoutRef.current = null
+    }
+  }, [])
+
   const handleVideoError = useCallback(() => {
     const mediaError = videoRef.current?.error
     if (!mediaError) return
 
-    // Network errors should show buffering instead of error
+    // Network errors might recover, wait 15 seconds before showing error
     if (mediaError.code === mediaError.MEDIA_ERR_NETWORK) {
-      setIsBuffering(true)
-      
-      // Clear any existing timeout
       if (bufferingTimeoutRef.current) {
         window.clearTimeout(bufferingTimeoutRef.current)
       }
       
-      // Only show error after 15 seconds of buffering
       bufferingTimeoutRef.current = window.setTimeout(() => {
-        setIsBuffering(false)
         if (onError) {
           onError()
         }
@@ -180,7 +147,6 @@ export function VideoPlayer({
     }
 
     // For other errors, call the error handler immediately
-    setIsBuffering(false)
     if (onError) {
       onError()
     }
@@ -192,7 +158,6 @@ export function VideoPlayer({
       window.clearTimeout(bufferingTimeoutRef.current)
       bufferingTimeoutRef.current = null
     }
-    setIsBuffering(false)
     
     if (onLoadedData) {
       onLoadedData()
@@ -224,7 +189,6 @@ export function VideoPlayer({
           onLoadedData={handlePlaybackRecovered}
           onCanPlay={handleCanPlay}
           onStalled={handleStalled}
-          onWaiting={handleWaiting}
           onPlaying={handlePlaying}
           crossOrigin={crossOrigin}
           src={streamUrl}
@@ -262,14 +226,6 @@ export function VideoPlayer({
             {processingSubMessage && (
               <div className="text-xs text-white/80">{processingSubMessage}</div>
             )}
-          </div>
-        )}
-        
-        {/* Buffering overlay */}
-        {!isProcessing && isBuffering && !playbackError && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/50 text-center text-white">
-            <Loader2 className="size-10 animate-spin" />
-            <div className="text-sm font-medium">Buffering…</div>
           </div>
         )}
         
