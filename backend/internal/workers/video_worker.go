@@ -19,6 +19,7 @@ import (
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/buckets"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/nfnt/resize"
+	openai "github.com/sashabaranov/go-openai"
 	"gorm.io/gorm"
 )
 
@@ -27,10 +28,12 @@ type VideoWorker struct {
 	db                 *gorm.DB
 	store              buckets.ObjectStore
 	openAIAPIKey       string
+	openAIClient       *openai.Client // Reusable HTTP client to prevent connection pool multiplication
 	transcriptProvider string
 	summaryProvider    string
 	summaryModel       string
 	skipInfoProcessing bool
+	processingSlots    chan struct{} // Semaphore to limit concurrent video processing
 }
 
 // NewVideoWorker creates a new video worker instance
@@ -51,20 +54,49 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 	}
 
 	skipInfo := strings.EqualFold(strings.TrimSpace(os.Getenv("VIDEO_WORKER_SKIP_INFO")), "true")
+
+	// Configure maximum concurrent video processing jobs
+	maxConcurrentJobs := 3 // Safe default for 8GB RAM systems
+	if envMax := os.Getenv("MAX_CONCURRENT_VIDEO_PROCESSING"); envMax != "" {
+		if parsed, err := strconv.Atoi(envMax); err == nil && parsed > 0 {
+			maxConcurrentJobs = parsed
+		}
+	}
+
+	// Initialize OpenAI client once to reuse HTTP connection pool
+	var openAIClient *openai.Client
+	apiKey := os.Getenv("OPENAI_API_KEY")
+	if apiKey != "" {
+		openAIClient = openai.NewClient(apiKey)
+	}
+
+	slog.Info("video worker initialized",
+		"max_concurrent_jobs", maxConcurrentJobs,
+		"transcript_provider", provider,
+		"summary_provider", summaryProvider)
+
 	return &VideoWorker{
 		db:                 db,
 		store:              store,
-		openAIAPIKey:       os.Getenv("OPENAI_API_KEY"),
+		openAIAPIKey:       apiKey,
+		openAIClient:       openAIClient,
 		transcriptProvider: provider,
 		summaryProvider:    summaryProvider,
 		summaryModel:       summaryModel,
 		skipInfoProcessing: skipInfo,
+		processingSlots:    make(chan struct{}, maxConcurrentJobs),
 	}
 }
 
 // ProcessVideo starts processing a video in a goroutine
 func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 	go func() {
+		// Acquire a processing slot (blocks if all slots are in use)
+		w.processingSlots <- struct{}{}
+		defer func() {
+			<-w.processingSlots // Release the slot when done
+		}()
+
 		ctx := context.Background()
 		logger := slog.With("video_id", videoID, "team_id", teamID)
 

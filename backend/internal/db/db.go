@@ -42,5 +42,24 @@ func Connect() (*gorm.DB, error) {
 		return nil, fmt.Errorf("open db: %w", err)
 	}
 
+	// Configure connection pool to prevent memory leaks
+	sqlDB, err := db.DB()
+	if err != nil {
+		return nil, fmt.Errorf("get sql.DB: %w", err)
+	}
+
+	// Connection pool settings to prevent excessive memory usage
+	// These limits are crucial for preventing OOM issues
+	sqlDB.SetMaxOpenConns(25)                 // Maximum number of open connections to the database
+	sqlDB.SetMaxIdleConns(5)                  // Maximum number of idle connections in the pool
+	sqlDB.SetConnMaxLifetime(5 * time.Minute) // Maximum lifetime of a connection
+	sqlDB.SetConnMaxIdleTime(1 * time.Minute) // Maximum idle time before closing
+
+	slog.Info("database connection pool configured",
+		"max_open_conns", 25,
+		"max_idle_conns", 5,
+		"conn_max_lifetime", "5m",
+		"conn_max_idle_time", "1m")
+
 	return db, nil
 }
