@@ -154,14 +154,6 @@ export default function UserVideosPage() {
     return <NotFound />
   }
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-8">
-        <div className="text-muted-foreground">Loading videos...</div>
-      </div>
-    )
-  }
-
   if (error) {
     return (
       <div className="flex items-center justify-center py-8">
