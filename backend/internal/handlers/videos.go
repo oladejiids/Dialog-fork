@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/buckets"
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/config"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -467,10 +468,38 @@ func (h *Handler) UpdateVideo(c *gin.Context) {
 //	@Failure	500	{object}	ErrorEnvelope
 //	@Router		/videos/{id} [delete]
 func (h *Handler) DeleteVideo(c *gin.Context) {
-	v, ok := h.ensureVideoPermission(c, c.Param("id"), true)
+	// Get the video and check team membership (but don't require owner yet)
+	v, ok := h.ensureVideoPermission(c, c.Param("id"), false)
 	if !ok {
 		return
 	}
+
+	// Check if user can delete: either the uploader OR a project owner
+	userID := c.GetString("user.subject")
+	canDelete := false
+
+	// Check if user is the uploader
+	if v.UploadedByID != nil && *v.UploadedByID == userID {
+		canDelete = true
+	}
+
+	// Check if user is a project owner (if not already allowed)
+	if !canDelete && strings.TrimSpace(v.ProjectSlug) != "" {
+		if _, ok := h.ensureProjectPermission(c, v.ProjectSlug, true); ok {
+			canDelete = true
+		}
+	}
+
+	// Check if user is super admin
+	if !canDelete && config.IsSuperAdmin(userID) {
+		canDelete = true
+	}
+
+	if !canDelete {
+		respondError(c, http.StatusForbidden, "you can only delete videos you uploaded or videos in projects you own")
+		return
+	}
+
 	// Delete associated share links
 	if err := h.DB.Delete(&models.ShareLink{}, "resource_type = ? AND resource_id = ?", "video", v.ID).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "delete share links failed")
@@ -529,7 +558,6 @@ func (h *Handler) DeleteVideo(c *gin.Context) {
 	}
 
 	// Log video deletion
-	userID := currentUserID(c)
 	slog.Info("video deleted",
 		"event", "video.deleted",
 		"user_id", userID,
