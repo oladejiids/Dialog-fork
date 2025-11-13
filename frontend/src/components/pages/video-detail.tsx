@@ -8,6 +8,7 @@ import { useLocation, useNavigate, useParams, Link, Navigate } from "react-route
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import ShareLinksModal from "@/components/partials/share-links-modal"
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 // removed Card imports as we redirect to 404 instead of inline message
 import { Eye, MessageSquare, Share2, CalendarDays, Clock, MoreHorizontal, Trash2, ChevronDown, Check, X, Loader2, Download, RefreshCw } from "lucide-react"
 import { useAuth } from "@/context/AuthContext"
@@ -883,10 +884,124 @@ export default function VideoDetailPage() {
 
   if (loading || checkingTeam) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-4 p-4">
-        <Loader2 className="size-8 animate-spin" />
-        <div className="text-sm text-muted-foreground">
-          {checkingTeam ? 'Checking team access...' : 'Loading video...'}
+      <div className="flex flex-1 flex-col gap-4 p-4">
+        {/* Video Player Skeleton */}
+        <Skeleton className="aspect-video w-full rounded-lg" />
+        
+        {/* Metadata Skeleton */}
+        <div className="space-y-3">
+          <Skeleton className="h-6 w-3/4" />
+          <div className="flex flex-wrap items-center gap-3">
+            <Skeleton className="h-4 w-24" />
+            <Skeleton className="h-4 w-20" />
+            <Skeleton className="h-4 w-28" />
+            <Skeleton className="h-4 w-32" />
+          </div>
+          <div className="flex items-center gap-2">
+            <Skeleton className="h-6 w-6 rounded-full" />
+            <Skeleton className="h-4 w-48" />
+          </div>
+        </div>
+
+        {/* Transcript Skeleton */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <Skeleton className="h-5 w-24" />
+            <Skeleton className="h-8 w-8 rounded-md" />
+          </div>
+          <div className="rounded-lg border p-3 space-y-3">
+            <div className="flex gap-3">
+              <Skeleton className="h-4 w-20 flex-shrink-0" />
+              <Skeleton className="h-4 flex-1" />
+            </div>
+            <div className="flex gap-3">
+              <Skeleton className="h-4 w-20 flex-shrink-0" />
+              <Skeleton className="h-4 flex-1" />
+            </div>
+            <div className="flex gap-3">
+              <Skeleton className="h-4 w-20 flex-shrink-0" />
+              <Skeleton className="h-4 flex-1" />
+            </div>
+          </div>
+        </div>
+
+        {/* Summary Skeleton */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <Skeleton className="h-5 w-20" />
+            <Skeleton className="h-8 w-8 rounded-md" />
+          </div>
+          <div className="rounded-lg border p-3 space-y-2">
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-4 w-3/4" />
+          </div>
+        </div>
+
+        {/* Metrics Skeleton */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <Skeleton className="h-5 w-28" />
+            <Skeleton className="h-8 w-8 rounded-md" />
+          </div>
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="rounded-lg border p-3 space-y-2">
+                <Skeleton className="h-8 w-16" />
+                <Skeleton className="h-3 w-24" />
+              </div>
+              <div className="rounded-lg border p-3 space-y-2">
+                <Skeleton className="h-8 w-16" />
+                <Skeleton className="h-3 w-24" />
+              </div>
+              <div className="rounded-lg border p-3 space-y-2">
+                <Skeleton className="h-8 w-16" />
+                <Skeleton className="h-3 w-24" />
+              </div>
+            </div>
+            <div className="space-y-3">
+              <Skeleton className="h-5 w-32" />
+              <div className="rounded-lg border p-4 space-y-3">
+                <div className="flex items-center gap-3">
+                  <Skeleton className="h-9 w-9 rounded-full" />
+                  <Skeleton className="h-4 w-32" />
+                </div>
+                <Skeleton className="h-10 w-full rounded-md" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Comments Skeleton */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <Skeleton className="h-5 w-32" />
+            <Skeleton className="h-8 w-8 rounded-md" />
+          </div>
+          <div className="rounded-lg border">
+            <div className="p-3 space-y-2">
+              <Skeleton className="h-16 w-full rounded-md" />
+              <div className="flex justify-end">
+                <Skeleton className="h-9 w-16" />
+              </div>
+            </div>
+            <div className="divide-y">
+              <div className="flex items-start gap-2 p-3">
+                <Skeleton className="h-6 w-6 rounded-full flex-shrink-0 mt-0.5" />
+                <div className="space-y-1 flex-1">
+                  <Skeleton className="h-3 w-48" />
+                  <Skeleton className="h-4 w-full" />
+                </div>
+              </div>
+              <div className="flex items-start gap-2 p-3">
+                <Skeleton className="h-6 w-6 rounded-full flex-shrink-0 mt-0.5" />
+                <div className="space-y-1 flex-1">
+                  <Skeleton className="h-3 w-48" />
+                  <Skeleton className="h-4 w-full" />
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     )
