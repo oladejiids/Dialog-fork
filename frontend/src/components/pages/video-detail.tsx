@@ -1189,16 +1189,16 @@ export default function VideoDetailPage() {
       >
         {/* Custom action buttons in controls bar */}
         <Button size="sm" variant="outline" onClick={handleDownloadTranscriptAndSummary} title="Download transcript & summary">
-          <Download className="mr-2 size-4" /> Download TXT
+          <Download className="mr-2 size-4" /> Sub
         </Button>
         {downloadUrl && (
-          <Button size="sm" variant="outline" asChild>
+          <Button size="sm" variant="outline" asChild title="Download video">
             <a href={downloadUrl} download rel="noopener noreferrer">
-              <Download className="mr-2 size-4" /> Download
+              <Download className="mr-2 size-4" /> Video
             </a>
           </Button>
         )}
-        <Button size="sm" variant="outline" onClick={() => setShareOpen(true)} title="Share">
+        <Button size="sm" variant="outline" onClick={() => setShareOpen(true)} title="Share video">
           <Share2 className="mr-2 size-4" /> Share
         </Button>
         {isOwner && (
@@ -1207,7 +1207,6 @@ export default function VideoDetailPage() {
             variant="destructive"
             onClick={() => setConfirmOpen(true)}
             title="Delete video"
-            aria-label="Delete video"
           >
             <Trash2 className="mr-2 size-4" /> Delete
           </Button>
