@@ -25,6 +25,7 @@ export function useVideoWatchTracker({ videoId, enabled, shareLinkId }: UseVideo
   const currentSegmentRef = useRef<{ startTime: number; startedAt: number; lastTime: number } | null>(null)
   const lastPlaybackSpeedRef = useRef<number>(1.0)
   const sendTimeoutRef = useRef<NodeJS.Timeout | null>(null)
+  const isSeekingRef = useRef<boolean>(false)
 
   // Debug log initialization
   useEffect(() => {
@@ -194,9 +195,14 @@ export function useVideoWatchTracker({ videoId, enabled, shareLinkId }: UseVideo
   // Handle seeking
   const handleSeeking = useCallback((videoElement: HTMLVideoElement) => {
     if (!enabled) return
+    // Set seeking flag to prevent timeupdate from updating lastTime during seek
+    isSeekingRef.current = true
     // End current segment before seeking
     if (currentSegmentRef.current && !videoElement.paused) {
+      // Use lastTime which was updated by timeupdate events before seeking started
+      // This ensures we only count the time actually watched, not the skipped portion
       const observedTime = currentSegmentRef.current.lastTime
+      console.log('[Watch Tracker] Seeking - ending segment at', observedTime, '(lastTime)')
       endSegment(observedTime, lastPlaybackSpeedRef.current, { endTimeOverride: observedTime })
     }
   }, [enabled, endSegment])
@@ -204,6 +210,8 @@ export function useVideoWatchTracker({ videoId, enabled, shareLinkId }: UseVideo
   // Handle seeked (after seeking completes)
   const handleSeeked = useCallback((videoElement: HTMLVideoElement) => {
     if (!enabled) return
+    // Clear seeking flag
+    isSeekingRef.current = false
     // Start new segment after seeking if playing
     if (!videoElement.paused) {
       startSegment(videoElement.currentTime)
@@ -248,7 +256,7 @@ export function useVideoWatchTracker({ videoId, enabled, shareLinkId }: UseVideo
     handleSeeked,
     handleRateChange,
     handleTimeUpdate: (videoElement: HTMLVideoElement) => {
-      if (!enabled || !currentSegmentRef.current) return
+      if (!enabled || !currentSegmentRef.current || isSeekingRef.current) return
       currentSegmentRef.current.lastTime = videoElement.currentTime
     },
     flush,
