@@ -14,6 +14,8 @@ import {
 import { RecordingModal } from '@/components/partials/recording-modal'
 import { CountdownOverlay } from '@/components/partials/countdown-overlay'
 import { supportsSystemAudio } from '@/lib/audio-stream-utils'
+import { useAuth } from '@/context/AuthContext'
+import { loadAudioPreferences, saveAudioPreferences } from '@/lib/audio-preferences-storage'
 
 interface ScreenRecorderProps {
   open: boolean
@@ -22,6 +24,7 @@ interface ScreenRecorderProps {
 }
 
 export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderProps) {
+  const { profile } = useAuth()
   const [microphoneEnabled, setMicrophoneEnabled] = useState(false)
   const [systemAudioEnabled, setSystemAudioEnabled] = useState(false)
   const [countdownStartTime, setCountdownStartTime] = useState<number | null>(null)
@@ -29,6 +32,24 @@ export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderPro
   const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null)
   
   const systemAudioSupported = supportsSystemAudio()
+
+  useEffect(() => {
+    if (open) {
+      if (profile?.id) {
+        const savedPrefs = loadAudioPreferences(profile.id)
+        if (savedPrefs) {
+          setMicrophoneEnabled(savedPrefs.microphoneEnabled)
+          setSystemAudioEnabled(savedPrefs.systemAudioEnabled && systemAudioSupported)
+        } else {
+          setMicrophoneEnabled(false)
+          setSystemAudioEnabled(false)
+        }
+      } else {
+        setMicrophoneEnabled(false)
+        setSystemAudioEnabled(false)
+      }
+    }
+  }, [open, profile?.id, systemAudioSupported])
 
   useEffect(() => {
     if (!systemAudioSupported && systemAudioEnabled) {
@@ -62,8 +83,6 @@ export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderPro
 
   useEffect(() => {
     if (!open) {
-      setMicrophoneEnabled(false)
-      setSystemAudioEnabled(false)
       setCountdownStartTime(null)
       setShowCountdownOverlay(false)
       setRecordedBlob(null)
@@ -234,7 +253,12 @@ export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderPro
                 <Switch
                   id="system-audio-toggle"
                   checked={systemAudioEnabled}
-                  onCheckedChange={setSystemAudioEnabled}
+                  onCheckedChange={(checked) => {
+                    setSystemAudioEnabled(checked)
+                    if (profile?.id) {
+                      saveAudioPreferences(profile.id, microphoneEnabled, checked)
+                    }
+                  }}
                   disabled={status !== 'idle' || !systemAudioSupported}
                 />
               </div>
@@ -260,7 +284,12 @@ export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderPro
                 <Switch
                   id="microphone-toggle"
                   checked={microphoneEnabled}
-                  onCheckedChange={setMicrophoneEnabled}
+                  onCheckedChange={(checked) => {
+                    setMicrophoneEnabled(checked)
+                    if (profile?.id) {
+                      saveAudioPreferences(profile.id, checked, systemAudioEnabled)
+                    }
+                  }}
                   disabled={status !== 'idle'}
                 />
               </div>
