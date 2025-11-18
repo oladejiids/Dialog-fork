@@ -387,15 +387,19 @@ export function useScreenRecorder(options: ScreenRecorderOptions = {}): ScreenRe
 
   const pauseRecording = useCallback(() => {
     if (mediaRecorderRef.current && status === 'recording') {
-      mediaRecorderRef.current.pause()
-      setStatus('paused')
+      if (mediaRecorderRef.current.state === 'recording') {
+        mediaRecorderRef.current.pause()
+        setStatus('paused')
+      }
     }
   }, [status])
 
   const resumeRecording = useCallback(() => {
     if (mediaRecorderRef.current && status === 'paused') {
-      mediaRecorderRef.current.resume()
-      setStatus('recording')
+      if (mediaRecorderRef.current.state === 'paused') {
+        mediaRecorderRef.current.resume()
+        setStatus('recording')
+      }
     }
   }, [status])
 

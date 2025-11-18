@@ -92,9 +92,14 @@ export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderPro
 
   useEffect(() => {
     if (status === 'recording' && countdownStartTime === null) {
-      pauseRecording()
-      setShowCountdownOverlay(true)
-      setCountdownStartTime(Date.now() + COUNTDOWN_DURATION_MS)
+      // Add a small delay to ensure MediaRecorder is ready
+      const timeoutId = setTimeout(() => {
+        pauseRecording()
+        setShowCountdownOverlay(true)
+        setCountdownStartTime(Date.now() + COUNTDOWN_DURATION_MS)
+      }, 100)
+      
+      return () => clearTimeout(timeoutId)
     }
   }, [status, countdownStartTime, pauseRecording])
 
@@ -106,6 +111,7 @@ export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderPro
   const handleReset = useCallback(() => {
     setCountdownStartTime(null)
     setShowCountdownOverlay(false)
+    setRecordedBlob(null)
     resetRecording()
   }, [resetRecording])
 
@@ -126,7 +132,7 @@ export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderPro
   }, [isRecording, isPaused, stopRecording, onClose])
 
   const showSetup = (status === 'idle' || status === 'stopped') && open && !isRecording && !isPaused && !recordedBlob
-  const showRecordingModal = (isRecording || isPaused || recordedBlob !== null) && open && !showCountdownOverlay
+  const showRecordingModal = (isRecording || isPaused || status === 'acquiring_media' || recordedBlob !== null) && open && !showCountdownOverlay
 
   const setupModal = showSetup ? (
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
@@ -360,6 +366,7 @@ export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderPro
           onClose={handleRecordingModalClose}
           isRecording={isRecording}
           isPaused={isPaused}
+          isAcquiringMedia={status === 'acquiring_media'}
           duration={duration}
           videoBlob={recordedBlob}
           onStop={stopRecording}
