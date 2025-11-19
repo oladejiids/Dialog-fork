@@ -18,6 +18,7 @@ const ShareResolver = lazy(() => import('@/components/pages/share-resolver'));
 const SharedVideoPlayer = lazy(() => import('@/components/pages/shared-video'));
 const SharedProjectPage = lazy(() => import('@/components/pages/shared-project'));
 const VideoGalleryPage = lazy(() => import('@/components/pages/video-gallery-page'));
+const AllVideosPage = lazy(() => import('@/components/pages/all-videos'));
 const ProjectsIndexPage = lazy(() => import('@/components/pages/projects'));
 const ComingSoon = lazy(() => import('@/components/pages/coming-soon'));
 const SettingsPage = lazy(() => import('@/components/pages/settings'));
@@ -144,6 +145,7 @@ function App() {
             <Route path="/auth/callback" element={<AuthCallbackPage />} />
             <Route path="/projects" element={<ProjectsIndexPage />} />
             <Route path="/my" element={<MyVideosPage />} />
+            <Route path="/all" element={<AllVideosPage />} />
             <Route path="/projects/:slug/settings" element={<ProjectSettingsPage />} />
             <Route path="/projects/:slug/members" element={<ProjectsIndexPage />} />
             <Route path="/projects/:slug" element={<ProjectVideosPage />} />

@@ -45,6 +45,7 @@ export default function Home() {
   const projectLimit = Number(import.meta.env.VITE_HOME_PROJECT_VIDEOS_LIMIT) || 8
   
   const [myVideos, setMyVideos] = useState<VideoItem[]>([])
+  const [myVideosTotal, setMyVideosTotal] = useState(0)
   const [projectsWithVideos, setProjectsWithVideos] = useState<ProjectWithVideos[]>([])
   const [loading, setLoading] = useState(true)
   const pollingIntervalRef = useRef<NodeJS.Timeout | null>(null)
@@ -56,7 +57,7 @@ export default function Home() {
 
   const fetchVideos = useCallback(async () => {
     try {
-      // Fetch "My Videos"
+      // Fetch "My Videos" - get total count from response
       const myVideosResponse = await fetch(apiUrl(`videos?limit=${myLimit}`), { credentials: 'include' })
       if (myVideosResponse.ok) {
         const myVideosData: VideoApiResponse[] = await myVideosResponse.json()
@@ -78,6 +79,16 @@ export default function Home() {
           uploadedByAvatar: v.uploadedByAvatar,
         }))
         setMyVideos(transformedMyVideos)
+        
+        // Fetch total count separately (all videos endpoint without limit)
+        const totalResponse = await fetch(apiUrl('videos'), { credentials: 'include' })
+        if (totalResponse.ok) {
+          const allVideos = await totalResponse.json()
+          setMyVideosTotal(allVideos.length)
+        } else {
+          // Fallback to displayed count if total fetch fails
+          setMyVideosTotal(transformedMyVideos.length)
+        }
       }
 
       // Fetch projects
@@ -191,9 +202,11 @@ export default function Home() {
           title="Recent Videos" 
           items={myVideos} 
           maxItems={myLimit} 
-          seeMoreHref="/my" 
+          seeMoreHref="/all" 
           showProjectInsteadOfUploader={false}
-          loading={loading} 
+          loading={loading}
+          totalCount={myVideosTotal}
+          showFooterButton={myVideosTotal > myLimit}
         />
         
         {/* Project Video Cards */}
@@ -226,7 +239,7 @@ export default function Home() {
               showProjectInsteadOfUploader={false}
               loading={false}
               totalCount={project.videosCount}
-              showFooterButton={project.videosCount > project.videos.length}
+              showFooterButton={project.videosCount > projectLimit}
             />
           ))
         )}

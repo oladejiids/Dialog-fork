@@ -64,8 +64,12 @@ func (h *Handler) MyProjects(c *gin.Context) {
 
 	var projects []models.Project
 
-	// Super admin sees all projects in the team
-	if config.IsSuperAdmin(uid) {
+	// Check if user is a team owner
+	var teamMember models.TeamMember
+	isTeamOwner := h.DB.Where("team_id = ? AND user_id = ? AND role = ?", teamID, uid, "owner").First(&teamMember).Error == nil
+
+	// Super admin or team owner sees all projects in the team
+	if config.IsSuperAdmin(uid) || isTeamOwner {
 		if err := h.DB.Where("team_id = ?", teamID).Order("created_at DESC").Find(&projects).Error; err != nil {
 			respondError(c, http.StatusInternalServerError, "db error")
 			return
@@ -74,7 +78,7 @@ func (h *Handler) MyProjects(c *gin.Context) {
 		return
 	}
 
-	// Get project slugs where user is a member
+	// Regular users: Get project slugs where user is a member
 	var memberSlugs []string
 	if err := h.DB.Model(&models.ProjectMember{}).
 		Where("user_id = ?", uid).
@@ -90,21 +94,6 @@ func (h *Handler) MyProjects(c *gin.Context) {
 			Find(&projects).Error; err != nil {
 			respondError(c, http.StatusInternalServerError, "db error")
 			return
-		}
-	}
-
-	// If no projects found via membership, also include projects where user is team owner
-	if len(projects) == 0 {
-		var teamOwnerProjects []models.Project
-		// Check if user is a team owner
-		var teamMember models.TeamMember
-		if err := h.DB.Where("team_id = ? AND user_id = ? AND role = ?", teamID, uid, "owner").First(&teamMember).Error; err == nil {
-			// User is team owner, return all projects in the team
-			if err := h.DB.Where("team_id = ?", teamID).Order("created_at DESC").Find(&teamOwnerProjects).Error; err != nil {
-				respondError(c, http.StatusInternalServerError, "db error")
-				return
-			}
-			projects = teamOwnerProjects
 		}
 	}
 

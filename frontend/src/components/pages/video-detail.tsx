@@ -10,7 +10,7 @@ import ShareLinksModal from "@/components/partials/share-links-modal"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 // removed Card imports as we redirect to 404 instead of inline message
-import { Eye, MessageSquare, Share2, CalendarDays, Clock, MoreHorizontal, Trash2, ChevronDown, Check, X, Loader2, Download, RefreshCw } from "lucide-react"
+import { Eye, MessageSquare, Share2, CalendarDays, Clock, MoreHorizontal, Trash2, ChevronDown, Check, X, Loader2, Download, RefreshCw, Pencil } from "lucide-react"
 import { useAuth } from "@/context/AuthContext"
 import { useRequireAuth } from "@/hooks/use-require-auth"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
@@ -1189,16 +1189,16 @@ export default function VideoDetailPage() {
       >
         {/* Custom action buttons in controls bar */}
         <Button size="sm" variant="outline" onClick={handleDownloadTranscriptAndSummary} title="Download transcript & summary">
-          <Download className="mr-2 size-4" /> Download TXT
+          <Download className="mr-2 size-4" /> Sub
         </Button>
         {downloadUrl && (
-          <Button size="sm" variant="outline" asChild>
+          <Button size="sm" variant="outline" asChild title="Download video">
             <a href={downloadUrl} download rel="noopener noreferrer">
-              <Download className="mr-2 size-4" /> Download
+              <Download className="mr-2 size-4" /> Video
             </a>
           </Button>
         )}
-        <Button size="sm" variant="outline" onClick={() => setShareOpen(true)} title="Share">
+        <Button size="sm" variant="outline" onClick={() => setShareOpen(true)} title="Share video">
           <Share2 className="mr-2 size-4" /> Share
         </Button>
         {isOwner && (
@@ -1207,7 +1207,6 @@ export default function VideoDetailPage() {
             variant="destructive"
             onClick={() => setConfirmOpen(true)}
             title="Delete video"
-            aria-label="Delete video"
           >
             <Trash2 className="mr-2 size-4" /> Delete
           </Button>
@@ -1276,17 +1275,31 @@ export default function VideoDetailPage() {
                 </Button>
               </div>
             ) : (
-              <button
-                type="button"
-                className="cursor-text hover:underline"
-                onClick={() => {
-                  setEditTitle(title)
-                  setIsEditingTitle(true)
-                }}
-                title="Click to edit title"
-              >
-                {title}
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  className="cursor-text hover:underline"
+                  onClick={() => {
+                    setEditTitle(title)
+                    setIsEditingTitle(true)
+                  }}
+                  title="Click to edit title"
+                >
+                  {title}
+                </button>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="size-6 text-muted-foreground hover:text-foreground"
+                  onClick={() => {
+                    setEditTitle(title)
+                    setIsEditingTitle(true)
+                  }}
+                  title="Edit title"
+                >
+                  <Pencil className="size-3" />
+                </Button>
+              </div>
             )
           ) : (
             <>{title}</>
