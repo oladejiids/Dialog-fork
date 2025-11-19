@@ -1,4 +1,5 @@
 backend/backend
+backend/*.upx
 gcp.env
 
 # Deployment
