@@ -3,7 +3,6 @@ import {
   RESET_RECORDING_DELAY_MS,
   SCREEN_RECORDING_NOT_SUPPORTED_BROWSER,
   SCREEN_RECORDING_API_ERROR,
-  SCREEN_RECORDING_PERMISSION_DENIED,
 } from '@/constants/recording'
 import {
   getMicrophoneAudioStream,
@@ -225,10 +224,20 @@ export function useScreenRecorder(options: ScreenRecorderOptions = {}): ScreenRe
         } catch (displayMediaError: any) {
         console.error('[ScreenRecorder] getDisplayMedia error:', displayMediaError)
         
+        const isUserCancellation = 
+          displayMediaError.name === 'AbortError' ||
+          displayMediaError.name === 'NotAllowedError' ||
+          displayMediaError.name === 'PermissionDeniedError'
+        
+        if (isUserCancellation) {
+          setError(null)
+          setStatus('idle')
+          cleanupStreams()
+          return
+        }
+        
         let errorMessage = SCREEN_RECORDING_API_ERROR
-        if (displayMediaError.name === 'NotAllowedError' || displayMediaError.name === 'PermissionDeniedError') {
-          errorMessage = SCREEN_RECORDING_PERMISSION_DENIED
-        } else if (displayMediaError.name === 'NotSupportedError' || displayMediaError.name === 'NotFoundError') {
+        if (displayMediaError.name === 'NotSupportedError' || displayMediaError.name === 'NotFoundError') {
           errorMessage = SCREEN_RECORDING_NOT_SUPPORTED_BROWSER
         } else if (displayMediaError.message) {
           errorMessage = displayMediaError.message
@@ -378,15 +387,19 @@ export function useScreenRecorder(options: ScreenRecorderOptions = {}): ScreenRe
 
   const pauseRecording = useCallback(() => {
     if (mediaRecorderRef.current && status === 'recording') {
-      mediaRecorderRef.current.pause()
-      setStatus('paused')
+      if (mediaRecorderRef.current.state === 'recording') {
+        mediaRecorderRef.current.pause()
+        setStatus('paused')
+      }
     }
   }, [status])
 
   const resumeRecording = useCallback(() => {
     if (mediaRecorderRef.current && status === 'paused') {
-      mediaRecorderRef.current.resume()
-      setStatus('recording')
+      if (mediaRecorderRef.current.state === 'paused') {
+        mediaRecorderRef.current.resume()
+        setStatus('recording')
+      }
     }
   }, [status])
 

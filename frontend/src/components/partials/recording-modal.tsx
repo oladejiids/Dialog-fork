@@ -21,6 +21,7 @@ interface RecordingModalProps {
   onClose: () => void
   isRecording: boolean
   isPaused: boolean
+  isAcquiringMedia?: boolean
   duration: number
   videoBlob: Blob | null
   onStop: () => void
@@ -60,6 +61,7 @@ export function RecordingModal({
   onClose,
   isRecording,
   isPaused,
+  isAcquiringMedia = false,
   duration,
   videoBlob,
   onStop,
@@ -397,7 +399,7 @@ export function RecordingModal({
         >
           <div className="mb-4 flex items-center justify-between">
             <div id="recording-modal-title" className="text-lg font-semibold">
-              {isRecording || isPaused ? 'Recording in Progress' : 'Upload Recording'}
+              {isRecording || isPaused || isAcquiringMedia ? 'Recording in Progress' : 'Upload Recording'}
             </div>
             <Button 
               variant="ghost" 
@@ -481,13 +483,15 @@ export function RecordingModal({
           )}
 
           <div className="mb-4 rounded-md border overflow-hidden bg-muted">
-            {isRecording || isPaused ? (
+            {isRecording || isPaused || isAcquiringMedia ? (
               <div className="flex items-center justify-center h-64 bg-muted">
                 <div className="text-center">
                   <div className="h-16 w-16 rounded-full bg-destructive/20 flex items-center justify-center mx-auto mb-4">
                     <div className="h-4 w-4 rounded-full bg-destructive animate-pulse" />
                   </div>
-                  <p className="text-muted-foreground font-medium">Recording in progress...</p>
+                  <p className="text-muted-foreground font-medium">
+                    {isAcquiringMedia ? 'Starting recording...' : 'Recording in progress...'}
+                  </p>
                   <p className="text-sm text-muted-foreground mt-2">
                     Your recording will appear here when you stop
                   </p>
