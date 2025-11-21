@@ -55,7 +55,7 @@ export function useMultipartUpload() {
     file: File,
     projectSlug: string,
     title: string,
-    options: MultipartUploadOptions & { duration?: number } = {}
+    options: MultipartUploadOptions & { duration?: number, isScreenRecording?: boolean } = {}
   ): Promise<MultipartUploadResult> => {
     const {
       onProgress,
@@ -63,6 +63,7 @@ export function useMultipartUpload() {
       maxRetries: optionMaxRetries,
       concurrency: optionConcurrency,
       duration
+      // isScreenRecording is metadata only - duration handling differs between recordings (timer) and uploads (metadata)
     } = options
 
     const chunkSize = optionChunkSize ?? DEFAULT_CHUNK_SIZE
