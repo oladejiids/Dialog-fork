@@ -21,13 +21,13 @@ export interface VideoDetail {
   comments: number
   shares: number
   thumbnailUrl?: string
-  streamUrl?: string
-  downloadUrl?: string
-  hlsManifestUrl?: string
-  dashManifestUrl?: string
+  streamUrl?: string           // Stream URL for original video playback
+  downloadUrl?: string          // Download URL for original video (not transcoded)
+  hlsManifestUrl?: string       // Adaptive streaming HLS manifest
+  dashManifestUrl?: string      // Adaptive streaming DASH manifest
   availableQualities?: Record<string, { streamUrl: string; downloadUrl: string; resolution?: string; width?: number; height?: number; bitrate?: number; fileSizeBytes?: number }>
-  state?: string
-  processing?: boolean
+  state?: string                // Backend state: "processing", "transcoding", "ready", "failed"
+  processing?: boolean          // Explicit processing flag
 }
 
 export interface Comment {

@@ -1095,6 +1095,7 @@ export default function VideoDetailPage() {
   }, [title, video?.summary, transcript.segments, transcript.text])
 
   const hasStream = Boolean(streamSource || video?.hlsManifestUrl || video?.dashManifestUrl)
+  // downloadUrl always points to the original video file (not transcoded versions)
   const downloadUrl = video?.downloadUrl
   const posterUrl = video?.thumbnailUrl
 
