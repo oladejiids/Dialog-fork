@@ -144,12 +144,12 @@ func TestProcessTranscodeOnlyMockProvider(t *testing.T) {
 		if err := db.First(&updated, "id = ? AND team_id = ?", videoID, teamID).Error; err != nil {
 			t.Fatalf("failed to query video: %v", err)
 		}
-		if updated.TranscodeCompletedAt != nil && len(updated.TranscodedVersions) == 2 {
+		if len(updated.TranscodedVersions) == 3 {
 			if updated.State != models.VideoStateReady {
 				t.Fatalf("expected state to remain ready, got %s", updated.State)
 			}
-			if updated.TranscodeProvider == nil || *updated.TranscodeProvider != "mock" {
-				t.Fatalf("expected transcode provider to be mock, got %v", updated.TranscodeProvider)
+			if updated.TranscodedVersions["720p"].Provider != "mock" {
+				t.Fatalf("expected transcode provider to be mock, got %v", updated.TranscodedVersions["720p"].Provider)
 			}
 			return
 		}
@@ -226,8 +226,8 @@ func TestTranscodeVideoFFmpegSuccessWithStub(t *testing.T) {
 	if err := db.First(&updated, "id = ? AND team_id = ?", videoID, teamID).Error; err != nil {
 		t.Fatalf("failed to fetch video: %v", err)
 	}
-	if updated.TranscodeProvider == nil || *updated.TranscodeProvider != "ffmpeg" {
-		t.Fatalf("expected transcode provider ffmpeg, got %v", updated.TranscodeProvider)
+	if updated.TranscodedVersions["720p"].Provider != "ffmpeg" {
+		t.Fatalf("expected transcode provider ffmpeg, got %v", updated.TranscodedVersions["720p"].Provider)
 	}
 	if len(updated.TranscodedVersions) != 1 {
 		t.Fatalf("expected 1 transcoded rendition, got %d", len(updated.TranscodedVersions))
@@ -473,19 +473,20 @@ func TestRecoverMissingTranscodesSchedulesBackfill(t *testing.T) {
 	}
 
 	provider := "mock"
+	completedAt := time.Now().Add(-time.Hour)
 	videoDone := models.Video{
-		ID:                "already-transcoded",
-		TeamID:            teamID,
-		State:             models.VideoStateReady,
-		Title:             "Already Done",
-		TranscodeProvider: &provider,
-		TranscodeAttempts: 2,
-		TranscodeCompletedAt: func() *time.Time {
-			v := time.Now().Add(-time.Hour)
-			return &v
-		}(),
+		ID:     "already-transcoded",
+		TeamID: teamID,
+		State:  models.VideoStateReady,
+		Title:  "Already Done",
 		TranscodedVersions: map[string]models.TranscodedVersion{
-			"720p": {Key: "transcoded_videos/team/video/720p.mp4", Resolution: "720p"},
+			"720p": {
+				Key:        "transcoded_videos/team/video/720p.mp4",
+				Resolution: "720p",
+				Provider:   provider,
+				Attempts:   2,
+				CreatedAt:  completedAt.Format(time.RFC3339),
+			},
 		},
 	}
 	if err := db.Create(&videoDone).Error; err != nil {
@@ -508,7 +509,7 @@ func TestRecoverMissingTranscodesSchedulesBackfill(t *testing.T) {
 		if err := db.First(&pending, "id = ?", videoPending.ID).Error; err != nil {
 			t.Fatalf("failed to fetch pending video: %v", err)
 		}
-		if pending.TranscodeCompletedAt != nil {
+		if len(pending.TranscodedVersions) > 0 {
 			break
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -518,8 +519,8 @@ func TestRecoverMissingTranscodesSchedulesBackfill(t *testing.T) {
 	if err := db.First(&pending, "id = ?", videoPending.ID).Error; err != nil {
 		t.Fatalf("failed to fetch pending video after wait: %v", err)
 	}
-	if pending.TranscodeCompletedAt == nil {
-		t.Fatal("expected pending video to receive transcode completion timestamp")
+	if len(pending.TranscodedVersions) == 0 {
+		t.Fatal("expected pending video to gain transcoded renditions")
 	}
 	if len(pending.TranscodedVersions) == 0 {
 		t.Fatal("expected pending video to gain transcoded renditions")
@@ -529,10 +530,11 @@ func TestRecoverMissingTranscodesSchedulesBackfill(t *testing.T) {
 	if err := db.First(&done, "id = ?", videoDone.ID).Error; err != nil {
 		t.Fatalf("failed to fetch completed video: %v", err)
 	}
-	if done.TranscodeAttempts != videoDone.TranscodeAttempts {
-		t.Fatalf("expected done video attempts to remain %d, got %d", videoDone.TranscodeAttempts, done.TranscodeAttempts)
+	expectedAttempts := 2
+	if done.TranscodedVersions["720p"].Attempts != expectedAttempts {
+		t.Fatalf("expected done video attempts to remain %d, got %d", expectedAttempts, done.TranscodedVersions["720p"].Attempts)
 	}
-	if done.TranscodeCompletedAt == nil {
+	if done.TranscodedVersions["720p"].CreatedAt == "" {
 		t.Fatal("expected completed video to retain completion timestamp")
 	}
 }

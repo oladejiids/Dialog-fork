@@ -30,8 +30,6 @@ func (w *VideoWorker) transcodeVideoGCP(ctx context.Context, videoID, teamID, vi
 		return fmt.Errorf("gcp transcoder bucket is not configured")
 	}
 
-	w.bumpTranscodeAttempt(teamID, videoID, provider)
-
 	qualities := w.normalizedQualities()
 	if len(qualities) == 0 {
 		return fmt.Errorf("no transcoding qualities configured")
@@ -140,7 +138,6 @@ func (w *VideoWorker) waitForGCPJob(ctx context.Context, client *transcoder.Clie
 func (w *VideoWorker) collectGCPRenditions(ctx context.Context, teamID, videoID string, qualities []string, completedAt time.Time) (map[string]models.TranscodedVersion, int64, error) {
 	versions := make(map[string]models.TranscodedVersion)
 	var total int64
-	completedAtISO := completedAt.UTC().Format(time.RFC3339)
 
 	for _, quality := range qualities {
 		key := path.Join("transcoded_videos", teamID, videoID, fmt.Sprintf("%s.mp4", quality))
@@ -157,7 +154,6 @@ func (w *VideoWorker) collectGCPRenditions(ctx context.Context, teamID, videoID 
 			Height:        height,
 			Bitrate:       bitrate,
 			FileSizeBytes: size,
-			CreatedAt:     completedAtISO,
 		}
 		total += size
 	}
@@ -170,6 +166,16 @@ func (w *VideoWorker) collectGCPRenditions(ctx context.Context, teamID, videoID 
 }
 
 func (w *VideoWorker) persistTranscodeResults(teamID, videoID, provider, jobName string, versions map[string]models.TranscodedVersion, totalBytes int64, completedAt time.Time) error {
+	// Set transcode details in each version
+	for k, v := range versions {
+		v.Provider = provider
+		v.JobID = jobName
+		v.LastError = ""
+		v.Attempts = 1 // Assuming success on final attempt
+		v.CreatedAt = completedAt.Format(time.RFC3339)
+		versions[k] = v
+	}
+
 	serialized, err := json.Marshal(versions)
 	if err != nil {
 		return fmt.Errorf("marshal transcode versions: %w", err)
@@ -178,10 +184,7 @@ func (w *VideoWorker) persistTranscodeResults(teamID, videoID, provider, jobName
 	updates := map[string]any{
 		"transcoded_versions":    string(serialized),
 		"transcoded_bytes":       totalBytes,
-		"transcode_provider":     provider,
-		"transcode_job_id":       jobName,
 		"transcode_completed_at": completedAt,
-		"transcode_last_error":   nil,
 	}
 
 	if err := w.db.Model(&models.Video{}).
@@ -274,25 +277,7 @@ func (w *VideoWorker) bumpTranscodeAttempt(teamID, videoID, provider string) {
 }
 
 func (w *VideoWorker) setTranscodeJobStatus(teamID, videoID, jobID string, lastErr error) {
-	updates := map[string]any{}
-	if jobID != "" {
-		updates["transcode_job_id"] = jobID
-	}
-	if lastErr != nil {
-		updates["transcode_last_error"] = lastErr.Error()
-	} else {
-		updates["transcode_last_error"] = nil
-	}
-
-	if len(updates) == 0 {
-		return
-	}
-
-	if err := w.db.Model(&models.Video{}).
-		Where("id = ? AND team_id = ?", videoID, teamID).
-		Updates(updates).Error; err != nil {
-		slog.Warn("video worker: failed to update transcode status", "video_id", videoID, "team_id", teamID, "error", err)
-	}
+	// Fields moved to TranscodedVersion, no longer updating video-level fields
 }
 
 func sanitizeTranscoderLabel(value string) string {

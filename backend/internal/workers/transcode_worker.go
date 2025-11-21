@@ -90,7 +90,6 @@ func (w *VideoWorker) transcodeVideoFFmpeg(ctx context.Context, videoID, teamID,
 		return fmt.Errorf("no ffmpeg transcode qualities configured")
 	}
 
-	w.bumpTranscodeAttempt(teamID, videoID, "ffmpeg")
 	jobID := fmt.Sprintf("ffmpeg-%s", videoID)
 	w.setTranscodeJobStatus(teamID, videoID, jobID, nil)
 
@@ -181,7 +180,6 @@ func (w *VideoWorker) transcodeVideoMock(ctx context.Context, videoID, teamID st
 		return err
 	}
 
-	w.bumpTranscodeAttempt(teamID, videoID, "mock")
 	qualities := w.normalizedQualities()
 	if len(qualities) == 0 {
 		qualities = []string{"720p"}

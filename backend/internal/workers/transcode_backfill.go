@@ -39,9 +39,7 @@ func (w *VideoWorker) findVideosMissingTranscode(ctx context.Context, limit int)
 	var videos []models.Video
 
 	query := w.db.WithContext(ctx).
-		Where("state = ?", models.VideoStateReady).
-		Where("transcode_completed_at IS NULL").
-		Where("transcode_job_id IS NULL OR transcode_job_id = '' OR (transcode_last_error IS NOT NULL AND transcode_last_error != '')")
+		Where("state = ?", models.VideoStateReady)
 
 	if limit > 0 {
 		query = query.Limit(limit)
