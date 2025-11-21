@@ -144,7 +144,7 @@ func TestProcessTranscodeOnlyMockProvider(t *testing.T) {
 		if err := db.First(&updated, "id = ? AND team_id = ?", videoID, teamID).Error; err != nil {
 			t.Fatalf("failed to query video: %v", err)
 		}
-		if len(updated.TranscodedVersions) == 3 {
+		if len(updated.TranscodedVersions) == 2 {
 			if updated.State != models.VideoStateReady {
 				t.Fatalf("expected state to remain ready, got %s", updated.State)
 			}

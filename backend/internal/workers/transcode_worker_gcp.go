@@ -13,7 +13,6 @@ import (
 	transcoderpb "cloud.google.com/go/video/transcoder/apiv1/transcoderpb"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"google.golang.org/api/option"
-	"gorm.io/gorm"
 )
 
 // transcodeVideoGCP submits a job to Google Cloud Transcoder and waits for completion.
@@ -182,9 +181,8 @@ func (w *VideoWorker) persistTranscodeResults(teamID, videoID, provider, jobName
 	}
 
 	updates := map[string]any{
-		"transcoded_versions":    string(serialized),
-		"transcoded_bytes":       totalBytes,
-		"transcode_completed_at": completedAt,
+		"transcoded_versions": string(serialized),
+		"transcoded_bytes":    totalBytes,
 	}
 
 	if err := w.db.Model(&models.Video{}).
@@ -263,17 +261,6 @@ func (w *VideoWorker) normalizedQualities() []string {
 		out = append(out, normalized)
 	}
 	return out
-}
-
-func (w *VideoWorker) bumpTranscodeAttempt(teamID, videoID, provider string) {
-	if err := w.db.Model(&models.Video{}).
-		Where("id = ? AND team_id = ?", videoID, teamID).
-		Updates(map[string]any{
-			"transcode_provider": provider,
-			"transcode_attempts": gorm.Expr("COALESCE(transcode_attempts,0)+1"),
-		}).Error; err != nil {
-		slog.Warn("video worker: failed to track transcode attempt", "video_id", videoID, "team_id", teamID, "error", err)
-	}
 }
 
 func (w *VideoWorker) setTranscodeJobStatus(teamID, videoID, jobID string, lastErr error) {
