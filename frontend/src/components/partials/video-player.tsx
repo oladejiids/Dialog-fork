@@ -195,15 +195,74 @@ export function VideoPlayer({
       setAdaptiveDisabled(true)
     }
 
+    // Prefer native HLS on Apple devices (Safari, iOS)
+    const isAppleDevice = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent)
+    const canPlayNativeHls = video.canPlayType('application/vnd.apple.mpegurl')
+    const canPlayNativeDash = video.canPlayType('application/dash+xml')
+    
+    // Use DASH on non-Apple devices if available (better performance, native browser support)
+    if (!isAppleDevice && dashManifestUrl) {
+      // Try native DASH support first (Chrome, Firefox, Edge have MSE support)
+      if (canPlayNativeDash) {
+        video.src = dashManifestUrl
+        video.load()
+        console.log('[DASH] Using native browser DASH support')
+        return cleanup
+      }
+
+      // Fallback to dash.js polyfill if native DASH not supported
+      dashPlayer = dashjs.MediaPlayer().create()
+      dashPlayer.updateSettings({
+        streaming: {
+          lowLatencyEnabled: true,
+          abr: {
+            autoSwitchBitrate: {
+              audio: true,
+              video: true,
+            },
+          },
+        },
+        xhr: {
+          withCredentials: crossOrigin === 'use-credentials',
+        },
+      })
+
+      const handleDashError = () => {
+        disableAdaptive('dash.js fatal error')
+      }
+
+      const handleQualityChange = (e: any) => {
+        if (e.mediaType === 'video') {
+          const bitrateInfo = (dashPlayer as any)?.getBitrateInfoListFor('video')?.[e.newQuality]
+          if (bitrateInfo) {
+            console.log(`[DASH] Quality switched: ${bitrateInfo.width}x${bitrateInfo.height} @ ${Math.round(bitrateInfo.bitrate / 1000)}kbps`)
+          }
+        }
+      }
+
+      console.log('[DASH] Using dash.js polyfill')
+      dashPlayer.on(dashjs.MediaPlayer.events.ERROR, handleDashError)
+      dashPlayer.on(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, handleQualityChange as any)
+      dashPlayer.initialize(video, dashManifestUrl, false)
+
+      return () => {
+        dashPlayer?.off(dashjs.MediaPlayer.events.ERROR, handleDashError)
+        dashPlayer?.off(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, handleQualityChange as any)
+        cleanup()
+      }
+    }
+
+    // Use HLS on Apple devices (native) or as fallback
     if (hlsManifestUrl) {
-      const canPlayNativeHls = video.canPlayType('application/vnd.apple.mpegurl')
       if (canPlayNativeHls) {
         video.src = hlsManifestUrl
         video.load()
+        console.log('[HLS] Using native browser HLS support')
         return cleanup
       }
 
       if (Hls.isSupported()) {
+        console.log('[HLS] Using hls.js polyfill')
         hls = new Hls({
           enableWorker: true,
           lowLatencyMode: true,
@@ -226,7 +285,7 @@ export function VideoPlayer({
         }
 
         const handleLevelSwitched = (_event: string, data: { level: number }) => {
-          const level = hls?.levels[data.level]
+          const level = (hls as any)?.levels?.[data.level]
           if (level) {
             console.log(`[HLS] Quality switched: ${level.width}x${level.height} @ ${Math.round(level.bitrate / 1000)}kbps`)
           }
@@ -246,7 +305,19 @@ export function VideoPlayer({
       }
     }
 
+    // Fallback to DASH if HLS isn't available/supported (only reaches here if DASH wasn't used above)
+
     if (dashManifestUrl) {
+      // Try native DASH support first
+      if (canPlayNativeDash) {
+        video.src = dashManifestUrl
+        video.load()
+        console.log('[DASH] Using native browser DASH support (fallback)')
+        return cleanup
+      }
+
+      // Use dash.js polyfill as last resort
+      console.log('[DASH] Using dash.js polyfill (fallback)')
       dashPlayer = dashjs.MediaPlayer().create()
       dashPlayer.updateSettings({
         streaming: {
@@ -267,9 +338,9 @@ export function VideoPlayer({
         disableAdaptive('dash.js fatal error')
       }
 
-      const handleQualityChange = (e: { mediaType: string; newQuality: number }) => {
+      const handleQualityChange = (e: any) => {
         if (e.mediaType === 'video') {
-          const bitrateInfo = dashPlayer?.getBitrateInfoListFor('video')?.[e.newQuality]
+          const bitrateInfo = (dashPlayer as any)?.getBitrateInfoListFor('video')?.[e.newQuality]
           if (bitrateInfo) {
             console.log(`[DASH] Quality switched: ${bitrateInfo.width}x${bitrateInfo.height} @ ${Math.round(bitrateInfo.bitrate / 1000)}kbps`)
           }
@@ -277,12 +348,12 @@ export function VideoPlayer({
       }
 
       dashPlayer.on(dashjs.MediaPlayer.events.ERROR, handleDashError)
-      dashPlayer.on(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, handleQualityChange)
+      dashPlayer.on(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, handleQualityChange as any)
       dashPlayer.initialize(video, dashManifestUrl, false)
 
       return () => {
         dashPlayer?.off(dashjs.MediaPlayer.events.ERROR, handleDashError)
-        dashPlayer?.off(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, handleQualityChange)
+        dashPlayer?.off(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, handleQualityChange as any)
         cleanup()
       }
     }
