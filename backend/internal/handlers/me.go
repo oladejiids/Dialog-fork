@@ -24,28 +24,38 @@ func (h *Handler) Quota(c *gin.Context) {
 		return
 	}
 
-	// Calculate total storage used by summing file_size_bytes
+	// Calculate total storage used: originals + transcoded bytes
 	var result struct {
-		TotalBytes *int64
+		OriginalBytes   *int64
+		TranscodedBytes *int64
 	}
 	if err := h.DB.Model(&models.Video{}).
-		Select("SUM(file_size_bytes) as total_bytes").
-		Where("team_id = ? AND file_size_bytes IS NOT NULL", teamID).
+		Select("SUM(file_size_bytes) as original_bytes, SUM(transcoded_bytes) as transcoded_bytes").
+		Where("team_id = ?", teamID).
 		Scan(&result).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
 
 	storageBytesUsed := int64(0)
-	if result.TotalBytes != nil {
-		storageBytesUsed = *result.TotalBytes
+	if result.OriginalBytes != nil {
+		storageBytesUsed += *result.OriginalBytes
+	}
+	if result.TranscodedBytes != nil {
+		storageBytesUsed += *result.TranscodedBytes
+	}
+
+	transcodedBytesUsed := int64(0)
+	if result.TranscodedBytes != nil {
+		transcodedBytesUsed = *result.TranscodedBytes
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"storageBytesUsed":  storageBytesUsed,
-		"storageBytesLimit": h.StorageLimit,
-		"videosCount":       videosCount,
-		"videosLimit":       h.VideosLimit,
+		"storageBytesUsed":    storageBytesUsed,
+		"storageBytesLimit":   h.StorageLimit,
+		"transcodedBytesUsed": transcodedBytesUsed,
+		"videosCount":         videosCount,
+		"videosLimit":         h.VideosLimit,
 	})
 }
 

@@ -38,16 +38,22 @@ type Video struct {
 	DurationSec   *float64   `json:"durationSeconds,omitempty"`
 	// Map of transcoded versions: resolution -> version details (e.g., "1080p", "720p", "480p")
 	// Original upload is stored at videos/{teamID}/{videoID}, transcoded versions at the keys specified in this map
-	TranscodedVersions map[string]TranscodedVersion `gorm:"type:json;serializer:json" json:"transcodedVersions,omitempty"`
-	ThumbnailURL       *string                      `gorm:"size:1024" json:"thumbnailUrl,omitempty"`
-	Summary            *string                      `gorm:"type:text" json:"summary,omitempty"`
-	SummaryProvider    *string                      `gorm:"size:32" json:"summaryProvider,omitempty"`
-	SummaryGeneratedAt *time.Time                   `json:"summaryGeneratedAt,omitempty"`
-	Views              int64                        `gorm:"not null;default:0" json:"views"`
-	CommentsN          int64                        `gorm:"not null;default:0" json:"comments"`
-	Shares             int64                        `gorm:"not null;default:0" json:"shares"`
-	CreatedAt          time.Time                    `gorm:"index:idx_videos_team_created,priority:2" json:"createdAt"`
-	UpdatedAt          time.Time                    `json:"updatedAt"`
+	TranscodedVersions   map[string]TranscodedVersion `gorm:"type:json;serializer:json" json:"transcodedVersions,omitempty"`
+	TranscodedBytes      *int64                       `json:"transcodedBytes,omitempty"`
+	TranscodeProvider    *string                      `gorm:"size:32" json:"transcodeProvider,omitempty"`
+	TranscodeJobID       *string                      `gorm:"size:255" json:"transcodeJobId,omitempty"`
+	TranscodeAttempts    int                          `json:"transcodeAttempts"`
+	TranscodeLastError   *string                      `gorm:"type:text" json:"transcodeLastError,omitempty"`
+	TranscodeCompletedAt *time.Time                   `json:"transcodeCompletedAt,omitempty"`
+	ThumbnailURL         *string                      `gorm:"size:1024" json:"thumbnailUrl,omitempty"`
+	Summary              *string                      `gorm:"type:text" json:"summary,omitempty"`
+	SummaryProvider      *string                      `gorm:"size:32" json:"summaryProvider,omitempty"`
+	SummaryGeneratedAt   *time.Time                   `json:"summaryGeneratedAt,omitempty"`
+	Views                int64                        `gorm:"not null;default:0" json:"views"`
+	CommentsN            int64                        `gorm:"not null;default:0" json:"comments"`
+	Shares               int64                        `gorm:"not null;default:0" json:"shares"`
+	CreatedAt            time.Time                    `gorm:"index:idx_videos_team_created,priority:2" json:"createdAt"`
+	UpdatedAt            time.Time                    `json:"updatedAt"`
 	// Has-many associations for cascade delete
 	Comments      []Comment      `gorm:"foreignKey:VideoID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
 	CaptionTracks []CaptionTrack `gorm:"foreignKey:VideoID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`

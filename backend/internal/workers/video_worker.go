@@ -3,6 +3,7 @@ package workers
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"image/jpeg"
 	"image/png"
@@ -35,6 +36,13 @@ type VideoWorker struct {
 	summaryModel               string
 	transcodeProvider          string
 	transcodeTargetResolutions []string
+	transcodePollInterval      time.Duration
+	transcodeMaxRetries        int
+	transcodeRetryDelay        time.Duration
+	transcodeLocation          string
+	gcpBucket                  string
+	gcpCredentialsJSON         []byte
+	gcpTranscoderProject       string
 	skipInfoProcessing         bool
 	processingSlots            chan struct{}                 // Semaphore to limit concurrent video processing
 	cancelFuncs                map[string]context.CancelFunc // Map of videoID to cancel functions
@@ -78,6 +86,61 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 		transcodeTargetResolutions = []string{"1080p", "720p", "480p"}
 	}
 
+	transcodePollInterval := 15 * time.Second
+	if v := strings.TrimSpace(os.Getenv("TRANSCODE_POLL_INTERVAL_SECONDS")); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil && parsed > 0 {
+			transcodePollInterval = time.Duration(parsed) * time.Second
+		}
+	}
+
+	transcodeMaxRetries := 3
+	if v := strings.TrimSpace(os.Getenv("TRANSCODE_MAX_RETRIES")); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil && parsed >= 0 {
+			transcodeMaxRetries = parsed
+		}
+	}
+
+	transcodeRetryDelay := 30 * time.Second
+	if v := strings.TrimSpace(os.Getenv("TRANSCODE_RETRY_DELAY_SECONDS")); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil && parsed >= 0 {
+			transcodeRetryDelay = time.Duration(parsed) * time.Second
+		}
+	}
+
+	transcodeLocation := strings.TrimSpace(os.Getenv("TRANSCODE_LOCATION"))
+	if transcodeLocation == "" {
+		transcodeLocation = "us-central1"
+	}
+
+	gcpBucket := strings.TrimSpace(os.Getenv("GCP_BUCKET"))
+	if gcpBucket == "" {
+		gcpBucket = strings.TrimSpace(os.Getenv("S3_BUCKET"))
+	}
+
+	var (
+		gcpCredentialsJSON   []byte
+		gcpTranscoderProject string
+	)
+	gcpCredentialsPath := strings.TrimSpace(os.Getenv("GCP_CREDENTIALS_FILE"))
+	if gcpCredentialsPath == "" {
+		gcpCredentialsPath = strings.TrimSpace(os.Getenv("GOOGLE_APPLICATION_CREDENTIALS"))
+	}
+	if gcpCredentialsPath != "" {
+		if data, err := os.ReadFile(gcpCredentialsPath); err != nil {
+			slog.Warn("video worker: unable to read GCP credentials", "path", gcpCredentialsPath, "error", err)
+		} else {
+			gcpCredentialsJSON = data
+			var meta struct {
+				ProjectID string `json:"project_id"`
+			}
+			if err := json.Unmarshal(data, &meta); err != nil {
+				slog.Warn("video worker: unable to parse GCP credentials", "path", gcpCredentialsPath, "error", err)
+			} else {
+				gcpTranscoderProject = strings.TrimSpace(meta.ProjectID)
+			}
+		}
+	}
+
 	skipInfo := strings.EqualFold(strings.TrimSpace(os.Getenv("VIDEO_WORKER_SKIP_INFO")), "true")
 
 	// Configure maximum concurrent video processing jobs
@@ -100,7 +163,10 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 		"transcript_provider", provider,
 		"summary_provider", summaryProvider,
 		"transcode_provider", transcodeProvider,
-		"transcode_target_resolutions", transcodeTargetResolutions)
+		"transcode_target_resolutions", transcodeTargetResolutions,
+		"transcode_poll_interval", transcodePollInterval,
+		"transcode_max_retries", transcodeMaxRetries,
+		"transcode_location", transcodeLocation)
 
 	return &VideoWorker{
 		db:                         db,
@@ -112,6 +178,13 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 		summaryModel:               summaryModel,
 		transcodeProvider:          transcodeProvider,
 		transcodeTargetResolutions: transcodeTargetResolutions,
+		transcodePollInterval:      transcodePollInterval,
+		transcodeMaxRetries:        transcodeMaxRetries,
+		transcodeRetryDelay:        transcodeRetryDelay,
+		transcodeLocation:          transcodeLocation,
+		gcpBucket:                  gcpBucket,
+		gcpCredentialsJSON:         gcpCredentialsJSON,
+		gcpTranscoderProject:       gcpTranscoderProject,
 		skipInfoProcessing:         skipInfo,
 		processingSlots:            make(chan struct{}, maxConcurrentJobs),
 		cancelFuncs:                make(map[string]context.CancelFunc),

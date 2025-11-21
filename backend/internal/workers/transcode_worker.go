@@ -2,8 +2,10 @@ package workers
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 )
 
 const defaultTranscodeProvider = "ffmpeg"
@@ -15,18 +17,52 @@ func (w *VideoWorker) transcodeVideo(ctx context.Context, videoID, teamID, video
 		provider = defaultTranscodeProvider
 	}
 
-	slog.Info("Dispatching video transcoding", "video_id", videoID, "team_id", teamID, "provider", provider, "target_resolutions", w.transcodeTargetResolutions)
-
-	switch provider {
-	case "ffmpeg":
-		return w.transcodeVideoFFmpeg(ctx, videoID, teamID, videoPath, tmpDir)
-	case "skip", "noop", "none", "mock":
-		slog.Info("Skipping video transcoding for provider", "provider", provider, "video_id", videoID, "team_id", teamID)
-		return nil
-	default:
-		slog.Warn("Unknown transcode provider, falling back to default", "requested_provider", provider, "default_provider", defaultTranscodeProvider)
-		return w.transcodeVideoFFmpeg(ctx, videoID, teamID, videoPath, tmpDir)
+	maxAttempts := w.transcodeMaxRetries
+	if maxAttempts < 1 {
+		maxAttempts = 1
 	}
+
+	var lastErr error
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		slog.Info("Dispatching video transcoding", "video_id", videoID, "team_id", teamID, "provider", provider, "target_resolutions", w.transcodeTargetResolutions, "attempt", attempt, "max_attempts", maxAttempts)
+
+		switch provider {
+		case "gcp":
+			lastErr = w.transcodeVideoGCP(ctx, videoID, teamID, videoPath, tmpDir)
+		case "ffmpeg":
+			lastErr = w.transcodeVideoFFmpeg(ctx, videoID, teamID, videoPath, tmpDir)
+		case "skip", "noop", "none", "mock":
+			slog.Info("Skipping video transcoding for provider", "provider", provider, "video_id", videoID, "team_id", teamID)
+			return nil
+		default:
+			slog.Warn("Unknown transcode provider, falling back to default", "requested_provider", provider, "default_provider", defaultTranscodeProvider)
+			lastErr = w.transcodeVideoFFmpeg(ctx, videoID, teamID, videoPath, tmpDir)
+		}
+
+		if lastErr == nil {
+			if attempt > 1 {
+				slog.Info("Video transcoding succeeded after retries", "video_id", videoID, "team_id", teamID, "attempts", attempt)
+			}
+			return nil
+		}
+
+		slog.Warn("Video transcoding attempt failed", "video_id", videoID, "team_id", teamID, "attempt", attempt, "max_attempts", maxAttempts, "error", lastErr)
+
+		if attempt == maxAttempts {
+			break
+		}
+
+		delay := w.transcodeRetryDelay
+		if delay > 0 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(delay):
+			}
+		}
+	}
+
+	return fmt.Errorf("transcoding failed after %d attempt(s): %w", maxAttempts, lastErr)
 }
 
 // transcodeVideoFFmpeg transcodes the video to multiple qualities using FFmpeg.
