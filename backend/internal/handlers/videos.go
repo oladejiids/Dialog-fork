@@ -381,6 +381,22 @@ func (h *Handler) GetVideo(c *gin.Context) {
 		uploaderNamePtr = &uploaderName
 	}
 
+	// Format duration as HH:MM:SS or MM:SS
+	var durationPtr *string
+	if v.DurationSec != nil && *v.DurationSec > 0 {
+		totalSeconds := int(*v.DurationSec)
+		hours := totalSeconds / 3600
+		minutes := (totalSeconds % 3600) / 60
+		seconds := totalSeconds % 60
+		var formatted string
+		if hours > 0 {
+			formatted = fmt.Sprintf("%d:%02d:%02d", hours, minutes, seconds)
+		} else {
+			formatted = fmt.Sprintf("%02d:%02d", minutes, seconds)
+		}
+		durationPtr = &formatted
+	}
+
 	response := VideoDetailResponse{
 		ID:               v.ID,
 		Title:            v.Title,
@@ -393,7 +409,7 @@ func (h *Handler) GetVideo(c *gin.Context) {
 		CreatedAt:        v.CreatedAt.Format(time.RFC3339),
 		UpdatedAt:        v.UpdatedAt.Format(time.RFC3339),
 		ThumbnailURL:     h.apiURL("/videos/" + v.ID + "/thumbnail"),
-		Duration:         nil, // Duration not stored yet
+		Duration:         durationPtr,
 		Views:            v.Views,
 		Comments:         v.CommentsN,
 		Shares:           v.Shares,
