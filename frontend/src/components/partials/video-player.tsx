@@ -80,11 +80,11 @@ export function VideoPlayer({
   const [playback, setPlayback] = useState(1)
   const bufferingTimeoutRef = useRef<number | null>(null)
   
-  // Get supported qualities from ENV (comma-separated), default to "1080p,720p,480p,original"
-  const supportedQualities = (import.meta.env.VITE_VIDEO_QUALITIES as string | undefined)?.split(',').map(q => q.trim()) || ['1080p', '720p', '480p', 'original']
+  // Get supported resolutions from ENV (comma-separated), default to "1080p,720p,480p,original"
+  const supportedResolutions = (import.meta.env.VITE_VIDEO_TARGET_RESOLUTIONS as string | undefined)?.split(',').map(q => q.trim()) || ['1080p', '720p', '480p', 'original']
   
-  // Filter available qualities to only show supported ones, in the order defined by supportedQualities
-  const filteredQualities = supportedQualities
+  // Filter available qualities to only show supported ones, in the order defined by supportedResolutions
+  const filteredQualities = supportedResolutions
     .filter(quality => availableQualities?.[quality])
     .map(quality => ({ key: quality, ...availableQualities![quality] }))
   

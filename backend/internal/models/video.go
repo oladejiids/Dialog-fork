@@ -5,9 +5,10 @@ import "time"
 type VideoState string
 
 const (
-	VideoStateProcessing VideoState = "processing"
-	VideoStateReady      VideoState = "ready"
-	VideoStateFailed     VideoState = "failed"
+	VideoStateProcessing  VideoState = "processing"
+	VideoStateTranscoding VideoState = "transcoding"
+	VideoStateReady       VideoState = "ready"
+	VideoStateFailed      VideoState = "failed"
 )
 
 // TranscodedVersion represents a single transcoded video quality

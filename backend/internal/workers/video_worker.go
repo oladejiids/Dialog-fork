@@ -26,17 +26,19 @@ import (
 
 // VideoWorker handles video processing tasks
 type VideoWorker struct {
-	db                 *gorm.DB
-	store              buckets.ObjectStore
-	openAIAPIKey       string
-	openAIClient       *openai.Client // Reusable HTTP client to prevent connection pool multiplication
-	transcriptProvider string
-	summaryProvider    string
-	summaryModel       string
-	skipInfoProcessing bool
-	processingSlots    chan struct{}                 // Semaphore to limit concurrent video processing
-	cancelFuncs        map[string]context.CancelFunc // Map of videoID to cancel functions
-	cancelMutex        sync.RWMutex                  // Protects cancelFuncs map
+	db                         *gorm.DB
+	store                      buckets.ObjectStore
+	openAIAPIKey               string
+	openAIClient               *openai.Client // Reusable HTTP client to prevent connection pool multiplication
+	transcriptProvider         string
+	summaryProvider            string
+	summaryModel               string
+	transcodeProvider          string
+	transcodeTargetResolutions []string
+	skipInfoProcessing         bool
+	processingSlots            chan struct{}                 // Semaphore to limit concurrent video processing
+	cancelFuncs                map[string]context.CancelFunc // Map of videoID to cancel functions
+	cancelMutex                sync.RWMutex                  // Protects cancelFuncs map
 }
 
 // NewVideoWorker creates a new video worker instance
@@ -54,6 +56,26 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 	summaryModel := strings.TrimSpace(os.Getenv("SUMMARY_MODEL"))
 	if summaryModel == "" {
 		summaryModel = "gpt-4o-mini"
+	}
+
+	transcodeProvider := strings.ToLower(os.Getenv("TRANSCODE_PROVIDER"))
+	if transcodeProvider == "" {
+		transcodeProvider = "ffmpeg"
+	}
+
+	// Parse transcode target resolutions from ENV (comma-separated)
+	transcodeTargetResolutionsEnv := strings.TrimSpace(os.Getenv("TRANSCODE_TARGET_RESOLUTIONS"))
+	var transcodeTargetResolutions []string
+	if transcodeTargetResolutionsEnv != "" {
+		for _, q := range strings.Split(transcodeTargetResolutionsEnv, ",") {
+			if trimmed := strings.TrimSpace(q); trimmed != "" {
+				transcodeTargetResolutions = append(transcodeTargetResolutions, trimmed)
+			}
+		}
+	}
+	if len(transcodeTargetResolutions) == 0 {
+		// Default resolutions if none specified
+		transcodeTargetResolutions = []string{"1080p", "720p", "480p"}
 	}
 
 	skipInfo := strings.EqualFold(strings.TrimSpace(os.Getenv("VIDEO_WORKER_SKIP_INFO")), "true")
@@ -76,19 +98,23 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 	slog.Info("video worker initialized",
 		"max_concurrent_jobs", maxConcurrentJobs,
 		"transcript_provider", provider,
-		"summary_provider", summaryProvider)
+		"summary_provider", summaryProvider,
+		"transcode_provider", transcodeProvider,
+		"transcode_target_resolutions", transcodeTargetResolutions)
 
 	return &VideoWorker{
-		db:                 db,
-		store:              store,
-		openAIAPIKey:       apiKey,
-		openAIClient:       openAIClient,
-		transcriptProvider: provider,
-		summaryProvider:    summaryProvider,
-		summaryModel:       summaryModel,
-		skipInfoProcessing: skipInfo,
-		processingSlots:    make(chan struct{}, maxConcurrentJobs),
-		cancelFuncs:        make(map[string]context.CancelFunc),
+		db:                         db,
+		store:                      store,
+		openAIAPIKey:               apiKey,
+		openAIClient:               openAIClient,
+		transcriptProvider:         provider,
+		summaryProvider:            summaryProvider,
+		summaryModel:               summaryModel,
+		transcodeProvider:          transcodeProvider,
+		transcodeTargetResolutions: transcodeTargetResolutions,
+		skipInfoProcessing:         skipInfo,
+		processingSlots:            make(chan struct{}, maxConcurrentJobs),
+		cancelFuncs:                make(map[string]context.CancelFunc),
 	}
 }
 
@@ -208,7 +234,27 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 			return
 		}
 
-		// Step 4: Update video state to ready
+		// Step 4: Transcode video to multiple qualities
+		// Update state to transcoding before starting
+		if err := w.updateVideoState(ctx, videoID, teamID, models.VideoStateTranscoding); err != nil {
+			logger.Error("Failed to update video state to transcoding", "error", err)
+			return
+		}
+
+		if err := w.transcodeVideo(ctx, videoID, teamID, videoPath, tmpDir); err != nil {
+			logger.Error("Failed to transcode video", "error", err)
+			// Continue to ready state even if transcoding fails
+		} else {
+			logger.Info("Video transcoding completed")
+		}
+
+		// Check if context was cancelled
+		if ctx.Err() != nil {
+			logger.Info("Video processing cancelled after transcoding", "reason", ctx.Err())
+			return
+		}
+
+		// Step 5: Update video state to ready
 		if err := w.updateVideoState(ctx, videoID, teamID, models.VideoStateReady); err != nil {
 			logger.Error("Failed to update video state", "error", err)
 			return
@@ -314,7 +360,7 @@ func (w *VideoWorker) extractDuration(videoPath string) (*float64, error) {
 		return nil, err
 	}
 	durStr := strings.TrimSpace(string(output))
-	
+
 	// Check if duration is N/A or empty (common with WebM files that lack duration metadata)
 	if durStr == "N/A" || durStr == "" {
 		// Try alternative method: get duration from video stream
@@ -324,13 +370,13 @@ func (w *VideoWorker) extractDuration(videoPath string) (*float64, error) {
 			return nil, fmt.Errorf("failed to extract duration from stream: %w", err)
 		}
 		durStr = strings.TrimSpace(string(output))
-		
+
 		// If still N/A or empty, return nil (duration will be set from frontend or remain unknown)
 		if durStr == "N/A" || durStr == "" {
 			return nil, fmt.Errorf("duration not available in video metadata")
 		}
 	}
-	
+
 	dur, err := strconv.ParseFloat(durStr, 64)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse duration '%s': %w", durStr, err)
