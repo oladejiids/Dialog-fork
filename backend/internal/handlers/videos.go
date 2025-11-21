@@ -476,29 +476,22 @@ func (h *Handler) DeleteVideo(c *gin.Context) {
 		return
 	}
 
-	// Check if user can delete: either the uploader OR a project owner
+	// Check if user can delete
 	userID := c.GetString("user.subject")
 	canDelete := false
 
-	// Check if user is the uploader
-	if v.UploadedByID != nil && *v.UploadedByID == userID {
+	// Check if user is super admin
+	if config.IsSuperAdmin(userID) {
 		canDelete = true
 	}
 
-	// Check if user is a project owner (if not already allowed)
-	if !canDelete && strings.TrimSpace(v.ProjectSlug) != "" {
-		if _, ok := h.ensureProjectPermission(c, v.ProjectSlug, true); ok {
-			canDelete = true
-		}
-	}
-
-	// Check if user is super admin
-	if !canDelete && config.IsSuperAdmin(userID) {
+	// Check if user is the uploader (all users can delete their own videos)
+	if !canDelete && v.UploadedByID != nil && *v.UploadedByID == userID {
 		canDelete = true
 	}
 
 	if !canDelete {
-		respondError(c, http.StatusForbidden, "you can only delete videos you uploaded or videos in projects you own")
+		respondError(c, http.StatusForbidden, "you can only delete videos you uploaded")
 		return
 	}
 
@@ -1881,7 +1874,7 @@ func (h *Handler) DownloadVideo(c *gin.Context) {
 
 func (h *Handler) streamStoredVideo(c *gin.Context, key, filename string) {
 	rangeHeader := c.GetHeader("Range")
-	
+
 	// If no range header, stream the whole file
 	if rangeHeader == "" {
 		rc, size, lastMod, err := h.Store.Get(c.Request.Context(), key)
@@ -1891,7 +1884,7 @@ func (h *Handler) streamStoredVideo(c *gin.Context, key, filename string) {
 			return
 		}
 		defer rc.Close()
-		
+
 		contentType := guessVideoContentType(filename)
 		if lastMod != "" {
 			c.Header("Last-Modified", lastMod)
@@ -1900,11 +1893,11 @@ func (h *Handler) streamStoredVideo(c *gin.Context, key, filename string) {
 		c.Header("Content-Type", contentType)
 		c.Header("Content-Length", strconv.FormatInt(size, 10))
 		c.Status(http.StatusOK)
-		
+
 		if c.Request.Method == http.MethodHead {
 			return
 		}
-		
+
 		if _, err := io.Copy(c.Writer, rc); err != nil {
 			// Check if the error is due to client disconnecting (expected behavior)
 			if errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET) {
@@ -1914,7 +1907,7 @@ func (h *Handler) streamStoredVideo(c *gin.Context, key, filename string) {
 		}
 		return
 	}
-	
+
 	// Parse the range header
 	rc, size, lastMod, err := h.Store.Get(c.Request.Context(), key)
 	if err != nil {
@@ -1930,11 +1923,11 @@ func (h *Handler) streamStoredVideo(c *gin.Context, key, filename string) {
 		respondError(c, http.StatusRequestedRangeNotSatisfiable, "invalid range")
 		return
 	}
-	
+
 	contentLength := end - start + 1
 	var reader io.Reader
 	var finalRC io.ReadCloser
-	
+
 	// Check if the reader supports seeking (local files, S3)
 	if seeker, ok := rc.(io.ReadSeeker); ok {
 		if _, err := seeker.Seek(start, io.SeekStart); err != nil {
@@ -1969,7 +1962,7 @@ func (h *Handler) streamStoredVideo(c *gin.Context, key, filename string) {
 	c.Header("Content-Length", strconv.FormatInt(contentLength, 10))
 	c.Header("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, size))
 	c.Status(http.StatusPartialContent)
-	
+
 	if c.Request.Method == http.MethodHead {
 		return
 	}
