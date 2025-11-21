@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import Hls from 'hls.js'
-import dashjs, { type MediaPlayerClass } from 'dashjs'
 import { Loader2, Download, Captions, Gauge, Check, Settings } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+
+// Dynamic imports for media libraries (reduces initial bundle size)
+type Hls = typeof import('hls.js').default
+type MediaPlayerClass = import('dashjs').MediaPlayerClass
 
 type Caption = {
   id: string
@@ -163,7 +165,7 @@ export function VideoPlayer({
       return
     }
 
-    let hls: Hls | null = null
+    let hls: InstanceType<Hls> | null = null
     let dashPlayer: MediaPlayerClass | null = null
     let cleanedUp = false
 
@@ -211,43 +213,54 @@ export function VideoPlayer({
       }
 
       // Fallback to dash.js polyfill if native DASH not supported
-      dashPlayer = dashjs.MediaPlayer().create()
-      dashPlayer.updateSettings({
-        streaming: {
-          lowLatencyEnabled: true,
-          abr: {
-            autoSwitchBitrate: {
-              audio: true,
-              video: true,
+      import('dashjs').then(({ default: dashjs }) => {
+        if (cleanedUp) return
+
+        dashPlayer = dashjs.MediaPlayer().create()
+        dashPlayer.updateSettings({
+          streaming: {
+            lowLatencyEnabled: true,
+            abr: {
+              autoSwitchBitrate: {
+                audio: true,
+                video: true,
+              },
             },
           },
-        },
-        xhr: {
-          withCredentials: crossOrigin === 'use-credentials',
-        },
-      })
+          xhr: {
+            withCredentials: crossOrigin === 'use-credentials',
+          },
+        })
 
-      const handleDashError = () => {
-        disableAdaptive('dash.js fatal error')
-      }
+        const handleDashError = () => {
+          disableAdaptive('dash.js fatal error')
+        }
 
-      const handleQualityChange = (e: any) => {
-        if (e.mediaType === 'video') {
-          const bitrateInfo = (dashPlayer as any)?.getBitrateInfoListFor('video')?.[e.newQuality]
-          if (bitrateInfo) {
-            console.log(`[DASH] Quality switched: ${bitrateInfo.width}x${bitrateInfo.height} @ ${Math.round(bitrateInfo.bitrate / 1000)}kbps`)
+        const handleQualityChange = (e: any) => {
+          if (e.mediaType === 'video') {
+            const bitrateInfo = (dashPlayer as any)?.getBitrateInfoListFor('video')?.[e.newQuality]
+            if (bitrateInfo) {
+              console.log(`[DASH] Quality switched: ${bitrateInfo.width}x${bitrateInfo.height} @ ${Math.round(bitrateInfo.bitrate / 1000)}kbps`)
+            }
           }
         }
-      }
 
-      console.log('[DASH] Using dash.js polyfill')
-      dashPlayer.on(dashjs.MediaPlayer.events.ERROR, handleDashError)
-      dashPlayer.on(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, handleQualityChange as any)
-      dashPlayer.initialize(video, dashManifestUrl, false)
+        console.log('[DASH] Using dash.js polyfill')
+        dashPlayer.on(dashjs.MediaPlayer.events.ERROR, handleDashError)
+        dashPlayer.on(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, handleQualityChange as any)
+        dashPlayer.initialize(video, dashManifestUrl, false)
+      }).catch(err => {
+        console.error('[DASH] Failed to load dash.js:', err)
+        disableAdaptive('dash.js load failed')
+      })
 
       return () => {
-        dashPlayer?.off(dashjs.MediaPlayer.events.ERROR, handleDashError)
-        dashPlayer?.off(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, handleQualityChange as any)
+        if (dashPlayer) {
+          import('dashjs').then(({ default: dashjs }) => {
+            dashPlayer?.off(dashjs.MediaPlayer.events.ERROR, () => {})
+            dashPlayer?.off(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, () => {})
+          }).catch(() => {})
+        }
         cleanup()
       }
     }
@@ -261,47 +274,60 @@ export function VideoPlayer({
         return cleanup
       }
 
-      if (Hls.isSupported()) {
-        console.log('[HLS] Using hls.js polyfill')
-        hls = new Hls({
-          enableWorker: true,
-          lowLatencyMode: true,
-          backBufferLength: 90,
-          xhrSetup: (xhr: XMLHttpRequest) => {
-            if (crossOrigin === 'use-credentials') {
-              xhr.withCredentials = true
-            }
-          },
-        })
+      import('hls.js').then(({ default: Hls }) => {
+        if (cleanedUp) return
 
-        const handleHlsError = (_event: string, data: { type?: string; details?: string; fatal?: boolean }) => {
-          if (!data?.fatal) return
-          disableAdaptive(`hls.js fatal error (${data.type ?? 'unknown'}:${data.details ?? 'unknown'})`)
-        }
+        if (Hls.isSupported()) {
+          console.log('[HLS] Using hls.js polyfill')
+          hls = new Hls({
+            enableWorker: true,
+            lowLatencyMode: true,
+            backBufferLength: 90,
+            xhrSetup: (xhr: XMLHttpRequest) => {
+              if (crossOrigin === 'use-credentials') {
+                xhr.withCredentials = true
+              }
+            },
+          })
 
-        const handleMediaAttached = () => {
-          hls?.off(Hls.Events.MEDIA_ATTACHED, handleMediaAttached)
-          hls?.loadSource(hlsManifestUrl)
-        }
-
-        const handleLevelSwitched = (_event: string, data: { level: number }) => {
-          const level = (hls as any)?.levels?.[data.level]
-          if (level) {
-            console.log(`[HLS] Quality switched: ${level.width}x${level.height} @ ${Math.round(level.bitrate / 1000)}kbps`)
+          const handleHlsError = (_event: string, data: { type?: string; details?: string; fatal?: boolean }) => {
+            if (!data?.fatal) return
+            disableAdaptive(`hls.js fatal error (${data.type ?? 'unknown'}:${data.details ?? 'unknown'})`)
           }
-        }
 
-        hls.on(Hls.Events.ERROR, handleHlsError)
-        hls.on(Hls.Events.MEDIA_ATTACHED, handleMediaAttached)
-        hls.on(Hls.Events.LEVEL_SWITCHED, handleLevelSwitched)
-        hls.attachMedia(video)
+          const handleMediaAttached = () => {
+            hls?.off(Hls.Events.MEDIA_ATTACHED, handleMediaAttached)
+            hls?.loadSource(hlsManifestUrl)
+          }
 
-        return () => {
-          hls?.off(Hls.Events.ERROR, handleHlsError)
-          hls?.off(Hls.Events.MEDIA_ATTACHED, handleMediaAttached)
-          hls?.off(Hls.Events.LEVEL_SWITCHED, handleLevelSwitched)
-          cleanup()
+          const handleLevelSwitched = (_event: string, data: { level: number }) => {
+            const level = (hls as any)?.levels?.[data.level]
+            if (level) {
+              console.log(`[HLS] Quality switched: ${level.width}x${level.height} @ ${Math.round(level.bitrate / 1000)}kbps`)
+            }
+          }
+
+          hls.on(Hls.Events.ERROR, handleHlsError)
+          hls.on(Hls.Events.MEDIA_ATTACHED, handleMediaAttached)
+          hls.on(Hls.Events.LEVEL_SWITCHED, handleLevelSwitched)
+          hls.attachMedia(video)
+        } else {
+          disableAdaptive('hls.js not supported')
         }
+      }).catch(err => {
+        console.error('[HLS] Failed to load hls.js:', err)
+        disableAdaptive('hls.js load failed')
+      })
+
+      return () => {
+        if (hls) {
+          import('hls.js').then(({ default: Hls }) => {
+            hls?.off(Hls.Events.ERROR, () => {})
+            hls?.off(Hls.Events.MEDIA_ATTACHED, () => {})
+            hls?.off(Hls.Events.LEVEL_SWITCHED, () => {})
+          }).catch(() => {})
+        }
+        cleanup()
       }
     }
 
@@ -317,43 +343,54 @@ export function VideoPlayer({
       }
 
       // Use dash.js polyfill as last resort
-      console.log('[DASH] Using dash.js polyfill (fallback)')
-      dashPlayer = dashjs.MediaPlayer().create()
-      dashPlayer.updateSettings({
-        streaming: {
-          lowLatencyEnabled: true,
-          abr: {
-            autoSwitchBitrate: {
-              audio: true,
-              video: true,
+      import('dashjs').then(({ default: dashjs }) => {
+        if (cleanedUp) return
+
+        console.log('[DASH] Using dash.js polyfill (fallback)')
+        dashPlayer = dashjs.MediaPlayer().create()
+        dashPlayer.updateSettings({
+          streaming: {
+            lowLatencyEnabled: true,
+            abr: {
+              autoSwitchBitrate: {
+                audio: true,
+                video: true,
+              },
             },
           },
-        },
-        xhr: {
-          withCredentials: crossOrigin === 'use-credentials',
-        },
-      })
+          xhr: {
+            withCredentials: crossOrigin === 'use-credentials',
+          },
+        })
 
-      const handleDashError = () => {
-        disableAdaptive('dash.js fatal error')
-      }
+        const handleDashError = () => {
+          disableAdaptive('dash.js fatal error')
+        }
 
-      const handleQualityChange = (e: any) => {
-        if (e.mediaType === 'video') {
-          const bitrateInfo = (dashPlayer as any)?.getBitrateInfoListFor('video')?.[e.newQuality]
-          if (bitrateInfo) {
-            console.log(`[DASH] Quality switched: ${bitrateInfo.width}x${bitrateInfo.height} @ ${Math.round(bitrateInfo.bitrate / 1000)}kbps`)
+        const handleQualityChange = (e: any) => {
+          if (e.mediaType === 'video') {
+            const bitrateInfo = (dashPlayer as any)?.getBitrateInfoListFor('video')?.[e.newQuality]
+            if (bitrateInfo) {
+              console.log(`[DASH] Quality switched: ${bitrateInfo.width}x${bitrateInfo.height} @ ${Math.round(bitrateInfo.bitrate / 1000)}kbps`)
+            }
           }
         }
-      }
 
-      dashPlayer.on(dashjs.MediaPlayer.events.ERROR, handleDashError)
-      dashPlayer.on(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, handleQualityChange as any)
-      dashPlayer.initialize(video, dashManifestUrl, false)
+        dashPlayer.on(dashjs.MediaPlayer.events.ERROR, handleDashError)
+        dashPlayer.on(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, handleQualityChange as any)
+        dashPlayer.initialize(video, dashManifestUrl, false)
+      }).catch(err => {
+        console.error('[DASH] Failed to load dash.js:', err)
+        disableAdaptive('dash.js load failed')
+      })
 
       return () => {
-        dashPlayer?.off(dashjs.MediaPlayer.events.ERROR, handleDashError)
-        dashPlayer?.off(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, handleQualityChange as any)
+        if (dashPlayer) {
+          import('dashjs').then(({ default: dashjs }) => {
+            dashPlayer?.off(dashjs.MediaPlayer.events.ERROR, () => {})
+            dashPlayer?.off(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, () => {})
+          }).catch(() => {})
+        }
         cleanup()
       }
     }
