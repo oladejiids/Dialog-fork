@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
+	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -16,11 +19,12 @@ import (
 )
 
 // transcodeVideoGCP submits a job to Google Cloud Transcoder and waits for completion.
-func (w *VideoWorker) transcodeVideoGCP(ctx context.Context, videoID, teamID, videoPath, tmpDir string) error { //nolint:revive,staticcheck // tmpDir unused until FFmpeg fallback is implemented
+// After GCP produces VP9 MP4 renditions, downloads them locally and packages into CMAF
+// format with DASH/HLS manifests using FFmpeg, matching the FFmpeg transcoder output.
+func (w *VideoWorker) transcodeVideoGCP(ctx context.Context, videoID, teamID, videoPath, tmpDir string) error {
 	const provider = "gcp"
 
-	_ = videoPath
-	_ = tmpDir
+	_ = videoPath // Not used - GCP reads from GCS
 
 	if len(w.gcpCredentialsJSON) == 0 || w.gcpTranscoderProject == "" {
 		return fmt.Errorf("gcp transcoder credentials are not configured")
@@ -82,18 +86,48 @@ func (w *VideoWorker) transcodeVideoGCP(ctx context.Context, videoID, teamID, vi
 		completedAt = ts.AsTime().UTC()
 	}
 
+	// Collect metadata about GCP-produced renditions
 	versions, totalBytes, collectErr := w.collectGCPRenditions(ctx, teamID, videoID, qualities, completedAt)
 	if collectErr != nil {
 		w.setTranscodeJobStatus(teamID, videoID, jobName, collectErr)
 		return collectErr
 	}
 
-	if err := w.persistTranscodeResults(teamID, videoID, versions, totalBytes, nil, completedAt); err != nil {
+	// Download GCP renditions locally for CMAF packaging
+	slog.Info("Downloading GCP renditions for CMAF packaging", "video_id", videoID, "team_id", teamID, "qualities", qualities)
+	renditionFiles, downloadErr := w.downloadGCPRenditions(ctx, teamID, videoID, qualities, tmpDir)
+	if downloadErr != nil {
+		w.setTranscodeJobStatus(teamID, videoID, jobName, downloadErr)
+		return fmt.Errorf("download GCP renditions: %w", downloadErr)
+	}
+	defer func() {
+		for _, filePath := range renditionFiles {
+			if filePath == "" {
+				continue
+			}
+			if err := os.Remove(filePath); err != nil && !os.IsNotExist(err) {
+				slog.Debug("cleanup downloaded rendition", "path", filePath, "error", err)
+			}
+		}
+	}()
+
+	// Build adaptive streaming packages (DASH/HLS) from downloaded renditions
+	slog.Info("Building CMAF packages from GCP renditions", "video_id", videoID, "team_id", teamID)
+	manifests, adaptiveBytes, manifestErr := w.buildAdaptiveStreamingPackages(ctx, videoID, teamID, tmpDir, qualities, renditionFiles)
+	if manifestErr != nil {
+		w.setTranscodeJobStatus(teamID, videoID, jobName, manifestErr)
+		return fmt.Errorf("build adaptive streaming packages: %w", manifestErr)
+	}
+	totalBytes += adaptiveBytes
+
+	// Persist all results including manifests
+	if err := w.persistTranscodeResults(teamID, videoID, versions, totalBytes, manifests, completedAt); err != nil {
+		w.setTranscodeJobStatus(teamID, videoID, jobName, err)
 		return err
 	}
 
 	w.setTranscodeJobStatus(teamID, videoID, jobName, nil)
-	slog.Info("GCP transcoding completed", "video_id", videoID, "team_id", teamID, "job", jobName, "renditions", len(versions))
+	slog.Info("GCP transcoding completed with CMAF packaging", "video_id", videoID, "team_id", teamID, "job", jobName, "renditions", len(versions), "total_bytes", totalBytes)
 	return nil
 }
 
@@ -162,6 +196,60 @@ func (w *VideoWorker) collectGCPRenditions(ctx context.Context, teamID, videoID 
 	}
 
 	return versions, total, nil
+}
+
+// downloadGCPRenditions downloads VP9 MP4 renditions from GCS to local tmpDir for CMAF packaging.
+// Returns a map of quality -> local file path.
+func (w *VideoWorker) downloadGCPRenditions(ctx context.Context, teamID, videoID string, qualities []string, tmpDir string) (map[string]string, error) {
+	renditionFiles := make(map[string]string, len(qualities))
+
+	for _, quality := range qualities {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+
+		// GCS key for this rendition
+		key := path.Join("transcoded_videos", teamID, videoID, fmt.Sprintf("%s.mp4", quality))
+		
+		// Local destination path
+		localPath := filepath.Join(tmpDir, fmt.Sprintf("%s.mp4", quality))
+
+		// Download from storage
+		slog.Debug("Downloading GCP rendition", "quality", quality, "key", key, "local_path", localPath)
+		reader, size, _, err := w.store.Get(ctx, key)
+		if err != nil {
+			return nil, fmt.Errorf("get rendition %s from storage: %w", quality, err)
+		}
+		defer reader.Close()
+
+		// Create local file
+		outFile, err := os.Create(localPath)
+		if err != nil {
+			return nil, fmt.Errorf("create local file for %s: %w", quality, err)
+		}
+
+		// Copy data
+		copied, err := io.Copy(outFile, reader)
+		outFile.Close()
+		if err != nil {
+			os.Remove(localPath)
+			return nil, fmt.Errorf("download rendition %s: %w", quality, err)
+		}
+
+		if size > 0 && copied != size {
+			os.Remove(localPath)
+			return nil, fmt.Errorf("incomplete download for %s: expected %d bytes, got %d", quality, size, copied)
+		}
+
+		renditionFiles[quality] = localPath
+		slog.Debug("Downloaded GCP rendition", "quality", quality, "bytes", copied)
+	}
+
+	if len(renditionFiles) == 0 {
+		return nil, fmt.Errorf("no renditions downloaded")
+	}
+
+	return renditionFiles, nil
 }
 
 func (w *VideoWorker) persistTranscodeResults(teamID, videoID string, versions map[string]models.TranscodedVersion, totalBytes int64, manifests *models.StreamManifests, completedAt time.Time) error {
