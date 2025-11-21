@@ -221,16 +221,16 @@ func (w *VideoWorker) getQualityProfile(quality string) (width int, height int, 
 
 	switch quality {
 	case "1080p":
-		return 1920, 1080, 5000, 128 // 5000 kbps video, 128 kbps audio
+		return 1920, 1080, 3500, 128 // 3500 kbps video (30% reduction from 5000 for AV1 efficiency), 128 kbps audio
 	case "720p":
-		return 1280, 720, 2500, 128 // 2500 kbps video, 128 kbps audio
+		return 1280, 720, 1750, 128 // 1750 kbps video (30% reduction from 2500 for AV1 efficiency), 128 kbps audio
 	case "480p":
-		return 854, 480, 1000, 96 // 1000 kbps video, 96 kbps audio
+		return 854, 480, 700, 96 // 700 kbps video (30% reduction from 1000 for AV1 efficiency), 96 kbps audio
 	case "360p":
-		return 640, 360, 600, 96 // 600 kbps video, 96 kbps audio
+		return 640, 360, 420, 96 // 420 kbps video (30% reduction from 600 for AV1 efficiency), 96 kbps audio
 	default:
 		// Default to 720p if unknown quality
-		return 1280, 720, 2500, 128
+		return 1280, 720, 1750, 128
 	}
 }
 
@@ -250,12 +250,16 @@ func defaultFFmpegTranscode(ctx context.Context, job ffmpegJob) error {
 		"-y",
 		"-i", job.InputPath,
 		"-vf", fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(%d-iw)/2:(%d-ih)/2", job.Width, job.Height, job.Width, job.Height, job.Width, job.Height),
-		"-c:v", "libx264",
-		"-preset", "veryfast",
+		"-c:v", "libsvtav1",
+		"-preset", "6", // SVT-AV1 preset (0-13, higher = faster but lower quality)
+		"-crf", "35", // Constant Rate Factor for quality-based encoding
 		"-b:v", fmt.Sprintf("%dk", job.VideoBitrateKbps),
 		"-maxrate", fmt.Sprintf("%dk", job.VideoBitrateKbps),
 		"-bufsize", fmt.Sprintf("%dk", job.VideoBitrateKbps*2),
-		"-pix_fmt", "yuv420p",
+		"-pix_fmt", "yuv420p10le", // 10-bit for better AV1 quality
+		"-g", "120", // GOP size (4 seconds at 30fps)
+		"-keyint_min", "120", // Minimum keyframe interval
+		"-sc_threshold", "0", // Disable scene change detection for consistent streaming
 		"-movflags", "+faststart",
 		"-c:a", "aac",
 		"-b:a", fmt.Sprintf("%dk", job.AudioBitrateKbps),

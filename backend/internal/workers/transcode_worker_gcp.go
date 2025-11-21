@@ -208,9 +208,9 @@ func (w *VideoWorker) buildGCPJobConfig(qualities []string) *transcoderpb.JobCon
 				Key: videoKey,
 				ElementaryStream: &transcoderpb.ElementaryStream_VideoStream{
 					VideoStream: &transcoderpb.VideoStream{
-						CodecSettings: &transcoderpb.VideoStream_H264{
-							H264: &transcoderpb.VideoStream_H264CodecSettings{
-								Profile:      "high",
+						CodecSettings: &transcoderpb.VideoStream_Vp9{
+							Vp9: &transcoderpb.VideoStream_Vp9CodecSettings{
+								Profile:      "profile0",
 								WidthPixels:  int32(width),
 								HeightPixels: int32(height),
 								FrameRate:    30,
