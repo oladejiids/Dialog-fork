@@ -28,7 +28,7 @@ interface VideoPlayerProps {
   // Download URL
   downloadUrl?: string
   
-  // Available video qualities (e.g., { "1080p": {...}, "720p": {...}, "original": {...} })
+  // Available video qualities (e.g., { "auto": {...}, "1080p": {...}, "720p": {...}, "original": {...} })
   availableQualities?: Record<string, { streamUrl: string; downloadUrl: string; resolution?: string }>
   
   // Event handlers
@@ -78,42 +78,36 @@ export function VideoPlayer({
 }: VideoPlayerProps) {
   const [ccOn, setCcOn] = useState(true)
   const [playback, setPlayback] = useState(1)
-  const [qualityMode, setQualityMode] = useState<'auto' | 'manual'>('auto')
   const bufferingTimeoutRef = useRef<number | null>(null)
   
-  // Get supported resolutions from ENV (comma-separated), default to "1080p,720p,480p,original"
+  // Get supported resolutions from ENV (comma-separated), default to "1080p,720p,480p"
   const supportedResolutions = useMemo(() => {
-    return (import.meta.env.VITE_VIDEO_TARGET_RESOLUTIONS as string | undefined)?.split(',').map(q => q.trim()) || ['1080p', '720p', '480p', 'original']
+    return (import.meta.env.VITE_VIDEO_TARGET_RESOLUTIONS as string | undefined)?.split(',').map(q => q.trim()) || ['1080p', '720p', '480p']
   }, [])
   
   // Filter available qualities to only show supported ones, in the order defined by supportedResolutions
   const filteredQualities = useMemo(() => {
-    return supportedResolutions
+    const qualities = supportedResolutions
       .filter(quality => availableQualities?.[quality])
       .map(quality => ({ key: quality, ...availableQualities![quality] }))
+    // Always add "auto" as the first option
+    return [{ key: 'auto', resolution: 'Auto' }, ...qualities]
   }, [supportedResolutions, availableQualities])
   
   const autoQuality = useMemo(() => {
-    return filteredQualities.find(q => q.key === '1080p')?.key || filteredQualities[0]?.key
+    return filteredQualities.find(q => q.key === '1080p')?.key || filteredQualities.find(q => q.key !== 'auto')?.key
   }, [filteredQualities])
 
-  const [selectedQuality, setSelectedQuality] = useState(() => autoQuality)
-
-  // Keep auto mode synced with preferred quality when new renditions arrive
-  useEffect(() => {
-    if (qualityMode === 'auto') {
-      setSelectedQuality(autoQuality)
-    }
-  }, [autoQuality, qualityMode])
+  const [selectedQuality, setSelectedQuality] = useState(() => 'auto')
 
   // Fall back to auto if the manually selected rendition disappears
   useEffect(() => {
-    if (qualityMode === 'manual' && selectedQuality && !availableQualities?.[selectedQuality]) {
-      setQualityMode('auto')
+    if (selectedQuality !== 'auto' && selectedQuality && !availableQualities?.[selectedQuality]) {
+      setSelectedQuality('auto')
     }
-  }, [qualityMode, selectedQuality, availableQualities])
+  }, [selectedQuality, availableQualities])
 
-  const effectiveQuality = qualityMode === 'auto' ? (autoQuality || selectedQuality) : selectedQuality
+  const effectiveQuality = selectedQuality === 'auto' ? autoQuality : selectedQuality
   
   // Get current quality's stream URL
   const currentStreamUrl = (effectiveQuality && availableQualities?.[effectiveQuality]?.streamUrl) || streamUrl
@@ -215,14 +209,13 @@ export function VideoPlayer({
   // Handle quality change with position preservation
   const handleQualityChange = useCallback((newQuality: string) => {
     const video = videoRef.current
-    if (!video || !availableQualities?.[newQuality]) return
+    if (!video || (newQuality !== 'auto' && !availableQualities?.[newQuality])) return
     
     // Save current state
     const currentTime = video.currentTime
     const wasPaused = video.paused
     
     // Update quality
-    setQualityMode('manual')
     setSelectedQuality(newQuality)
     
     // Wait for source to update, then restore position
@@ -341,44 +334,31 @@ export function VideoPlayer({
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
-          {filteredQualities.length > 0 && (
-            <div className="flex items-center gap-1">
-              <Button
-                size="sm"
-                variant={qualityMode === 'auto' ? 'default' : 'outline'}
-                onClick={() => setQualityMode('auto')}
-                title="Automatically choose the best quality"
-                aria-pressed={qualityMode === 'auto'}
-              >
-                Auto
-              </Button>
-              {filteredQualities.length > 1 && (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      size="icon"
-                      variant={qualityMode === 'manual' ? 'default' : 'outline'}
-                      title="Select a specific quality"
-                      aria-label="Quality settings"
-                    >
-                      <Settings className="size-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" className="w-36">
-                    {filteredQualities.map((q) => (
-                      <DropdownMenuItem key={q.key} onClick={() => handleQualityChange(q.key)}>
-                        {qualityMode === 'manual' && selectedQuality === q.key ? (
-                          <Check className="mr-2 size-4" />
-                        ) : (
-                          <span className="mr-6" />
-                        )}
-                        <span>{q.resolution || q.key}</span>
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              )}
-            </div>
+          {filteredQualities.length > 1 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  size="icon"
+                  variant="outline"
+                  title="Select quality"
+                  aria-label="Quality settings"
+                >
+                  <Settings className="size-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-36">
+                {filteredQualities.map((q) => (
+                  <DropdownMenuItem key={q.key} onClick={() => handleQualityChange(q.key)}>
+                    {selectedQuality === q.key ? (
+                      <Check className="mr-2 size-4" />
+                    ) : (
+                      <span className="mr-6" />
+                    )}
+                    <span>{(q.resolution || q.key) === 'original' ? 'Original' : (q.resolution || q.key)}</span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
         </div>
         
