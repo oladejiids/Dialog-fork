@@ -251,7 +251,7 @@ func defaultFFmpegTranscode(ctx context.Context, job ffmpegJob) error {
 	args := []string{
 		"-y",
 		"-i", job.InputPath,
-		"-vf", fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease", job.Width, job.Height),
+		"-vf", fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(%d-iw)/2:(%d-ih)/2", job.Width, job.Height, job.Width, job.Height, job.Width, job.Height),
 		"-c:v", "libx264",
 		"-preset", "veryfast",
 		"-b:v", fmt.Sprintf("%dk", job.VideoBitrateKbps),
