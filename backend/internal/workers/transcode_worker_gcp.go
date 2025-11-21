@@ -2,6 +2,7 @@ package workers
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"path"
@@ -169,8 +170,13 @@ func (w *VideoWorker) collectGCPRenditions(ctx context.Context, teamID, videoID 
 }
 
 func (w *VideoWorker) persistTranscodeResults(teamID, videoID, provider, jobName string, versions map[string]models.TranscodedVersion, totalBytes int64, completedAt time.Time) error {
+	serialized, err := json.Marshal(versions)
+	if err != nil {
+		return fmt.Errorf("marshal transcode versions: %w", err)
+	}
+
 	updates := map[string]any{
-		"transcoded_versions":    versions,
+		"transcoded_versions":    string(serialized),
 		"transcoded_bytes":       totalBytes,
 		"transcode_provider":     provider,
 		"transcode_job_id":       jobName,

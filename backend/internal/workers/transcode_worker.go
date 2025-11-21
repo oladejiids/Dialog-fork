@@ -1,17 +1,30 @@
 package workers
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 )
 
 const defaultTranscodeProvider = "ffmpeg"
 
 // transcodeVideo delegates to the configured transcoding provider.
 func (w *VideoWorker) transcodeVideo(ctx context.Context, videoID, teamID, videoPath, tmpDir string) error {
+	if w.transcodeSlots != nil {
+		w.transcodeSlots <- struct{}{}
+		defer func() { <-w.transcodeSlots }()
+	}
+
 	provider := w.transcodeProvider
 	if provider == "" {
 		provider = defaultTranscodeProvider
@@ -31,7 +44,9 @@ func (w *VideoWorker) transcodeVideo(ctx context.Context, videoID, teamID, video
 			lastErr = w.transcodeVideoGCP(ctx, videoID, teamID, videoPath, tmpDir)
 		case "ffmpeg":
 			lastErr = w.transcodeVideoFFmpeg(ctx, videoID, teamID, videoPath, tmpDir)
-		case "skip", "noop", "none", "mock":
+		case "mock":
+			lastErr = w.transcodeVideoMock(ctx, videoID, teamID)
+		case "skip", "noop", "none":
 			slog.Info("Skipping video transcoding for provider", "provider", provider, "video_id", videoID, "team_id", teamID)
 			return nil
 		default:
@@ -65,42 +80,139 @@ func (w *VideoWorker) transcodeVideo(ctx context.Context, videoID, teamID, video
 	return fmt.Errorf("transcoding failed after %d attempt(s): %w", maxAttempts, lastErr)
 }
 
-// transcodeVideoFFmpeg transcodes the video to multiple qualities using FFmpeg.
-// This function is currently a placeholder for future implementation.
+// transcodeVideoFFmpeg transcodes uploaded videos locally using FFmpeg.
 func (w *VideoWorker) transcodeVideoFFmpeg(ctx context.Context, videoID, teamID, videoPath, tmpDir string) error {
-	_ = videoPath
-	_ = tmpDir
-
 	logger := slog.With("video_id", videoID, "team_id", teamID, "provider", "ffmpeg")
 	logger.Info("Starting FFmpeg transcoding", "target_resolutions", w.transcodeTargetResolutions)
 
-	// TODO: Implement FFmpeg transcoding
-	// For each resolution in w.transcodeTargetResolutions:
-	//   1. Determine output resolution and bitrate based on quality string (e.g., "1080p", "720p", "480p")
-	//   2. Use FFmpeg to transcode the video:
-	//      - Example: ffmpeg -i input.mp4 -vf scale=1920:1080 -c:v libx264 -b:v 5000k -c:a aac -b:a 128k output_1080p.mp4
-	//   3. Upload transcoded file to storage at key: videos/{teamID}/{videoID}/{quality}
-	//   4. Calculate file size and other metadata
-	//   5. Update video.TranscodedVersions map in database with:
-	//      - Key: storage key for this quality
-	//      - Resolution: quality string (e.g., "1080p")
-	//      - Width: video width in pixels
-	//      - Height: video height in pixels
-	//      - Bitrate: video bitrate in kbps
-	//      - FileSizeBytes: file size in bytes
-	//      - CreatedAt: ISO timestamp
-	//
-	// Example quality profiles:
-	//   1080p: 1920x1080, 5000 kbps video, 128 kbps audio
-	//   720p:  1280x720,  2500 kbps video, 128 kbps audio
-	//   480p:  854x480,   1000 kbps video, 96 kbps audio
-	//
-	// References:
-	//   - FFmpeg scaling: https://trac.ffmpeg.org/wiki/Scaling
-	//   - FFmpeg encoding: https://trac.ffmpeg.org/wiki/Encode/H.264
-	//   - Context cancellation: Use ctx for timeout and cancellation support
+	qualities := w.normalizedQualities()
+	if len(qualities) == 0 {
+		return fmt.Errorf("no ffmpeg transcode qualities configured")
+	}
 
-	logger.Info("FFmpeg transcoding placeholder - implementation pending")
+	w.bumpTranscodeAttempt(teamID, videoID, "ffmpeg")
+	jobID := fmt.Sprintf("ffmpeg-%s", videoID)
+	w.setTranscodeJobStatus(teamID, videoID, jobID, nil)
+
+	versions := make(map[string]models.TranscodedVersion, len(qualities))
+	var totalBytes int64
+
+	for _, quality := range qualities {
+		if err := ctx.Err(); err != nil {
+			w.setTranscodeJobStatus(teamID, videoID, jobID, err)
+			return err
+		}
+
+		width, height, videoBitrate, audioBitrate := w.getQualityProfile(quality)
+		outputPath := filepath.Join(tmpDir, fmt.Sprintf("%s.mp4", quality))
+
+		logger.Info("Transcoding quality", "quality", quality, "target_width", width, "target_height", height, "video_bitrate_kbps", videoBitrate, "audio_bitrate_kbps", audioBitrate)
+
+		job := ffmpegJob{
+			InputPath:        videoPath,
+			OutputPath:       outputPath,
+			Width:            width,
+			Height:           height,
+			VideoBitrateKbps: videoBitrate,
+			AudioBitrateKbps: audioBitrate,
+		}
+
+		if err := runFFmpegTranscode(ctx, job); err != nil {
+			w.setTranscodeJobStatus(teamID, videoID, jobID, err)
+			return fmt.Errorf("ffmpeg transcode %s: %w", quality, err)
+		}
+
+		file, err := os.Open(outputPath)
+		if err != nil {
+			w.setTranscodeJobStatus(teamID, videoID, jobID, err)
+			return fmt.Errorf("open transcoded output %s: %w", quality, err)
+		}
+
+		info, err := file.Stat()
+		if err != nil {
+			file.Close()
+			w.setTranscodeJobStatus(teamID, videoID, jobID, err)
+			return fmt.Errorf("stat transcoded output %s: %w", quality, err)
+		}
+
+		size := info.Size()
+		key := path.Join("transcoded_videos", teamID, videoID, fmt.Sprintf("%s.mp4", quality))
+
+		if err := w.store.Put(ctx, key, file, size, "video/mp4"); err != nil {
+			file.Close()
+			w.setTranscodeJobStatus(teamID, videoID, jobID, err)
+			return fmt.Errorf("upload transcoded rendition %s: %w", quality, err)
+		}
+		file.Close()
+
+		if err := os.Remove(outputPath); err != nil {
+			logger.Warn("Failed to remove temporary transcoded file", "path", outputPath, "error", err)
+		}
+
+		versions[quality] = models.TranscodedVersion{
+			Key:           key,
+			Resolution:    quality,
+			Width:         width,
+			Height:        height,
+			Bitrate:       videoBitrate,
+			FileSizeBytes: size,
+			CreatedAt:     time.Now().UTC().Format(time.RFC3339),
+		}
+		totalBytes += size
+	}
+
+	if len(versions) == 0 {
+		return fmt.Errorf("ffmpeg transcoder produced no renditions")
+	}
+
+	completedAt := time.Now().UTC()
+	if err := w.persistTranscodeResults(teamID, videoID, "ffmpeg", jobID, versions, totalBytes, completedAt); err != nil {
+		w.setTranscodeJobStatus(teamID, videoID, jobID, err)
+		return err
+	}
+
+	w.setTranscodeJobStatus(teamID, videoID, jobID, nil)
+	logger.Info("FFmpeg transcoding completed", "video_id", videoID, "team_id", teamID, "renditions", len(versions), "bytes", totalBytes)
+	return nil
+}
+
+func (w *VideoWorker) transcodeVideoMock(ctx context.Context, videoID, teamID string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	w.bumpTranscodeAttempt(teamID, videoID, "mock")
+	qualities := w.normalizedQualities()
+	if len(qualities) == 0 {
+		qualities = []string{"720p"}
+	}
+
+	completedAt := time.Now().UTC()
+	versions := make(map[string]models.TranscodedVersion, len(qualities))
+	var total int64
+	createdAt := completedAt.Format(time.RFC3339)
+
+	for _, quality := range qualities {
+		width, height, bitrate, _ := w.getQualityProfile(quality)
+		fileSize := int64(10 * 1024 * 1024) // 10MB placeholder to keep counts realistic
+		key := fmt.Sprintf("transcoded_videos/%s/%s/%s.mp4", teamID, videoID, quality)
+		versions[quality] = models.TranscodedVersion{
+			Key:           key,
+			Resolution:    quality,
+			Width:         width,
+			Height:        height,
+			Bitrate:       bitrate,
+			FileSizeBytes: fileSize,
+			CreatedAt:     createdAt,
+		}
+		total += fileSize
+	}
+
+	if err := w.persistTranscodeResults(teamID, videoID, "mock", "mock-job", versions, total, completedAt); err != nil {
+		return err
+	}
+
+	slog.Info("Mock transcoding completed", "video_id", videoID, "team_id", teamID, "renditions", len(versions))
 	return nil
 }
 
@@ -122,4 +234,45 @@ func (w *VideoWorker) getQualityProfile(quality string) (width int, height int, 
 		// Default to 720p if unknown quality
 		return 1280, 720, 2500, 128
 	}
+}
+
+type ffmpegJob struct {
+	InputPath        string
+	OutputPath       string
+	Width            int
+	Height           int
+	VideoBitrateKbps int
+	AudioBitrateKbps int
+}
+
+var runFFmpegTranscode = defaultFFmpegTranscode
+
+func defaultFFmpegTranscode(ctx context.Context, job ffmpegJob) error {
+	args := []string{
+		"-y",
+		"-i", job.InputPath,
+		"-vf", fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease", job.Width, job.Height),
+		"-c:v", "libx264",
+		"-preset", "veryfast",
+		"-b:v", fmt.Sprintf("%dk", job.VideoBitrateKbps),
+		"-maxrate", fmt.Sprintf("%dk", job.VideoBitrateKbps),
+		"-bufsize", fmt.Sprintf("%dk", job.VideoBitrateKbps*2),
+		"-pix_fmt", "yuv420p",
+		"-movflags", "+faststart",
+		"-c:a", "aac",
+		"-b:a", fmt.Sprintf("%dk", job.AudioBitrateKbps),
+		"-ac", "2",
+		job.OutputPath,
+	}
+
+	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
+	cmd.Stdout = io.Discard
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("ffmpeg command failed: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+
+	return nil
 }

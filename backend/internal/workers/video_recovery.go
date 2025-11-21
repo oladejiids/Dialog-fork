@@ -26,6 +26,7 @@ func (w *VideoWorker) startRecoveryService(ctx context.Context) {
 
 	// Run immediately on startup
 	w.recoverVideos(ctx)
+	w.recoverMissingTranscodes(ctx)
 
 	// Then run every 2 hours
 	ticker := time.NewTicker(2 * time.Hour)
@@ -38,6 +39,7 @@ func (w *VideoWorker) startRecoveryService(ctx context.Context) {
 				return
 			case <-ticker.C:
 				w.recoverVideos(ctx)
+				w.recoverMissingTranscodes(ctx)
 			}
 		}
 	}()

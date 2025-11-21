@@ -45,6 +45,7 @@ type VideoWorker struct {
 	gcpTranscoderProject       string
 	skipInfoProcessing         bool
 	processingSlots            chan struct{}                 // Semaphore to limit concurrent video processing
+	transcodeSlots             chan struct{}                 // Semaphore to limit concurrent transcode jobs
 	cancelFuncs                map[string]context.CancelFunc // Map of videoID to cancel functions
 	cancelMutex                sync.RWMutex                  // Protects cancelFuncs map
 }
@@ -151,6 +152,13 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 		}
 	}
 
+	maxConcurrentTranscodes := 1
+	if envMax := os.Getenv("MAX_CONCURRENT_TRANSCODES"); envMax != "" {
+		if parsed, err := strconv.Atoi(envMax); err == nil && parsed > 0 {
+			maxConcurrentTranscodes = parsed
+		}
+	}
+
 	// Initialize OpenAI client once to reuse HTTP connection pool
 	var openAIClient *openai.Client
 	apiKey := os.Getenv("OPENAI_API_KEY")
@@ -160,6 +168,7 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 
 	slog.Info("video worker initialized",
 		"max_concurrent_jobs", maxConcurrentJobs,
+		"max_concurrent_transcodes", maxConcurrentTranscodes,
 		"transcript_provider", provider,
 		"summary_provider", summaryProvider,
 		"transcode_provider", transcodeProvider,
@@ -187,6 +196,7 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 		gcpTranscoderProject:       gcpTranscoderProject,
 		skipInfoProcessing:         skipInfo,
 		processingSlots:            make(chan struct{}, maxConcurrentJobs),
+		transcodeSlots:             make(chan struct{}, maxConcurrentTranscodes),
 		cancelFuncs:                make(map[string]context.CancelFunc),
 	}
 }
@@ -333,6 +343,67 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 			return
 		}
 		logger.Info("Video processing completed successfully")
+	}()
+}
+
+// ProcessTranscodeOnly re-runs just the transcoding stage for an existing video.
+// This is used by recovery routines to backfill renditions for older uploads.
+func (w *VideoWorker) ProcessTranscodeOnly(videoID, teamID string) {
+	go func() {
+		w.processingSlots <- struct{}{}
+		defer func() {
+			<-w.processingSlots
+		}()
+
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+
+		w.cancelMutex.Lock()
+		w.cancelFuncs[videoID] = cancel
+		w.cancelMutex.Unlock()
+
+		defer func() {
+			w.cancelMutex.Lock()
+			delete(w.cancelFuncs, videoID)
+			w.cancelMutex.Unlock()
+		}()
+
+		logger := slog.With("video_id", videoID, "team_id", teamID)
+		logger.Info("Starting transcode-only job")
+
+		tmpDir, err := os.MkdirTemp("", "video_transcode_"+videoID)
+		if err != nil {
+			logger.Error("Failed to create transcode temp directory", "error", err)
+			return
+		}
+		defer func() {
+			if err := os.RemoveAll(tmpDir); err != nil {
+				logger.Warn("Failed to clean up transcode temp directory", "error", err, "path", tmpDir)
+			}
+		}()
+
+		videoPath := filepath.Join(tmpDir, "video.mp4")
+		if err := w.downloadVideo(ctx, teamID, videoID, videoPath); err != nil {
+			logger.Error("Failed to download video for transcode-only job", "error", err)
+			return
+		}
+
+		if ctx.Err() != nil {
+			logger.Info("Transcode-only job cancelled after download", "reason", ctx.Err())
+			return
+		}
+
+		if err := w.transcodeVideo(ctx, videoID, teamID, videoPath, tmpDir); err != nil {
+			logger.Error("Transcode-only job failed", "error", err)
+			return
+		}
+
+		if ctx.Err() != nil {
+			logger.Info("Transcode-only job cancelled after transcoding", "reason", ctx.Err())
+			return
+		}
+
+		logger.Info("Transcode-only job completed successfully")
 	}()
 }
 
@@ -527,4 +598,11 @@ func (w *VideoWorker) CancelVideo(videoID string) bool {
 	}
 
 	return false
+}
+
+func (w *VideoWorker) isProcessing(videoID string) bool {
+	w.cancelMutex.RLock()
+	defer w.cancelMutex.RUnlock()
+	_, exists := w.cancelFuncs[videoID]
+	return exists
 }
