@@ -192,6 +192,11 @@ export function VideoPlayer({
 
     if (!shouldUseAdaptive) {
       cleanup()
+      // When switching to progressive playback, ensure video loads the new source
+      if (videoSource && video.src !== videoSource) {
+        video.src = videoSource
+        video.load()
+      }
       return cleanup
     }
 
@@ -405,7 +410,7 @@ export function VideoPlayer({
 
     disableAdaptive('no supported adaptive renderer')
     return cleanup
-  }, [shouldUseAdaptive, hlsManifestUrl, dashManifestUrl, crossOrigin, videoRef])
+  }, [shouldUseAdaptive, hlsManifestUrl, dashManifestUrl, crossOrigin, videoRef, videoSource])
 
   const handleStalled = useCallback(() => {
     // Clear any existing timeout
