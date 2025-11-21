@@ -391,6 +391,19 @@ type VideoDetailResponse struct {
 		StreamURL   string `json:"streamUrl" example:"https://example.com/stream"`
 		DownloadURL string `json:"downloadUrl" example:"https://example.com/download"`
 	} `json:"sources"`
+	// Available quality versions with their stream URLs (e.g., "1080p", "720p", "480p", "original")
+	AvailableQualities map[string]VideoQualityInfo `json:"availableQualities,omitempty"`
+}
+
+// VideoQualityInfo represents information about a specific video quality
+type VideoQualityInfo struct {
+	StreamURL     string `json:"streamUrl" example:"https://example.com/stream/1080p"`
+	DownloadURL   string `json:"downloadUrl" example:"https://example.com/download/1080p"`
+	Resolution    string `json:"resolution" example:"1080p"`
+	Width         int    `json:"width" example:"1920"`
+	Height        int    `json:"height" example:"1080"`
+	Bitrate       int    `json:"bitrate" example:"5000"`
+	FileSizeBytes int64  `json:"fileSizeBytes" example:"104857600"`
 }
 
 // VideoMetricsResponse represents detailed metrics for a video

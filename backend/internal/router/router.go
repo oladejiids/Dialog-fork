@@ -139,7 +139,10 @@ func New(db *gorm.DB) *gin.Engine {
 	// Streaming and download (protected)
 	protected.GET("/videos/:id/stream", h.StreamVideo)
 	protected.HEAD("/videos/:id/stream", h.StreamVideo)
+	protected.GET("/videos/:id/stream/:quality", h.StreamVideo)
+	protected.HEAD("/videos/:id/stream/:quality", h.StreamVideo)
 	protected.GET("/videos/:id/download", h.DownloadVideo)
+	protected.GET("/videos/:id/download/:quality", h.DownloadVideo)
 	protected.GET("/videos/:id/thumbnail", h.Thumbnail)
 
 	// Interactions

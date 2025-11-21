@@ -10,6 +10,17 @@ const (
 	VideoStateFailed     VideoState = "failed"
 )
 
+// TranscodedVersion represents a single transcoded video quality
+type TranscodedVersion struct {
+	Key         string `json:"key"`          // Storage key/path for this version
+	Resolution  string `json:"resolution"`   // e.g., "1080p", "720p", "480p"
+	Width       int    `json:"width"`        // Video width in pixels
+	Height      int    `json:"height"`       // Video height in pixels
+	Bitrate     int    `json:"bitrate"`      // Video bitrate in kbps
+	FileSizeBytes int64  `json:"fileSizeBytes"` // File size in bytes
+	CreatedAt   string `json:"createdAt"`    // ISO timestamp when transcode completed
+}
+
 type Video struct {
 	TeamID      string  `gorm:"type:char(36);index:idx_videos_team_created,priority:1;index:idx_videos_team_project,priority:1;index:idx_videos_team_state,priority:1;index:idx_videos_team_uploader,priority:1;not null" json:"teamId"`
 	Team        Team    `gorm:"foreignKey:TeamID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
@@ -24,6 +35,9 @@ type Video struct {
 	State              VideoState `gorm:"size:16;index:idx_videos_team_state,priority:2;not null" json:"state"`
 	FileSizeBytes      *int64     `json:"fileSizeBytes,omitempty"`
 	DurationSec        *float64   `json:"durationSeconds,omitempty"`
+	// Map of transcoded versions: resolution -> version details (e.g., "1080p", "720p", "480p")
+	// Original upload is stored at videos/{teamID}/{videoID}, transcoded versions at the keys specified in this map
+	TranscodedVersions map[string]TranscodedVersion `gorm:"type:json;serializer:json" json:"transcodedVersions,omitempty"`
 	ThumbnailURL       *string    `gorm:"size:1024" json:"thumbnailUrl,omitempty"`
 	Summary            *string    `gorm:"type:text" json:"summary,omitempty"`
 	SummaryProvider    *string    `gorm:"size:32" json:"summaryProvider,omitempty"`

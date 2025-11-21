@@ -410,6 +410,30 @@ func (h *Handler) GetVideo(c *gin.Context) {
 	response.Metrics.WeeklyViews = weeklyViewers
 	response.Sources.StreamURL = h.apiURL("/videos/" + v.ID + "/stream")
 	response.Sources.DownloadURL = h.apiURL("/videos/" + v.ID + "/download")
+	
+	// Add available quality versions if transcoded versions exist
+	if len(v.TranscodedVersions) > 0 {
+		response.AvailableQualities = make(map[string]VideoQualityInfo)
+		// Always include original
+		response.AvailableQualities["original"] = VideoQualityInfo{
+			StreamURL:   h.apiURL("/videos/" + v.ID + "/stream/original"),
+			DownloadURL: h.apiURL("/videos/" + v.ID + "/download/original"),
+			Resolution:  "original",
+		}
+		// Add transcoded versions
+		for quality, version := range v.TranscodedVersions {
+			response.AvailableQualities[quality] = VideoQualityInfo{
+				StreamURL:     h.apiURL("/videos/" + v.ID + "/stream/" + quality),
+				DownloadURL:   h.apiURL("/videos/" + v.ID + "/download/" + quality),
+				Resolution:    version.Resolution,
+				Width:         version.Width,
+				Height:        version.Height,
+				Bitrate:       version.Bitrate,
+				FileSizeBytes: version.FileSizeBytes,
+			}
+		}
+	}
+	
 	if v.SummaryGeneratedAt != nil {
 		formatted := v.SummaryGeneratedAt.UTC().Format(time.RFC3339)
 		response.SummaryGeneratedAt = &formatted
@@ -1869,12 +1893,52 @@ func (h *Handler) GetPart(c *gin.Context) {
 //	@Failure	416	{object} ErrorEnvelope
 //	@Router		/videos/{id}/stream [get]
 //	@Router		/videos/{id}/stream [head]
+// StreamVideo godoc
+//
+//	@Summary	Stream a video file (original or transcoded quality)
+//	@Tags		videos
+//	@Produce	octet-stream
+//	@Param		id		path	string	true	"Video ID"
+//	@Param		quality	path	string	false	"Quality (e.g., 1080p, 720p, 480p, original)"
+//	@Success	200	{string}	binary	"Video bytes"
+//	@Success	206	{string}	binary	"Partial video bytes"
+//	@Failure	401	{object}	ErrorEnvelope
+//	@Failure	403	{object}	ErrorEnvelope
+//	@Failure	404	{object}	ErrorEnvelope
+//	@Router		/videos/{id}/stream [get]
+//	@Router		/videos/{id}/stream [head]
+//	@Router		/videos/{id}/stream/{quality} [get]
+//	@Router		/videos/{id}/stream/{quality} [head]
 func (h *Handler) StreamVideo(c *gin.Context) {
 	video, ok := h.ensureVideoPermission(c, c.Param("id"), false)
 	if !ok {
 		return
 	}
+	
+	// Check if a quality parameter was provided
+	quality := strings.TrimSpace(c.Param("quality"))
+	
+	// Default to original if no quality specified or "original" requested
 	key := fmt.Sprintf("videos/%s/%s", video.TeamID, video.ID)
+	
+	// If quality is specified and not "original", look for transcoded version
+	if quality != "" && quality != "original" {
+		if video.TranscodedVersions != nil {
+			if version, exists := video.TranscodedVersions[quality]; exists {
+				// Use the transcoded version key
+				key = version.Key
+			} else {
+				// Quality not found, return 404
+				respondError(c, http.StatusNotFound, fmt.Sprintf("quality '%s' not available", quality))
+				return
+			}
+		} else {
+			// No transcoded versions available, return 404
+			respondError(c, http.StatusNotFound, fmt.Sprintf("quality '%s' not available", quality))
+			return
+		}
+	}
+	
 	filename := video.ID + ".mp4"
 	if t := strings.TrimSpace(video.Title); t != "" {
 		base := slugify(t)
@@ -1887,21 +1951,47 @@ func (h *Handler) StreamVideo(c *gin.Context) {
 
 // DownloadVideo godoc
 //
-//	@Summary	Download a video file
+//	@Summary	Download a video file (original or transcoded quality)
 //	@Tags		videos
 //	@Produce	octet-stream
-//	@Param		id	path	string	true	"Video ID"
+//	@Param		id		path	string	true	"Video ID"
+//	@Param		quality	path	string	false	"Quality (e.g., 1080p, 720p, 480p, original)"
 //	@Success	200	{string}	binary	"Video bytes"
-//	@Failure	401	{object} ErrorEnvelope
-//	@Failure	403	{object} ErrorEnvelope
-//	@Failure	404	{object} ErrorEnvelope
+//	@Failure	401	{object}	ErrorEnvelope
+//	@Failure	403	{object}	ErrorEnvelope
+//	@Failure	404	{object}	ErrorEnvelope
 //	@Router		/videos/{id}/download [get]
+//	@Router		/videos/{id}/download/{quality} [get]
 func (h *Handler) DownloadVideo(c *gin.Context) {
 	video, ok := h.ensureVideoPermission(c, c.Param("id"), false)
 	if !ok {
 		return
 	}
+	
+	// Check if a quality parameter was provided
+	quality := strings.TrimSpace(c.Param("quality"))
+	
+	// Default to original if no quality specified or "original" requested
 	key := fmt.Sprintf("videos/%s/%s", video.TeamID, video.ID)
+	
+	// If quality is specified and not "original", look for transcoded version
+	if quality != "" && quality != "original" {
+		if video.TranscodedVersions != nil {
+			if version, exists := video.TranscodedVersions[quality]; exists {
+				// Use the transcoded version key
+				key = version.Key
+			} else {
+				// Quality not found, return 404
+				respondError(c, http.StatusNotFound, fmt.Sprintf("quality '%s' not available", quality))
+				return
+			}
+		} else {
+			// No transcoded versions available, return 404
+			respondError(c, http.StatusNotFound, fmt.Sprintf("quality '%s' not available", quality))
+			return
+		}
+	}
+	
 	filename := video.ID + ".mp4"
 	if t := strings.TrimSpace(video.Title); t != "" {
 		base := slugify(t)
