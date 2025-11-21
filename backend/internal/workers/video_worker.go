@@ -246,7 +246,14 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 			logger.Error("Failed to download video", "error", err)
 			return
 		}
-		logger.Info("Video downloaded for processing", "path", videoPath)
+		
+		// Verify file exists and has content
+		if stat, err := os.Stat(videoPath); err != nil {
+			logger.Error("Downloaded video file missing", "error", err, "path", videoPath)
+			return
+		} else {
+			logger.Info("Video downloaded for processing", "path", videoPath, "size_bytes", stat.Size())
+		}
 
 		// Check if context was cancelled (video deleted during download)
 		if ctx.Err() != nil {
@@ -255,17 +262,20 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 		}
 
 		// Extract and store duration immediately (before other processing)
+		// This happens on the ORIGINAL uploaded video, not transcoded versions
 		duration, err := w.extractDuration(videoPath)
 		if err != nil {
-			logger.Warn("Failed to extract duration", "error", err)
+			logger.Warn("Failed to extract duration from original video", "error", err, "video_path", videoPath)
 		} else if duration != nil {
 			// Store duration using raw SQL to avoid updating updated_at
 			query := `UPDATE videos SET duration_sec = ? WHERE id = ? AND team_id = ?`
 			if err := w.db.Exec(query, *duration, videoID, teamID).Error; err != nil {
 				logger.Error("Failed to update video duration", "error", err)
 			} else {
-				logger.Info("Video duration updated", "duration_sec", *duration)
+				logger.Info("Video duration extracted and updated from original upload", "duration_sec", *duration)
 			}
+		} else {
+			logger.Warn("Duration extraction returned nil (no duration metadata in file)", "video_path", videoPath)
 		}
 
 		// Check if context was cancelled
@@ -495,18 +505,27 @@ func (w *VideoWorker) downloadVideo(ctx context.Context, teamID, videoID, destPa
 	return nil
 }
 
-// extractDuration extracts video duration using ffprobe
+// extractDuration extracts video duration using ffprobe from the original uploaded video
 func (w *VideoWorker) extractDuration(videoPath string) (*float64, error) {
+	slog.Debug("Extracting duration from video file", "path", videoPath)
+	
+	// Verify file exists before attempting extraction
+	if _, err := os.Stat(videoPath); err != nil {
+		return nil, fmt.Errorf("video file not accessible: %w", err)
+	}
+	
 	// Try format duration first
 	cmd := exec.Command("ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", videoPath)
 	output, err := cmd.Output()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("ffprobe format duration failed: %w", err)
 	}
 	durStr := strings.TrimSpace(string(output))
+	slog.Debug("ffprobe format duration output", "raw_output", durStr)
 
 	// Check if duration is N/A or empty (common with WebM files that lack duration metadata)
 	if durStr == "N/A" || durStr == "" {
+		slog.Debug("Format duration unavailable, trying stream duration")
 		// Try alternative method: get duration from video stream
 		cmd = exec.Command("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=duration", "-of", "default=noprint_wrappers=1:nokey=1", videoPath)
 		output, err = cmd.Output()
@@ -514,6 +533,7 @@ func (w *VideoWorker) extractDuration(videoPath string) (*float64, error) {
 			return nil, fmt.Errorf("failed to extract duration from stream: %w", err)
 		}
 		durStr = strings.TrimSpace(string(output))
+		slog.Debug("ffprobe stream duration output", "raw_output", durStr)
 
 		// If still N/A or empty, return nil (duration will be set from frontend or remain unknown)
 		if durStr == "N/A" || durStr == "" {
@@ -525,6 +545,8 @@ func (w *VideoWorker) extractDuration(videoPath string) (*float64, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse duration '%s': %w", durStr, err)
 	}
+	
+	slog.Debug("Successfully extracted duration", "duration_seconds", dur)
 	return &dur, nil
 }
 
