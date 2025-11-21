@@ -54,9 +54,44 @@ func generateGravatarURL(email string) *string {
 func (h *Handler) ListVideos(c *gin.Context) {
 	var items []models.Video
 	limit := parseLimit(c, 50, 200)
+	offset := parseOffset(c)
 	q := strings.TrimSpace(c.Query("q"))
 	teamID := c.GetString("team.id")
-	tx := h.DB.Where("team_id = ?", teamID).Limit(limit).Order("created_at DESC")
+	
+	// Build base query for counting
+	countTx := h.DB.Model(&models.Video{}).Where("team_id = ?", teamID)
+	if ps := strings.TrimSpace(c.Query("projectSlug")); ps != "" {
+		countTx = countTx.Where("project_slug = ?", ps)
+	}
+	if mine := c.Query("mine"); mine == "true" {
+		userID, exists := c.Get("user.subject")
+		if exists {
+			uid := userID.(string)
+			countTx = countTx.Where("uploaded_by_id = ?", uid)
+		}
+	}
+	if q != "" {
+		countTx = countTx.Where("LOWER(title) LIKE ?", "%"+strings.ToLower(q)+"%")
+	}
+	if f := parseTime(c, "from"); f != nil {
+		countTx = countTx.Where("created_at >= ?", *f)
+	}
+	if t := parseTime(c, "to"); t != nil {
+		countTx = countTx.Where("created_at <= ?", *t)
+	}
+	
+	// Get total count
+	var total int64
+	if err := countTx.Count(&total).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+	
+	// Build query with pagination
+	tx := h.DB.Where("team_id = ?", teamID).Order("created_at DESC")
+	if limit > 0 {
+		tx = tx.Limit(limit).Offset(offset)
+	}
 	if ps := strings.TrimSpace(c.Query("projectSlug")); ps != "" {
 		tx = tx.Where("project_slug = ?", ps)
 	}
@@ -174,7 +209,12 @@ func (h *Handler) ListVideos(c *gin.Context) {
 			"uploadedByAvatar": uploaderAvatar,
 		})
 	}
-	c.JSON(http.StatusOK, out)
+	c.JSON(http.StatusOK, gin.H{
+		"items":  out,
+		"total":  total,
+		"limit":  limit,
+		"offset": offset,
+	})
 }
 
 // ListProjectVideos godoc

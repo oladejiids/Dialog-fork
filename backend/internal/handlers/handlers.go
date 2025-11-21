@@ -91,6 +91,18 @@ func parseLimit(c *gin.Context, def, max int) int {
 	return n
 }
 
+func parseOffset(c *gin.Context) int {
+	s := c.Query("offset")
+	if s == "" {
+		return 0
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
+}
+
 func parseTime(c *gin.Context, key string) *time.Time {
 	v := strings.TrimSpace(c.Query(key))
 	if v == "" {

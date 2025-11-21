@@ -33,6 +33,13 @@ type ProjectApiResponse = {
   ownerName?: string;
 }
 
+type PaginatedVideosResponse = {
+  items: VideoApiResponse[]
+  total: number
+  limit: number
+  offset: number
+}
+
 type ProjectWithVideos = {
   slug: string
   name: string
@@ -60,8 +67,8 @@ export default function Home() {
       // Fetch "My Videos" - get total count from response
       const myVideosResponse = await fetch(apiUrl(`videos?limit=${myLimit}`), { credentials: 'include' })
       if (myVideosResponse.ok) {
-        const myVideosData: VideoApiResponse[] = await myVideosResponse.json()
-        const transformedMyVideos = myVideosData.map((v: VideoApiResponse) => ({
+        const data: PaginatedVideosResponse = await myVideosResponse.json()
+        const transformedMyVideos = data.items.map((v: VideoApiResponse) => ({
           id: v.id,
           title: v.title,
           duration: v.duration,
@@ -79,16 +86,7 @@ export default function Home() {
           uploadedByAvatar: v.uploadedByAvatar,
         }))
         setMyVideos(transformedMyVideos)
-        
-        // Fetch total count separately (all videos endpoint without limit)
-        const totalResponse = await fetch(apiUrl('videos'), { credentials: 'include' })
-        if (totalResponse.ok) {
-          const allVideos = await totalResponse.json()
-          setMyVideosTotal(allVideos.length)
-        } else {
-          // Fallback to displayed count if total fetch fails
-          setMyVideosTotal(transformedMyVideos.length)
-        }
+        setMyVideosTotal(data.total)
       }
 
       // Fetch projects

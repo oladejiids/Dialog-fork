@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useParams } from 'react-router-dom'
 import { apiUrl } from '@/lib/api'
 import { useAuth } from '@/context/AuthContext'
@@ -24,6 +24,13 @@ type VideoApiResponse = {
   processing?: boolean
 }
 
+type PaginatedVideosResponse = {
+  items: VideoApiResponse[]
+  total: number
+  limit: number
+  offset: number
+}
+
 type TeamMember = {
   userId: string
   email: string
@@ -37,10 +44,15 @@ export default function UserVideosPage() {
   const { profile } = useAuth()
   const [items, setItems] = useState<VideoItem[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [userName, setUserName] = useState<string>('User')
   const [userAvatar, setUserAvatar] = useState<string>('')
   const [userNotFound, setUserNotFound] = useState(false)
+  const [offset, setOffset] = useState(0)
+  const [hasMore, setHasMore] = useState(true)
+  const observerTarget = useRef<HTMLDivElement>(null)
+  const limit = 50
 
   useEffect(() => {
     document.title = userName ? `${userName}'s Videos - Ascents Dialog` : 'User Videos - Ascents Dialog'
@@ -75,18 +87,21 @@ export default function UserVideosPage() {
     fetchUserInfo()
   }, [profile?.team?.id, userId])
 
-  const fetchVideos = useCallback(async ({ silent = false }: { silent?: boolean } = {}) => {
+  const fetchVideos = useCallback(async ({ silent = false, append = false }: { silent?: boolean, append?: boolean } = {}) => {
     if (!userId) return
 
     if (!silent) {
-      setLoading(true)
+      if (append) {
+        setLoadingMore(true)
+      } else {
+        setLoading(true)
+      }
       setError(null)
     }
 
     try {
-      // Fetch all videos and filter by uploadedById on client side
-      // In a production app, you'd want a server-side endpoint like /videos?uploadedBy=userId
-      const response = await fetch(apiUrl('/videos'), { 
+      const currentOffset = append ? offset : 0
+      const response = await fetch(apiUrl(`/videos?limit=${limit}&offset=${currentOffset}`), { 
         credentials: 'include', 
         cache: 'no-store' 
       })
@@ -95,10 +110,10 @@ export default function UserVideosPage() {
         throw new Error('Failed to fetch videos')
       }
 
-      const data: VideoApiResponse[] = await response.json()
+      const data: PaginatedVideosResponse = await response.json()
       
       // Filter videos by the specific user
-      const userVideos = data.filter(v => v.uploadedById === userId)
+      const userVideos = data.items.filter(v => v.uploadedById === userId)
       
       const transformedItems = userVideos.map((v: VideoApiResponse) => ({
         id: v.id,
@@ -118,21 +133,57 @@ export default function UserVideosPage() {
         uploadedByAvatar: v.uploadedByAvatar,
       }))
 
-      setItems(transformedItems)
+      if (append) {
+        setItems(prev => [...prev, ...transformedItems])
+        setOffset(currentOffset + data.items.length)
+      } else {
+        setItems(transformedItems)
+        setOffset(data.items.length)
+      }
+      
+      // Check if there are more items (accounting for filter)
+      setHasMore(currentOffset + data.items.length < data.total)
     } catch (err: unknown) {
       if (!silent) {
         setError(err instanceof Error ? err.message : 'Failed to load videos')
       }
     } finally {
       if (!silent) {
-        setLoading(false)
+        if (append) {
+          setLoadingMore(false)
+        } else {
+          setLoading(false)
+        }
       }
     }
-  }, [userId])
+  }, [userId, offset])
+
+  const handleLoadMore = useCallback(() => {
+    if (!hasMore || loading || loadingMore) return
+    fetchVideos({ append: true })
+  }, [hasMore, loading, loadingMore, fetchVideos])
 
   useEffect(() => {
     fetchVideos()
-  }, [fetchVideos])
+  }, [])
+
+  // Infinite scroll observer
+  useEffect(() => {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting && hasMore && !loading && !loadingMore) {
+          handleLoadMore()
+        }
+      },
+      { threshold: 0.5 }
+    )
+
+    if (observerTarget.current) {
+      observer.observe(observerTarget.current)
+    }
+
+    return () => observer.disconnect()
+  }, [hasMore, loading, loadingMore, handleLoadMore])
 
   // Poll for processing videos
   useEffect(() => {
@@ -163,14 +214,21 @@ export default function UserVideosPage() {
   }
 
   return (
-    <VideoGalleryPage
-      title={`${userName}'s Videos`}
-      items={items}
-      showProjectInsteadOfUploader
-      allowUpload={false}
-      loading={loading}
-      userAvatar={userAvatar}
-      userName={userName}
-    />
+    <>
+      <VideoGalleryPage
+        title={`${userName}'s Videos`}
+        items={items}
+        showProjectInsteadOfUploader
+        allowUpload={false}
+        loading={loading}
+        userAvatar={userAvatar}
+        userName={userName}
+      />
+      {hasMore && !loading && (
+        <div ref={observerTarget} className="flex items-center justify-center py-4">
+          {loadingMore && <div className="text-muted-foreground">Loading more...</div>}
+        </div>
+      )}
+    </>
   )
 }
