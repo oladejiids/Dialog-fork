@@ -96,6 +96,7 @@ const hasTranscodedOutputs = (video?: VideoDetail | null): boolean => {
 }
 
 const isVideoStillProcessing = (video?: VideoDetail | null): boolean => {
+  // Check if backend says it's explicitly in "processing" state (not transcoding)
   const backendProcessing = Boolean(
     video?.processing ?? (video?.state && video.state.toLowerCase() === 'processing'),
   )
@@ -104,7 +105,29 @@ const isVideoStillProcessing = (video?: VideoDetail | null): boolean => {
     return true
   }
 
-  return !hasTranscodedOutputs(video)
+  // Check if it's in transcoding state - this means original is available for playback
+  const isTranscodingState = video?.state && video.state.toLowerCase() === 'transcoding'
+  if (isTranscodingState) {
+    return false // Original video is playable during transcoding
+  }
+
+  // If not explicitly processing or transcoding, check if transcoded outputs exist
+  // If no outputs and no clear state, consider it still processing
+  return !hasTranscodedOutputs(video) && !Boolean(video?.streamUrl)
+}
+
+const isVideoTranscoding = (video?: VideoDetail | null): boolean => {
+  if (!video) {
+    return false
+  }
+
+  // Check if state is explicitly "transcoding"
+  const isTranscodingState = video.state && video.state.toLowerCase() === 'transcoding'
+
+  // Video is transcoding if:
+  // 1. Explicitly in transcoding state, OR
+  // 2. Original video is available but no transcoded outputs yet (implicit transcoding)
+  return isTranscodingState || (!hasTranscodedOutputs(video) && Boolean(video.streamUrl) && video.state !== 'processing')
 }
 
 const parseDurationStringToSeconds = (value?: string | null): number | null => {
@@ -746,11 +769,29 @@ export function useVideoDetail(videoId: string) {
   }, [video, timelineDurationSeconds, overrideTimelineDuration])
 
   const computedProcessing = isVideoStillProcessing(video)
+  const computedTranscoding = isVideoTranscoding(video)
+
+  // Debug logging for video state
+  useEffect(() => {
+    if (video) {
+      console.log('[VideoDetail] State check:', {
+        videoId: video.id,
+        state: video.state,
+        processing: video.processing,
+        hasStreamUrl: Boolean(video.streamUrl),
+        hasQualities: Boolean(video.availableQualities && Object.keys(video.availableQualities).length > 0),
+        hasManifests: Boolean(video.hlsManifestUrl || video.dashManifestUrl),
+        computedProcessing,
+        computedTranscoding,
+      })
+    }
+  }, [video?.id, video?.state, video?.processing, video?.streamUrl, video?.availableQualities, video?.hlsManifestUrl, video?.dashManifestUrl, computedProcessing, computedTranscoding])
 
   useEffect(() => {
     const wasProcessing = wasProcessingRef.current
 
-    if (computedProcessing) {
+    // Poll during both processing and transcoding
+    if (computedProcessing || computedTranscoding) {
       wasProcessingRef.current = true
       fetchVideoDetail({ silent: true })
       const intervalId = window.setInterval(() => {
@@ -768,7 +809,7 @@ export function useVideoDetail(videoId: string) {
     } else {
       wasProcessingRef.current = false
     }
-  }, [computedProcessing, fetchVideoDetail])
+  }, [computedProcessing, computedTranscoding, fetchVideoDetail])
 
   const addComment = async (text: string): Promise<boolean> => {
     if (!videoId) return false
@@ -905,5 +946,6 @@ export function useVideoDetail(videoId: string) {
     refetch,
     refreshWatchers: fetchWatchers,
     isProcessing: computedProcessing,
+    isTranscoding: computedTranscoding,
   }
 }

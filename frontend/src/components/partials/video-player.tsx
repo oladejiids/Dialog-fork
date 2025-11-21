@@ -25,6 +25,7 @@ interface VideoPlayerProps {
   
   // Video state
   isProcessing?: boolean
+  isTranscoding?: boolean
   hasStream?: boolean
   playbackError?: string | null
   
@@ -65,6 +66,7 @@ export function VideoPlayer({
   posterUrl,
   crossOrigin,
   isProcessing = false,
+  isTranscoding = false,
   hasStream = true,
   playbackError = null,
   captions = [],
@@ -95,13 +97,19 @@ export function VideoPlayer({
   }, [])
   
   // Filter available qualities to only show supported ones, in the order defined by supportedResolutions
+  // Hide quality switcher during transcoding (only original available)
   const filteredQualities = useMemo(() => {
+    // If transcoding, don't show quality options (user is on original only)
+    if (isTranscoding) {
+      return []
+    }
+    
     const qualities = supportedResolutions
       .filter(quality => availableQualities?.[quality])
       .map(quality => ({ key: quality, ...availableQualities![quality] }))
     // Always add "auto" as the first option
     return [{ key: 'auto', resolution: 'Auto' }, ...qualities]
-  }, [supportedResolutions, availableQualities])
+  }, [supportedResolutions, availableQualities, isTranscoding])
   
   const autoQuality = useMemo(() => {
     return filteredQualities.find(q => q.key === '1080p')?.key || filteredQualities.find(q => q.key !== 'auto')?.key
