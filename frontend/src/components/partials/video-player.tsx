@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Loader2, Download, Captions, Gauge, Check } from 'lucide-react'
+import { Loader2, Download, Captions, Gauge, Check, Settings } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 
@@ -27,6 +27,9 @@ interface VideoPlayerProps {
   
   // Download URL
   downloadUrl?: string
+  
+  // Available video qualities (e.g., { "1080p": {...}, "720p": {...}, "original": {...} })
+  availableQualities?: Record<string, { streamUrl: string; downloadUrl: string; resolution?: string }>
   
   // Event handlers
   onPlay?: () => void
@@ -58,6 +61,7 @@ export function VideoPlayer({
   playbackError = null,
   captions = [],
   downloadUrl,
+  availableQualities,
   onPlay,
   onPause,
   onSeeking,
@@ -75,6 +79,21 @@ export function VideoPlayer({
   const [ccOn, setCcOn] = useState(true)
   const [playback, setPlayback] = useState(1)
   const bufferingTimeoutRef = useRef<number | null>(null)
+  
+  // Get supported qualities from ENV (comma-separated), default to "1080p,720p,480p,original"
+  const supportedQualities = (import.meta.env.VITE_VIDEO_QUALITIES as string | undefined)?.split(',').map(q => q.trim()) || ['1080p', '720p', '480p', 'original']
+  
+  // Filter available qualities to only show supported ones, in the order defined by supportedQualities
+  const filteredQualities = supportedQualities
+    .filter(quality => availableQualities?.[quality])
+    .map(quality => ({ key: quality, ...availableQualities![quality] }))
+  
+  // Default to 1080p if available, otherwise first available quality
+  const defaultQuality = filteredQualities.find(q => q.key === '1080p')?.key || filteredQualities[0]?.key || 'original'
+  const [selectedQuality, setSelectedQuality] = useState(defaultQuality)
+  
+  // Get current quality's stream URL
+  const currentStreamUrl = availableQualities?.[selectedQuality]?.streamUrl || streamUrl
 
   // Enable captions by default if they are available
   useEffect(() => {
@@ -169,6 +188,31 @@ export function VideoPlayer({
       onCanPlay()
     }
   }, [onCanPlay])
+  
+  // Handle quality change with position preservation
+  const handleQualityChange = useCallback((newQuality: string) => {
+    const video = videoRef.current
+    if (!video || !availableQualities?.[newQuality]) return
+    
+    // Save current state
+    const currentTime = video.currentTime
+    const wasPaused = video.paused
+    
+    // Update quality
+    setSelectedQuality(newQuality)
+    
+    // Wait for source to update, then restore position
+    setTimeout(() => {
+      if (video && !isNaN(currentTime)) {
+        video.currentTime = currentTime
+        if (!wasPaused) {
+          video.play().catch(() => {
+            // Ignore play errors during quality switch
+          })
+        }
+      }
+    }, 100)
+  }, [videoRef, availableQualities])
 
   return (
     <div className="w-full overflow-hidden rounded-lg border bg-muted/40">
@@ -191,7 +235,7 @@ export function VideoPlayer({
           onStalled={handleStalled}
           onPlaying={handlePlaying}
           crossOrigin={crossOrigin}
-          src={streamUrl}
+          src={currentStreamUrl}
         >
           {/* Add caption tracks from API */}
           {captions.map((caption, index) => (
@@ -273,6 +317,23 @@ export function VideoPlayer({
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
+          {filteredQualities.length > 1 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button size="icon" variant="outline" title="Quality settings" aria-label="Quality settings">
+                  <Settings className="size-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-32">
+                {filteredQualities.map((q) => (
+                  <DropdownMenuItem key={q.key} onClick={() => handleQualityChange(q.key)}>
+                    {selectedQuality === q.key ? <Check className="mr-2 size-4" /> : <span className="mr-6" />}
+                    <span>{q.resolution || q.key}</span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </div>
         
         {/* Right: custom action buttons */}

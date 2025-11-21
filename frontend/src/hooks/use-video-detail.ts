@@ -23,6 +23,7 @@ export interface VideoDetail {
   thumbnailUrl?: string
   streamUrl?: string
   downloadUrl?: string
+  availableQualities?: Record<string, { streamUrl: string; downloadUrl: string; resolution?: string; width?: number; height?: number; bitrate?: number; fileSizeBytes?: number }>
   state?: string
   processing?: boolean
 }
@@ -142,6 +143,29 @@ const normalizeVideoResponse = (rawInput: unknown, fallback?: VideoDetail | null
   const streamUrl = getTrimmedString(raw.streamUrl) ?? getTrimmedString(sources.streamUrl) ?? previous?.streamUrl
   const downloadUrl = getTrimmedString(raw.downloadUrl) ?? getTrimmedString(sources.downloadUrl) ?? previous?.downloadUrl
   const thumbnailUrl = getTrimmedString(raw.thumbnailUrl) ?? previous?.thumbnailUrl
+  
+  // Parse availableQualities if present
+  const availableQualities = isJsonRecord(raw.availableQualities) 
+    ? Object.fromEntries(
+        Object.entries(raw.availableQualities)
+          .filter(([_, value]) => isJsonRecord(value))
+          .map(([key, value]) => {
+            const quality = value as JsonRecord
+            return [
+              key,
+              {
+                streamUrl: getTrimmedString(quality.streamUrl) ?? '',
+                downloadUrl: getTrimmedString(quality.downloadUrl) ?? '',
+                resolution: getTrimmedString(quality.resolution),
+                width: getNumber(quality.width),
+                height: getNumber(quality.height),
+                bitrate: getNumber(quality.bitrate),
+                fileSizeBytes: getNumber(quality.fileSizeBytes),
+              }
+            ]
+          })
+      )
+    : previous?.availableQualities
 
   const uploadedById = getTrimmedString(raw.uploadedById) ?? previous?.uploadedById
   const uploadedBy = getTrimmedString(raw.uploadedBy) ?? previous?.uploadedBy
@@ -183,6 +207,7 @@ const normalizeVideoResponse = (rawInput: unknown, fallback?: VideoDetail | null
     thumbnailUrl,
     streamUrl,
     downloadUrl,
+    availableQualities,
     state: normalizedState,
     processing: computedProcessing,
   }
@@ -522,11 +547,27 @@ export function useVideoDetail(videoId: string) {
         if (derivedDuration) {
           seedTimelineDuration(derivedDuration)
         }
+        
+        // Make URLs absolute
+        const absoluteQualities = normalized.availableQualities
+          ? Object.fromEntries(
+              Object.entries(normalized.availableQualities).map(([key, quality]) => [
+                key,
+                {
+                  ...quality,
+                  streamUrl: makeAbsoluteUrl(quality.streamUrl) ?? quality.streamUrl,
+                  downloadUrl: makeAbsoluteUrl(quality.downloadUrl) ?? quality.downloadUrl,
+                }
+              ])
+            )
+          : undefined
+        
         return {
           ...normalized,
           streamUrl: makeAbsoluteUrl(normalized.streamUrl),
           downloadUrl: makeAbsoluteUrl(normalized.downloadUrl),
           thumbnailUrl: makeAbsoluteUrl(normalized.thumbnailUrl),
+          availableQualities: absoluteQualities,
         }
       })
 

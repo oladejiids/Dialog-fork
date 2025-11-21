@@ -57,7 +57,7 @@ func (h *Handler) ListVideos(c *gin.Context) {
 	offset := parseOffset(c)
 	q := strings.TrimSpace(c.Query("q"))
 	teamID := c.GetString("team.id")
-	
+
 	// Build base query for counting
 	countTx := h.DB.Model(&models.Video{}).Where("team_id = ?", teamID)
 	if ps := strings.TrimSpace(c.Query("projectSlug")); ps != "" {
@@ -79,14 +79,14 @@ func (h *Handler) ListVideos(c *gin.Context) {
 	if t := parseTime(c, "to"); t != nil {
 		countTx = countTx.Where("created_at <= ?", *t)
 	}
-	
+
 	// Get total count
 	var total int64
 	if err := countTx.Count(&total).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
-	
+
 	// Build query with pagination
 	tx := h.DB.Where("team_id = ?", teamID).Order("created_at DESC")
 	if limit > 0 {
@@ -410,7 +410,7 @@ func (h *Handler) GetVideo(c *gin.Context) {
 	response.Metrics.WeeklyViews = weeklyViewers
 	response.Sources.StreamURL = h.apiURL("/videos/" + v.ID + "/stream")
 	response.Sources.DownloadURL = h.apiURL("/videos/" + v.ID + "/download")
-	
+
 	// Add available quality versions if transcoded versions exist
 	if len(v.TranscodedVersions) > 0 {
 		response.AvailableQualities = make(map[string]VideoQualityInfo)
@@ -433,7 +433,7 @@ func (h *Handler) GetVideo(c *gin.Context) {
 			}
 		}
 	}
-	
+
 	if v.SummaryGeneratedAt != nil {
 		formatted := v.SummaryGeneratedAt.UTC().Format(time.RFC3339)
 		response.SummaryGeneratedAt = &formatted
@@ -1893,6 +1893,7 @@ func (h *Handler) GetPart(c *gin.Context) {
 //	@Failure	416	{object} ErrorEnvelope
 //	@Router		/videos/{id}/stream [get]
 //	@Router		/videos/{id}/stream [head]
+//
 // StreamVideo godoc
 //
 //	@Summary	Stream a video file (original or transcoded quality)
@@ -1914,13 +1915,13 @@ func (h *Handler) StreamVideo(c *gin.Context) {
 	if !ok {
 		return
 	}
-	
+
 	// Check if a quality parameter was provided
 	quality := strings.TrimSpace(c.Param("quality"))
-	
+
 	// Default to original if no quality specified or "original" requested
 	key := fmt.Sprintf("videos/%s/%s", video.TeamID, video.ID)
-	
+
 	// If quality is specified and not "original", look for transcoded version
 	if quality != "" && quality != "original" {
 		if video.TranscodedVersions != nil {
@@ -1938,7 +1939,7 @@ func (h *Handler) StreamVideo(c *gin.Context) {
 			return
 		}
 	}
-	
+
 	filename := video.ID + ".mp4"
 	if t := strings.TrimSpace(video.Title); t != "" {
 		base := slugify(t)
@@ -1967,13 +1968,13 @@ func (h *Handler) DownloadVideo(c *gin.Context) {
 	if !ok {
 		return
 	}
-	
+
 	// Check if a quality parameter was provided
 	quality := strings.TrimSpace(c.Param("quality"))
-	
+
 	// Default to original if no quality specified or "original" requested
 	key := fmt.Sprintf("videos/%s/%s", video.TeamID, video.ID)
-	
+
 	// If quality is specified and not "original", look for transcoded version
 	if quality != "" && quality != "original" {
 		if video.TranscodedVersions != nil {
@@ -1991,7 +1992,7 @@ func (h *Handler) DownloadVideo(c *gin.Context) {
 			return
 		}
 	}
-	
+
 	filename := video.ID + ".mp4"
 	if t := strings.TrimSpace(video.Title); t != "" {
 		base := slugify(t)

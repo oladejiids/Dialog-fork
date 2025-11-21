@@ -1176,6 +1176,7 @@ export default function VideoDetailPage() {
         playbackError={playbackError}
         captions={captions}
         downloadUrl={downloadUrl}
+        availableQualities={video?.availableQualities}
         onPlay={handlePlay}
         onPause={handlePause}
         onSeeking={handleSeeking}
