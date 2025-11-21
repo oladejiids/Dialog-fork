@@ -410,6 +410,16 @@ func (h *Handler) GetVideo(c *gin.Context) {
 	response.Metrics.WeeklyViews = weeklyViewers
 	response.Sources.StreamURL = h.apiURL("/videos/" + v.ID + "/stream")
 	response.Sources.DownloadURL = h.apiURL("/videos/" + v.ID + "/download")
+	if manifests := v.StreamManifests; manifests != nil {
+		if manifests.HLS != nil {
+			url := h.apiURL("/videos/" + v.ID + "/stream/cmaf/master.m3u8")
+			response.Sources.HLSManifestURL = &url
+		}
+		if manifests.DASH != nil {
+			url := h.apiURL("/videos/" + v.ID + "/stream/cmaf/stream.mpd")
+			response.Sources.DASHManifestURL = &url
+		}
+	}
 
 	// Add available quality versions if transcoded versions exist
 	if len(v.TranscodedVersions) > 0 {
@@ -1881,21 +1891,6 @@ func (h *Handler) GetPart(c *gin.Context) {
 
 // StreamVideo godoc
 //
-//	@Summary	Stream a video with byte-range support
-//	@Tags		videos
-//	@Produce	octet-stream
-//	@Param		id	path	string	true	"Video ID"
-//	@Success	200	{string}	binary	"Video bytes"
-//	@Success	206	{string}	binary	"Video bytes (partial)"
-//	@Failure	401	{object} ErrorEnvelope
-//	@Failure	403	{object} ErrorEnvelope
-//	@Failure	404	{object} ErrorEnvelope
-//	@Failure	416	{object} ErrorEnvelope
-//	@Router		/videos/{id}/stream [get]
-//	@Router		/videos/{id}/stream [head]
-//
-// StreamVideo godoc
-//
 //	@Summary	Stream a video file (original or transcoded quality)
 //	@Tags		videos
 //	@Produce	octet-stream
@@ -1948,6 +1943,31 @@ func (h *Handler) StreamVideo(c *gin.Context) {
 		}
 	}
 	h.streamStoredVideo(c, key, filename)
+}
+
+// StreamAdaptiveAsset godoc
+//
+//	@Summary	Stream adaptive streaming manifests or segments (HLS/DASH)
+//	@Tags		videos
+//	@Produce	octet-stream
+//	@Param		id		path	string	true	"Video ID"
+//	@Param		asset	path	string	true	"Adaptive asset path (e.g., master.m3u8, stream.mpd, chunk.m4s)"
+//	@Success	200	{string}	binary	"Asset bytes"
+//	@Success	206	{string}	binary	"Asset bytes (partial)"
+//	@Failure	400	{object}	ErrorEnvelope
+//	@Failure	401	{object}	ErrorEnvelope
+//	@Failure	403	{object}	ErrorEnvelope
+//	@Failure	404	{object}	ErrorEnvelope
+//	@Router		/videos/{id}/stream/cmaf/{asset} [get]
+//	@Router		/videos/{id}/stream/cmaf/{asset} [head]
+func (h *Handler) StreamAdaptiveAsset(c *gin.Context) {
+	video, ok := h.ensureVideoPermission(c, c.Param("id"), false)
+	if !ok {
+		return
+	}
+
+	asset := c.Param("asset")
+	h.serveAdaptiveAsset(c, video.StreamManifests, asset)
 }
 
 // DownloadVideo godoc
@@ -2189,6 +2209,12 @@ func parseByteRange(header string, size int64) (int64, int64, error) {
 func guessVideoContentType(filename string) string {
 	ext := strings.ToLower(path.Ext(filename))
 	switch ext {
+	case ".m3u8":
+		return "application/vnd.apple.mpegurl"
+	case ".mpd":
+		return "application/dash+xml"
+	case ".m4s":
+		return "video/iso.segment"
 	case ".mp4":
 		return "video/mp4"
 	case ".webm":
@@ -2197,5 +2223,59 @@ func guessVideoContentType(filename string) string {
 		return "video/quicktime"
 	default:
 		return "application/octet-stream"
+	}
+}
+
+func (h *Handler) serveAdaptiveAsset(c *gin.Context, manifests *models.StreamManifests, assetParam string) {
+	if manifests == nil || strings.TrimSpace(manifests.BaseKey) == "" {
+		respondError(c, http.StatusNotFound, "adaptive streaming not available")
+		return
+	}
+
+	normalized, err := sanitizeAdaptiveAssetPath(assetParam)
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "invalid adaptive asset path")
+		return
+	}
+
+	key := path.Join(manifests.BaseKey, normalized)
+	filename := path.Base(normalized)
+	h.streamStoredVideo(c, key, filename)
+}
+
+func sanitizeAdaptiveAssetPath(asset string) (string, error) {
+	cleaned := strings.TrimSpace(strings.TrimPrefix(asset, "/"))
+	cleaned = strings.ReplaceAll(cleaned, "\\", "/")
+	if cleaned == "" {
+		return "", fmt.Errorf("asset missing")
+	}
+
+	parts := strings.Split(cleaned, "/")
+	for _, part := range parts {
+		if part == "" || part == "." {
+			continue
+		}
+		if part == ".." {
+			return "", fmt.Errorf("path traversal detected")
+		}
+	}
+
+	normalized := path.Clean(cleaned)
+	if normalized == "." || normalized == "" {
+		return "", fmt.Errorf("invalid asset path")
+	}
+	if !allowedAdaptiveExtension(normalized) {
+		return "", fmt.Errorf("unsupported asset type")
+	}
+	return normalized, nil
+}
+
+func allowedAdaptiveExtension(name string) bool {
+	ext := strings.ToLower(path.Ext(name))
+	switch ext {
+	case ".m3u8", ".mpd", ".m4s":
+		return true
+	default:
+		return false
 	}
 }

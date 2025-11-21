@@ -88,7 +88,7 @@ func (w *VideoWorker) transcodeVideoGCP(ctx context.Context, videoID, teamID, vi
 		return collectErr
 	}
 
-	if err := w.persistTranscodeResults(teamID, videoID, provider, jobName, versions, totalBytes, completedAt); err != nil {
+	if err := w.persistTranscodeResults(teamID, videoID, versions, totalBytes, nil, completedAt); err != nil {
 		return err
 	}
 
@@ -164,13 +164,8 @@ func (w *VideoWorker) collectGCPRenditions(ctx context.Context, teamID, videoID 
 	return versions, total, nil
 }
 
-func (w *VideoWorker) persistTranscodeResults(teamID, videoID, provider, jobName string, versions map[string]models.TranscodedVersion, totalBytes int64, completedAt time.Time) error {
-	// Set transcode details in each version
+func (w *VideoWorker) persistTranscodeResults(teamID, videoID string, versions map[string]models.TranscodedVersion, totalBytes int64, manifests *models.StreamManifests, completedAt time.Time) error {
 	for k, v := range versions {
-		v.Provider = provider
-		v.JobID = jobName
-		v.LastError = ""
-		v.Attempts = 1 // Assuming success on final attempt
 		v.CreatedAt = completedAt.Format(time.RFC3339)
 		versions[k] = v
 	}
@@ -183,6 +178,21 @@ func (w *VideoWorker) persistTranscodeResults(teamID, videoID, provider, jobName
 	updates := map[string]any{
 		"transcoded_versions": string(serialized),
 		"transcoded_bytes":    totalBytes,
+	}
+
+	if manifests != nil {
+		createdAt := completedAt.Format(time.RFC3339)
+		if manifests.HLS != nil {
+			manifests.HLS.CreatedAt = createdAt
+		}
+		if manifests.DASH != nil {
+			manifests.DASH.CreatedAt = createdAt
+		}
+		manifestBytes, err := json.Marshal(manifests)
+		if err != nil {
+			return fmt.Errorf("marshal stream manifests: %w", err)
+		}
+		updates["stream_manifests"] = string(manifestBytes)
 	}
 
 	if err := w.db.Model(&models.Video{}).

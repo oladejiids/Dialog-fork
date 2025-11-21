@@ -148,9 +148,6 @@ func TestProcessTranscodeOnlyMockProvider(t *testing.T) {
 			if updated.State != models.VideoStateReady {
 				t.Fatalf("expected state to remain ready, got %s", updated.State)
 			}
-			if updated.TranscodedVersions["720p"].Provider != "mock" {
-				t.Fatalf("expected transcode provider to be mock, got %v", updated.TranscodedVersions["720p"].Provider)
-			}
 			return
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -192,6 +189,23 @@ func TestTranscodeVideoFFmpegSuccessWithStub(t *testing.T) {
 		return os.WriteFile(job.OutputPath, []byte("fake mp4 data"), 0o644)
 	}
 	t.Cleanup(func() { runFFmpegTranscode = oldRunner })
+	oldPackager := runFFmpegCMAFPackager
+	runFFmpegCMAFPackager = func(ctx context.Context, qualities, inputPaths []string, outputDir string) error {
+		if err := os.MkdirAll(outputDir, 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(outputDir, "master.m3u8"), []byte("#EXTM3U\n"), 0o644); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(outputDir, "stream.mpd"), []byte("<MPD></MPD>"), 0o644); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(outputDir, "chunk_"+qualities[0]+"_00001.m4s"), []byte("seg"), 0o644); err != nil {
+			return err
+		}
+		return nil
+	}
+	t.Cleanup(func() { runFFmpegCMAFPackager = oldPackager })
 
 	db := newTestDB(t)
 	if err := db.AutoMigrate(&models.Video{}); err != nil {
@@ -226,14 +240,14 @@ func TestTranscodeVideoFFmpegSuccessWithStub(t *testing.T) {
 	if err := db.First(&updated, "id = ? AND team_id = ?", videoID, teamID).Error; err != nil {
 		t.Fatalf("failed to fetch video: %v", err)
 	}
-	if updated.TranscodedVersions["720p"].Provider != "ffmpeg" {
-		t.Fatalf("expected transcode provider ffmpeg, got %v", updated.TranscodedVersions["720p"].Provider)
-	}
 	if len(updated.TranscodedVersions) != 1 {
 		t.Fatalf("expected 1 transcoded rendition, got %d", len(updated.TranscodedVersions))
 	}
 	if _, err := os.Stat(filepath.Join(storageRoot, "transcoded_videos", teamID, videoID, "720p.mp4")); err != nil {
 		t.Fatalf("expected transcoded file in storage: %v", err)
+	}
+	if updated.StreamManifests == nil || updated.StreamManifests.HLS == nil || updated.StreamManifests.DASH == nil {
+		t.Fatal("expected adaptive stream manifests to be recorded")
 	}
 }
 
@@ -472,7 +486,6 @@ func TestRecoverMissingTranscodesSchedulesBackfill(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	provider := "mock"
 	completedAt := time.Now().Add(-time.Hour)
 	videoDone := models.Video{
 		ID:     "already-transcoded",
@@ -483,8 +496,6 @@ func TestRecoverMissingTranscodesSchedulesBackfill(t *testing.T) {
 			"720p": {
 				Key:        "transcoded_videos/team/video/720p.mp4",
 				Resolution: "720p",
-				Provider:   provider,
-				Attempts:   2,
 				CreatedAt:  completedAt.Format(time.RFC3339),
 			},
 		},
@@ -529,10 +540,6 @@ func TestRecoverMissingTranscodesSchedulesBackfill(t *testing.T) {
 	var done models.Video
 	if err := db.First(&done, "id = ?", videoDone.ID).Error; err != nil {
 		t.Fatalf("failed to fetch completed video: %v", err)
-	}
-	expectedAttempts := 2
-	if done.TranscodedVersions["720p"].Attempts != expectedAttempts {
-		t.Fatalf("expected done video attempts to remain %d, got %d", expectedAttempts, done.TranscodedVersions["720p"].Attempts)
 	}
 	if done.TranscodedVersions["720p"].CreatedAt == "" {
 		t.Fatal("expected completed video to retain completion timestamp")

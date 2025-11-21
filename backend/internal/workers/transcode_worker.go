@@ -5,11 +5,13 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -95,6 +97,17 @@ func (w *VideoWorker) transcodeVideoFFmpeg(ctx context.Context, videoID, teamID,
 
 	versions := make(map[string]models.TranscodedVersion, len(qualities))
 	var totalBytes int64
+	renditionFiles := make(map[string]string, len(qualities))
+	defer func() {
+		for _, filePath := range renditionFiles {
+			if filePath == "" {
+				continue
+			}
+			if err := os.Remove(filePath); err != nil && !os.IsNotExist(err) {
+				slog.Debug("cleanup transcoded file", "path", filePath, "error", err)
+			}
+		}
+	}()
 
 	for _, quality := range qualities {
 		if err := ctx.Err(); err != nil {
@@ -144,9 +157,7 @@ func (w *VideoWorker) transcodeVideoFFmpeg(ctx context.Context, videoID, teamID,
 		}
 		file.Close()
 
-		if err := os.Remove(outputPath); err != nil {
-			logger.Warn("Failed to remove temporary transcoded file", "path", outputPath, "error", err)
-		}
+		renditionFiles[quality] = outputPath
 
 		versions[quality] = models.TranscodedVersion{
 			Key:           key,
@@ -164,8 +175,15 @@ func (w *VideoWorker) transcodeVideoFFmpeg(ctx context.Context, videoID, teamID,
 		return fmt.Errorf("ffmpeg transcoder produced no renditions")
 	}
 
+	manifests, adaptiveBytes, err := w.buildAdaptiveStreamingPackages(ctx, videoID, teamID, tmpDir, qualities, renditionFiles)
+	if err != nil {
+		w.setTranscodeJobStatus(teamID, videoID, jobID, err)
+		return err
+	}
+	totalBytes += adaptiveBytes
+
 	completedAt := time.Now().UTC()
-	if err := w.persistTranscodeResults(teamID, videoID, "ffmpeg", jobID, versions, totalBytes, completedAt); err != nil {
+	if err := w.persistTranscodeResults(teamID, videoID, versions, totalBytes, manifests, completedAt); err != nil {
 		w.setTranscodeJobStatus(teamID, videoID, jobID, err)
 		return err
 	}
@@ -206,7 +224,7 @@ func (w *VideoWorker) transcodeVideoMock(ctx context.Context, videoID, teamID st
 		total += fileSize
 	}
 
-	if err := w.persistTranscodeResults(teamID, videoID, "mock", "mock-job", versions, total, completedAt); err != nil {
+	if err := w.persistTranscodeResults(teamID, videoID, versions, total, nil, completedAt); err != nil {
 		return err
 	}
 
@@ -249,7 +267,7 @@ func defaultFFmpegTranscode(ctx context.Context, job ffmpegJob) error {
 	args := []string{
 		"-y",
 		"-i", job.InputPath,
-		"-vf", fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(%d-iw)/2:(%d-ih)/2", job.Width, job.Height, job.Width, job.Height, job.Width, job.Height),
+		"-vf", fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(%d-iw)/2:(%d-ih)/2,setsar=1,setdar=16/9,fps=24000/1001", job.Width, job.Height, job.Width, job.Height, job.Width, job.Height),
 		"-c:v", "libsvtav1",
 		"-preset", "6", // SVT-AV1 preset (0-13, higher = faster but lower quality)
 		"-rc", "1", // VBR rate control to enable bitrate settings
@@ -258,6 +276,11 @@ func defaultFFmpegTranscode(ctx context.Context, job ffmpegJob) error {
 		"-g", "120", // GOP size (4 seconds at 30fps)
 		"-keyint_min", "120", // Minimum keyframe interval
 		"-movflags", "+faststart",
+		"-color_range", "tv",
+		"-color_primaries", "bt709",
+		"-color_trc", "bt709",
+		"-colorspace", "bt709",
+		"-video_track_timescale", "60000",
 		"-c:a", "aac",
 		"-b:a", fmt.Sprintf("%dk", job.AudioBitrateKbps),
 		"-ac", "2",
@@ -274,4 +297,175 @@ func defaultFFmpegTranscode(ctx context.Context, job ffmpegJob) error {
 	}
 
 	return nil
+}
+
+func (w *VideoWorker) buildAdaptiveStreamingPackages(ctx context.Context, videoID, teamID, tmpDir string, qualities []string, renditionFiles map[string]string) (*models.StreamManifests, int64, error) {
+	if len(qualities) == 0 {
+		return nil, 0, fmt.Errorf("no qualities available for adaptive streaming")
+	}
+
+	orderedPaths := make([]string, 0, len(qualities))
+	for _, quality := range qualities {
+		filePath := renditionFiles[quality]
+		if strings.TrimSpace(filePath) == "" {
+			return nil, 0, fmt.Errorf("missing rendition artifact for quality %s", quality)
+		}
+		absPath, err := filepath.Abs(filePath)
+		if err != nil {
+			return nil, 0, fmt.Errorf("resolve rendition path %s: %w", filePath, err)
+		}
+		orderedPaths = append(orderedPaths, absPath)
+	}
+
+	cmafDir := filepath.Join(tmpDir, "cmaf")
+	if err := os.RemoveAll(cmafDir); err != nil {
+		return nil, 0, fmt.Errorf("reset CMAF directory: %w", err)
+	}
+	if err := os.MkdirAll(cmafDir, 0o755); err != nil {
+		return nil, 0, fmt.Errorf("create CMAF directory: %w", err)
+	}
+
+	if err := runFFmpegCMAFPackager(ctx, qualities, orderedPaths, cmafDir); err != nil {
+		return nil, 0, err
+	}
+
+	manifests, uploadedBytes, err := w.uploadCMAFOutputs(ctx, teamID, videoID, cmafDir)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return manifests, uploadedBytes, nil
+}
+
+var runFFmpegCMAFPackager = defaultFFmpegCMAFPackager
+
+func defaultFFmpegCMAFPackager(ctx context.Context, qualities, inputPaths []string, outputDir string) error {
+	if len(qualities) != len(inputPaths) {
+		return fmt.Errorf("input count mismatch for CMAF packaging")
+	}
+
+	args := []string{"-y"}
+	for _, filePath := range inputPaths {
+		args = append(args, "-i", filePath)
+	}
+
+	// Map all video streams from each quality
+	videoStreamIdx := 0
+	for inputIdx := range qualities {
+		args = append(args, "-map", fmt.Sprintf("%d:v:0", inputIdx))
+		args = append(args, "-c:v:"+strconv.Itoa(videoStreamIdx), "copy")
+		videoStreamIdx++
+	}
+
+	// Map only ONE audio stream (from the first/highest quality input)
+	// All video qualities share the same audio track
+	args = append(args, "-map", "0:a:0")
+	args = append(args, "-c:a:0", "copy")
+
+	args = append(args,
+		"-f", "dash",
+		"-seg_duration", "4",
+		"-use_template", "1",
+		"-use_timeline", "1",
+		"-window_size", "0",
+		"-extra_window_size", "0",
+		"-remove_at_exit", "0",
+		"-init_seg_name", "init_$RepresentationID$.m4s",
+		"-media_seg_name", "chunk_$RepresentationID$_$Number%05d$.m4s",
+		"-adaptation_sets", "id=0,streams=v id=1,streams=a",
+		"-hls_playlist", "1",
+		"-hls_master_name", "master.m3u8",
+		"stream.mpd",
+	)
+
+	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
+	cmd.Stdout = io.Discard
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	cmd.Dir = outputDir
+
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("ffmpeg CMAF packaging failed: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+
+	return nil
+}
+
+func (w *VideoWorker) uploadCMAFOutputs(ctx context.Context, teamID, videoID, sourceDir string) (*models.StreamManifests, int64, error) {
+	baseKey := path.Join("transcoded_videos", teamID, videoID, "cmaf")
+	var uploadedBytes int64
+	var hlsFound, dashFound bool
+
+	walkErr := filepath.WalkDir(sourceDir, func(entryPath string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+
+		rel, err := filepath.Rel(sourceDir, entryPath)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		key := path.Join(baseKey, rel)
+
+		file, err := os.Open(entryPath)
+		if err != nil {
+			return err
+		}
+		info, err := file.Stat()
+		if err != nil {
+			file.Close()
+			return err
+		}
+
+		contentType := adaptiveContentType(rel)
+		if err := w.store.Put(ctx, key, file, info.Size(), contentType); err != nil {
+			file.Close()
+			return fmt.Errorf("upload CMAF asset %s: %w", key, err)
+		}
+		file.Close()
+
+		uploadedBytes += info.Size()
+		switch rel {
+		case "master.m3u8":
+			hlsFound = true
+		case "stream.mpd":
+			dashFound = true
+		}
+		return nil
+	})
+	if walkErr != nil {
+		return nil, 0, fmt.Errorf("upload CMAF outputs: %w", walkErr)
+	}
+
+	if !hlsFound && !dashFound {
+		return nil, 0, fmt.Errorf("adaptive manifests missing for video %s", videoID)
+	}
+
+	manifests := &models.StreamManifests{BaseKey: baseKey}
+	if hlsFound {
+		manifests.HLS = &models.ManifestReference{Key: path.Join(baseKey, "master.m3u8")}
+	}
+	if dashFound {
+		manifests.DASH = &models.ManifestReference{Key: path.Join(baseKey, "stream.mpd")}
+	}
+
+	return manifests, uploadedBytes, nil
+}
+
+func adaptiveContentType(name string) string {
+	ext := strings.ToLower(filepath.Ext(name))
+	switch ext {
+	case ".m3u8":
+		return "application/vnd.apple.mpegurl"
+	case ".mpd":
+		return "application/dash+xml"
+	case ".m4s":
+		return "video/iso.segment"
+	default:
+		return "application/octet-stream"
+	}
 }

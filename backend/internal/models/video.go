@@ -13,17 +13,24 @@ const (
 
 // TranscodedVersion represents a single transcoded video quality
 type TranscodedVersion struct {
-	Key           string `json:"key"`           // Storage key/path for this version
+	Key           string `json:"key"`           // Storage key/path for this version (progressive MP4 download)
 	Resolution    string `json:"resolution"`    // e.g., "1080p", "720p", "480p"
 	Width         int    `json:"width"`         // Video width in pixels
 	Height        int    `json:"height"`        // Video height in pixels
 	Bitrate       int    `json:"bitrate"`       // Video bitrate in kbps
 	FileSizeBytes int64  `json:"fileSizeBytes"` // File size in bytes
 	CreatedAt     string `json:"createdAt"`     // ISO timestamp when transcode completed
-	Provider      string `json:"provider"`      // Transcode provider used (e.g., "ffmpeg", "gcp")
-	JobID         string `json:"jobId"`         // Job ID from the provider
-	Attempts      int    `json:"attempts"`      // Number of transcode attempts
-	LastError     string `json:"lastError"`     // Last error message if failed
+}
+
+type StreamManifests struct {
+	BaseKey string             `json:"baseKey"`
+	HLS     *ManifestReference `json:"hls,omitempty"`
+	DASH    *ManifestReference `json:"dash,omitempty"`
+}
+
+type ManifestReference struct {
+	Key       string `json:"key"`
+	CreatedAt string `json:"createdAt"`
 }
 
 type Video struct {
@@ -44,6 +51,7 @@ type Video struct {
 	// Original upload is stored at videos/{teamID}/{videoID}, transcoded versions at the keys specified in this map
 	TranscodedVersions map[string]TranscodedVersion `gorm:"type:json;serializer:json" json:"transcodedVersions,omitempty"`
 	TranscodedBytes    *int64                       `json:"transcodedBytes,omitempty"`
+	StreamManifests    *StreamManifests             `gorm:"type:json;serializer:json" json:"streamManifests,omitempty"`
 	ThumbnailURL       *string                      `gorm:"size:1024" json:"thumbnailUrl,omitempty"`
 	Summary            *string                      `gorm:"type:text" json:"summary,omitempty"`
 	SummaryProvider    *string                      `gorm:"size:32" json:"summaryProvider,omitempty"`

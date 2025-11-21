@@ -1361,6 +1361,67 @@ paths:
       summary: Stream video via share link
       tags:
       - public
+  /share/{id}/video/stream/cmaf/{asset}:
+    get:
+      parameters:
+      - description: Share link ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Adaptive asset path
+        in: path
+        name: asset
+        required: true
+        type: string
+      produces:
+      - application/octet-stream
+      responses:
+        "200":
+          description: Asset bytes
+          schema:
+            type: string
+        "206":
+          description: Asset bytes (partial)
+          schema:
+            type: string
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Stream adaptive HLS/DASH assets via share link
+      tags:
+      - public
+    head:
+      parameters:
+      - description: Share link ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Adaptive asset path
+        in: path
+        name: asset
+        required: true
+        type: string
+      produces:
+      - application/octet-stream
+      responses:
+        "200":
+          description: Asset bytes
+          schema:
+            type: string
+        "206":
+          description: Asset bytes (partial)
+          schema:
+            type: string
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Stream adaptive HLS/DASH assets via share link
+      tags:
+      - public
   /share/{id}/video/thumbnail:
     get:
       parameters:
@@ -2264,7 +2325,41 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
-      summary: Download a video file
+      summary: Download a video file (original or transcoded quality)
+      tags:
+      - videos
+  /videos/{id}/download/{quality}:
+    get:
+      parameters:
+      - description: Video ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Quality (e.g., 1080p, 720p, 480p, original)
+        in: path
+        name: quality
+        type: string
+      produces:
+      - application/octet-stream
+      responses:
+        "200":
+          description: Video bytes
+          schema:
+            type: string
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Download a video file (original or transcoded quality)
       tags:
       - videos
   /videos/{id}/sharelinks:
@@ -2366,7 +2461,7 @@ paths:
           schema:
             type: string
         "206":
-          description: Video bytes (partial)
+          description: Partial video bytes
           schema:
             type: string
         "401":
@@ -2381,11 +2476,7 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
-        "416":
-          description: Requested Range Not Satisfiable
-          schema:
-            $ref: '#/definitions/handlers.ErrorEnvelope'
-      summary: Stream a video with byte-range support
+      summary: Stream a video file (original or transcoded quality)
       tags:
       - videos
     head:
@@ -2403,7 +2494,7 @@ paths:
           schema:
             type: string
         "206":
-          description: Video bytes (partial)
+          description: Partial video bytes
           schema:
             type: string
         "401":
@@ -2418,11 +2509,167 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
-        "416":
-          description: Requested Range Not Satisfiable
+      summary: Stream a video file (original or transcoded quality)
+      tags:
+      - videos
+  /videos/{id}/stream/{quality}:
+    get:
+      parameters:
+      - description: Video ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Quality (e.g., 1080p, 720p, 480p, original)
+        in: path
+        name: quality
+        type: string
+      produces:
+      - application/octet-stream
+      responses:
+        "200":
+          description: Video bytes
+          schema:
+            type: string
+        "206":
+          description: Partial video bytes
+          schema:
+            type: string
+        "401":
+          description: Unauthorized
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
-      summary: Stream a video with byte-range support
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Stream a video file (original or transcoded quality)
+      tags:
+      - videos
+    head:
+      parameters:
+      - description: Video ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Quality (e.g., 1080p, 720p, 480p, original)
+        in: path
+        name: quality
+        type: string
+      produces:
+      - application/octet-stream
+      responses:
+        "200":
+          description: Video bytes
+          schema:
+            type: string
+        "206":
+          description: Partial video bytes
+          schema:
+            type: string
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Stream a video file (original or transcoded quality)
+      tags:
+      - videos
+  /videos/{id}/stream/cmaf/{asset}:
+    get:
+      parameters:
+      - description: Video ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Adaptive asset path (e.g., master.m3u8, stream.mpd, chunk.m4s)
+        in: path
+        name: asset
+        required: true
+        type: string
+      produces:
+      - application/octet-stream
+      responses:
+        "200":
+          description: Asset bytes
+          schema:
+            type: string
+        "206":
+          description: Asset bytes (partial)
+          schema:
+            type: string
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Stream adaptive streaming manifests or segments (HLS/DASH)
+      tags:
+      - videos
+    head:
+      parameters:
+      - description: Video ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Adaptive asset path (e.g., master.m3u8, stream.mpd, chunk.m4s)
+        in: path
+        name: asset
+        required: true
+        type: string
+      produces:
+      - application/octet-stream
+      responses:
+        "200":
+          description: Asset bytes
+          schema:
+            type: string
+        "206":
+          description: Asset bytes (partial)
+          schema:
+            type: string
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Stream adaptive streaming manifests or segments (HLS/DASH)
       tags:
       - videos
   /videos/{id}/thumbnail:

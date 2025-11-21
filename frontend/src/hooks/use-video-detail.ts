@@ -23,6 +23,8 @@ export interface VideoDetail {
   thumbnailUrl?: string
   streamUrl?: string
   downloadUrl?: string
+  hlsManifestUrl?: string
+  dashManifestUrl?: string
   availableQualities?: Record<string, { streamUrl: string; downloadUrl: string; resolution?: string; width?: number; height?: number; bitrate?: number; fileSizeBytes?: number }>
   state?: string
   processing?: boolean
@@ -78,6 +80,31 @@ export interface WatcherEntry {
   }
   segments: WatchSegment[]
   lastWatchedAt: string
+}
+
+const hasTranscodedOutputs = (video?: VideoDetail | null): boolean => {
+  if (!video) {
+    return false
+  }
+
+  const hasQualities = Boolean(
+    video.availableQualities && Object.keys(video.availableQualities).length > 0
+  )
+  const hasAdaptiveManifests = Boolean(video.hlsManifestUrl || video.dashManifestUrl)
+
+  return hasQualities || hasAdaptiveManifests
+}
+
+const isVideoStillProcessing = (video?: VideoDetail | null): boolean => {
+  const backendProcessing = Boolean(
+    video?.processing ?? (video?.state && video.state.toLowerCase() === 'processing'),
+  )
+
+  if (backendProcessing) {
+    return true
+  }
+
+  return !hasTranscodedOutputs(video)
 }
 
 const parseDurationStringToSeconds = (value?: string | null): number | null => {
@@ -142,6 +169,8 @@ const normalizeVideoResponse = (rawInput: unknown, fallback?: VideoDetail | null
 
   const streamUrl = getTrimmedString(raw.streamUrl) ?? getTrimmedString(sources.streamUrl) ?? previous?.streamUrl
   const downloadUrl = getTrimmedString(raw.downloadUrl) ?? getTrimmedString(sources.downloadUrl) ?? previous?.downloadUrl
+  const hlsManifestUrl = getTrimmedString(raw.hlsManifestUrl) ?? getTrimmedString(sources.hlsManifestUrl) ?? previous?.hlsManifestUrl
+  const dashManifestUrl = getTrimmedString(raw.dashManifestUrl) ?? getTrimmedString(sources.dashManifestUrl) ?? previous?.dashManifestUrl
   const thumbnailUrl = getTrimmedString(raw.thumbnailUrl) ?? previous?.thumbnailUrl
   
   // Parse availableQualities if present
@@ -207,6 +236,8 @@ const normalizeVideoResponse = (rawInput: unknown, fallback?: VideoDetail | null
     thumbnailUrl,
     streamUrl,
     downloadUrl,
+    hlsManifestUrl,
+    dashManifestUrl,
     availableQualities,
     state: normalizedState,
     processing: computedProcessing,
@@ -714,11 +745,12 @@ export function useVideoDetail(videoId: string) {
     }
   }, [video, timelineDurationSeconds, overrideTimelineDuration])
 
+  const computedProcessing = isVideoStillProcessing(video)
+
   useEffect(() => {
-    const isProcessing = Boolean(video?.processing ?? (video?.state && video.state.toLowerCase() === 'processing'))
     const wasProcessing = wasProcessingRef.current
 
-    if (isProcessing) {
+    if (computedProcessing) {
       wasProcessingRef.current = true
       fetchVideoDetail({ silent: true })
       const intervalId = window.setInterval(() => {
@@ -736,7 +768,7 @@ export function useVideoDetail(videoId: string) {
     } else {
       wasProcessingRef.current = false
     }
-  }, [video?.processing, video?.state, fetchVideoDetail])
+  }, [computedProcessing, fetchVideoDetail])
 
   const addComment = async (text: string): Promise<boolean> => {
     if (!videoId) return false
@@ -872,5 +904,6 @@ export function useVideoDetail(videoId: string) {
     trackView,
     refetch,
     refreshWatchers: fetchWatchers,
+    isProcessing: computedProcessing,
   }
 }

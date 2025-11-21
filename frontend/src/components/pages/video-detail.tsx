@@ -86,7 +86,7 @@ export default function VideoDetailPage() {
   // Require authentication - will redirect to home if not authenticated
   useRequireAuth()
 
-  const { video, comments, captions, transcript, metrics, watchers, timelineDurationSeconds, loading, error, addComment, deleteComment, updateVideo, deleteVideo, trackView, refetch, refreshWatchers } = useVideoDetail(id)
+  const { video, comments, captions, transcript, metrics, watchers, timelineDurationSeconds, loading, error, addComment, deleteComment, updateVideo, deleteVideo, trackView, refetch, refreshWatchers, isProcessing } = useVideoDetail(id)
   const { src: streamSource } = useStreamingVideoSource(video?.streamUrl)
   const { profile } = useAuth()
   const currentUserId = profile?.id ?? null
@@ -201,8 +201,6 @@ export default function VideoDetailPage() {
   const isOwner = Boolean(video?.uploadedById && profile?.id && video.uploadedById === profile.id)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
-
-  const isProcessing = Boolean(video?.processing ?? (video?.state && video.state.toLowerCase() === 'processing'))
 
   // Collapsible section states with localStorage persistence
   const [transcriptOpen, setTranscriptOpen] = useState(() => {
@@ -1011,16 +1009,17 @@ export default function VideoDetailPage() {
     URL.revokeObjectURL(url)
   }, [title, video?.summary, transcript.segments, transcript.text])
 
-  const hasStream = Boolean(streamSource)
+  const hasStream = Boolean(streamSource || video?.hlsManifestUrl || video?.dashManifestUrl)
   const downloadUrl = video?.downloadUrl
   const posterUrl = video?.thumbnailUrl
 
   // Since we're using direct streaming (not MediaSource), we need credentials for same-origin requests
   const videoCrossOrigin = useMemo(() => {
-    if (!video?.streamUrl) return undefined
+    const candidateSource = video?.streamUrl ?? video?.hlsManifestUrl ?? video?.dashManifestUrl
+    if (!candidateSource) return undefined
     // Use 'use-credentials' for cross-origin or to include credentials with requests
-    return video.streamUrl.startsWith('http') ? 'use-credentials' : undefined
-  }, [video?.streamUrl])
+    return candidateSource.startsWith('http') ? 'use-credentials' : undefined
+  }, [video?.streamUrl, video?.hlsManifestUrl, video?.dashManifestUrl])
 
   if (loading || checkingTeam) {
     return (
@@ -1169,6 +1168,8 @@ export default function VideoDetailPage() {
       <VideoPlayer
         videoRef={videoRef}
         streamUrl={streamSource}
+        hlsManifestUrl={video.hlsManifestUrl}
+        dashManifestUrl={video.dashManifestUrl}
         posterUrl={posterUrl}
         crossOrigin={videoCrossOrigin}
         isProcessing={isProcessing}
