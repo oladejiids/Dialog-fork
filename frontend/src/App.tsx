@@ -1,5 +1,5 @@
 import { Routes, Route, useParams } from 'react-router-dom';
-import { apiUrl } from '@/lib/api';
+import { apiUrl, coerceArrayResponse } from '@/lib/api';
 import { AppSidebar } from '@/components/partials/sidebar/app-sidebar';
 import { useAuth } from '@/context/AuthContext';
 import { useCallback, useEffect, useState, lazy, Suspense } from 'react';
@@ -203,7 +203,8 @@ function MyVideosPage() {
       if (!response.ok) {
         throw new Error('Failed to fetch videos')
       }
-      const data: VideoApiResponse[] = await response.json()
+      const payload = await response.json()
+      const data = coerceArrayResponse<VideoApiResponse>(payload)
       const transformedItems = data.map((v: VideoApiResponse) => ({
         id: v.id,
         title: v.title,
@@ -376,7 +377,8 @@ function ProjectVideosPage() {
       if (!videosResponse.ok) {
         throw new Error('Failed to fetch videos')
       }
-      const data: VideoApiResponse[] = await videosResponse.json()
+      const payload = await videosResponse.json()
+      const data = coerceArrayResponse<VideoApiResponse>(payload)
       const transformedItems = data.map((v: VideoApiResponse) => ({
         id: v.id,
         title: v.title,

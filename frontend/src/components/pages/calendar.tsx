@@ -16,7 +16,7 @@ import {
   HoverCardContent,
   HoverCardTrigger,
 } from '@/components/ui/hover-card'
-import { apiUrl } from '@/lib/api'
+import { apiUrl, coerceArrayResponse } from '@/lib/api'
 import { Link } from 'react-router-dom'
 import { useIsMobile } from '@/hooks/use-mobile'
 
@@ -77,7 +77,8 @@ export default function CalendarPage() {
         throw new Error('Failed to fetch videos')
       }
 
-      const data: VideoApiResponse[] = await response.json()
+      const payload = await response.json()
+      const data = coerceArrayResponse<VideoApiResponse>(payload)
       setVideos(data)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load videos')

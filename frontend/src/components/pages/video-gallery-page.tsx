@@ -10,7 +10,7 @@ import Progress from "@/components/ui/progress"
 import { RotateCcw, AlertCircle, X } from "lucide-react"
 import { useAuth } from "@/context/AuthContext"
 import { useMultipartUpload, type UploadProgress } from "@/hooks/use-multipart-upload"
-import { apiUrl } from "@/lib/api"
+import { apiUrl, coerceArrayResponse } from "@/lib/api"
 import { NewVideoButton } from "@/components/partials/new-video-button"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 
@@ -138,7 +138,8 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
         try {
           const response = await fetch(apiUrl('/projects'), { credentials: 'include' })
           if (response.ok) {
-            const data: ProjectListResponse[] = await response.json()
+            const payload = await response.json()
+            const data = coerceArrayResponse<ProjectListResponse>(payload)
             setProjects(data.map((p: ProjectListResponse) => ({ slug: p.slug, name: p.name })))
           }
         } catch (error) {

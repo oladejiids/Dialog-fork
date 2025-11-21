@@ -10,7 +10,7 @@ import { handleApiError, handleFetchError, withErrorHandling } from '@/lib/error
 import { localCache, CACHE_KEYS, CACHE_TTL } from '@/lib/cache'
 import { ProjectGridSkeleton } from '@/components/ui/skeletons'
 import { toast } from 'sonner'
-import { apiUrl } from '@/lib/api'
+import { apiUrl, coerceArrayResponse } from '@/lib/api'
 
 /**
  * Example 1: Basic error handling with toast
@@ -27,8 +27,8 @@ async function exampleBasicErrorHandling() {
       return
     }
     
-    const data = await response.json()
-    return data
+    const payload = await response.json()
+    return coerceArrayResponse(payload)
   } catch (error) {
     // Handles unexpected errors
     handleApiError(error, {
@@ -105,8 +105,10 @@ async function exampleGetOrFetch() {
 /**
  * Example 5: Component with loading skeleton
  */
+type ExampleProject = { slug: string; name: string }
+
 function ExampleProjectList() {
-  const [projects, setProjects] = useState([])
+  const [projects, setProjects] = useState<ExampleProject[]>([])
   const [loading, setLoading] = useState(true)
   
   useEffect(() => {
@@ -123,12 +125,14 @@ function ExampleProjectList() {
               await handleFetchError(response, { context: 'Loading projects' })
               throw new Error('Failed to fetch')
             }
-            return response.json()
+            const payload = await response.json()
+            return coerceArrayResponse<ExampleProject>(payload)
           },
           { ttl: CACHE_TTL.MEDIUM }
         )
         
-        setProjects(data || [])
+        const normalized = coerceArrayResponse<ExampleProject>(data)
+        setProjects(normalized)
       } catch (error) {
         handleApiError(error, {
           context: 'Loading projects',
