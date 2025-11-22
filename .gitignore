@@ -5,3 +5,4 @@ gcp.env
 # Deployment
 release.tar.gz
 changelog.txt
+*.dump
