@@ -3,6 +3,7 @@ package workers
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"image/jpeg"
 	"image/png"
@@ -26,17 +27,27 @@ import (
 
 // VideoWorker handles video processing tasks
 type VideoWorker struct {
-	db                 *gorm.DB
-	store              buckets.ObjectStore
-	openAIAPIKey       string
-	openAIClient       *openai.Client // Reusable HTTP client to prevent connection pool multiplication
-	transcriptProvider string
-	summaryProvider    string
-	summaryModel       string
-	skipInfoProcessing bool
-	processingSlots    chan struct{}                 // Semaphore to limit concurrent video processing
-	cancelFuncs        map[string]context.CancelFunc // Map of videoID to cancel functions
-	cancelMutex        sync.RWMutex                  // Protects cancelFuncs map
+	db                         *gorm.DB
+	store                      buckets.ObjectStore
+	openAIAPIKey               string
+	openAIClient               *openai.Client // Reusable HTTP client to prevent connection pool multiplication
+	transcriptProvider         string
+	summaryProvider            string
+	summaryModel               string
+	transcodeProvider          string
+	transcodeTargetResolutions []string
+	transcodePollInterval      time.Duration
+	transcodeMaxRetries        int
+	transcodeRetryDelay        time.Duration
+	transcodeLocation          string
+	gcpBucket                  string
+	gcpCredentialsJSON         []byte
+	gcpTranscoderProject       string
+	skipInfoProcessing         bool
+	processingSlots            chan struct{}                 // Semaphore to limit concurrent video processing
+	transcodeSlots             chan struct{}                 // Semaphore to limit concurrent transcode jobs
+	cancelFuncs                map[string]context.CancelFunc // Map of videoID to cancel functions
+	cancelMutex                sync.RWMutex                  // Protects cancelFuncs map
 }
 
 // NewVideoWorker creates a new video worker instance
@@ -56,6 +67,81 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 		summaryModel = "gpt-4o-mini"
 	}
 
+	transcodeProvider := strings.ToLower(os.Getenv("TRANSCODE_PROVIDER"))
+	if transcodeProvider == "" {
+		transcodeProvider = "ffmpeg"
+	}
+
+	// Parse transcode target resolutions from ENV (comma-separated)
+	transcodeTargetResolutionsEnv := strings.TrimSpace(os.Getenv("TRANSCODE_TARGET_RESOLUTIONS"))
+	var transcodeTargetResolutions []string
+	if transcodeTargetResolutionsEnv != "" {
+		for _, q := range strings.Split(transcodeTargetResolutionsEnv, ",") {
+			if trimmed := strings.TrimSpace(q); trimmed != "" {
+				transcodeTargetResolutions = append(transcodeTargetResolutions, trimmed)
+			}
+		}
+	}
+	if len(transcodeTargetResolutions) == 0 {
+		// Default resolutions if none specified
+		transcodeTargetResolutions = []string{"1080p", "720p", "480p"}
+	}
+
+	transcodePollInterval := 15 * time.Second
+	if v := strings.TrimSpace(os.Getenv("TRANSCODE_POLL_INTERVAL_SECONDS")); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil && parsed > 0 {
+			transcodePollInterval = time.Duration(parsed) * time.Second
+		}
+	}
+
+	transcodeMaxRetries := 3
+	if v := strings.TrimSpace(os.Getenv("TRANSCODE_MAX_RETRIES")); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil && parsed >= 0 {
+			transcodeMaxRetries = parsed
+		}
+	}
+
+	transcodeRetryDelay := 30 * time.Second
+	if v := strings.TrimSpace(os.Getenv("TRANSCODE_RETRY_DELAY_SECONDS")); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil && parsed >= 0 {
+			transcodeRetryDelay = time.Duration(parsed) * time.Second
+		}
+	}
+
+	transcodeLocation := strings.TrimSpace(os.Getenv("TRANSCODE_LOCATION"))
+	if transcodeLocation == "" {
+		transcodeLocation = "us-central1"
+	}
+
+	gcpBucket := strings.TrimSpace(os.Getenv("GCP_BUCKET"))
+	if gcpBucket == "" {
+		gcpBucket = strings.TrimSpace(os.Getenv("S3_BUCKET"))
+	}
+
+	var (
+		gcpCredentialsJSON   []byte
+		gcpTranscoderProject string
+	)
+	gcpCredentialsPath := strings.TrimSpace(os.Getenv("GCP_CREDENTIALS_FILE"))
+	if gcpCredentialsPath == "" {
+		gcpCredentialsPath = strings.TrimSpace(os.Getenv("GOOGLE_APPLICATION_CREDENTIALS"))
+	}
+	if gcpCredentialsPath != "" {
+		if data, err := os.ReadFile(gcpCredentialsPath); err != nil {
+			slog.Warn("video worker: unable to read GCP credentials", "path", gcpCredentialsPath, "error", err)
+		} else {
+			gcpCredentialsJSON = data
+			var meta struct {
+				ProjectID string `json:"project_id"`
+			}
+			if err := json.Unmarshal(data, &meta); err != nil {
+				slog.Warn("video worker: unable to parse GCP credentials", "path", gcpCredentialsPath, "error", err)
+			} else {
+				gcpTranscoderProject = strings.TrimSpace(meta.ProjectID)
+			}
+		}
+	}
+
 	skipInfo := strings.EqualFold(strings.TrimSpace(os.Getenv("VIDEO_WORKER_SKIP_INFO")), "true")
 
 	// Configure maximum concurrent video processing jobs
@@ -63,6 +149,13 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 	if envMax := os.Getenv("MAX_CONCURRENT_VIDEO_PROCESSING"); envMax != "" {
 		if parsed, err := strconv.Atoi(envMax); err == nil && parsed > 0 {
 			maxConcurrentJobs = parsed
+		}
+	}
+
+	maxConcurrentTranscodes := 1
+	if envMax := os.Getenv("MAX_CONCURRENT_TRANSCODES"); envMax != "" {
+		if parsed, err := strconv.Atoi(envMax); err == nil && parsed > 0 {
+			maxConcurrentTranscodes = parsed
 		}
 	}
 
@@ -75,20 +168,36 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 
 	slog.Info("video worker initialized",
 		"max_concurrent_jobs", maxConcurrentJobs,
+		"max_concurrent_transcodes", maxConcurrentTranscodes,
 		"transcript_provider", provider,
-		"summary_provider", summaryProvider)
+		"summary_provider", summaryProvider,
+		"transcode_provider", transcodeProvider,
+		"transcode_target_resolutions", transcodeTargetResolutions,
+		"transcode_poll_interval", transcodePollInterval,
+		"transcode_max_retries", transcodeMaxRetries,
+		"transcode_location", transcodeLocation)
 
 	return &VideoWorker{
-		db:                 db,
-		store:              store,
-		openAIAPIKey:       apiKey,
-		openAIClient:       openAIClient,
-		transcriptProvider: provider,
-		summaryProvider:    summaryProvider,
-		summaryModel:       summaryModel,
-		skipInfoProcessing: skipInfo,
-		processingSlots:    make(chan struct{}, maxConcurrentJobs),
-		cancelFuncs:        make(map[string]context.CancelFunc),
+		db:                         db,
+		store:                      store,
+		openAIAPIKey:               apiKey,
+		openAIClient:               openAIClient,
+		transcriptProvider:         provider,
+		summaryProvider:            summaryProvider,
+		summaryModel:               summaryModel,
+		transcodeProvider:          transcodeProvider,
+		transcodeTargetResolutions: transcodeTargetResolutions,
+		transcodePollInterval:      transcodePollInterval,
+		transcodeMaxRetries:        transcodeMaxRetries,
+		transcodeRetryDelay:        transcodeRetryDelay,
+		transcodeLocation:          transcodeLocation,
+		gcpBucket:                  gcpBucket,
+		gcpCredentialsJSON:         gcpCredentialsJSON,
+		gcpTranscoderProject:       gcpTranscoderProject,
+		skipInfoProcessing:         skipInfo,
+		processingSlots:            make(chan struct{}, maxConcurrentJobs),
+		transcodeSlots:             make(chan struct{}, maxConcurrentTranscodes),
+		cancelFuncs:                make(map[string]context.CancelFunc),
 	}
 }
 
@@ -137,7 +246,14 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 			logger.Error("Failed to download video", "error", err)
 			return
 		}
-		logger.Info("Video downloaded for processing", "path", videoPath)
+		
+		// Verify file exists and has content
+		if stat, err := os.Stat(videoPath); err != nil {
+			logger.Error("Downloaded video file missing", "error", err, "path", videoPath)
+			return
+		} else {
+			logger.Info("Video downloaded for processing", "path", videoPath, "size_bytes", stat.Size())
+		}
 
 		// Check if context was cancelled (video deleted during download)
 		if ctx.Err() != nil {
@@ -146,17 +262,20 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 		}
 
 		// Extract and store duration immediately (before other processing)
+		// This happens on the ORIGINAL uploaded video, not transcoded versions
 		duration, err := w.extractDuration(videoPath)
 		if err != nil {
-			logger.Warn("Failed to extract duration", "error", err)
+			logger.Warn("Failed to extract duration from original video", "error", err, "video_path", videoPath)
 		} else if duration != nil {
 			// Store duration using raw SQL to avoid updating updated_at
 			query := `UPDATE videos SET duration_sec = ? WHERE id = ? AND team_id = ?`
 			if err := w.db.Exec(query, *duration, videoID, teamID).Error; err != nil {
 				logger.Error("Failed to update video duration", "error", err)
 			} else {
-				logger.Info("Video duration updated", "duration_sec", *duration)
+				logger.Info("Video duration extracted and updated from original upload", "duration_sec", *duration)
 			}
+		} else {
+			logger.Warn("Duration extraction returned nil (no duration metadata in file)", "video_path", videoPath)
 		}
 
 		// Check if context was cancelled
@@ -208,12 +327,93 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 			return
 		}
 
-		// Step 4: Update video state to ready
+		// Step 4: Transcode video to multiple qualities
+		// Update state to transcoding before starting
+		if err := w.updateVideoState(ctx, videoID, teamID, models.VideoStateTranscoding); err != nil {
+			logger.Error("Failed to update video state to transcoding", "error", err)
+			return
+		}
+
+		if err := w.transcodeVideo(ctx, videoID, teamID, videoPath, tmpDir); err != nil {
+			logger.Error("Failed to transcode video", "error", err)
+			// Continue to ready state even if transcoding fails
+		} else {
+			logger.Info("Video transcoding completed")
+		}
+
+		// Check if context was cancelled
+		if ctx.Err() != nil {
+			logger.Info("Video processing cancelled after transcoding", "reason", ctx.Err())
+			return
+		}
+
+		// Step 5: Update video state to ready
 		if err := w.updateVideoState(ctx, videoID, teamID, models.VideoStateReady); err != nil {
 			logger.Error("Failed to update video state", "error", err)
 			return
 		}
 		logger.Info("Video processing completed successfully")
+	}()
+}
+
+// ProcessTranscodeOnly re-runs just the transcoding stage for an existing video.
+// This is used by recovery routines to backfill renditions for older uploads.
+func (w *VideoWorker) ProcessTranscodeOnly(videoID, teamID string) {
+	go func() {
+		w.processingSlots <- struct{}{}
+		defer func() {
+			<-w.processingSlots
+		}()
+
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+
+		w.cancelMutex.Lock()
+		w.cancelFuncs[videoID] = cancel
+		w.cancelMutex.Unlock()
+
+		defer func() {
+			w.cancelMutex.Lock()
+			delete(w.cancelFuncs, videoID)
+			w.cancelMutex.Unlock()
+		}()
+
+		logger := slog.With("video_id", videoID, "team_id", teamID)
+		logger.Info("Starting transcode-only job")
+
+		tmpDir, err := os.MkdirTemp("", "video_transcode_"+videoID)
+		if err != nil {
+			logger.Error("Failed to create transcode temp directory", "error", err)
+			return
+		}
+		defer func() {
+			if err := os.RemoveAll(tmpDir); err != nil {
+				logger.Warn("Failed to clean up transcode temp directory", "error", err, "path", tmpDir)
+			}
+		}()
+
+		videoPath := filepath.Join(tmpDir, "video.mp4")
+		if err := w.downloadVideo(ctx, teamID, videoID, videoPath); err != nil {
+			logger.Error("Failed to download video for transcode-only job", "error", err)
+			return
+		}
+
+		if ctx.Err() != nil {
+			logger.Info("Transcode-only job cancelled after download", "reason", ctx.Err())
+			return
+		}
+
+		if err := w.transcodeVideo(ctx, videoID, teamID, videoPath, tmpDir); err != nil {
+			logger.Error("Transcode-only job failed", "error", err)
+			return
+		}
+
+		if ctx.Err() != nil {
+			logger.Info("Transcode-only job cancelled after transcoding", "reason", ctx.Err())
+			return
+		}
+
+		logger.Info("Transcode-only job completed successfully")
 	}()
 }
 
@@ -305,18 +505,27 @@ func (w *VideoWorker) downloadVideo(ctx context.Context, teamID, videoID, destPa
 	return nil
 }
 
-// extractDuration extracts video duration using ffprobe
+// extractDuration extracts video duration using ffprobe from the original uploaded video
 func (w *VideoWorker) extractDuration(videoPath string) (*float64, error) {
+	slog.Debug("Extracting duration from video file", "path", videoPath)
+	
+	// Verify file exists before attempting extraction
+	if _, err := os.Stat(videoPath); err != nil {
+		return nil, fmt.Errorf("video file not accessible: %w", err)
+	}
+	
 	// Try format duration first
 	cmd := exec.Command("ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", videoPath)
 	output, err := cmd.Output()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("ffprobe format duration failed: %w", err)
 	}
 	durStr := strings.TrimSpace(string(output))
-	
+	slog.Debug("ffprobe format duration output", "raw_output", durStr)
+
 	// Check if duration is N/A or empty (common with WebM files that lack duration metadata)
 	if durStr == "N/A" || durStr == "" {
+		slog.Debug("Format duration unavailable, trying stream duration")
 		// Try alternative method: get duration from video stream
 		cmd = exec.Command("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=duration", "-of", "default=noprint_wrappers=1:nokey=1", videoPath)
 		output, err = cmd.Output()
@@ -324,17 +533,20 @@ func (w *VideoWorker) extractDuration(videoPath string) (*float64, error) {
 			return nil, fmt.Errorf("failed to extract duration from stream: %w", err)
 		}
 		durStr = strings.TrimSpace(string(output))
-		
+		slog.Debug("ffprobe stream duration output", "raw_output", durStr)
+
 		// If still N/A or empty, return nil (duration will be set from frontend or remain unknown)
 		if durStr == "N/A" || durStr == "" {
 			return nil, fmt.Errorf("duration not available in video metadata")
 		}
 	}
-	
+
 	dur, err := strconv.ParseFloat(durStr, 64)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse duration '%s': %w", durStr, err)
 	}
+	
+	slog.Debug("Successfully extracted duration", "duration_seconds", dur)
 	return &dur, nil
 }
 
@@ -408,4 +620,11 @@ func (w *VideoWorker) CancelVideo(videoID string) bool {
 	}
 
 	return false
+}
+
+func (w *VideoWorker) isProcessing(videoID string) bool {
+	w.cancelMutex.RLock()
+	defer w.cancelMutex.RUnlock()
+	_, exists := w.cancelFuncs[videoID]
+	return exists
 }

@@ -16,7 +16,7 @@ import { AlertCircle, X } from 'lucide-react'
 import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
 import Progress from '@/components/ui/progress'
-import { apiUrl } from '@/lib/api'
+import { apiUrl, coerceArrayResponse } from '@/lib/api'
 import { NewVideoButton } from '@/components/partials/new-video-button'
 import { useMultipartUpload, type UploadProgress } from '@/hooks/use-multipart-upload'
 import { useAuth } from '@/context/AuthContext'
@@ -145,7 +145,8 @@ export default function AppHeader() {
         try {
           const response = await fetch(apiUrl('projects'), { credentials: 'include' })
           if (response.ok) {
-            const data: ProjectListResponse[] = await response.json()
+            const payload = await response.json()
+            const data = coerceArrayResponse<ProjectListResponse>(payload)
             setProjects(data.map((p: ProjectListResponse) => ({ slug: p.slug, name: p.name })))
           }
         } catch (error) {

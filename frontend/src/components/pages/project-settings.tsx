@@ -15,7 +15,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useAuth } from '@/context/AuthContext'
 import { useRequireAuth } from '@/hooks/use-require-auth'
 import NotFound from '@/components/pages/not-found'
-import { apiUrl } from '@/lib/api'
+import { apiUrl, coerceArrayResponse } from '@/lib/api'
 
 const iconOptions = projectIconOptions
 const PROJECT_DESCRIPTION_LIMIT = 280
@@ -117,7 +117,11 @@ export default function ProjectSettingsPage() {
           throw new Error('Failed to load project')
         }
         const detail: ProjectDetail = await detailRes.json()
-        const list: ProjectListItem[] = listRes.ok ? await listRes.json() : []
+        let list: ProjectListItem[] = []
+        if (listRes.ok) {
+          const payload = await listRes.json()
+          list = coerceArrayResponse<ProjectListItem>(payload)
+        }
 
         if (cancelled) return
 

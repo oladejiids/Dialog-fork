@@ -1,8 +1,10 @@
 package workers
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -13,12 +15,20 @@ import (
 	"gorm.io/gorm"
 )
 
-func TestVideoWorker(t *testing.T) {
-	// Setup in-memory database
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+func newTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	dbPath := filepath.Join(t.TempDir(), "test.db")
+	db, err := gorm.Open(sqlite.Open(dbPath), &gorm.Config{})
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("failed to open test database: %v", err)
 	}
+	return db
+}
+
+func TestVideoWorker(t *testing.T) {
+	// Setup database
+	db := newTestDB(t)
+	var err error
 
 	// Auto-migrate the models
 	err = db.AutoMigrate(&models.Video{})
@@ -30,6 +40,7 @@ func TestVideoWorker(t *testing.T) {
 	t.Setenv("TRANSCRIPT_PROVIDER", "skip")
 	t.Setenv("SUMMARY_PROVIDER", "skip")
 	t.Setenv("VIDEO_WORKER_SKIP_INFO", "true")
+	t.Setenv("TRANSCODE_PROVIDER", "mock")
 
 	storageRoot := t.TempDir()
 
@@ -84,12 +95,165 @@ func TestVideoWorker(t *testing.T) {
 	}
 }
 
-// TestCancelVideo_NotProcessing tests that CancelVideo returns false when video is not being processed
-func TestCancelVideo_NotProcessing(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	if err != nil {
+func TestProcessTranscodeOnlyMockProvider(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping transcode test in short mode")
+	}
+
+	db := newTestDB(t)
+
+	if err := db.AutoMigrate(&models.Video{}); err != nil {
 		t.Fatal(err)
 	}
+
+	t.Setenv("TRANSCRIPT_PROVIDER", "skip")
+	t.Setenv("SUMMARY_PROVIDER", "skip")
+	t.Setenv("VIDEO_WORKER_SKIP_INFO", "true")
+	t.Setenv("TRANSCODE_PROVIDER", "mock")
+	t.Setenv("TRANSCODE_TARGET_RESOLUTIONS", "720p,480p")
+
+	storageRoot := t.TempDir()
+	store := buckets.LocalStore{Root: storageRoot}
+	worker := NewVideoWorker(db, &store)
+
+	videoID := "backfill-video"
+	teamID := "mock-team"
+	video := models.Video{
+		ID:     videoID,
+		TeamID: teamID,
+		State:  models.VideoStateReady,
+		Title:  "Mock Backfill",
+	}
+	if err := db.Create(&video).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	videoFile := filepath.Join(storageRoot, "videos", teamID, videoID)
+	if err := os.MkdirAll(filepath.Dir(videoFile), 0o755); err != nil {
+		t.Fatalf("failed to create directory: %v", err)
+	}
+	if err := os.WriteFile(videoFile, []byte("mock content"), 0o644); err != nil {
+		t.Fatalf("failed to seed video file: %v", err)
+	}
+
+	worker.ProcessTranscodeOnly(videoID, teamID)
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		var updated models.Video
+		if err := db.First(&updated, "id = ? AND team_id = ?", videoID, teamID).Error; err != nil {
+			t.Fatalf("failed to query video: %v", err)
+		}
+		if len(updated.TranscodedVersions) == 2 {
+			if updated.State != models.VideoStateReady {
+				t.Fatalf("expected state to remain ready, got %s", updated.State)
+			}
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	t.Fatal("transcode metadata was not populated by ProcessTranscodeOnly")
+}
+
+func TestTranscodeVideoFFmpegNoQualitiesConfigured(t *testing.T) {
+	db := newTestDB(t)
+	if err := db.AutoMigrate(&models.Video{}); err != nil {
+		t.Fatal(err)
+	}
+
+	storageRoot := t.TempDir()
+	store := buckets.LocalStore{Root: storageRoot}
+	worker := NewVideoWorker(db, &store)
+	worker.transcodeTargetResolutions = nil
+
+	videoID := "ffmpeg-missing"
+	teamID := "team"
+	videoPath := filepath.Join(storageRoot, "videos", teamID, videoID)
+	if err := os.MkdirAll(filepath.Dir(videoPath), 0o755); err != nil {
+		t.Fatalf("failed to create input dir: %v", err)
+	}
+	if err := os.WriteFile(videoPath, []byte("fake"), 0o644); err != nil {
+		t.Fatalf("failed to write input: %v", err)
+	}
+
+	err := worker.transcodeVideoFFmpeg(context.Background(), videoID, teamID, videoPath, t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "no ffmpeg transcode qualities configured") {
+		t.Fatalf("expected quality configuration error, got %v", err)
+	}
+}
+
+func TestTranscodeVideoFFmpegSuccessWithStub(t *testing.T) {
+	oldRunner := runFFmpegTranscode
+	runFFmpegTranscode = func(ctx context.Context, job ffmpegJob) error {
+		return os.WriteFile(job.OutputPath, []byte("fake mp4 data"), 0o644)
+	}
+	t.Cleanup(func() { runFFmpegTranscode = oldRunner })
+	oldPackager := runFFmpegCMAFPackager
+	runFFmpegCMAFPackager = func(ctx context.Context, qualities, inputPaths []string, outputDir string) error {
+		if err := os.MkdirAll(outputDir, 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(outputDir, "master.m3u8"), []byte("#EXTM3U\n"), 0o644); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(outputDir, "stream.mpd"), []byte("<MPD></MPD>"), 0o644); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(outputDir, "chunk_"+qualities[0]+"_00001.m4s"), []byte("seg"), 0o644); err != nil {
+			return err
+		}
+		return nil
+	}
+	t.Cleanup(func() { runFFmpegCMAFPackager = oldPackager })
+
+	db := newTestDB(t)
+	if err := db.AutoMigrate(&models.Video{}); err != nil {
+		t.Fatal(err)
+	}
+
+	storageRoot := t.TempDir()
+	store := buckets.LocalStore{Root: storageRoot}
+	worker := NewVideoWorker(db, &store)
+	worker.transcodeTargetResolutions = []string{"720p"}
+
+	videoID := "ffmpeg-success"
+	teamID := "team"
+	video := models.Video{ID: videoID, TeamID: teamID, State: models.VideoStateProcessing, Title: "ffmpeg"}
+	if err := db.Create(&video).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	videoPath := filepath.Join(storageRoot, "videos", teamID, videoID)
+	if err := os.MkdirAll(filepath.Dir(videoPath), 0o755); err != nil {
+		t.Fatalf("failed to create input dir: %v", err)
+	}
+	if err := os.WriteFile(videoPath, []byte("input"), 0o644); err != nil {
+		t.Fatalf("failed to seed input: %v", err)
+	}
+
+	if err := worker.transcodeVideoFFmpeg(context.Background(), videoID, teamID, videoPath, t.TempDir()); err != nil {
+		t.Fatalf("ffmpeg transcode failed: %v", err)
+	}
+
+	var updated models.Video
+	if err := db.First(&updated, "id = ? AND team_id = ?", videoID, teamID).Error; err != nil {
+		t.Fatalf("failed to fetch video: %v", err)
+	}
+	if len(updated.TranscodedVersions) != 1 {
+		t.Fatalf("expected 1 transcoded rendition, got %d", len(updated.TranscodedVersions))
+	}
+	if _, err := os.Stat(filepath.Join(storageRoot, "transcoded_videos", teamID, videoID, "720p.mp4")); err != nil {
+		t.Fatalf("expected transcoded file in storage: %v", err)
+	}
+	if updated.StreamManifests == nil || updated.StreamManifests.HLS == nil || updated.StreamManifests.DASH == nil {
+		t.Fatal("expected adaptive stream manifests to be recorded")
+	}
+}
+
+// TestCancelVideo_NotProcessing tests that CancelVideo returns false when video is not being processed
+func TestCancelVideo_NotProcessing(t *testing.T) {
+	db := newTestDB(t)
 
 	storageRoot := t.TempDir()
 	store := buckets.LocalStore{Root: storageRoot}
@@ -104,12 +268,9 @@ func TestCancelVideo_NotProcessing(t *testing.T) {
 
 // TestCancelVideo_DuringProcessing tests that CancelVideo successfully cancels an active processing job
 func TestCancelVideo_DuringProcessing(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := newTestDB(t)
 
-	err = db.AutoMigrate(&models.Video{})
+	err := db.AutoMigrate(&models.Video{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,6 +280,7 @@ func TestCancelVideo_DuringProcessing(t *testing.T) {
 	t.Setenv("TRANSCRIPT_PROVIDER", "skip")
 	t.Setenv("SUMMARY_PROVIDER", "skip")
 	t.Setenv("VIDEO_WORKER_SKIP_INFO", "false") // Don't skip info processing
+	t.Setenv("TRANSCODE_PROVIDER", "mock")
 
 	storageRoot := t.TempDir()
 	store := buckets.LocalStore{Root: storageRoot}
@@ -179,12 +341,9 @@ func TestCancelVideo_DuringProcessing(t *testing.T) {
 
 // TestCancelVideo_ThreadSafety tests that CancelVideo is thread-safe
 func TestCancelVideo_ThreadSafety(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := newTestDB(t)
 
-	err = db.AutoMigrate(&models.Video{})
+	err := db.AutoMigrate(&models.Video{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,6 +351,7 @@ func TestCancelVideo_ThreadSafety(t *testing.T) {
 	t.Setenv("TRANSCRIPT_PROVIDER", "skip")
 	t.Setenv("SUMMARY_PROVIDER", "skip")
 	t.Setenv("VIDEO_WORKER_SKIP_INFO", "true")
+	t.Setenv("TRANSCODE_PROVIDER", "mock")
 
 	storageRoot := t.TempDir()
 	store := buckets.LocalStore{Root: storageRoot}
@@ -246,12 +406,9 @@ func TestCancelVideo_ThreadSafety(t *testing.T) {
 
 // TestProcessVideo_ContextCancellation tests that processing respects context cancellation
 func TestProcessVideo_ContextCancellation(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := newTestDB(t)
 
-	err = db.AutoMigrate(&models.Video{})
+	err := db.AutoMigrate(&models.Video{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,6 +416,7 @@ func TestProcessVideo_ContextCancellation(t *testing.T) {
 	t.Setenv("TRANSCRIPT_PROVIDER", "skip")
 	t.Setenv("SUMMARY_PROVIDER", "skip")
 	t.Setenv("VIDEO_WORKER_SKIP_INFO", "true")
+	t.Setenv("TRANSCODE_PROVIDER", "mock")
 
 	storageRoot := t.TempDir()
 	store := buckets.LocalStore{Root: storageRoot}
@@ -300,14 +458,99 @@ func TestProcessVideo_ContextCancellation(t *testing.T) {
 	}
 }
 
-// TestCancelVideo_MultipleVideos tests cancelling one video doesn't affect others
-func TestCancelVideo_MultipleVideos(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	if err != nil {
+func TestRecoverMissingTranscodesSchedulesBackfill(t *testing.T) {
+	db := newTestDB(t)
+
+	if err := db.AutoMigrate(&models.Video{}); err != nil {
 		t.Fatal(err)
 	}
 
-	err = db.AutoMigrate(&models.Video{}, &models.Project{})
+	t.Setenv("TRANSCRIPT_PROVIDER", "skip")
+	t.Setenv("SUMMARY_PROVIDER", "skip")
+	t.Setenv("VIDEO_WORKER_SKIP_INFO", "true")
+	t.Setenv("TRANSCODE_PROVIDER", "mock")
+	t.Setenv("TRANSCODE_TARGET_RESOLUTIONS", "720p")
+
+	storageRoot := t.TempDir()
+	store := buckets.LocalStore{Root: storageRoot}
+	worker := NewVideoWorker(db, &store)
+
+	teamID := "recover-team"
+	videoPending := models.Video{
+		ID:     "pending-transcode",
+		TeamID: teamID,
+		State:  models.VideoStateReady,
+		Title:  "Needs Transcode",
+	}
+	if err := db.Create(&videoPending).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	completedAt := time.Now().Add(-time.Hour)
+	videoDone := models.Video{
+		ID:     "already-transcoded",
+		TeamID: teamID,
+		State:  models.VideoStateReady,
+		Title:  "Already Done",
+		TranscodedVersions: map[string]models.TranscodedVersion{
+			"720p": {
+				Key:        "transcoded_videos/team/video/720p.mp4",
+				Resolution: "720p",
+				CreatedAt:  completedAt.Format(time.RFC3339),
+			},
+		},
+	}
+	if err := db.Create(&videoDone).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	videoFile := filepath.Join(storageRoot, "videos", teamID, videoPending.ID)
+	if err := os.MkdirAll(filepath.Dir(videoFile), 0o755); err != nil {
+		t.Fatalf("failed to prep dir: %v", err)
+	}
+	if err := os.WriteFile(videoFile, []byte("content"), 0o644); err != nil {
+		t.Fatalf("failed to seed video file: %v", err)
+	}
+
+	worker.recoverMissingTranscodes(context.Background())
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		var pending models.Video
+		if err := db.First(&pending, "id = ?", videoPending.ID).Error; err != nil {
+			t.Fatalf("failed to fetch pending video: %v", err)
+		}
+		if len(pending.TranscodedVersions) > 0 {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	var pending models.Video
+	if err := db.First(&pending, "id = ?", videoPending.ID).Error; err != nil {
+		t.Fatalf("failed to fetch pending video after wait: %v", err)
+	}
+	if len(pending.TranscodedVersions) == 0 {
+		t.Fatal("expected pending video to gain transcoded renditions")
+	}
+	if len(pending.TranscodedVersions) == 0 {
+		t.Fatal("expected pending video to gain transcoded renditions")
+	}
+
+	var done models.Video
+	if err := db.First(&done, "id = ?", videoDone.ID).Error; err != nil {
+		t.Fatalf("failed to fetch completed video: %v", err)
+	}
+	if done.TranscodedVersions["720p"].CreatedAt == "" {
+		t.Fatal("expected completed video to retain completion timestamp")
+	}
+}
+
+// TestCancelVideo_MultipleVideos tests cancelling one video doesn't affect others
+func TestCancelVideo_MultipleVideos(t *testing.T) {
+	db := newTestDB(t)
+
+	err := db.AutoMigrate(&models.Video{}, &models.Project{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -315,6 +558,7 @@ func TestCancelVideo_MultipleVideos(t *testing.T) {
 	t.Setenv("TRANSCRIPT_PROVIDER", "skip")
 	t.Setenv("SUMMARY_PROVIDER", "skip")
 	t.Setenv("VIDEO_WORKER_SKIP_INFO", "true")
+	t.Setenv("TRANSCODE_PROVIDER", "mock")
 
 	storageRoot := t.TempDir()
 	store := buckets.LocalStore{Root: storageRoot}

@@ -86,7 +86,7 @@ export default function VideoDetailPage() {
   // Require authentication - will redirect to home if not authenticated
   useRequireAuth()
 
-  const { video, comments, captions, transcript, metrics, watchers, timelineDurationSeconds, loading, error, addComment, deleteComment, updateVideo, deleteVideo, trackView, refetch, refreshWatchers } = useVideoDetail(id)
+  const { video, comments, captions, transcript, metrics, watchers, timelineDurationSeconds, loading, error, addComment, deleteComment, updateVideo, deleteVideo, trackView, refetch, refreshWatchers, isProcessing, isTranscoding } = useVideoDetail(id)
   const { src: streamSource } = useStreamingVideoSource(video?.streamUrl)
   const { profile } = useAuth()
   const currentUserId = profile?.id ?? null
@@ -202,8 +202,6 @@ export default function VideoDetailPage() {
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
 
-  const isProcessing = Boolean(video?.processing ?? (video?.state && video.state.toLowerCase() === 'processing'))
-
   // Collapsible section states with localStorage persistence
   const [transcriptOpen, setTranscriptOpen] = useState(() => {
     if (typeof window !== 'undefined') {
@@ -312,6 +310,10 @@ export default function VideoDetailPage() {
   const [transcriptDenseMode, setTranscriptDenseMode] = useState(false)
   const wasPlayingBeforeDenseModeRef = useRef(false)
   const denseModePendingRef = useRef(false)
+  
+  // Track transcoding completion for seamless transition
+  const wasTranscodingRef = useRef(false)
+  const savedPlaybackStateRef = useRef<{ currentTime: number; wasPlaying: boolean } | null>(null)
 
   const segmentColorBySpeed = (speed: number): string => {
     if (speed < 1) return 'bg-amber-500 border-amber-600'
@@ -650,6 +652,87 @@ export default function VideoDetailPage() {
     // Don't reset hasTrackedPlayback here - it's managed via sessionStorage
     // and should persist across page reloads within the same session
   }, [video?.id, video?.streamUrl])
+
+  // Detect transcoding completion and perform seamless transition
+  useEffect(() => {
+    const wasTranscoding = wasTranscodingRef.current
+    
+    if (isTranscoding) {
+      wasTranscodingRef.current = true
+      
+      // Save playback state periodically while transcoding
+      const saveInterval = window.setInterval(() => {
+        const el = videoRef.current
+        if (el && !el.paused && !el.ended) {
+          savedPlaybackStateRef.current = {
+            currentTime: el.currentTime,
+            wasPlaying: true,
+          }
+        } else if (el) {
+          savedPlaybackStateRef.current = {
+            currentTime: el.currentTime,
+            wasPlaying: false,
+          }
+        }
+      }, 1000)
+      
+      return () => {
+        window.clearInterval(saveInterval)
+      }
+    }
+    
+    // Transcoding just completed - perform seamless transition
+    if (wasTranscoding && !isTranscoding) {
+      wasTranscodingRef.current = false
+      
+      const el = videoRef.current
+      const savedState = savedPlaybackStateRef.current
+      
+      if (el && savedState) {
+        console.log('[Transcoding] Completed - switching to adaptive streaming', savedState)
+        
+        // Wait for new source to be ready, then restore playback state
+        const restorePlayback = () => {
+          if (!el) return
+          
+          // Set quality to auto (adaptive streaming)
+          el.currentTime = savedState.currentTime
+          
+          if (savedState.wasPlaying) {
+            // Resume playback
+            el.play().catch(err => {
+              console.warn('[Transcoding] Could not resume playback after transition:', err)
+            })
+          }
+          
+          // Clean up saved state
+          savedPlaybackStateRef.current = null
+        }
+        
+        // Wait for the video element to be ready with new source
+        if (el.readyState >= 2) {
+          // Already loaded enough, restore immediately
+          restorePlayback()
+        } else {
+          // Wait for loadeddata event
+          const handleLoadedData = () => {
+            restorePlayback()
+            el.removeEventListener('loadeddata', handleLoadedData)
+          }
+          el.addEventListener('loadeddata', handleLoadedData)
+          
+          // Timeout fallback
+          setTimeout(() => {
+            el.removeEventListener('loadeddata', handleLoadedData)
+            if (savedPlaybackStateRef.current) {
+              console.warn('[Transcoding] Transition timeout, restoring anyway')
+              restorePlayback()
+            }
+          }, 3000)
+        }
+      }
+    }
+  }, [isTranscoding])
 
   useEffect(() => {
     const el = videoRef.current
@@ -1011,16 +1094,18 @@ export default function VideoDetailPage() {
     URL.revokeObjectURL(url)
   }, [title, video?.summary, transcript.segments, transcript.text])
 
-  const hasStream = Boolean(streamSource)
+  const hasStream = Boolean(streamSource || video?.hlsManifestUrl || video?.dashManifestUrl)
+  // downloadUrl always points to the original video file (not transcoded versions)
   const downloadUrl = video?.downloadUrl
   const posterUrl = video?.thumbnailUrl
 
   // Since we're using direct streaming (not MediaSource), we need credentials for same-origin requests
   const videoCrossOrigin = useMemo(() => {
-    if (!video?.streamUrl) return undefined
+    const candidateSource = video?.streamUrl ?? video?.hlsManifestUrl ?? video?.dashManifestUrl
+    if (!candidateSource) return undefined
     // Use 'use-credentials' for cross-origin or to include credentials with requests
-    return video.streamUrl.startsWith('http') ? 'use-credentials' : undefined
-  }, [video?.streamUrl])
+    return candidateSource.startsWith('http') ? 'use-credentials' : undefined
+  }, [video?.streamUrl, video?.hlsManifestUrl, video?.dashManifestUrl])
 
   if (loading || checkingTeam) {
     return (
@@ -1169,13 +1254,17 @@ export default function VideoDetailPage() {
       <VideoPlayer
         videoRef={videoRef}
         streamUrl={streamSource}
+        hlsManifestUrl={video.hlsManifestUrl}
+        dashManifestUrl={video.dashManifestUrl}
         posterUrl={posterUrl}
         crossOrigin={videoCrossOrigin}
         isProcessing={isProcessing}
+        isTranscoding={isTranscoding}
         hasStream={hasStream}
         playbackError={playbackError}
         captions={captions}
         downloadUrl={downloadUrl}
+        availableQualities={video?.availableQualities}
         onPlay={handlePlay}
         onPause={handlePause}
         onSeeking={handleSeeking}
@@ -1212,6 +1301,17 @@ export default function VideoDetailPage() {
           </Button>
         )}
       </VideoPlayer>
+
+      {/* Transcoding indicator */}
+      {isTranscoding && (
+        <div className="flex items-center gap-3 rounded-lg border bg-card/60 p-3 text-sm">
+          <Loader2 className="size-4 animate-spin text-primary" />
+          <div className="flex-1">
+            <div className="font-medium">Preparing additional quality options…</div>
+            <div className="text-xs text-muted-foreground">You're watching in original quality. Lower quality options and adaptive streaming will be available shortly.</div>
+          </div>
+        </div>
+      )}
 
       {/* Metadata */}
       <div className="space-y-3">

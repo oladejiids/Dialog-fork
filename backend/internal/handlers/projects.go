@@ -32,13 +32,33 @@ import (
 //	@Router			/projects [get]
 func (h *Handler) ListProjects(c *gin.Context) {
 	var items []models.Project
+	limit := parseLimit(c, 50, 200)
+	offset := parseOffset(c)
 	q := strings.TrimSpace(c.Query("q"))
 	teamID := c.GetString("team.id")
-	tx := h.DB.Where("team_id = ?", teamID)
+	
+	// Build base query for counting
+	countTx := h.DB.Model(&models.Project{}).Where("team_id = ?", teamID)
+	if q != "" {
+		countTx = countTx.Where("LOWER(name) LIKE ? OR LOWER(description) LIKE ?", "%"+strings.ToLower(q)+"%", "%"+strings.ToLower(q)+"%")
+	}
+	
+	// Get total count
+	var total int64
+	if err := countTx.Count(&total).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+	
+	// Build query with pagination
+	tx := h.DB.Where("team_id = ?", teamID).Order("created_at DESC")
+	if limit > 0 {
+		tx = tx.Limit(limit).Offset(offset)
+	}
 	if q != "" {
 		tx = tx.Where("LOWER(name) LIKE ? OR LOWER(description) LIKE ?", "%"+strings.ToLower(q)+"%", "%"+strings.ToLower(q)+"%")
 	}
-	if err := tx.Order("created_at DESC").Find(&items).Error; err != nil {
+	if err := tx.Find(&items).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
@@ -88,7 +108,12 @@ func (h *Handler) ListProjects(c *gin.Context) {
 		result[i] = item
 	}
 
-	c.JSON(http.StatusOK, result)
+	c.JSON(http.StatusOK, gin.H{
+		"items":  result,
+		"total":  total,
+		"limit":  limit,
+		"offset": offset,
+	})
 }
 
 // CreateProject godoc

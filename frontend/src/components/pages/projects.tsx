@@ -27,7 +27,7 @@ import { useRequireAuth } from "@/hooks/use-require-auth"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { slugify } from "@/lib/utils"
 import { projectIconOptions, type ProjectIconKey } from "@/components/partials/project-icon-options"
-import { apiUrl } from "@/lib/api"
+import { apiUrl, coerceArrayResponse } from "@/lib/api"
 
 type Project = {
   name: string
@@ -77,6 +77,13 @@ type ProjectApiResponse = {
   description?: string
   ownerId?: string
   ownerName?: string
+}
+
+type PaginatedProjectsResponse = {
+  items: ProjectApiResponse[]
+  total: number
+  limit: number
+  offset: number
 }
 
 type VideoApiResponse = {
@@ -161,7 +168,12 @@ export default function ProjectsIndexPage() {
   const [teamMembers, setTeamMembers] = useState<Array<{id:string; name:string; avatar:string; email:string}>>([])
   const [projectList, setProjectList] = useState<Project[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [offset, setOffset] = useState(0)
+  const [hasMore, setHasMore] = useState(true)
+  const observerTarget = useRef<HTMLDivElement>(null)
+  const limit = 50
   const [newOpen, setNewOpen] = useState(false)
   const [newName, setNewName] = useState("")
   const [newDesc, setNewDesc] = useState("")
@@ -235,63 +247,112 @@ export default function ProjectsIndexPage() {
   }, [profile?.team?.id])
 
   // Fetch projects on mount
-  useEffect(() => {
-    const fetchProjects = async () => {
-      setLoading(true)
-      setError(null)
-      try {
-        const response = await fetch(apiUrl('projects'), { credentials: 'include' })
-        if (!response.ok) {
-          throw new Error('Failed to fetch projects')
-        }
-        const projectsData: ProjectApiResponse[] = await response.json()
-        
-        // Fetch videos for each project to populate videoDurations
-        const projectsWithVideos = await Promise.all(
-          projectsData.map(async (p: ProjectApiResponse) => {
-            let videoDurations: string[] = []
-            try {
-              const videosResponse = await fetch(apiUrl(`projects/${p.slug}/videos`), { credentials: 'include' })
-              if (videosResponse.ok) {
-                const videosData: VideoApiResponse[] = await videosResponse.json()
-                // Extract durations from videos, filter out empty ones
-                videoDurations = videosData
-                  .map((v: VideoApiResponse) => v.duration)
-                  .filter((d: string) => d && d.trim() !== '')
-              } else {
-                console.warn(`Failed to fetch videos for project ${p.slug}`)
-              }
-            } catch (error) {
-              console.warn(`Error fetching videos for project ${p.slug}:`, error)
-            }
-            return {
-              name: p.name,
-              slug: p.slug,
-              startedAt: p.createdAt || new Date().toISOString(),
-              updatedAt: p.updatedAt || new Date().toISOString(),
-              videoDurations,
-              videosCount: p.videosCount,
-              thumbnailUrl: p.thumbnailUrl,
-              iconKey: p.icon,
-              description: p.description,
-              ownerId: p.ownerId,
-              ownerName: p.ownerName,
-            }
-          })
-        )
-        
-        setProjectList(projectsWithVideos)
-      } catch (err: unknown) {
-        setError(err instanceof Error ? err.message : 'Failed to load projects')
-      } finally {
-        setLoading(false)
+  const fetchProjects = useCallback(async ({ silent = false, append = false }: { silent?: boolean, append?: boolean } = {}) => {
+    if (!silent) {
+      if (append) {
+        setLoadingMore(true)
+      } else {
+        setLoading(true)
       }
+      setError(null)
     }
     
+    try {
+      const currentOffset = append ? offset : 0
+      const response = await fetch(apiUrl(`projects?limit=${limit}&offset=${currentOffset}`), { credentials: 'include' })
+      if (!response.ok) {
+        throw new Error('Failed to fetch projects')
+      }
+      const data: PaginatedProjectsResponse = await response.json()
+      const projectsData = data.items
+      
+      // Fetch videos for each project to populate videoDurations
+      const projectsWithVideos = await Promise.all(
+        projectsData.map(async (p: ProjectApiResponse) => {
+          let videoDurations: string[] = []
+          try {
+            const videosResponse = await fetch(apiUrl(`projects/${p.slug}/videos`), { credentials: 'include' })
+            if (videosResponse.ok) {
+              const payload = await videosResponse.json()
+              const videosData = coerceArrayResponse<VideoApiResponse>(payload)
+              // Extract durations from videos, filter out empty ones
+              videoDurations = videosData
+                .map((v: VideoApiResponse) => v.duration)
+                .filter((d: string) => d && d.trim() !== '')
+            } else {
+              console.warn(`Failed to fetch videos for project ${p.slug}`)
+            }
+          } catch (error) {
+            console.warn(`Error fetching videos for project ${p.slug}:`, error)
+          }
+          return {
+            name: p.name,
+            slug: p.slug,
+            startedAt: p.createdAt || new Date().toISOString(),
+            updatedAt: p.updatedAt || new Date().toISOString(),
+            videoDurations,
+            videosCount: p.videosCount,
+            thumbnailUrl: p.thumbnailUrl,
+            iconKey: p.icon,
+            description: p.description,
+            ownerId: p.ownerId,
+            ownerName: p.ownerName,
+          }
+        })
+      )
+      
+      if (append) {
+        setProjectList(prev => [...prev, ...projectsWithVideos])
+        setOffset(currentOffset + projectsWithVideos.length)
+      } else {
+        setProjectList(projectsWithVideos)
+        setOffset(projectsWithVideos.length)
+      }
+      
+      setHasMore(currentOffset + projectsWithVideos.length < data.total)
+    } catch (err: unknown) {
+      if (!silent) {
+        setError(err instanceof Error ? err.message : 'Failed to load projects')
+      }
+    } finally {
+      if (!silent) {
+        if (append) {
+          setLoadingMore(false)
+        } else {
+          setLoading(false)
+        }
+      }
+    }
+  }, [offset])
+
+  const handleLoadMore = useCallback(() => {
+    if (!hasMore || loading || loadingMore) return
+    fetchProjects({ append: true })
+  }, [hasMore, loading, loadingMore, fetchProjects])
+
+  useEffect(() => {
     // Fetch team members for user selection
     fetchTeamMembers()
     fetchProjects()
-  }, [fetchTeamMembers])
+  }, [])
+
+  // Infinite scroll observer
+  useEffect(() => {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting && hasMore && !loading && !loadingMore) {
+          handleLoadMore()
+        }
+      },
+      { threshold: 0.5 }
+    )
+
+    if (observerTarget.current) {
+      observer.observe(observerTarget.current)
+    }
+
+    return () => observer.disconnect()
+  }, [hasMore, loading, loadingMore, handleLoadMore])
 
   // Fetch team members when profile changes
   useEffect(() => {
@@ -766,6 +827,13 @@ export default function ProjectsIndexPage() {
             </li>
           )
         })}
+      </ul>
+      {hasMore && !loading && (
+        <div ref={observerTarget} className="flex items-center justify-center py-4">
+          {loadingMore && <div className="text-muted-foreground">Loading more...</div>}
+        </div>
+      )}
+    </div>
     {/* New Project modal */}
           {newOpen && (
             <div className="fixed inset-0 z-50 flex items-center justify-center">
@@ -984,9 +1052,6 @@ export default function ProjectsIndexPage() {
               </div>
             </div>
           )}
-
-      </ul>
-    </div>
       {/* Delete confirmation modal */}
       {deleteFor && (
         <div className="fixed inset-0 z-50 flex items-center justify-center">

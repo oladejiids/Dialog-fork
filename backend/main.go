@@ -11,6 +11,7 @@ import (
 
 	"log/slog"
 
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/config"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/db"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/plogger"
@@ -83,6 +84,13 @@ func main() {
 	} else {
 		slog.SetDefault(plogger.New(os.Stdout, &plogger.Options{Level: lvl, TimeFormat: "15:04:05"}))
 	}
+
+	// Validate configuration before starting
+	if err := config.ValidateConfig(); err != nil {
+		slog.Error("configuration validation failed", "err", err)
+		os.Exit(1)
+	}
+	slog.Info("configuration validated successfully")
 
 	dbase, err := db.Connect()
 	if err != nil {

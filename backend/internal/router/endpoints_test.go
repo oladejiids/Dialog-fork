@@ -290,18 +290,33 @@ func TestVideoPermissions(t *testing.T) {
 		t.Fatalf("expected patch ok, got %d", w.Code)
 	}
 
+	// User can delete their own video (even as regular member)
 	w = doJSON(t, r, http.MethodDelete, "/api/v1/videos/"+videoID, nil)
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("expected delete forbidden, got %d", w.Code)
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("expected delete success for uploader, got %d", w.Code)
 	}
+
+	// Create another video to test permissions after membership removal
+	w = doJSON(t, r, http.MethodPost, "/api/v1/videos", map[string]any{"title": "Clip 2", "projectSlug": slug})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create second video %d %s", w.Code, w.Body.String())
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &video)
+	videoID2 := video["id"].(string)
 
 	if err := db.Where("project_slug = ? AND user_id = ?", slug, "u-1").Delete(&models.ProjectMember{}).Error; err != nil {
 		t.Fatalf("remove membership: %v", err)
 	}
 
-	w = doJSON(t, r, http.MethodPatch, "/api/v1/videos/"+videoID, map[string]any{"title": "No Access"})
+	w = doJSON(t, r, http.MethodPatch, "/api/v1/videos/"+videoID2, map[string]any{"title": "No Access"})
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("expected patch forbidden after removal, got %d", w.Code)
+	}
+
+	// But can still delete own video even after membership removed
+	w = doJSON(t, r, http.MethodDelete, "/api/v1/videos/"+videoID2, nil)
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("expected delete success for uploader even after membership removal, got %d", w.Code)
 	}
 
 	w = doJSON(t, r, http.MethodPost, "/api/v1/videos", map[string]any{"title": "Another", "projectSlug": slug})

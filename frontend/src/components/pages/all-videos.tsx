@@ -2,7 +2,7 @@ import VideoGalleryPage from '@/components/pages/video-gallery-page'
 import type { VideoItem } from '@/components/partials/video-gallery'
 import { apiUrl } from '@/lib/api'
 import { useAuth } from '@/context/AuthContext'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 type VideoApiResponse = {
   id: string
@@ -22,29 +22,46 @@ type VideoApiResponse = {
   processing?: boolean
 }
 
+type PaginatedVideosResponse = {
+  items: VideoApiResponse[]
+  total: number
+  limit: number
+  offset: number
+}
+
 export default function AllVideosPage() {
   const { profile } = useAuth()
   const [items, setItems] = useState<VideoItem[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [offset, setOffset] = useState(0)
+  const [hasMore, setHasMore] = useState(true)
+  const observerTarget = useRef<HTMLDivElement>(null)
+  const limit = 50
 
   const fetchVideos = useCallback(
-    async ({ silent = false }: { silent?: boolean } = {}) => {
+    async ({ silent = false, append = false }: { silent?: boolean, append?: boolean } = {}) => {
       if (!silent) {
-        setLoading(true)
+        if (append) {
+          setLoadingMore(true)
+        } else {
+          setLoading(true)
+        }
         setError(null)
       }
 
       try {
-        const response = await fetch(apiUrl('/videos'), {
+        const currentOffset = append ? offset : 0
+        const response = await fetch(apiUrl(`/videos?limit=${limit}&offset=${currentOffset}`), {
           credentials: 'include',
           cache: 'no-store',
         })
         if (!response.ok) {
           throw new Error('Failed to fetch videos')
         }
-        const data: VideoApiResponse[] = await response.json()
-        const transformedItems = data.map((v: VideoApiResponse) => ({
+        const data: PaginatedVideosResponse = await response.json()
+        const transformedItems = data.items.map((v: VideoApiResponse) => ({
           id: v.id,
           title: v.title,
           duration: v.duration,
@@ -67,7 +84,16 @@ export default function AllVideosPage() {
             v.uploadedByAvatar ??
             (typeof profile?.picture === 'string' ? profile.picture : undefined),
         }))
-        setItems(transformedItems)
+        
+        if (append) {
+          setItems(prev => [...prev, ...transformedItems])
+          setOffset(currentOffset + transformedItems.length)
+        } else {
+          setItems(transformedItems)
+          setOffset(transformedItems.length)
+        }
+        
+        setHasMore((append ? currentOffset : 0) + transformedItems.length < data.total)
       } catch (err: unknown) {
         if (!silent) {
           setError(
@@ -76,16 +102,43 @@ export default function AllVideosPage() {
         }
       } finally {
         if (!silent) {
-          setLoading(false)
+          if (append) {
+            setLoadingMore(false)
+          } else {
+            setLoading(false)
+          }
         }
       }
     },
-    [profile?.name, profile?.picture]
+    [profile?.name, profile?.picture, offset]
   )
+
+  const handleLoadMore = useCallback(() => {
+    if (!hasMore || loading || loadingMore) return
+    fetchVideos({ append: true })
+  }, [hasMore, loading, loadingMore, fetchVideos])
 
   useEffect(() => {
     fetchVideos()
-  }, [fetchVideos])
+  }, [])
+
+  // Infinite scroll observer
+  useEffect(() => {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting && hasMore && !loading && !loadingMore) {
+          handleLoadMore()
+        }
+      },
+      { threshold: 0.5 }
+    )
+
+    if (observerTarget.current) {
+      observer.observe(observerTarget.current)
+    }
+
+    return () => observer.disconnect()
+  }, [hasMore, loading, loadingMore, handleLoadMore])
 
   useEffect(() => {
     const hasProcessing = items.some(
@@ -114,11 +167,18 @@ export default function AllVideosPage() {
   }
 
   return (
-    <VideoGalleryPage
-      title="All Videos"
-      items={items}
-      showProjectInsteadOfUploader
-      loading={loading}
-    />
+    <>
+      <VideoGalleryPage
+        title="All Videos"
+        items={items}
+        showProjectInsteadOfUploader
+        loading={loading}
+      />
+      {hasMore && !loading && (
+        <div ref={observerTarget} className="flex items-center justify-center py-4">
+          {loadingMore && <div className="text-muted-foreground">Loading more...</div>}
+        </div>
+      )}
+    </>
   )
 }

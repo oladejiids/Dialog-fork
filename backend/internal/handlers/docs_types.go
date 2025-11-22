@@ -388,9 +388,24 @@ type VideoDetailResponse struct {
 		WeeklyViews   int64 `json:"weeklyViews" example:"20"`
 	} `json:"metrics"`
 	Sources struct {
-		StreamURL   string `json:"streamUrl" example:"https://example.com/stream"`
-		DownloadURL string `json:"downloadUrl" example:"https://example.com/download"`
+		StreamURL       string  `json:"streamUrl" example:"https://example.com/stream"`
+		DownloadURL     string  `json:"downloadUrl" example:"https://example.com/download"`
+		HLSManifestURL  *string `json:"hlsManifestUrl,omitempty" example:"https://example.com/master.m3u8"`
+		DASHManifestURL *string `json:"dashManifestUrl,omitempty" example:"https://example.com/stream.mpd"`
 	} `json:"sources"`
+	// Available quality versions with their stream URLs (e.g., "1080p", "720p", "480p", "original")
+	AvailableQualities map[string]VideoQualityInfo `json:"availableQualities,omitempty"`
+}
+
+// VideoQualityInfo represents information about a specific video quality
+type VideoQualityInfo struct {
+	StreamURL     string `json:"streamUrl" example:"https://example.com/stream/1080p"`
+	DownloadURL   string `json:"downloadUrl" example:"https://example.com/download/1080p"`
+	Resolution    string `json:"resolution" example:"1080p"`
+	Width         int    `json:"width" example:"1920"`
+	Height        int    `json:"height" example:"1080"`
+	Bitrate       int    `json:"bitrate" example:"5000"`
+	FileSizeBytes int64  `json:"fileSizeBytes" example:"104857600"`
 }
 
 // VideoMetricsResponse represents detailed metrics for a video
@@ -463,9 +478,11 @@ type SharedVideoDetailResponse struct {
 		Views int64 `json:"views" example:"42"`
 	} `json:"metrics"`
 	Sources struct {
-		ThumbnailURL string `json:"thumbnailUrl" example:"https://example.com/thumb.jpg"`
-		StreamURL    string `json:"streamUrl" example:"https://example.com/stream"`
-		DownloadURL  string `json:"downloadUrl" example:"https://example.com/download"`
+		ThumbnailURL    string  `json:"thumbnailUrl" example:"https://example.com/thumb.jpg"`
+		StreamURL       string  `json:"streamUrl" example:"https://example.com/stream"`
+		DownloadURL     string  `json:"downloadUrl" example:"https://example.com/download"`
+		HLSManifestURL  *string `json:"hlsManifestUrl,omitempty" example:"https://example.com/master.m3u8"`
+		DASHManifestURL *string `json:"dashManifestUrl,omitempty" example:"https://example.com/stream.mpd"`
 	} `json:"sources"`
 }
 

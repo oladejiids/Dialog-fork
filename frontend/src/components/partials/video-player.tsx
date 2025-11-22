@@ -1,7 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Loader2, Download, Captions, Gauge, Check } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Loader2, Download, Captions, Gauge, Check, Settings } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+
+// Dynamic imports for media libraries (reduces initial bundle size)
+type Hls = typeof import('hls.js').default
+type MediaPlayerClass = import('dashjs').MediaPlayerClass
 
 type Caption = {
   id: string
@@ -14,11 +18,14 @@ interface VideoPlayerProps {
   // Video source and metadata
   videoRef: React.RefObject<HTMLVideoElement | null>
   streamUrl?: string
+  hlsManifestUrl?: string
+  dashManifestUrl?: string
   posterUrl?: string
   crossOrigin?: 'anonymous' | 'use-credentials'
   
   // Video state
   isProcessing?: boolean
+  isTranscoding?: boolean
   hasStream?: boolean
   playbackError?: string | null
   
@@ -27,6 +34,9 @@ interface VideoPlayerProps {
   
   // Download URL
   downloadUrl?: string
+  
+  // Available video qualities (e.g., { "auto": {...}, "1080p": {...}, "720p": {...}, "original": {...} })
+  availableQualities?: Record<string, { streamUrl: string; downloadUrl: string; resolution?: string }>
   
   // Event handlers
   onPlay?: () => void
@@ -51,13 +61,17 @@ interface VideoPlayerProps {
 export function VideoPlayer({
   videoRef,
   streamUrl,
+  hlsManifestUrl,
+  dashManifestUrl,
   posterUrl,
   crossOrigin,
   isProcessing = false,
+  isTranscoding = false,
   hasStream = true,
   playbackError = null,
   captions = [],
   downloadUrl,
+  availableQualities,
   onPlay,
   onPause,
   onSeeking,
@@ -75,6 +89,53 @@ export function VideoPlayer({
   const [ccOn, setCcOn] = useState(true)
   const [playback, setPlayback] = useState(1)
   const bufferingTimeoutRef = useRef<number | null>(null)
+  const [adaptiveDisabled, setAdaptiveDisabled] = useState(false)
+  
+  // Get supported resolutions from ENV (comma-separated), default to "1080p,720p,480p"
+  const supportedResolutions = useMemo(() => {
+    return (import.meta.env.VITE_VIDEO_TARGET_RESOLUTIONS as string | undefined)?.split(',').map(q => q.trim()) || ['1080p', '720p', '480p']
+  }, [])
+  
+  // Filter available qualities to only show supported ones, in the order defined by supportedResolutions
+  // Hide quality switcher during transcoding (only original available)
+  const filteredQualities = useMemo(() => {
+    // If transcoding, don't show quality options (user is on original only)
+    if (isTranscoding) {
+      return []
+    }
+    
+    const qualities = supportedResolutions
+      .filter(quality => availableQualities?.[quality])
+      .map(quality => ({ key: quality, ...availableQualities![quality] }))
+    // Always add "auto" as the first option
+    return [{ key: 'auto', resolution: 'Auto' }, ...qualities]
+  }, [supportedResolutions, availableQualities, isTranscoding])
+  
+  const autoQuality = useMemo(() => {
+    return filteredQualities.find(q => q.key === '1080p')?.key || filteredQualities.find(q => q.key !== 'auto')?.key
+  }, [filteredQualities])
+
+  const [selectedQuality, setSelectedQuality] = useState(() => 'auto')
+
+  // Fall back to auto if the manually selected rendition disappears
+  useEffect(() => {
+    if (selectedQuality !== 'auto' && selectedQuality && !availableQualities?.[selectedQuality]) {
+      setSelectedQuality('auto')
+    }
+  }, [selectedQuality, availableQualities])
+
+  const effectiveQuality = selectedQuality === 'auto' ? autoQuality : selectedQuality
+  
+  // Get current quality's stream URL
+  const currentStreamUrl = (effectiveQuality && availableQualities?.[effectiveQuality]?.streamUrl) || streamUrl
+  const supportsAdaptive = Boolean(hlsManifestUrl || dashManifestUrl)
+  const shouldUseAdaptive = supportsAdaptive && !adaptiveDisabled && selectedQuality === 'auto'
+  const videoSource = shouldUseAdaptive ? undefined : currentStreamUrl
+
+  useEffect(() => {
+    // Reset adaptive fallback whenever manifests change (e.g., switching videos)
+    setAdaptiveDisabled(false)
+  }, [hlsManifestUrl, dashManifestUrl])
 
   // Enable captions by default if they are available
   useEffect(() => {
@@ -105,6 +166,251 @@ export function VideoPlayer({
       }
     }
   }, [])
+
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video) {
+      return
+    }
+
+    let hls: InstanceType<Hls> | null = null
+    let dashPlayer: MediaPlayerClass | null = null
+    let cleanedUp = false
+
+    const cleanup = () => {
+      if (cleanedUp) return
+      cleanedUp = true
+      if (hls) {
+        hls.destroy()
+        hls = null
+      }
+      if (dashPlayer) {
+        dashPlayer.reset()
+        dashPlayer = null
+      }
+    }
+
+    if (!shouldUseAdaptive) {
+      cleanup()
+      // When switching to progressive playback, ensure video loads the new source
+      if (videoSource && video.src !== videoSource) {
+        video.src = videoSource
+        video.load()
+      }
+      return cleanup
+    }
+
+    // Clear any progressive src before attaching adaptive engines
+    video.removeAttribute('src')
+    video.load()
+
+    const disableAdaptive = (reason: string) => {
+      console.warn('[VideoPlayer] Adaptive playback disabled:', reason)
+      cleanup()
+      setAdaptiveDisabled(true)
+    }
+
+    // Prefer native HLS on Apple devices (Safari, iOS)
+    const isAppleDevice = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent)
+    const canPlayNativeHls = video.canPlayType('application/vnd.apple.mpegurl')
+    const canPlayNativeDash = video.canPlayType('application/dash+xml')
+    
+    // Use DASH on non-Apple devices if available (better performance, native browser support)
+    if (!isAppleDevice && dashManifestUrl) {
+      // Try native DASH support first (Chrome, Firefox, Edge have MSE support)
+      if (canPlayNativeDash) {
+        video.src = dashManifestUrl
+        video.load()
+        console.log('[DASH] Using native browser DASH support')
+        return cleanup
+      }
+
+      // Fallback to dash.js polyfill if native DASH not supported
+      import('dashjs').then(({ default: dashjs }) => {
+        if (cleanedUp) return
+
+        dashPlayer = dashjs.MediaPlayer().create()
+        dashPlayer.updateSettings({
+          streaming: {
+            lowLatencyEnabled: true,
+            abr: {
+              autoSwitchBitrate: {
+                audio: true,
+                video: true,
+              },
+            },
+          },
+          xhr: {
+            withCredentials: crossOrigin === 'use-credentials',
+          },
+        })
+
+        const handleDashError = () => {
+          disableAdaptive('dash.js fatal error')
+        }
+
+        const handleQualityChange = (e: any) => {
+          if (e.mediaType === 'video') {
+            const bitrateInfo = (dashPlayer as any)?.getBitrateInfoListFor('video')?.[e.newQuality]
+            if (bitrateInfo) {
+              console.log(`[DASH] Quality switched: ${bitrateInfo.width}x${bitrateInfo.height} @ ${Math.round(bitrateInfo.bitrate / 1000)}kbps`)
+            }
+          }
+        }
+
+        console.log('[DASH] Using dash.js polyfill')
+        dashPlayer.on(dashjs.MediaPlayer.events.ERROR, handleDashError)
+        dashPlayer.on(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, handleQualityChange as any)
+        dashPlayer.initialize(video, dashManifestUrl, false)
+      }).catch(err => {
+        console.error('[DASH] Failed to load dash.js:', err)
+        disableAdaptive('dash.js load failed')
+      })
+
+      return () => {
+        if (dashPlayer) {
+          import('dashjs').then(({ default: dashjs }) => {
+            dashPlayer?.off(dashjs.MediaPlayer.events.ERROR, () => {})
+            dashPlayer?.off(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, () => {})
+          }).catch(() => {})
+        }
+        cleanup()
+      }
+    }
+
+    // Use HLS on Apple devices (native) or as fallback
+    if (hlsManifestUrl) {
+      if (canPlayNativeHls) {
+        video.src = hlsManifestUrl
+        video.load()
+        console.log('[HLS] Using native browser HLS support')
+        return cleanup
+      }
+
+      import('hls.js').then(({ default: Hls }) => {
+        if (cleanedUp) return
+
+        if (Hls.isSupported()) {
+          console.log('[HLS] Using hls.js polyfill')
+          hls = new Hls({
+            enableWorker: true,
+            lowLatencyMode: true,
+            backBufferLength: 90,
+            xhrSetup: (xhr: XMLHttpRequest) => {
+              if (crossOrigin === 'use-credentials') {
+                xhr.withCredentials = true
+              }
+            },
+          })
+
+          const handleHlsError = (_event: string, data: { type?: string; details?: string; fatal?: boolean }) => {
+            if (!data?.fatal) return
+            disableAdaptive(`hls.js fatal error (${data.type ?? 'unknown'}:${data.details ?? 'unknown'})`)
+          }
+
+          const handleMediaAttached = () => {
+            hls?.off(Hls.Events.MEDIA_ATTACHED, handleMediaAttached)
+            hls?.loadSource(hlsManifestUrl)
+          }
+
+          const handleLevelSwitched = (_event: string, data: { level: number }) => {
+            const level = (hls as any)?.levels?.[data.level]
+            if (level) {
+              console.log(`[HLS] Quality switched: ${level.width}x${level.height} @ ${Math.round(level.bitrate / 1000)}kbps`)
+            }
+          }
+
+          hls.on(Hls.Events.ERROR, handleHlsError)
+          hls.on(Hls.Events.MEDIA_ATTACHED, handleMediaAttached)
+          hls.on(Hls.Events.LEVEL_SWITCHED, handleLevelSwitched)
+          hls.attachMedia(video)
+        } else {
+          disableAdaptive('hls.js not supported')
+        }
+      }).catch(err => {
+        console.error('[HLS] Failed to load hls.js:', err)
+        disableAdaptive('hls.js load failed')
+      })
+
+      return () => {
+        if (hls) {
+          import('hls.js').then(({ default: Hls }) => {
+            hls?.off(Hls.Events.ERROR, () => {})
+            hls?.off(Hls.Events.MEDIA_ATTACHED, () => {})
+            hls?.off(Hls.Events.LEVEL_SWITCHED, () => {})
+          }).catch(() => {})
+        }
+        cleanup()
+      }
+    }
+
+    // Fallback to DASH if HLS isn't available/supported (only reaches here if DASH wasn't used above)
+
+    if (dashManifestUrl) {
+      // Try native DASH support first
+      if (canPlayNativeDash) {
+        video.src = dashManifestUrl
+        video.load()
+        console.log('[DASH] Using native browser DASH support (fallback)')
+        return cleanup
+      }
+
+      // Use dash.js polyfill as last resort
+      import('dashjs').then(({ default: dashjs }) => {
+        if (cleanedUp) return
+
+        console.log('[DASH] Using dash.js polyfill (fallback)')
+        dashPlayer = dashjs.MediaPlayer().create()
+        dashPlayer.updateSettings({
+          streaming: {
+            lowLatencyEnabled: true,
+            abr: {
+              autoSwitchBitrate: {
+                audio: true,
+                video: true,
+              },
+            },
+          },
+          xhr: {
+            withCredentials: crossOrigin === 'use-credentials',
+          },
+        })
+
+        const handleDashError = () => {
+          disableAdaptive('dash.js fatal error')
+        }
+
+        const handleQualityChange = (e: any) => {
+          if (e.mediaType === 'video') {
+            const bitrateInfo = (dashPlayer as any)?.getBitrateInfoListFor('video')?.[e.newQuality]
+            if (bitrateInfo) {
+              console.log(`[DASH] Quality switched: ${bitrateInfo.width}x${bitrateInfo.height} @ ${Math.round(bitrateInfo.bitrate / 1000)}kbps`)
+            }
+          }
+        }
+
+        dashPlayer.on(dashjs.MediaPlayer.events.ERROR, handleDashError)
+        dashPlayer.on(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, handleQualityChange as any)
+        dashPlayer.initialize(video, dashManifestUrl, false)
+      }).catch(err => {
+        console.error('[DASH] Failed to load dash.js:', err)
+        disableAdaptive('dash.js load failed')
+      })
+
+      return () => {
+        if (dashPlayer) {
+          import('dashjs').then(({ default: dashjs }) => {
+            dashPlayer?.off(dashjs.MediaPlayer.events.ERROR, () => {})
+            dashPlayer?.off(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, () => {})
+          }).catch(() => {})
+        }
+        cleanup()
+      }
+    }
+
+    disableAdaptive('no supported adaptive renderer')
+    return cleanup
+  }, [shouldUseAdaptive, hlsManifestUrl, dashManifestUrl, crossOrigin, videoRef, videoSource])
 
   const handleStalled = useCallback(() => {
     // Clear any existing timeout
@@ -169,6 +475,34 @@ export function VideoPlayer({
       onCanPlay()
     }
   }, [onCanPlay])
+  
+  // Handle quality change with position preservation
+  const handleQualityChange = useCallback((newQuality: string) => {
+    const video = videoRef.current
+    if (!video || (newQuality !== 'auto' && !availableQualities?.[newQuality])) return
+    
+    // Save current state
+    const currentTime = video.currentTime
+    const wasPaused = video.paused
+    
+    // Update quality
+    setSelectedQuality(newQuality)
+    if (newQuality === 'auto') {
+      setAdaptiveDisabled(false)
+    }
+    
+    // Wait for source to update, then restore position
+    setTimeout(() => {
+      if (video && !isNaN(currentTime)) {
+        video.currentTime = currentTime
+        if (!wasPaused) {
+          video.play().catch(() => {
+            // Ignore play errors during quality switch
+          })
+        }
+      }
+    }, 100)
+  }, [videoRef, availableQualities])
 
   return (
     <div className="w-full overflow-hidden rounded-lg border bg-muted/40">
@@ -191,7 +525,7 @@ export function VideoPlayer({
           onStalled={handleStalled}
           onPlaying={handlePlaying}
           crossOrigin={crossOrigin}
-          src={streamUrl}
+          src={videoSource}
         >
           {/* Add caption tracks from API */}
           {captions.map((caption, index) => (
@@ -273,6 +607,32 @@ export function VideoPlayer({
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
+          {filteredQualities.length > 1 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  size="icon"
+                  variant="outline"
+                  title="Select quality"
+                  aria-label="Quality settings"
+                >
+                  <Settings className="size-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-36">
+                {filteredQualities.map((q) => (
+                  <DropdownMenuItem key={q.key} onClick={() => handleQualityChange(q.key)}>
+                    {selectedQuality === q.key ? (
+                      <Check className="mr-2 size-4" />
+                    ) : (
+                      <span className="mr-6" />
+                    )}
+                    <span>{(q.resolution || q.key) === 'original' ? 'Original' : (q.resolution || q.key)}</span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </div>
         
         {/* Right: custom action buttons */}

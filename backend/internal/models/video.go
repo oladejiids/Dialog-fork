@@ -5,10 +5,33 @@ import "time"
 type VideoState string
 
 const (
-	VideoStateProcessing VideoState = "processing"
-	VideoStateReady      VideoState = "ready"
-	VideoStateFailed     VideoState = "failed"
+	VideoStateProcessing  VideoState = "processing"
+	VideoStateTranscoding VideoState = "transcoding"
+	VideoStateReady       VideoState = "ready"
+	VideoStateFailed      VideoState = "failed"
 )
+
+// TranscodedVersion represents a single transcoded video quality
+type TranscodedVersion struct {
+	Key           string `json:"key"`           // Storage key/path for this version (progressive MP4 download)
+	Resolution    string `json:"resolution"`    // e.g., "1080p", "720p", "480p"
+	Width         int    `json:"width"`         // Video width in pixels
+	Height        int    `json:"height"`        // Video height in pixels
+	Bitrate       int    `json:"bitrate"`       // Video bitrate in kbps
+	FileSizeBytes int64  `json:"fileSizeBytes"` // File size in bytes
+	CreatedAt     string `json:"createdAt"`     // ISO timestamp when transcode completed
+}
+
+type StreamManifests struct {
+	BaseKey string             `json:"baseKey"`
+	HLS     *ManifestReference `json:"hls,omitempty"`
+	DASH    *ManifestReference `json:"dash,omitempty"`
+}
+
+type ManifestReference struct {
+	Key       string `json:"key"`
+	CreatedAt string `json:"createdAt"`
+}
 
 type Video struct {
 	TeamID      string  `gorm:"type:char(36);index:idx_videos_team_created,priority:1;index:idx_videos_team_project,priority:1;index:idx_videos_team_state,priority:1;index:idx_videos_team_uploader,priority:1;not null" json:"teamId"`
@@ -18,21 +41,26 @@ type Video struct {
 	Description *string `gorm:"type:text" json:"description,omitempty"`
 	ProjectSlug string  `gorm:"size:255;index:idx_videos_team_project,priority:2;not null" json:"projectSlug"`
 	// Project relation to enable FK and cascade when a project is deleted
-	Project            Project    `gorm:"foreignKey:ProjectSlug;references:Slug;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
-	UploadedByID       *string    `gorm:"type:char(36);index:idx_videos_team_uploader,priority:2" json:"uploadedById,omitempty"`
-	UploadedBy         *User      `gorm:"foreignKey:UploadedByID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:SET NULL;" json:"-"`
-	State              VideoState `gorm:"size:16;index:idx_videos_team_state,priority:2;not null" json:"state"`
-	FileSizeBytes      *int64     `json:"fileSizeBytes,omitempty"`
-	DurationSec        *float64   `json:"durationSeconds,omitempty"`
-	ThumbnailURL       *string    `gorm:"size:1024" json:"thumbnailUrl,omitempty"`
-	Summary            *string    `gorm:"type:text" json:"summary,omitempty"`
-	SummaryProvider    *string    `gorm:"size:32" json:"summaryProvider,omitempty"`
-	SummaryGeneratedAt *time.Time `json:"summaryGeneratedAt,omitempty"`
-	Views              int64      `gorm:"not null;default:0" json:"views"`
-	CommentsN          int64      `gorm:"not null;default:0" json:"comments"`
-	Shares             int64      `gorm:"not null;default:0" json:"shares"`
-	CreatedAt          time.Time  `gorm:"index:idx_videos_team_created,priority:2" json:"createdAt"`
-	UpdatedAt          time.Time  `json:"updatedAt"`
+	Project       Project    `gorm:"foreignKey:ProjectSlug;references:Slug;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
+	UploadedByID  *string    `gorm:"type:char(36);index:idx_videos_team_uploader,priority:2" json:"uploadedById,omitempty"`
+	UploadedBy    *User      `gorm:"foreignKey:UploadedByID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:SET NULL;" json:"-"`
+	State         VideoState `gorm:"size:16;index:idx_videos_team_state,priority:2;not null" json:"state"`
+	FileSizeBytes *int64     `json:"fileSizeBytes,omitempty"`
+	DurationSec   *float64   `json:"durationSeconds,omitempty"`
+	// Map of transcoded versions: resolution -> version details (e.g., "1080p", "720p", "480p")
+	// Original upload is stored at videos/{teamID}/{videoID}, transcoded versions at the keys specified in this map
+	TranscodedVersions map[string]TranscodedVersion `gorm:"type:json;serializer:json" json:"transcodedVersions,omitempty"`
+	TranscodedBytes    *int64                       `json:"transcodedBytes,omitempty"`
+	StreamManifests    *StreamManifests             `gorm:"type:json;serializer:json" json:"streamManifests,omitempty"`
+	ThumbnailURL       *string                      `gorm:"size:1024" json:"thumbnailUrl,omitempty"`
+	Summary            *string                      `gorm:"type:text" json:"summary,omitempty"`
+	SummaryProvider    *string                      `gorm:"size:32" json:"summaryProvider,omitempty"`
+	SummaryGeneratedAt *time.Time                   `json:"summaryGeneratedAt,omitempty"`
+	Views              int64                        `gorm:"not null;default:0" json:"views"`
+	CommentsN          int64                        `gorm:"not null;default:0" json:"comments"`
+	Shares             int64                        `gorm:"not null;default:0" json:"shares"`
+	CreatedAt          time.Time                    `gorm:"index:idx_videos_team_created,priority:2" json:"createdAt"`
+	UpdatedAt          time.Time                    `json:"updatedAt"`
 	// Has-many associations for cascade delete
 	Comments      []Comment      `gorm:"foreignKey:VideoID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
 	CaptionTracks []CaptionTrack `gorm:"foreignKey:VideoID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`

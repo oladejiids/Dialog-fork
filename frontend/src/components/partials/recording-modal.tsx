@@ -277,8 +277,11 @@ export function RecordingModal({
     })
     
     try {
+      // For screen recordings, always use timer duration (what user saw)
+      // The recorder's timer is the source of truth for recordings made in the app
       const result = await uploadVideo(file, projectSlug, title.trim(), {
-        duration: duration, // Duration is already in seconds from the recorder
+        duration: duration, // Use recorder timer duration for screen recordings
+        isScreenRecording: true, // Mark this as a screen recording
         onProgress: (progress) => {
           setUploadProgress(progress)
           if (progress.stage === 'error') {

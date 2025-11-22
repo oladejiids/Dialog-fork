@@ -5,6 +5,7 @@ go 1.24.6
 require (
 	cloud.google.com/go/speech v1.28.1
 	cloud.google.com/go/storage v1.57.0
+	cloud.google.com/go/video v1.27.1
 	github.com/7fffffff/ffthumb v0.0.0-20210623035036-04eed6cda81f
 	github.com/gin-contrib/cors v1.7.6
 	github.com/gin-gonic/gin v1.10.1
