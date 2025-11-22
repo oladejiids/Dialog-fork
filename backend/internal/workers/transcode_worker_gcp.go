@@ -46,7 +46,7 @@ func (w *VideoWorker) transcodeVideoGCP(ctx context.Context, videoID, teamID, vi
 
 	inputKey := fmt.Sprintf("videos/%s/%s", teamID, videoID)
 	inputURI := fmt.Sprintf("gs://%s/%s", w.gcpBucket, inputKey)
-	outputURI := fmt.Sprintf("gs://%s/%s", w.gcpBucket, path.Join("transcoded_videos", teamID, videoID))
+	outputURI := fmt.Sprintf("gs://%s/%s/", w.gcpBucket, path.Join("transcoded_videos", teamID, videoID))
 
 	parent := fmt.Sprintf("projects/%s/locations/%s", w.gcpTranscoderProject, w.transcodeLocation)
 
@@ -137,30 +137,47 @@ func (w *VideoWorker) waitForGCPJob(ctx context.Context, client *transcoder.Clie
 		poll = 15 * time.Second
 	}
 
+	slog.Info("Starting GCP transcode job polling", "job", jobName, "poll_interval", poll)
+
 	for {
 		job, err := client.GetJob(ctx, &transcoderpb.GetJobRequest{Name: jobName})
 		if err != nil {
+			slog.Error("Failed to get GCP transcode job status", "job", jobName, "error", err)
 			return nil, fmt.Errorf("get job status: %w", err)
 		}
 
-		switch job.GetState() {
+		state := job.GetState()
+		slog.Info("GCP transcode job status", 
+			"job", jobName, 
+			"state", state.String())
+
+		switch state {
 		case transcoderpb.Job_SUCCEEDED:
+			slog.Info("GCP transcode job succeeded", "job", jobName)
 			return job, nil
 		case transcoderpb.Job_FAILED:
 			reason := "unknown failure"
 			if st := job.GetError(); st != nil && strings.TrimSpace(st.GetMessage()) != "" {
 				reason = strings.TrimSpace(st.GetMessage())
 			}
+			slog.Error("GCP transcode job failed", "job", jobName, "reason", reason)
 			return nil, fmt.Errorf("%s", reason)
 		case transcoderpb.Job_PENDING, transcoderpb.Job_RUNNING:
+			slog.Debug("GCP transcode job in progress, waiting for next poll", 
+				"job", jobName, 
+				"state", state.String(), 
+				"next_check_in", poll)
 			select {
 			case <-ctx.Done():
+				slog.Warn("GCP transcode job polling cancelled", "job", jobName, "error", ctx.Err())
 				return nil, ctx.Err()
 			case <-time.After(poll):
 			}
 		default:
+			slog.Warn("GCP transcode job in unknown state", "job", jobName, "state", state.String())
 			select {
 			case <-ctx.Done():
+				slog.Warn("GCP transcode job polling cancelled", "job", jobName, "error", ctx.Err())
 				return nil, ctx.Err()
 			case <-time.After(poll):
 			}
