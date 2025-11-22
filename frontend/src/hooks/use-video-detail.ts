@@ -21,10 +21,13 @@ export interface VideoDetail {
   comments: number
   shares: number
   thumbnailUrl?: string
-  streamUrl?: string
-  downloadUrl?: string
-  state?: string
-  processing?: boolean
+  streamUrl?: string           // Stream URL for original video playback
+  downloadUrl?: string          // Download URL for original video (not transcoded)
+  hlsManifestUrl?: string       // Adaptive streaming HLS manifest
+  dashManifestUrl?: string      // Adaptive streaming DASH manifest
+  availableQualities?: Record<string, { streamUrl: string; downloadUrl: string; resolution?: string; width?: number; height?: number; bitrate?: number; fileSizeBytes?: number }>
+  state?: string                // Backend state: "processing", "transcoding", "ready", "failed"
+  processing?: boolean          // Explicit processing flag
 }
 
 export interface Comment {
@@ -77,6 +80,54 @@ export interface WatcherEntry {
   }
   segments: WatchSegment[]
   lastWatchedAt: string
+}
+
+const hasTranscodedOutputs = (video?: VideoDetail | null): boolean => {
+  if (!video) {
+    return false
+  }
+
+  const hasQualities = Boolean(
+    video.availableQualities && Object.keys(video.availableQualities).length > 0
+  )
+  const hasAdaptiveManifests = Boolean(video.hlsManifestUrl || video.dashManifestUrl)
+
+  return hasQualities || hasAdaptiveManifests
+}
+
+const isVideoStillProcessing = (video?: VideoDetail | null): boolean => {
+  // Check if backend says it's explicitly in "processing" state (not transcoding)
+  const backendProcessing = Boolean(
+    video?.processing ?? (video?.state && video.state.toLowerCase() === 'processing'),
+  )
+
+  if (backendProcessing) {
+    return true
+  }
+
+  // Check if it's in transcoding state - this means original is available for playback
+  const isTranscodingState = video?.state && video.state.toLowerCase() === 'transcoding'
+  if (isTranscodingState) {
+    return false // Original video is playable during transcoding
+  }
+
+  // If not explicitly processing or transcoding, check if transcoded outputs exist
+  // If no outputs and no clear state, consider it still processing
+  return !hasTranscodedOutputs(video) && !Boolean(video?.streamUrl)
+}
+
+const isVideoTranscoding = (video?: VideoDetail | null): boolean => {
+  if (!video) {
+    return false
+  }
+
+  // Check if state is explicitly "transcoding"
+  const isTranscodingState = video.state && video.state.toLowerCase() === 'transcoding'
+
+  // Video is transcoding if:
+  // 1. Explicitly in transcoding state, OR
+  // 2. Original video is available but no transcoded outputs yet (implicit transcoding)
+  return isTranscodingState || (!hasTranscodedOutputs(video) && Boolean(video.streamUrl) && video.state !== 'processing')
 }
 
 const parseDurationStringToSeconds = (value?: string | null): number | null => {
@@ -141,7 +192,32 @@ const normalizeVideoResponse = (rawInput: unknown, fallback?: VideoDetail | null
 
   const streamUrl = getTrimmedString(raw.streamUrl) ?? getTrimmedString(sources.streamUrl) ?? previous?.streamUrl
   const downloadUrl = getTrimmedString(raw.downloadUrl) ?? getTrimmedString(sources.downloadUrl) ?? previous?.downloadUrl
+  const hlsManifestUrl = getTrimmedString(raw.hlsManifestUrl) ?? getTrimmedString(sources.hlsManifestUrl) ?? previous?.hlsManifestUrl
+  const dashManifestUrl = getTrimmedString(raw.dashManifestUrl) ?? getTrimmedString(sources.dashManifestUrl) ?? previous?.dashManifestUrl
   const thumbnailUrl = getTrimmedString(raw.thumbnailUrl) ?? previous?.thumbnailUrl
+  
+  // Parse availableQualities if present
+  const availableQualities = isJsonRecord(raw.availableQualities) 
+    ? Object.fromEntries(
+        Object.entries(raw.availableQualities)
+          .filter(([_, value]) => isJsonRecord(value))
+          .map(([key, value]) => {
+            const quality = value as JsonRecord
+            return [
+              key,
+              {
+                streamUrl: getTrimmedString(quality.streamUrl) ?? '',
+                downloadUrl: getTrimmedString(quality.downloadUrl) ?? '',
+                resolution: getTrimmedString(quality.resolution),
+                width: getNumber(quality.width),
+                height: getNumber(quality.height),
+                bitrate: getNumber(quality.bitrate),
+                fileSizeBytes: getNumber(quality.fileSizeBytes),
+              }
+            ]
+          })
+      )
+    : previous?.availableQualities
 
   const uploadedById = getTrimmedString(raw.uploadedById) ?? previous?.uploadedById
   const uploadedBy = getTrimmedString(raw.uploadedBy) ?? previous?.uploadedBy
@@ -183,6 +259,9 @@ const normalizeVideoResponse = (rawInput: unknown, fallback?: VideoDetail | null
     thumbnailUrl,
     streamUrl,
     downloadUrl,
+    hlsManifestUrl,
+    dashManifestUrl,
+    availableQualities,
     state: normalizedState,
     processing: computedProcessing,
   }
@@ -522,11 +601,27 @@ export function useVideoDetail(videoId: string) {
         if (derivedDuration) {
           seedTimelineDuration(derivedDuration)
         }
+        
+        // Make URLs absolute
+        const absoluteQualities = normalized.availableQualities
+          ? Object.fromEntries(
+              Object.entries(normalized.availableQualities).map(([key, quality]) => [
+                key,
+                {
+                  ...quality,
+                  streamUrl: makeAbsoluteUrl(quality.streamUrl) ?? quality.streamUrl,
+                  downloadUrl: makeAbsoluteUrl(quality.downloadUrl) ?? quality.downloadUrl,
+                }
+              ])
+            )
+          : undefined
+        
         return {
           ...normalized,
           streamUrl: makeAbsoluteUrl(normalized.streamUrl),
           downloadUrl: makeAbsoluteUrl(normalized.downloadUrl),
           thumbnailUrl: makeAbsoluteUrl(normalized.thumbnailUrl),
+          availableQualities: absoluteQualities,
         }
       })
 
@@ -673,11 +768,30 @@ export function useVideoDetail(videoId: string) {
     }
   }, [video, timelineDurationSeconds, overrideTimelineDuration])
 
+  const computedProcessing = isVideoStillProcessing(video)
+  const computedTranscoding = isVideoTranscoding(video)
+
+  // Debug logging for video state
   useEffect(() => {
-    const isProcessing = Boolean(video?.processing ?? (video?.state && video.state.toLowerCase() === 'processing'))
+    if (video) {
+      console.log('[VideoDetail] State check:', {
+        videoId: video.id,
+        state: video.state,
+        processing: video.processing,
+        hasStreamUrl: Boolean(video.streamUrl),
+        hasQualities: Boolean(video.availableQualities && Object.keys(video.availableQualities).length > 0),
+        hasManifests: Boolean(video.hlsManifestUrl || video.dashManifestUrl),
+        computedProcessing,
+        computedTranscoding,
+      })
+    }
+  }, [video?.id, video?.state, video?.processing, video?.streamUrl, video?.availableQualities, video?.hlsManifestUrl, video?.dashManifestUrl, computedProcessing, computedTranscoding])
+
+  useEffect(() => {
     const wasProcessing = wasProcessingRef.current
 
-    if (isProcessing) {
+    // Poll during both processing and transcoding
+    if (computedProcessing || computedTranscoding) {
       wasProcessingRef.current = true
       fetchVideoDetail({ silent: true })
       const intervalId = window.setInterval(() => {
@@ -695,7 +809,7 @@ export function useVideoDetail(videoId: string) {
     } else {
       wasProcessingRef.current = false
     }
-  }, [video?.processing, video?.state, fetchVideoDetail])
+  }, [computedProcessing, computedTranscoding, fetchVideoDetail])
 
   const addComment = async (text: string): Promise<boolean> => {
     if (!videoId) return false
@@ -831,5 +945,7 @@ export function useVideoDetail(videoId: string) {
     trackView,
     refetch,
     refreshWatchers: fetchWatchers,
+    isProcessing: computedProcessing,
+    isTranscoding: computedTranscoding,
   }
 }

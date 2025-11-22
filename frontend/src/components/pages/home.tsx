@@ -1,7 +1,7 @@
 import { VideoGallery } from "@/components/partials/video-gallery"
 import { useEffect, useState, useRef, useCallback } from "react"
 import type { VideoItem } from "@/components/partials/video-gallery"
-import { apiUrl } from "@/lib/api"
+import { apiUrl, coerceArrayResponse } from "@/lib/api"
 
 type VideoApiResponse = {
   id: string;
@@ -103,7 +103,8 @@ export default function Home() {
                 { credentials: 'include' }
               )
               if (projectVideosResponse.ok) {
-                const projectVideosData: VideoApiResponse[] = await projectVideosResponse.json()
+                const payload = await projectVideosResponse.json()
+                const projectVideosData = coerceArrayResponse<VideoApiResponse>(payload)
                 const transformedVideos = projectVideosData.map((v: VideoApiResponse) => ({
                   id: v.id,
                   title: v.title,

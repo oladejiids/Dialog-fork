@@ -27,7 +27,7 @@ import { useRequireAuth } from "@/hooks/use-require-auth"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { slugify } from "@/lib/utils"
 import { projectIconOptions, type ProjectIconKey } from "@/components/partials/project-icon-options"
-import { apiUrl } from "@/lib/api"
+import { apiUrl, coerceArrayResponse } from "@/lib/api"
 
 type Project = {
   name: string
@@ -273,7 +273,8 @@ export default function ProjectsIndexPage() {
           try {
             const videosResponse = await fetch(apiUrl(`projects/${p.slug}/videos`), { credentials: 'include' })
             if (videosResponse.ok) {
-              const videosData: VideoApiResponse[] = await videosResponse.json()
+              const payload = await videosResponse.json()
+              const videosData = coerceArrayResponse<VideoApiResponse>(payload)
               // Extract durations from videos, filter out empty ones
               videoDurations = videosData
                 .map((v: VideoApiResponse) => v.duration)

@@ -375,6 +375,16 @@ func (h *Handler) ShareGetVideo(c *gin.Context) {
 	response.Sources.ThumbnailURL = h.apiURL("/share/" + id + "/video/thumbnail")
 	response.Sources.StreamURL = h.apiURL("/share/" + id + "/video/stream")
 	response.Sources.DownloadURL = h.apiURL("/share/" + id + "/video/download")
+	if v.StreamManifests != nil {
+		if v.StreamManifests.HLS != nil {
+			url := h.apiURL("/share/" + id + "/video/stream/cmaf/master.m3u8")
+			response.Sources.HLSManifestURL = &url
+		}
+		if v.StreamManifests.DASH != nil {
+			url := h.apiURL("/share/" + id + "/video/stream/cmaf/stream.mpd")
+			response.Sources.DASHManifestURL = &url
+		}
+	}
 	if v.SummaryGeneratedAt != nil {
 		formatted := v.SummaryGeneratedAt.UTC().Format(time.RFC3339)
 		response.SummaryGeneratedAt = &formatted
@@ -520,6 +530,36 @@ func (h *Handler) ShareVideoStream(c *gin.Context) {
 	}
 	key := fmt.Sprintf("videos/%s/%s", sl.TeamID, v.ID)
 	h.streamStoredVideo(c, key, filename)
+}
+
+// ShareVideoStreamCMAF godoc
+//
+//	@Summary	Stream adaptive HLS/DASH assets via share link
+//	@Tags		public
+//	@Produce	octet-stream
+//	@Param		id		path	string	true	"Share link ID"
+//	@Param		asset	path	string	true	"Adaptive asset path"
+//	@Success	200	{string}	binary	"Asset bytes"
+//	@Success	206	{string}	binary	"Asset bytes (partial)"
+//	@Failure	404	{object}	ErrorEnvelope
+//	@Router		/share/{id}/video/stream/cmaf/{asset} [get]
+//	@Router		/share/{id}/video/stream/cmaf/{asset} [head]
+func (h *Handler) ShareVideoStreamCMAF(c *gin.Context) {
+	id := c.Param("id")
+	sl, err := sharelinks.Resolve(c, h.DB, id)
+	if err != nil || sl.ResourceType != "video" {
+		respondError(c, http.StatusNotFound, "not found")
+		return
+	}
+
+	var v models.Video
+	if err := h.DB.First(&v, "id = ? AND team_id = ?", sl.ResourceID, sl.TeamID).Error; err != nil {
+		respondError(c, http.StatusNotFound, "not found")
+		return
+	}
+
+	asset := c.Param("asset")
+	h.serveAdaptiveAsset(c, v.StreamManifests, asset)
 }
 
 // ShareVideoDownload godoc
@@ -685,16 +725,16 @@ func (h *Handler) ShareTrackSession(c *gin.Context) {
 
 	// Update the most recent segment with this session ID to refresh last watched time
 	result := h.DB.Model(&models.VideoWatchSegment{}).
-		Where("video_id = ? AND anonymous_viewer_id = ? AND session_id = ? AND share_link_id = ?", 
+		Where("video_id = ? AND anonymous_viewer_id = ? AND session_id = ? AND share_link_id = ?",
 			videoID, anonymousViewerID, req.SessionID, sl.ID).
 		Order("created_at DESC").
 		Limit(1).
 		Update("created_at", time.Now())
 
 	if result.Error != nil {
-		slog.Error("failed to update anonymous session timestamp", 
-			"video_id", videoID, 
-			"session_id", req.SessionID, 
+		slog.Error("failed to update anonymous session timestamp",
+			"video_id", videoID,
+			"session_id", req.SessionID,
 			"share_link_id", sl.ID,
 			"error", result.Error)
 		respondError(c, http.StatusInternalServerError, "failed to update session")
@@ -710,4 +750,3 @@ func (h *Handler) ShareTrackSession(c *gin.Context) {
 
 	c.Status(http.StatusNoContent)
 }
-

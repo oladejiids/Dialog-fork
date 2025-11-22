@@ -28,6 +28,8 @@ type VideoDetail = {
   sources: {
     streamUrl: string
     downloadUrl: string
+    hlsManifestUrl?: string
+    dashManifestUrl?: string
   }
   uploadedById?: string
   uploadedBy?: string
@@ -140,6 +142,13 @@ export default function SharedVideoPlayer() {
   useEffect(() => {
     if (!video) return
 
+    const manifestUrl = video.sources.hlsManifestUrl || video.sources.dashManifestUrl || video.sources.streamUrl
+    const manifestMime = video.sources.hlsManifestUrl
+      ? 'application/vnd.apple.mpegurl'
+      : video.sources.dashManifestUrl
+        ? 'application/dash+xml'
+        : 'video/mp4'
+
     const updateMetaTag = (property: string, content: string) => {
       let element = document.querySelector(`meta[property="${property}"]`) as HTMLMetaElement
       if (!element) {
@@ -168,9 +177,9 @@ export default function SharedVideoPlayer() {
     updateMetaTag('og:type', 'video.other')
     updateMetaTag('og:url', window.location.href)
     updateMetaTag('og:image', video.thumbnailUrl || '')
-    updateMetaTag('og:video', video.sources.streamUrl)
-    updateMetaTag('og:video:secure_url', video.sources.streamUrl)
-    updateMetaTag('og:video:type', 'video/mp4')
+    updateMetaTag('og:video', manifestUrl)
+    updateMetaTag('og:video:secure_url', manifestUrl)
+    updateMetaTag('og:video:type', manifestMime)
     updateMetaTag('og:site_name', 'Ascents Dialog')
     
     if (video.description) {
@@ -185,7 +194,7 @@ export default function SharedVideoPlayer() {
     updateMetaName('twitter:card', 'player')
     updateMetaName('twitter:title', video.title)
     updateMetaName('twitter:image', video.thumbnailUrl || '')
-    updateMetaName('twitter:player', video.sources.streamUrl)
+    updateMetaName('twitter:player', manifestUrl)
     updateMetaName('twitter:player:width', '1280')
     updateMetaName('twitter:player:height', '720')
     
@@ -382,6 +391,15 @@ export default function SharedVideoPlayer() {
   }, [activeSegmentIndex])
 
   const hasSummary = useMemo(() => Boolean(video?.summary && video.summary.trim().length > 0), [video?.summary])
+  const hasAdaptiveStreams = video ? Boolean(video.sources.hlsManifestUrl || video.sources.dashManifestUrl) : false
+  const hasStreamSource = video ? Boolean(video.sources.streamUrl || hasAdaptiveStreams) : false
+  const shareProcessingState = video ? (video.state === 'processing' || !hasAdaptiveStreams) : true
+  const shareCrossOrigin = useMemo(() => {
+    if (!video) return undefined
+    const candidate = video.sources.hlsManifestUrl || video.sources.dashManifestUrl || video.sources.streamUrl
+    if (!candidate) return undefined
+    return candidate.startsWith('http') ? 'use-credentials' : undefined
+  }, [video])
 
   if (loading) {
     return (
@@ -450,9 +468,12 @@ export default function SharedVideoPlayer() {
           <VideoPlayer
             videoRef={videoRef}
             streamUrl={video.sources.streamUrl}
+            hlsManifestUrl={video.sources.hlsManifestUrl}
+            dashManifestUrl={video.sources.dashManifestUrl}
             posterUrl={video.thumbnailUrl}
-            isProcessing={video.state === 'processing'}
-            hasStream={true}
+            crossOrigin={shareCrossOrigin}
+            isProcessing={shareProcessingState}
+            hasStream={hasStreamSource}
             playbackError={null}
             captions={captionUrl ? [{
               id: 'transcript',

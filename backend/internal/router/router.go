@@ -139,7 +139,12 @@ func New(db *gorm.DB) *gin.Engine {
 	// Streaming and download (protected)
 	protected.GET("/videos/:id/stream", h.StreamVideo)
 	protected.HEAD("/videos/:id/stream", h.StreamVideo)
+	protected.GET("/videos/:id/stream/:quality", h.StreamVideo)
+	protected.HEAD("/videos/:id/stream/:quality", h.StreamVideo)
+	protected.GET("/videos/:id/stream/cmaf/*asset", h.StreamAdaptiveAsset)
+	protected.HEAD("/videos/:id/stream/cmaf/*asset", h.StreamAdaptiveAsset)
 	protected.GET("/videos/:id/download", h.DownloadVideo)
+	protected.GET("/videos/:id/download/:quality", h.DownloadVideo)
 	protected.GET("/videos/:id/thumbnail", h.Thumbnail)
 
 	// Interactions
@@ -167,6 +172,8 @@ func New(db *gorm.DB) *gin.Engine {
 	api.GET("/share/:id/video/thumbnail", h.ShareVideoThumbnail)
 	api.GET("/share/:id/video/stream", h.ShareVideoStream)
 	api.HEAD("/share/:id/video/stream", h.ShareVideoStream)
+	api.GET("/share/:id/video/stream/cmaf/*asset", h.ShareVideoStreamCMAF)
+	api.HEAD("/share/:id/video/stream/cmaf/*asset", h.ShareVideoStreamCMAF)
 	api.GET("/share/:id/video/download", h.ShareVideoDownload)
 	// Anonymous watch tracking via share links
 	api.POST("/share/:id/watch-segments", h.ShareTrackWatchSegments)

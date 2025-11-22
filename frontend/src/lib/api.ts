@@ -48,4 +48,21 @@ export function ensureApiBaseTrailingSlash(): string {
   return getApiBase();
 }
 
+type ItemsPayload<T> = {
+  items?: T[];
+};
+
+export function coerceArrayResponse<T = unknown>(payload: unknown): T[] {
+  if (Array.isArray(payload)) {
+    return payload as T[];
+  }
+  if (payload && typeof payload === 'object') {
+    const cast = payload as ItemsPayload<T>;
+    if (Array.isArray(cast.items)) {
+      return cast.items;
+    }
+  }
+  return [];
+}
+
 export { DEFAULT_API_BASE };

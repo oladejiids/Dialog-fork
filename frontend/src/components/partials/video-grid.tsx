@@ -2,7 +2,7 @@
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { cn } from "@/lib/utils"
 import { Eye, MessageSquare, Share2 } from "lucide-react"
-import { Link } from "react-router-dom"
+import { Link, useNavigate } from "react-router-dom"
 import type { VideoItem } from "@/components/partials/video-gallery"
 import { Skeleton } from "@/components/ui/skeleton"
 
@@ -54,6 +54,7 @@ function VideoGridItemSkeleton() {
 }
 
 export function VideoGrid({ items, className, onSelect, showProjectInsteadOfUploader, loading }: VideoGridProps) {
+  const navigate = useNavigate()
   const initials = (name: string) => {
     const parts = name.trim().split(/\s+/)
     return (parts[0]?.[0] || "").concat(parts[1]?.[0] || "").toUpperCase() || "U"
@@ -118,13 +119,24 @@ export function VideoGrid({ items, className, onSelect, showProjectInsteadOfUplo
                           <AvatarFallback>{initials(v.uploadedBy)}</AvatarFallback>
                         </Avatar>
                         {v.uploadedById ? (
-                          <Link 
-                            to={`/users/${v.uploadedById}`} 
-                            className="hover:underline"
-                            onClick={(e) => e.stopPropagation()}
+                          <button
+                            type="button"
+                            className="hover:underline text-left"
+                            onClick={(e) => {
+                              e.preventDefault()
+                              e.stopPropagation()
+                              navigate(`/users/${v.uploadedById}`)
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault()
+                                e.stopPropagation()
+                                navigate(`/users/${v.uploadedById}`)
+                              }
+                            }}
                           >
                             {v.uploadedBy}
-                          </Link>
+                          </button>
                         ) : (
                           <span>{v.uploadedBy}</span>
                         )}
