@@ -45,7 +45,7 @@ func (w *VideoWorker) findVideosMissingTranscode(ctx context.Context, limit int)
 		query = query.Limit(limit)
 	}
 
-	if err := query.Order("created_at ASC").Find(&videos).Error; err != nil {
+	if err := query.Order("created_at DESC").Find(&videos).Error; err != nil {
 		return nil, err
 	}
 
