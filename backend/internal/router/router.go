@@ -78,6 +78,7 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.POST("/auth/logout", func(c *gin.Context) { c.Status(http.StatusNoContent) })
 	protected.GET("/me/quota", h.Quota)
 	protected.GET("/me/projects", h.MyProjects)
+	protected.GET("/me/activity-heatmap", h.ActivityHeatmap)
 
 	// Projects
 	protected.GET("/projects", h.ListProjects)

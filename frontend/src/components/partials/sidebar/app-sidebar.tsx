@@ -8,6 +8,7 @@ import {
   AudioWaveform,
   GalleryVerticalEnd,
   Home as HomeIcon,
+  Activity,
   // Activity as ActivityIcon,
   // BarChart3 as BarChartIcon,
   VideoIcon,
@@ -105,6 +106,11 @@ const data = {
     //   ],
     // },
     {
+      title: "Activity",
+      url: "/activity",
+      icon: Activity,
+    },
+    {
       title: "Qi",
       url: "/qi",
       icon: Bot,
@@ -140,7 +146,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         <NavSecondary items={data.navSecondary} className="mt-auto" />
       </SidebarContent>
       <SidebarFooter>
-  <NavQuota />
+        <NavQuota />
         <NavUser />
       </SidebarFooter>
     </Sidebar>
