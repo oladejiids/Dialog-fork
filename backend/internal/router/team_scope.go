@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/config"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -70,29 +71,32 @@ func TeamScopeMiddleware(db *gorm.DB, apiBase string) gin.HandlerFunc {
 		}
 
 		// Verify membership by user ID or (fallback) email match
-		emailVal, _ := c.Get("user.email")
-		email, _ := emailVal.(string)
+		// Super admin bypasses membership check
+		if !config.IsSuperAdmin(uid) {
+			emailVal, _ := c.Get("user.email")
+			email, _ := emailVal.(string)
 
-		var cnt int64
-		// First, check by user ID
-		if err := db.Model(&models.TeamMember{}).
-			Where("team_id = ? AND user_id = ?", sel.TeamID, uid).
-			Count(&cnt).Error; err != nil {
-			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": gin.H{"code": "db_error", "message": "failed to verify membership"}})
-			return
-		}
-		// If no row by userId, optionally check by email
-		if cnt == 0 && email != "" {
+			var cnt int64
+			// First, check by user ID
 			if err := db.Model(&models.TeamMember{}).
-				Where("team_id = ? AND email = ?", sel.TeamID, email).
+				Where("team_id = ? AND user_id = ?", sel.TeamID, uid).
 				Count(&cnt).Error; err != nil {
 				c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": gin.H{"code": "db_error", "message": "failed to verify membership"}})
 				return
 			}
-		}
-		if cnt == 0 {
-			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": gin.H{"code": "forbidden", "message": "not a member of selected team"}})
-			return
+			// If no row by userId, optionally check by email
+			if cnt == 0 && email != "" {
+				if err := db.Model(&models.TeamMember{}).
+					Where("team_id = ? AND email = ?", sel.TeamID, email).
+					Count(&cnt).Error; err != nil {
+					c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": gin.H{"code": "db_error", "message": "failed to verify membership"}})
+					return
+				}
+			}
+			if cnt == 0 {
+				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": gin.H{"code": "forbidden", "message": "not a member of selected team"}})
+				return
+			}
 		}
 
 		c.Set("team.id", sel.TeamID)
