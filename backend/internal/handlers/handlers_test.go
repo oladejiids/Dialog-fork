@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
@@ -58,6 +59,68 @@ func TestVideosListEmpty(t *testing.T) {
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/videos", nil))
 	if w.Code != http.StatusOK {
 		t.Fatalf("status: %d", w.Code)
+	}
+}
+
+func TestVideosListFilterByUploaderAndDate(t *testing.T) {
+	db, h, r := setup(t)
+
+	r.GET("/videos", func(c *gin.Context) {
+		c.Set("team.id", "team-1")
+		h.ListVideos(c)
+	})
+
+	uploader1 := "uploader-1"
+	uploader2 := "uploader-2"
+
+	// Ensure team and project exist for foreign key constraints
+	team := models.Team{ID: "team-1", Name: "Test Team"}
+	if err := db.Create(&team).Error; err != nil {
+		t.Fatalf("create team: %v", err)
+	}
+	project := models.Project{Slug: "proj-1", TeamID: team.ID, Name: "Project"}
+	if err := db.Create(&project).Error; err != nil {
+		t.Fatalf("create project: %v", err)
+	}
+
+	dayOne := time.Date(2024, time.May, 10, 14, 0, 0, 0, time.UTC)
+	dayTwo := time.Date(2024, time.May, 11, 9, 30, 0, 0, time.UTC)
+
+	videos := []models.Video{
+		{ID: "vid-1", Title: "Video 1", TeamID: team.ID, ProjectSlug: project.Slug, UploadedByID: &uploader1, State: models.VideoStateReady, CreatedAt: dayOne, UpdatedAt: dayOne},
+		{ID: "vid-2", Title: "Video 2", TeamID: team.ID, ProjectSlug: project.Slug, UploadedByID: &uploader1, State: models.VideoStateReady, CreatedAt: dayTwo, UpdatedAt: dayTwo},
+		{ID: "vid-3", Title: "Video 3", TeamID: team.ID, ProjectSlug: project.Slug, UploadedByID: &uploader2, State: models.VideoStateReady, CreatedAt: dayOne, UpdatedAt: dayOne},
+	}
+	for _, v := range videos {
+		if err := db.Create(&v).Error; err != nil {
+			t.Fatalf("create video %s: %v", v.ID, err)
+		}
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/videos?uploadedById="+uploader1+"&date=2024-05-10", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status: %d body=%s", w.Code, w.Body.String())
+	}
+
+	var resp struct {
+		Items []map[string]any `json:"items"`
+		Total int64            `json:"total"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+
+	if len(resp.Items) != 1 {
+		t.Fatalf("expected 1 item, got %d", len(resp.Items))
+	}
+	if resp.Total != 1 {
+		t.Fatalf("expected total 1, got %d", resp.Total)
+	}
+	if resp.Items[0]["id"] != "vid-1" {
+		t.Fatalf("expected vid-1, got %v", resp.Items[0]["id"])
 	}
 }
 

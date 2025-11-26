@@ -634,6 +634,9 @@ definitions:
       createdAt:
         example: "2025-01-01T00:00:00Z"
         type: string
+      duration:
+        example: "02:34"
+        type: string
       id:
         example: video-uuid
         type: string
@@ -654,6 +657,15 @@ definitions:
         type: string
       title:
         example: Release Demo
+        type: string
+      uploadedBy:
+        example: Alex Smith
+        type: string
+      uploadedByAvatar:
+        example: https://example.com/avatar.jpg
+        type: string
+      uploadedById:
+        example: user-uuid
         type: string
       views:
         example: 0
@@ -2046,6 +2058,14 @@ paths:
         in: query
         name: mine
         type: boolean
+      - description: Filter by uploader user ID
+        in: query
+        name: uploadedById
+        type: string
+      - description: Filter to videos created on date (YYYY-MM-DD)
+        in: query
+        name: date
+        type: string
       - description: Created at from (RFC3339)
         in: query
         name: from

@@ -1,8 +1,9 @@
 import { useEffect, useState, useMemo, useCallback } from 'react'
+import { Link } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
 import { apiUrl } from '@/lib/api'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ChevronLeft, ChevronRight, CalendarDays } from 'lucide-react'
@@ -77,6 +78,12 @@ const COLOR_SCALES: Record<string, ColorScale> = {
 }
 
 const resolveColorScale = (color: string) => COLOR_SCALES[color] ?? COLOR_SCALES.default
+
+const formatDateParam = (year: number, monthIndex: number, day: number) => {
+    const month = String(monthIndex + 1).padStart(2, '0')
+    const dayOfMonth = String(day).padStart(2, '0')
+    return `${year}-${month}-${dayOfMonth}`
+}
 
 export default function ActivityPage() {
     const { profile } = useAuth()
@@ -349,9 +356,12 @@ export default function ActivityPage() {
                                             </AvatarFallback>
                                         </Avatar>
                                         <div className="flex flex-col overflow-hidden">
-                                            <CardTitle className="text-sm font-medium truncate leading-none mb-1">
+                                            <Link
+                                                to={`/users/${user.userId}`}
+                                                className="text-sm font-medium truncate leading-none mb-1 hover:underline"
+                                            >
                                                 {user.name}
-                                            </CardTitle>
+                                            </Link>
                                             <CardDescription className="text-xs truncate">
                                                 {totalUploads} upload{totalUploads !== 1 ? 's' : ''} · {totalViews} view{totalViews !== 1 ? 's' : ''}
                                             </CardDescription>
@@ -375,10 +385,11 @@ export default function ActivityPage() {
                                                     (year === today.getFullYear() && month > today.getMonth()) ||
                                                     (year === today.getFullYear() && month === today.getMonth() && day > todayDay)
 
-                                                const cell = (
-                                                    <div className={`aspect-square rounded-sm overflow-hidden relative transition-all hover:ring-2 hover:ring-ring hover:ring-offset-1 ${isToday ? 'ring-2 ring-primary ring-offset-1' : ''
-                                                        }`}>
-                                                        {/* Diagonal split using clip-path */}
+                                                const dateParam = formatDateParam(year, month, day)
+                                                const baseClasses = `aspect-square rounded-sm overflow-hidden relative transition-all hover:ring-2 hover:ring-ring hover:ring-offset-1 ${isToday ? 'ring-2 ring-primary ring-offset-1' : ''}`
+
+                                                const cellContent = (
+                                                    <>
                                                         <div
                                                             className={`absolute inset-0 ${getUploadColorClass(uploadCount)}`}
                                                             style={{ clipPath: 'polygon(0 0, 100% 0, 0 100%)' }}
@@ -387,12 +398,29 @@ export default function ActivityPage() {
                                                             className={`absolute inset-0 ${getViewColorClass(viewCount)}`}
                                                             style={{ clipPath: 'polygon(100% 0, 100% 100%, 0 100%)' }}
                                                         />
+                                                    </>
+                                                )
+
+                                                const staticCell = (
+                                                    <div className={baseClasses}>
+                                                        {cellContent}
                                                     </div>
                                                 )
 
                                                 if (isFuture) {
-                                                    return <div key={day}>{cell}</div>
+                                                    return <div key={day}>{staticCell}</div>
                                                 }
+
+                                                const cell = (
+                                                    <Link
+                                                        to={`/users/${user.userId}?date=${dateParam}`}
+                                                        className={baseClasses}
+                                                        aria-label={`View ${user.name}'s videos from ${monthName.split(' ')[0]} ${day}`}
+                                                    >
+                                                        {cellContent}
+                                                    </Link>
+                                                )
+
 
                                                 return (
                                                     <TooltipProvider key={day}>

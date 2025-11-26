@@ -2056,6 +2056,18 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
+                        "description": "Filter by uploader user ID",
+                        "name": "uploadedById",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter to videos created on date (YYYY-MM-DD)",
+                        "name": "date",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
                         "description": "Created at from (RFC3339)",
                         "name": "from",
                         "in": "query"
@@ -4517,6 +4529,10 @@ const docTemplate = `{
                     "type": "string",
                     "example": "2025-01-01T00:00:00Z"
                 },
+                "duration": {
+                    "type": "string",
+                    "example": "02:34"
+                },
                 "id": {
                     "type": "string",
                     "example": "video-uuid"
@@ -4544,6 +4560,18 @@ const docTemplate = `{
                 "title": {
                     "type": "string",
                     "example": "Release Demo"
+                },
+                "uploadedBy": {
+                    "type": "string",
+                    "example": "Alex Smith"
+                },
+                "uploadedByAvatar": {
+                    "type": "string",
+                    "example": "https://example.com/avatar.jpg"
+                },
+                "uploadedById": {
+                    "type": "string",
+                    "example": "user-uuid"
                 },
                 "views": {
                     "type": "integer",

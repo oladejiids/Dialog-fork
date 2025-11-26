@@ -45,6 +45,8 @@ func generateGravatarURL(email string) *string {
 //	@Param			q			query		string	false	"Full text search on title"
 //	@Param			projectSlug	query		string	false	"Filter by project slug"
 //	@Param			mine		query		bool	false	"Filter to only videos uploaded by current user"
+//	@Param			uploadedById	query	string	false	"Filter by uploader user ID"
+//	@Param			date		query		string	false	"Filter to videos created on date (YYYY-MM-DD)"
 //	@Param			from		query		string	false	"Created at from (RFC3339)"
 //	@Param			to			query		string	false	"Created at to (RFC3339)"
 //	@Param			limit		query		int		false	"Max items (default 50, max 200)"
@@ -57,11 +59,29 @@ func (h *Handler) ListVideos(c *gin.Context) {
 	offset := parseOffset(c)
 	q := strings.TrimSpace(c.Query("q"))
 	teamID := c.GetString("team.id")
+	uploadedByID := strings.TrimSpace(c.Query("uploadedById"))
+	dateParam := strings.TrimSpace(c.Query("date"))
+	var dayStart time.Time
+	var dayEnd time.Time
+	haveDateFilter := false
+	if dateParam != "" {
+		parsed, err := time.Parse("2006-01-02", dateParam)
+		if err != nil {
+			respondError(c, http.StatusBadRequest, "invalid date parameter")
+			return
+		}
+		dayStart = parsed
+		dayEnd = parsed.Add(24 * time.Hour)
+		haveDateFilter = true
+	}
 
 	// Build base query for counting
 	countTx := h.DB.Model(&models.Video{}).Where("team_id = ?", teamID)
 	if ps := strings.TrimSpace(c.Query("projectSlug")); ps != "" {
 		countTx = countTx.Where("project_slug = ?", ps)
+	}
+	if uploadedByID != "" {
+		countTx = countTx.Where("uploaded_by_id = ?", uploadedByID)
 	}
 	if mine := c.Query("mine"); mine == "true" {
 		userID, exists := c.Get("user.subject")
@@ -79,6 +99,9 @@ func (h *Handler) ListVideos(c *gin.Context) {
 	if t := parseTime(c, "to"); t != nil {
 		countTx = countTx.Where("created_at <= ?", *t)
 	}
+	if haveDateFilter {
+		countTx = countTx.Where("created_at >= ? AND created_at < ?", dayStart, dayEnd)
+	}
 
 	// Get total count
 	var total int64
@@ -95,6 +118,9 @@ func (h *Handler) ListVideos(c *gin.Context) {
 	if ps := strings.TrimSpace(c.Query("projectSlug")); ps != "" {
 		tx = tx.Where("project_slug = ?", ps)
 	}
+	if uploadedByID != "" {
+		tx = tx.Where("uploaded_by_id = ?", uploadedByID)
+	}
 	if mine := c.Query("mine"); mine == "true" {
 		userID, exists := c.Get("user.subject")
 		if exists {
@@ -110,6 +136,9 @@ func (h *Handler) ListVideos(c *gin.Context) {
 	}
 	if t := parseTime(c, "to"); t != nil {
 		tx = tx.Where("created_at <= ?", *t)
+	}
+	if haveDateFilter {
+		tx = tx.Where("created_at >= ? AND created_at < ?", dayStart, dayEnd)
 	}
 	if err := tx.Find(&items).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")

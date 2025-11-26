@@ -1,5 +1,5 @@
 "use client"
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { VideoGrid } from "@/components/partials/video-grid"
 import type { VideoItem } from "@/components/partials/video-gallery"
 import { Button } from "@/components/ui/button"
@@ -38,6 +38,9 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
   const { profile } = useAuth()
   const { uploadVideo, isUploading } = useMultipartUpload()
   const [searchParams, setSearchParams] = useSearchParams()
+  const dateParam = searchParams.get("date") ?? ""
+  const fromParam = searchParams.get("from") ?? ""
+  const toParam = searchParams.get("to") ?? ""
   const initialSort = (() => {
     const s = (searchParams.get("sort") || defaultSort) as SortKey
     return ["date","views","comments","shares","title"].includes(s) ? s : defaultSort
@@ -213,12 +216,34 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
     }
   }
 
+  const lastAppliedFiltersRef = useRef({ from: "", to: "", date: "" })
+
+  useEffect(() => {
+    const last = lastAppliedFiltersRef.current
+    if (last.from === fromParam && last.to === toParam && last.date === dateParam) {
+      return
+    }
+
+    lastAppliedFiltersRef.current = { from: fromParam, to: toParam, date: dateParam }
+
+    const normalizedFrom = fromParam || dateParam || ""
+    const normalizedTo = toParam || dateParam || ""
+
+    setStartDate(normalizedFrom)
+    setEndDate(normalizedTo)
+  }, [fromParam, toParam, dateParam])
+
   // Sync state changes to URL
   useEffect(() => {
     const next = new URLSearchParams(searchParams)
     if (query) next.set("q", query); else next.delete("q")
     if (startDate) next.set("from", startDate); else next.delete("from")
     if (endDate) next.set("to", endDate); else next.delete("to")
+    if (startDate && endDate && startDate === endDate) {
+      next.set("date", startDate)
+    } else {
+      next.delete("date")
+    }
     // Only include sort in URL if it differs from default
     if (sort && sort !== defaultSort) next.set("sort", sort); else next.delete("sort")
     const curr = searchParams.toString()
