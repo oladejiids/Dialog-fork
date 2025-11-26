@@ -1325,6 +1325,7 @@ export default function VideoDetailPage() {
                   onChange={(e) => setEditTitle(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
+                      e.preventDefault()
                       const next = editTitle.trim()
                       if (next && next !== title) {
                         updateVideo({ title: next }).then(success => {
