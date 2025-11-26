@@ -165,7 +165,7 @@ export default function ProjectsIndexPage() {
   } | null>(null)
   const [transferring, setTransferring] = useState(false)
   const [members, setMembers] = useState<Record<string, ProjectMember[]>>({})
-  const [teamMembers, setTeamMembers] = useState<Array<{id:string; name:string; avatar:string; email:string}>>([])
+  const [teamMembers, setTeamMembers] = useState<Array<{ id: string; name: string; avatar: string; email: string }>>([])
   const [projectList, setProjectList] = useState<Project[]>([])
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -256,7 +256,7 @@ export default function ProjectsIndexPage() {
       }
       setError(null)
     }
-    
+
     try {
       const currentOffset = append ? offset : 0
       const response = await fetch(apiUrl(`projects?limit=${limit}&offset=${currentOffset}`), { credentials: 'include' })
@@ -265,7 +265,7 @@ export default function ProjectsIndexPage() {
       }
       const data: PaginatedProjectsResponse = await response.json()
       const projectsData = data.items
-      
+
       // Fetch videos for each project to populate videoDurations
       const projectsWithVideos = await Promise.all(
         projectsData.map(async (p: ProjectApiResponse) => {
@@ -300,7 +300,7 @@ export default function ProjectsIndexPage() {
           }
         })
       )
-      
+
       if (append) {
         setProjectList(prev => [...prev, ...projectsWithVideos])
         setOffset(currentOffset + projectsWithVideos.length)
@@ -308,7 +308,7 @@ export default function ProjectsIndexPage() {
         setProjectList(projectsWithVideos)
         setOffset(projectsWithVideos.length)
       }
-      
+
       setHasMore(currentOffset + projectsWithVideos.length < data.total)
     } catch (err: unknown) {
       if (!silent) {
@@ -493,7 +493,7 @@ export default function ProjectsIndexPage() {
       }
 
       try {
-  await fetch(apiUrl(`projects/${created.slug}/members`), {
+        await fetch(apiUrl(`projects/${created.slug}/members`), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
@@ -702,356 +702,356 @@ export default function ProjectsIndexPage() {
   }
   return (
     <>
-  <div className="flex flex-1 flex-col gap-4 p-4">
-      <div className="flex items-center justify-between">
-  <div className="text-base font-medium">
-          Projects {!loading && <span className="text-muted-foreground">({projectList.length})</span>}
+      <div className="flex flex-1 flex-col gap-4 p-4">
+        <div className="flex items-center justify-between">
+          <div className="text-base font-medium">
+            Projects {!loading && <span className="text-muted-foreground">({projectList.length})</span>}
+          </div>
+          <Button onClick={() => {
+            resetCreateForm()
+            setNewOpen(true)
+          }}>
+            <Plus className="mr-2 size-4" /> New Project
+          </Button>
         </div>
-  <Button onClick={() => {
-          resetCreateForm()
-          setNewOpen(true)
-        }}>
-          <Plus className="mr-2 size-4" /> New Project
-        </Button>
-      </div>
-      {error && (
-        <div className="flex items-center justify-center py-8">
-          <div className="text-destructive">Error: {error}</div>
-        </div>
-      )}
-      <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {/* Skeleton loaders */}
-        {loading && Array.from({ length: 8 }).map((_, index) => (
-          <li key={`skeleton-${index}`}>
-            <Card className="overflow-hidden">
-              <Skeleton className="aspect-video w-full" />
-              <CardContent className="px-3 py-2">
-                <Skeleton className="h-5 w-3/4 mb-1" />
-                <Skeleton className="h-3 w-full mb-1" />
-                <Skeleton className="h-3 w-5/6 mb-2" />
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <Skeleton className="h-3 w-16" />
-                    <Skeleton className="h-3 w-8" />
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <Skeleton className="h-3 w-20" />
-                    <Skeleton className="h-3 w-12" />
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <Skeleton className="h-3 w-14" />
-                    <Skeleton className="h-3 w-16" />
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <Skeleton className="h-3 w-20" />
-                    <Skeleton className="h-3 w-16" />
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          </li>
-        ))}
-        
-        {/* Project cards */}
-        {!loading && !error && projectList.map((p) => {
-          const totalSeconds = p.videoDurations.reduce((acc, d) => acc + parseDurationToSeconds(d), 0)
-          const videoCount = p.videosCount
-          return (
-            <li key={p.slug}>
+        {error && (
+          <div className="flex items-center justify-center py-8">
+            <div className="text-destructive">Error: {error}</div>
+          </div>
+        )}
+        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {/* Skeleton loaders */}
+          {loading && Array.from({ length: 8 }).map((_, index) => (
+            <li key={`skeleton-${index}`}>
               <Card className="overflow-hidden">
-                <div className="relative">
-                  <Link to={`/projects/${p.slug}`} className="block">
-                    <div className="aspect-video w-full bg-muted flex items-center justify-center overflow-hidden">
-                      {p.thumbnailUrl ? (
-                        <img src={p.thumbnailUrl} alt={p.name} className="h-full w-full object-cover" />
-                      ) : (
-                        <span className="text-sm font-medium leading-tight px-2">{p.name}</span>
-                      )}
-                    </div>
-                  </Link>
-                  <div className="absolute right-2 top-2">
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button size="icon" variant="secondary" className="h-7 w-7">
-                          <MoreHorizontal className="size-4" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-44">
-                        <DropdownMenuItem onClick={() => { setMembersFor(p); navigate(`/projects/${p.slug}/members`, { state: { from: '/projects' } }) }}>
-                          <Users className="size-4 text-muted-foreground" />
-                          <span>Members</span>
-                        </DropdownMenuItem>
-                        {isProjectOwner(p) && (
-                          <>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem onClick={() => navigate(`/projects/${p.slug}/settings`)}>
-                              <PenTool className="size-4 text-muted-foreground" />
-                              <span>Settings</span>
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem className="text-destructive" onClick={() => { setDeleteFor(p); setConfirmText("") }}>
-                              <Trash2 className="size-4" />
-                              <span>Delete</span>
-                            </DropdownMenuItem>
-                          </>
-                        )}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                </div>
+                <Skeleton className="aspect-video w-full" />
                 <CardContent className="px-3 py-2">
-                  <h3 className="mb-1 font-medium text-sm leading-tight">{p.name}</h3>
-                  <p className="mb-2 line-clamp-2 text-xs text-muted-foreground min-h-[2rem]">
-                    {p.description || "No description"}
-                  </p>
-                  <dl className="grid grid-cols-1 gap-2 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <dt className="text-muted-foreground">Videos</dt>
-                      <dd className="font-medium">{videoCount}</dd>
+                  <Skeleton className="h-5 w-3/4 mb-1" />
+                  <Skeleton className="h-3 w-full mb-1" />
+                  <Skeleton className="h-3 w-5/6 mb-2" />
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <Skeleton className="h-3 w-16" />
+                      <Skeleton className="h-3 w-8" />
                     </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <dt className="text-muted-foreground">Total length</dt>
-                      <dd className="font-medium">{formatSeconds(totalSeconds)}</dd>
+                    <div className="flex items-center justify-between">
+                      <Skeleton className="h-3 w-20" />
+                      <Skeleton className="h-3 w-12" />
                     </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <dt className="text-muted-foreground">Started</dt>
-                      <dd className="font-medium">{new Date(p.startedAt).toLocaleDateString()}</dd>
+                    <div className="flex items-center justify-between">
+                      <Skeleton className="h-3 w-14" />
+                      <Skeleton className="h-3 w-16" />
                     </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <dt className="text-muted-foreground">Last updated</dt>
-                      <dd className="font-medium">{new Date(p.updatedAt).toLocaleDateString()}</dd>
+                    <div className="flex items-center justify-between">
+                      <Skeleton className="h-3 w-20" />
+                      <Skeleton className="h-3 w-16" />
                     </div>
-                  </dl>
+                  </div>
                 </CardContent>
               </Card>
             </li>
-          )
-        })}
-      </ul>
-      {hasMore && !loading && (
-        <div ref={observerTarget} className="flex items-center justify-center py-4">
-          {loadingMore && <div className="text-muted-foreground">Loading more...</div>}
-        </div>
-      )}
-    </div>
-    {/* New Project modal */}
-          {newOpen && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center">
-              <div
-                className="absolute inset-0 bg-black/50"
+          ))}
+
+          {/* Project cards */}
+          {!loading && !error && projectList.map((p) => {
+            const totalSeconds = p.videoDurations.reduce((acc, d) => acc + parseDurationToSeconds(d), 0)
+            const videoCount = p.videosCount
+            return (
+              <li key={p.slug}>
+                <Card className="overflow-hidden">
+                  <div className="relative">
+                    <Link to={`/projects/${p.slug}`} className="block">
+                      <div className="aspect-video w-full bg-muted flex items-center justify-center overflow-hidden">
+                        {p.thumbnailUrl ? (
+                          <img src={p.thumbnailUrl} alt={p.name} className="h-full w-full object-cover" />
+                        ) : (
+                          <span className="text-sm font-medium leading-tight px-2">{p.name}</span>
+                        )}
+                      </div>
+                    </Link>
+                    <div className="absolute right-2 top-2">
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button size="icon" variant="secondary" className="h-7 w-7">
+                            <MoreHorizontal className="size-4" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-44">
+                          <DropdownMenuItem onClick={() => { setMembersFor(p); navigate(`/projects/${p.slug}/members`, { state: { from: '/projects' } }) }}>
+                            <Users className="size-4 text-muted-foreground" />
+                            <span>Members</span>
+                          </DropdownMenuItem>
+                          {isProjectOwner(p) && (
+                            <>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem onClick={() => navigate(`/projects/${p.slug}/settings`)}>
+                                <PenTool className="size-4 text-muted-foreground" />
+                                <span>Settings</span>
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem className="text-destructive" onClick={() => { setDeleteFor(p); setConfirmText("") }}>
+                                <Trash2 className="size-4" />
+                                <span>Delete</span>
+                              </DropdownMenuItem>
+                            </>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
+                  </div>
+                  <CardContent className="px-3 py-2">
+                    <h3 className="mb-1 font-medium text-sm leading-tight">{p.name}</h3>
+                    <p className="mb-2 line-clamp-2 text-xs text-muted-foreground min-h-[2rem]">
+                      {p.description || "No description"}
+                    </p>
+                    <dl className="grid grid-cols-1 gap-2 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <dt className="text-muted-foreground">Videos</dt>
+                        <dd className="font-medium">{videoCount}</dd>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <dt className="text-muted-foreground">Total length</dt>
+                        <dd className="font-medium">{formatSeconds(totalSeconds)}</dd>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <dt className="text-muted-foreground">Started</dt>
+                        <dd className="font-medium">{new Date(p.startedAt).toLocaleDateString()}</dd>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <dt className="text-muted-foreground">Last updated</dt>
+                        <dd className="font-medium">{new Date(p.updatedAt).toLocaleDateString()}</dd>
+                      </div>
+                    </dl>
+                  </CardContent>
+                </Card>
+              </li>
+            )
+          })}
+        </ul>
+        {hasMore && !loading && (
+          <div ref={observerTarget} className="flex items-center justify-center py-4">
+            {loadingMore && <div className="text-muted-foreground">Loading more...</div>}
+          </div>
+        )}
+      </div>
+      {/* New Project modal */}
+      {newOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center">
+          <div
+            className="absolute inset-0 bg-black/50"
+            onClick={() => {
+              setNewOpen(false)
+              resetCreateForm()
+            }}
+          />
+          <div className="relative z-10 w-full max-w-lg rounded-lg border bg-background p-4 shadow-lg">
+            <div className="mb-3 flex items-center justify-between">
+              <div className="text-base font-medium">Create new project</div>
+              <button
                 onClick={() => {
                   setNewOpen(false)
                   resetCreateForm()
                 }}
-              />
-              <div className="relative z-10 w-full max-w-lg rounded-lg border bg-background p-4 shadow-lg">
-                <div className="mb-3 flex items-center justify-between">
-                  <div className="text-base font-medium">Create new project</div>
-                  <button
-                    onClick={() => {
-                      setNewOpen(false)
-                      resetCreateForm()
-                    }}
-                    className="text-muted-foreground transition hover:text-foreground"
-                  >
-                    <X className="size-4" />
-                  </button>
-                </div>
-                <div className="space-y-4">
-                  <div className="grid gap-1">
-                    <label className="text-xs text-muted-foreground">Project name</label>
-                    <input
-                      className="w-full rounded-md border bg-background px-2 py-1.5 text-sm"
-                      placeholder="Project name"
-                      value={newName}
-                      onChange={(e) => {
-                        setNewName(e.target.value)
-                        setFieldErrors(prev => {
-                          if (!prev.name && !prev.slug) return prev
-                          const next = { ...prev }
-                          delete next.name
-                          delete next.slug
-                          return next
-                        })
-                      }}
-                    />
-                    {fieldErrors.name ? (
-                      <p className="text-xs text-destructive">{fieldErrors.name}</p>
-                    ) : null}
-                    {slugPreview ? (
-                      <p className={`text-xs ${fieldErrors.slug ? 'text-destructive' : 'text-muted-foreground'}`}>
-                        Slug: <span className="font-medium">{slugPreview}</span>
-                      </p>
-                    ) : null}
-                    {fieldErrors.slug ? (
-                      <p className="text-xs text-destructive">{fieldErrors.slug}</p>
-                    ) : null}
-                  </div>
-                  <div className="grid gap-1">
-                    <label className="text-xs text-muted-foreground">Icon</label>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button variant="outline" className="w-full justify-start gap-2">
-                          <SelectedIcon className="size-4" />
-                          <span className="text-sm">{iconOptions.find(i => i.key === newIcon)?.label}</span>
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="start" className="w-[280px]">
-                        <div className="border-b p-2">
-                          <input
-                            className="h-8 w-full rounded-md border bg-background px-2 text-sm"
-                            placeholder="Search icons..."
-                            value={iconQuery}
-                            onChange={(e) => setIconQuery(e.target.value)}
-                          />
-                        </div>
-                        <div className="max-h-64 overflow-auto">
-                          <div className="grid grid-cols-2 gap-1 p-1">
-                            {iconOptions
-                              .filter(opt => opt.label.toLowerCase().includes(iconQuery.toLowerCase()) || opt.key.includes(iconQuery.toLowerCase()))
-                              .map(opt => (
-                                <DropdownMenuItem key={opt.key} className="gap-2" onClick={() => setNewIcon(opt.key)}>
-                                  <opt.icon className="size-4" />
-                                  <span className="text-sm">{opt.label}</span>
-                                  {newIcon === opt.key ? <Check className="ml-auto size-4" /> : null}
-                                </DropdownMenuItem>
-                            ))}
-                          </div>
-                        </div>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                  <div className="grid gap-1">
-                    <label className="text-xs text-muted-foreground">Thumbnail</label>
-                    <input
-                      ref={fileInputRef}
-                      id="proj-thumb"
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0]
-                        if (f && f.type.startsWith('image/')) {
-                          const url = URL.createObjectURL(f)
-                          setNewThumbUrl(prev => {
-                            if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev)
-                            return url
-                          })
-                          setNewThumbFile(f)
-                          setFieldErrors(prev => {
-                            if (!prev.thumbnail) return prev
-                            const next = { ...prev }
-                            delete next.thumbnail
-                            return next
-                          })
-                        } else if (f) {
-                          setFieldErrors(prev => ({ ...prev, thumbnail: 'Please choose an image file' }))
-                        }
-                      }}
-                    />
-                    <div
-                      className="flex flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed p-4 text-center"
-                      onDragOver={(e) => { e.preventDefault() }}
-                      onDrop={(e) => {
-                        e.preventDefault()
-                        const f = e.dataTransfer.files?.[0]
-                        if (f && f.type.startsWith('image/')) {
-                          const url = URL.createObjectURL(f)
-                          setNewThumbUrl(prev => {
-                            if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev)
-                            return url
-                          })
-                          setNewThumbFile(f)
-                          setFieldErrors(prev => {
-                            if (!prev.thumbnail) return prev
-                            const next = { ...prev }
-                            delete next.thumbnail
-                            return next
-                          })
-                        } else if (f) {
-                          setFieldErrors(prev => ({ ...prev, thumbnail: 'Please choose an image file' }))
-                        }
-                      }}
-                    >
-                      {newThumbUrl ? (
-                        <>
-                          <div className="w-full overflow-hidden rounded-md border">
-                            <div className="aspect-video bg-muted">
-                              <img src={newThumbUrl} alt="Project thumbnail preview" className="h-full w-full object-cover" />
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>Change image</Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => {
-                                clearThumbPreview()
-                                if (fileInputRef.current) fileInputRef.current.value = ''
-                              }}
-                            >
-                              Remove
-                            </Button>
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <p className="text-xs text-muted-foreground">Drag and drop an image here, or</p>
-                          <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>Choose image</Button>
-                        </>
-                      )}
-                    </div>
-                    {fieldErrors.thumbnail ? (
-                      <p className="text-xs text-destructive">{fieldErrors.thumbnail}</p>
-                    ) : null}
-                  </div>
-                  <div className="grid gap-1">
-                    <label className="text-xs text-muted-foreground">Description</label>
-                    <textarea
-                      className="min-h-24 w-full rounded-md border bg-background px-2 py-1.5 text-sm"
-                      placeholder="What is this project about?"
-                      value={newDesc}
-                      onChange={(e) => {
-                        setNewDesc(e.target.value)
-                        setFieldErrors(prev => {
-                          if (!prev.description) return prev
-                          const next = { ...prev }
-                          delete next.description
-                          return next
-                        })
-                      }}
-                    />
-                    <div className="flex justify-between text-xs text-muted-foreground">
-                      <span>Optional — max {PROJECT_DESCRIPTION_LIMIT} characters</span>
-                      <span>{newDesc.trim().length}/{PROJECT_DESCRIPTION_LIMIT}</span>
-                    </div>
-                    {fieldErrors.description ? (
-                      <p className="text-xs text-destructive">{fieldErrors.description}</p>
-                    ) : null}
-                  </div>
-                  {formError ? (
-                    <div className="rounded-md border border-destructive/50 bg-destructive/10 px-2 py-1 text-xs text-destructive">
-                      {formError}
-                    </div>
-                  ) : null}
-                </div>
-                <div className="mt-4 flex justify-end gap-2">
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      setNewOpen(false)
-                      resetCreateForm()
-                    }}
-                  >
-                    Cancel
-                  </Button>
-                  <Button disabled={creating || !newName.trim()} onClick={handleCreateProject}>
-                    {creating ? 'Creating...' : 'Create project'}
-                  </Button>
-                </div>
-              </div>
+                className="text-muted-foreground transition hover:text-foreground"
+              >
+                <X className="size-4" />
+              </button>
             </div>
-          )}
+            <div className="space-y-4">
+              <div className="grid gap-1">
+                <label className="text-xs text-muted-foreground">Project name</label>
+                <input
+                  className="w-full rounded-md border bg-background px-2 py-1.5 text-sm"
+                  placeholder="Project name"
+                  value={newName}
+                  onChange={(e) => {
+                    setNewName(e.target.value)
+                    setFieldErrors(prev => {
+                      if (!prev.name && !prev.slug) return prev
+                      const next = { ...prev }
+                      delete next.name
+                      delete next.slug
+                      return next
+                    })
+                  }}
+                />
+                {fieldErrors.name ? (
+                  <p className="text-xs text-destructive">{fieldErrors.name}</p>
+                ) : null}
+                {slugPreview ? (
+                  <p className={`text-xs ${fieldErrors.slug ? 'text-destructive' : 'text-muted-foreground'}`}>
+                    Slug: <span className="font-medium">{slugPreview}</span>
+                  </p>
+                ) : null}
+                {fieldErrors.slug ? (
+                  <p className="text-xs text-destructive">{fieldErrors.slug}</p>
+                ) : null}
+              </div>
+              <div className="grid gap-1">
+                <label className="text-xs text-muted-foreground">Icon</label>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" className="w-full justify-start gap-2">
+                      <SelectedIcon className="size-4" />
+                      <span className="text-sm">{iconOptions.find(i => i.key === newIcon)?.label}</span>
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="w-[280px]">
+                    <div className="border-b p-2">
+                      <input
+                        className="h-8 w-full rounded-md border bg-background px-2 text-sm"
+                        placeholder="Search icons..."
+                        value={iconQuery}
+                        onChange={(e) => setIconQuery(e.target.value)}
+                      />
+                    </div>
+                    <div className="max-h-64 overflow-auto">
+                      <div className="grid grid-cols-2 gap-1 p-1">
+                        {iconOptions
+                          .filter(opt => opt.label.toLowerCase().includes(iconQuery.toLowerCase()) || opt.key.includes(iconQuery.toLowerCase()))
+                          .map(opt => (
+                            <DropdownMenuItem key={opt.key} className="gap-2" onClick={() => setNewIcon(opt.key)}>
+                              <opt.icon className="size-4" />
+                              <span className="text-sm">{opt.label}</span>
+                              {newIcon === opt.key ? <Check className="ml-auto size-4" /> : null}
+                            </DropdownMenuItem>
+                          ))}
+                      </div>
+                    </div>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+              <div className="grid gap-1">
+                <label className="text-xs text-muted-foreground">Thumbnail</label>
+                <input
+                  ref={fileInputRef}
+                  id="proj-thumb"
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0]
+                    if (f && f.type.startsWith('image/')) {
+                      const url = URL.createObjectURL(f)
+                      setNewThumbUrl(prev => {
+                        if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev)
+                        return url
+                      })
+                      setNewThumbFile(f)
+                      setFieldErrors(prev => {
+                        if (!prev.thumbnail) return prev
+                        const next = { ...prev }
+                        delete next.thumbnail
+                        return next
+                      })
+                    } else if (f) {
+                      setFieldErrors(prev => ({ ...prev, thumbnail: 'Please choose an image file' }))
+                    }
+                  }}
+                />
+                <div
+                  className="flex flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed p-4 text-center"
+                  onDragOver={(e) => { e.preventDefault() }}
+                  onDrop={(e) => {
+                    e.preventDefault()
+                    const f = e.dataTransfer.files?.[0]
+                    if (f && f.type.startsWith('image/')) {
+                      const url = URL.createObjectURL(f)
+                      setNewThumbUrl(prev => {
+                        if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev)
+                        return url
+                      })
+                      setNewThumbFile(f)
+                      setFieldErrors(prev => {
+                        if (!prev.thumbnail) return prev
+                        const next = { ...prev }
+                        delete next.thumbnail
+                        return next
+                      })
+                    } else if (f) {
+                      setFieldErrors(prev => ({ ...prev, thumbnail: 'Please choose an image file' }))
+                    }
+                  }}
+                >
+                  {newThumbUrl ? (
+                    <>
+                      <div className="w-full overflow-hidden rounded-md border">
+                        <div className="aspect-video bg-muted">
+                          <img src={newThumbUrl} alt="Project thumbnail preview" className="h-full w-full object-cover" />
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>Change image</Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            clearThumbPreview()
+                            if (fileInputRef.current) fileInputRef.current.value = ''
+                          }}
+                        >
+                          Remove
+                        </Button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-xs text-muted-foreground">Drag and drop an image here, or</p>
+                      <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>Choose image</Button>
+                    </>
+                  )}
+                </div>
+                {fieldErrors.thumbnail ? (
+                  <p className="text-xs text-destructive">{fieldErrors.thumbnail}</p>
+                ) : null}
+              </div>
+              <div className="grid gap-1">
+                <label className="text-xs text-muted-foreground">Description</label>
+                <textarea
+                  className="min-h-24 w-full rounded-md border bg-background px-2 py-1.5 text-sm"
+                  placeholder="What is this project about?"
+                  value={newDesc}
+                  onChange={(e) => {
+                    setNewDesc(e.target.value)
+                    setFieldErrors(prev => {
+                      if (!prev.description) return prev
+                      const next = { ...prev }
+                      delete next.description
+                      return next
+                    })
+                  }}
+                />
+                <div className="flex justify-between text-xs text-muted-foreground">
+                  <span>Optional — max {PROJECT_DESCRIPTION_LIMIT} characters</span>
+                  <span>{newDesc.trim().length}/{PROJECT_DESCRIPTION_LIMIT}</span>
+                </div>
+                {fieldErrors.description ? (
+                  <p className="text-xs text-destructive">{fieldErrors.description}</p>
+                ) : null}
+              </div>
+              {formError ? (
+                <div className="rounded-md border border-destructive/50 bg-destructive/10 px-2 py-1 text-xs text-destructive">
+                  {formError}
+                </div>
+              ) : null}
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setNewOpen(false)
+                  resetCreateForm()
+                }}
+              >
+                Cancel
+              </Button>
+              <Button disabled={creating || !newName.trim()} onClick={handleCreateProject}>
+                {creating ? 'Creating...' : 'Create project'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
       {/* Delete confirmation modal */}
       {deleteFor && (
         <div className="fixed inset-0 z-50 flex items-center justify-center">
@@ -1118,11 +1118,10 @@ export default function ProjectsIndexPage() {
             </div>
             {membersFeedback ? (
               <div
-                className={`mb-3 rounded-md border px-3 py-2 text-xs ${
-                  membersFeedback.kind === 'success'
+                className={`mb-3 rounded-md border px-3 py-2 text-xs ${membersFeedback.kind === 'success'
                     ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
                     : 'border-destructive/60 bg-destructive/10 text-destructive'
-                }`}
+                  }`}
               >
                 {membersFeedback.text}
               </div>
@@ -1148,7 +1147,7 @@ export default function ProjectsIndexPage() {
                   const canRemoveSelf = isCurrentUser && !isCurrentUserOwner // Owners can't leave, they must delete the project
                   const canRemoveOthers = currentUserCanManageMembers && !isOwner
                   const canRemove = canRemoveSelf || canRemoveOthers
-                  
+
                   return (
                     <li key={m.id || m.email || m.name} className="flex items-center justify-between gap-3 py-2">
                       <div className="flex items-center gap-2">
@@ -1213,7 +1212,7 @@ export default function ProjectsIndexPage() {
               {/* Join/Leave project button */}
               {(() => {
                 const isCurrentUserMember = Boolean(currentUserProjectMember)
-                
+
                 if (!isCurrentUserMember) {
                   return (
                     <Button
@@ -1254,7 +1253,7 @@ export default function ProjectsIndexPage() {
                 }
                 return null
               })()}
-              
+
               {/* Add other members (only for project owners) */}
               {currentUserCanManageMembers && availableUsersToAdd.length > 0 ? (
                 <div className="flex items-center gap-2 ml-auto">
@@ -1267,7 +1266,7 @@ export default function ProjectsIndexPage() {
                             <>
                               <Avatar className="mr-2 h-5 w-5">
                                 <AvatarImage src={u?.avatar} alt={u?.name || "User"} />
-                                <AvatarFallback className="text-[10px]">{(u?.name || 'U').slice(0,2).toUpperCase()}</AvatarFallback>
+                                <AvatarFallback className="text-[10px]">{(u?.name || 'U').slice(0, 2).toUpperCase()}</AvatarFallback>
                               </Avatar>
                               <span className="text-xs">{u?.name || 'Select user'}</span>
                             </>
@@ -1280,7 +1279,7 @@ export default function ProjectsIndexPage() {
                         <DropdownMenuItem key={u.id} className="gap-2" onClick={() => setSelectedUserId(u.id)}>
                           <Avatar className="h-5 w-5">
                             <AvatarImage src={u.avatar} alt={u.name} />
-                            <AvatarFallback className="text-[10px]">{u.name.slice(0,2).toUpperCase()}</AvatarFallback>
+                            <AvatarFallback className="text-[10px]">{u.name.slice(0, 2).toUpperCase()}</AvatarFallback>
                           </Avatar>
                           <span className="flex-1 text-sm">{u.name}</span>
                           {selectedUserId === u.id ? <Check className="ml-auto size-4" /> : null}
@@ -1365,11 +1364,31 @@ export default function ProjectsIndexPage() {
 
                     await response.json().catch(() => null)
 
+                    if (isLeavingOwn) {
+                      window.dispatchEvent(new CustomEvent('projects:changed'))
+                      setProjectList(prev => prev.filter(p => p.slug !== project.slug))
+
+                      setMembersFor(null)
+                      setMembersFeedback(null)
+                      setMembersError(null)
+                      setSelectedUserId(undefined)
+                      setRemoveConfirm(null)
+                      setTransferConfirm(null)
+                      setRemovingMemberId(null)
+
+                      if (state?.from) {
+                        navigate(state.from, { replace: true })
+                      } else {
+                        navigate('/projects', { replace: true })
+                      }
+                      return
+                    }
+
                     const refreshed = await fetchProjectMembers(project.slug, { silent: true })
                     if (!refreshed) {
-                      setMembersFeedback({ kind: 'error', text: `${isLeavingOwn ? 'Left' : 'Member removed'}, but failed to refresh the list. Please reopen the modal.` })
+                      setMembersFeedback({ kind: 'error', text: 'Member removed, but failed to refresh the list. Please reopen the modal.' })
                     } else {
-                      setMembersFeedback({ kind: 'success', text: isLeavingOwn ? `You left ${project.name}.` : `${member.name} was removed from ${project.name}.` })
+                      setMembersFeedback({ kind: 'success', text: `${member.name} was removed from ${project.name}.` })
                       // Notify sidebar to refresh project list
                       window.dispatchEvent(new CustomEvent('projects:changed'))
                     }
@@ -1445,10 +1464,10 @@ export default function ProjectsIndexPage() {
                       setMembersFeedback({ kind: 'error', text: 'Ownership transferred, but failed to refresh the list. Please reopen the modal.' })
                     } else {
                       setMembersFeedback({ kind: 'success', text: `Ownership of ${project.name} has been transferred to ${member.name}.` })
-                      
+
                       // Update the project list to reflect the new owner
-                      setProjectList(prev => prev.map(p => 
-                        p.slug === project.slug 
+                      setProjectList(prev => prev.map(p =>
+                        p.slug === project.slug
                           ? { ...p, ownerId: member.id, ownerName: member.name }
                           : p
                       ))
