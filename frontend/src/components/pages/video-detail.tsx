@@ -1586,6 +1586,129 @@ export default function VideoDetailPage() {
         </div>
       </Collapsible>
 
+      {/* Comments (collapsed by default) */}
+      <Collapsible open={commentsOpen} onOpenChange={handleCommentsToggle}>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="text-sm font-medium">Comments ({comments.length})</div>
+            <CollapsibleTrigger asChild>
+              <Button variant="ghost" size="icon" className="h-8 w-8 transition-transform data-[state=open]:rotate-180">
+                <ChevronDown className="size-4" />
+              </Button>
+            </CollapsibleTrigger>
+          </div>
+          <CollapsibleContent>
+            <div className="rounded-lg border">
+              <div className="p-3">
+                <div className="flex items-start gap-2">
+                  <textarea
+                    value={newComment}
+                    onChange={(e) => setNewComment(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault()
+                        const txt = newComment.trim()
+                        if (!txt) return
+                        addComment(txt).then(success => {
+                          if (success) setNewComment("")
+                        })
+                      }
+                    }}
+                    placeholder="Add a comment"
+                    className="min-h-16 w-full rounded-md border bg-background px-2 py-1.5 text-sm"
+                  />
+                </div>
+                <div className="mt-2 flex justify-end">
+            <Button size="sm" disabled={!newComment.trim()} onClick={() => {
+                    const txt = newComment.trim()
+                    if (!txt) return
+                    addComment(txt).then(success => {
+                      if (success) setNewComment("")
+                    })
+                  }}>Post</Button>
+                </div>
+              </div>
+              <div className="divide-y">
+                {comments.map(c => {
+                  const isMine = c.author === myName || c.author === 'You'
+                  return (
+                    <div key={c.id} className="flex items-start justify-between gap-2 p-3">
+                      <div className="flex items-start gap-2">
+                        <Avatar className="h-6 w-6 mt-0.5">
+                          <AvatarImage src={c.avatar} alt={c.author} />
+                          <AvatarFallback>{((c.author?.[0]) || 'U').toUpperCase()}</AvatarFallback>
+                        </Avatar>
+                        <div>
+                          <div className="text-xs text-muted-foreground"><span className="font-medium text-foreground">{c.author}</span> — {new Date(c.createdAt).toLocaleString(undefined, { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</div>
+                          <div className="text-sm">{c.text}</div>
+                        </div>
+                      </div>
+                      {isMine ? (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button size="icon" variant="ghost" className="h-8 w-8">
+                              <MoreHorizontal className="size-4" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-40">
+                            <DropdownMenuItem className="text-destructive" onClick={() => deleteComment(c.id)}>
+                              <Trash2 className="size-4" />
+                              <span>Delete</span>
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      ) : null}
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          </CollapsibleContent>
+        </div>
+      </Collapsible>
+
+      {/* Confirm Delete Modal */}
+      {confirmOpen && (
+        <div className="fixed inset-0 z-50">
+          <div className="absolute inset-0 bg-black/50" onClick={() => setConfirmOpen(false)} />
+          <div className="absolute left-1/2 top-1/2 w-full max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-lg border bg-background p-4 shadow-lg">
+            <div className="text-base font-medium">Delete video?</div>
+            <div className="mt-2 text-sm text-muted-foreground">
+              This action cannot be undone. This will permanently delete the video and remove its comments.
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setConfirmOpen(false)}>Cancel</Button>
+              <Button
+                variant="destructive"
+                onClick={() => {
+                  setConfirmOpen(false)
+                  deleteVideo().then(success => {
+                    if (success) {
+                      navigate(`/projects/${slug || ''}`)
+                    }
+                  })
+                }}
+              >
+                Delete
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Share Links Modal */}
+      {video && (
+        <ShareLinksModal
+          open={shareOpen}
+          onClose={() => {
+            setShareOpen(false)
+            refetch()
+          }}
+          resourceId={video.id}
+          resourceTitle={video.title}
+        />
+      )}
+
       {/* Summary (collapsed by default) */}
       <Collapsible open={summaryOpen} onOpenChange={handleSummaryToggle}>
         <div className="space-y-2">
@@ -1779,128 +1902,6 @@ export default function VideoDetailPage() {
         </Collapsible>
       )}
 
-      {/* Comments (collapsed by default) */}
-      <Collapsible open={commentsOpen} onOpenChange={handleCommentsToggle}>
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <div className="text-sm font-medium">Comments ({comments.length})</div>
-            <CollapsibleTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-8 w-8 transition-transform data-[state=open]:rotate-180">
-                <ChevronDown className="size-4" />
-              </Button>
-            </CollapsibleTrigger>
-          </div>
-          <CollapsibleContent>
-            <div className="rounded-lg border">
-              <div className="p-3">
-                <div className="flex items-start gap-2">
-                  <textarea
-                    value={newComment}
-                    onChange={(e) => setNewComment(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.shiftKey) {
-                        e.preventDefault()
-                        const txt = newComment.trim()
-                        if (!txt) return
-                        addComment(txt).then(success => {
-                          if (success) setNewComment("")
-                        })
-                      }
-                    }}
-                    placeholder="Add a comment"
-                    className="min-h-16 w-full rounded-md border bg-background px-2 py-1.5 text-sm"
-                  />
-                </div>
-                <div className="mt-2 flex justify-end">
-            <Button size="sm" disabled={!newComment.trim()} onClick={() => {
-                    const txt = newComment.trim()
-                    if (!txt) return
-                    addComment(txt).then(success => {
-                      if (success) setNewComment("")
-                    })
-                  }}>Post</Button>
-                </div>
-              </div>
-              <div className="divide-y">
-                {comments.map(c => {
-                  const isMine = c.author === myName || c.author === 'You'
-                  return (
-                    <div key={c.id} className="flex items-start justify-between gap-2 p-3">
-                      <div className="flex items-start gap-2">
-                        <Avatar className="h-6 w-6 mt-0.5">
-                          <AvatarImage src={c.avatar} alt={c.author} />
-                          <AvatarFallback>{((c.author?.[0]) || 'U').toUpperCase()}</AvatarFallback>
-                        </Avatar>
-                        <div>
-                          <div className="text-xs text-muted-foreground"><span className="font-medium text-foreground">{c.author}</span> — {new Date(c.createdAt).toLocaleString(undefined, { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</div>
-                          <div className="text-sm">{c.text}</div>
-                        </div>
-                      </div>
-                      {isMine ? (
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button size="icon" variant="ghost" className="h-8 w-8">
-                              <MoreHorizontal className="size-4" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-40">
-                            <DropdownMenuItem className="text-destructive" onClick={() => deleteComment(c.id)}>
-                              <Trash2 className="size-4" />
-                              <span>Delete</span>
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      ) : null}
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          </CollapsibleContent>
-        </div>
-      </Collapsible>
-
-      {/* Confirm Delete Modal */}
-      {confirmOpen && (
-        <div className="fixed inset-0 z-50">
-          <div className="absolute inset-0 bg-black/50" onClick={() => setConfirmOpen(false)} />
-          <div className="absolute left-1/2 top-1/2 w-full max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-lg border bg-background p-4 shadow-lg">
-            <div className="text-base font-medium">Delete video?</div>
-            <div className="mt-2 text-sm text-muted-foreground">
-              This action cannot be undone. This will permanently delete the video and remove its comments.
-            </div>
-            <div className="mt-4 flex justify-end gap-2">
-              <Button variant="outline" onClick={() => setConfirmOpen(false)}>Cancel</Button>
-              <Button
-                variant="destructive"
-                onClick={() => {
-                  setConfirmOpen(false)
-                  deleteVideo().then(success => {
-                    if (success) {
-                      navigate(`/projects/${slug || ''}`)
-                    }
-                  })
-                }}
-              >
-                Delete
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Share Links Modal */}
-      {video && (
-        <ShareLinksModal
-          open={shareOpen}
-          onClose={() => {
-            setShareOpen(false)
-            refetch()
-          }}
-          resourceId={video.id}
-          resourceTitle={video.title}
-        />
-      )}
     </div>
   )
 }
