@@ -218,6 +218,18 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
 
   const lastAppliedFiltersRef = useRef({ from: "", to: "", date: "" })
 
+  const toStartOfDayUTC = (date: string): number | null => {
+    if (!date) return null
+    const ts = Date.parse(`${date}T00:00:00.000Z`)
+    return Number.isNaN(ts) ? null : ts
+  }
+
+  const toEndOfDayUTC = (date: string): number | null => {
+    if (!date) return null
+    const ts = Date.parse(`${date}T23:59:59.999Z`)
+    return Number.isNaN(ts) ? null : ts
+  }
+
   useEffect(() => {
     const last = lastAppliedFiltersRef.current
     if (last.from === fromParam && last.to === toParam && last.date === dateParam) {
@@ -295,9 +307,10 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
     }
     // Date range filter (inclusive)
     if (startDate || endDate) {
-      const startMs = startDate ? new Date(startDate).getTime() : Number.NEGATIVE_INFINITY
-      const endMsRaw = endDate ? new Date(endDate).getTime() : Number.POSITIVE_INFINITY
-      const [minMs, maxMs] = startMs <= endMsRaw ? [startMs, endMsRaw] : [endMsRaw, startMs]
+      const startMs = toStartOfDayUTC(startDate ?? "") ?? Number.NEGATIVE_INFINITY
+      const endMs = toEndOfDayUTC(endDate ?? "") ?? Number.POSITIVE_INFINITY
+      const minMs = Math.min(startMs, endMs)
+      const maxMs = Math.max(startMs, endMs)
       base = base.filter(i => {
         if (!i.createdAt) return false
         const t = new Date(i.createdAt).getTime()
