@@ -241,6 +241,27 @@ type Ack struct {
 	Ack bool `json:"ack" example:"true"`
 }
 
+// Activity heatmap
+type ActivityHeatmapDayData struct {
+	Uploads int `json:"uploads" example:"2"`
+	Views   int `json:"views" example:"5"`
+}
+
+type ActivityHeatmapUser struct {
+	UserID     string                            `json:"userId" example:"user-uuid"`
+	Name       string                            `json:"name" example:"Hatsune Miku"`
+	Email      string                            `json:"email" example:"miku@example.com"`
+	AvatarURL  *string                           `json:"avatarUrl,omitempty" example:"https://cdn.example.com/avatar.png"`
+	LastSeenAt *string                           `json:"lastSeenAt,omitempty" example:"2025-01-01T12:30:00Z"`
+	DayData    map[string]ActivityHeatmapDayData `json:"dayData"`
+}
+
+type ActivityHeatmapResponse struct {
+	Year  int                   `json:"year" example:"2025"`
+	Month int                   `json:"month" example:"11"`
+	Users []ActivityHeatmapUser `json:"users"`
+}
+
 // Teams
 type CreateTeamRequest struct {
 	Name string `json:"name" example:"My Team"`

@@ -1,5 +1,49 @@
 basePath: /api/v1
 definitions:
+  handlers.ActivityHeatmapDayData:
+    properties:
+      uploads:
+        example: 2
+        type: integer
+      views:
+        example: 5
+        type: integer
+    type: object
+  handlers.ActivityHeatmapResponse:
+    properties:
+      month:
+        example: 11
+        type: integer
+      users:
+        items:
+          $ref: '#/definitions/handlers.ActivityHeatmapUser'
+        type: array
+      year:
+        example: 2025
+        type: integer
+    type: object
+  handlers.ActivityHeatmapUser:
+    properties:
+      avatarUrl:
+        example: https://cdn.example.com/avatar.png
+        type: string
+      dayData:
+        additionalProperties:
+          $ref: '#/definitions/handlers.ActivityHeatmapDayData'
+        type: object
+      email:
+        example: miku@example.com
+        type: string
+      lastSeenAt:
+        example: "2025-01-01T12:30:00Z"
+        type: string
+      name:
+        example: Hatsune Miku
+        type: string
+      userId:
+        example: user-uuid
+        type: string
+    type: object
   handlers.AddProjectMembersRequest:
     properties:
       emails:
@@ -682,6 +726,24 @@ paths:
       summary: Get current user profile
       tags:
       - auth
+  /me/activity-heatmap:
+    get:
+      description: Returns upload and view counts per user per day for the current
+        month.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.ActivityHeatmapResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Get team activity heatmap data
+      tags:
+      - me
   /me/projects:
     get:
       description: Returns projects the authenticated user is a member of.

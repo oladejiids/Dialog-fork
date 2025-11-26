@@ -55,29 +55,42 @@ func (h *Handler) ActivityHeatmap(c *gin.Context) {
 	}
 
 	type UserActivity struct {
-		UserID  string          `json:"userId"`
-		Name    string          `json:"name"`
-		Email   string          `json:"email"`
-		Avatar  string          `json:"avatarUrl,omitempty"`
-		DayData map[int]DayData `json:"dayData"` // day of month -> counts
+		UserID     string          `json:"userId"`
+		Name       string          `json:"name"`
+		Email      string          `json:"email"`
+		Avatar     string          `json:"avatarUrl,omitempty"`
+		LastSeenAt *string         `json:"lastSeenAt,omitempty"`
+		DayData    map[int]DayData `json:"dayData"` // day of month -> counts
 	}
 
 	// Build user ID list for batch queries
 	userIDs := make([]string, len(members))
-	userMap := make(map[string]models.TeamMember)
 	for i, member := range members {
 		userIDs[i] = member.UserID
-		userMap[member.UserID] = member
 	}
 
 	// Batch fetch all user avatars
 	var users []models.User
-	h.DB.Select("id, avatar_url").Where("id IN ?", userIDs).Find(&users)
+	h.DB.Select("id, avatar_url, last_authed_at").Where("id IN ?", userIDs).Find(&users)
 	avatarMap := make(map[string]string)
+	lastSeenMap := make(map[string]*time.Time)
 	for _, user := range users {
 		if user.AvatarURL != nil {
 			avatarMap[user.ID] = *user.AvatarURL
 		}
+		lastSeenMap[user.ID] = user.LastAuthedAt
+	}
+
+	// Detect database type and use appropriate date extraction function
+	dbName := h.DB.Dialector.Name()
+	var uploadDaySQL, viewDaySQL string
+	if dbName == "postgres" {
+		uploadDaySQL = "EXTRACT(DAY FROM created_at)::INTEGER as day"
+		viewDaySQL = "EXTRACT(DAY FROM video_views.created_at)::INTEGER as day"
+	} else {
+		// SQLite
+		uploadDaySQL = "CAST(strftime('%d', created_at) AS INTEGER) as day"
+		viewDaySQL = "CAST(strftime('%d', video_views.created_at) AS INTEGER) as day"
 	}
 
 	// Batch fetch all upload counts for the team
@@ -88,7 +101,7 @@ func (h *Handler) ActivityHeatmap(c *gin.Context) {
 	}
 	var uploadResults []UserDayCount
 	h.DB.Model(&models.Video{}).
-		Select("uploaded_by_id as user_id, CAST(strftime('%d', created_at) AS INTEGER) as day, COUNT(*) as count").
+		Select("uploaded_by_id as user_id, "+uploadDaySQL+", COUNT(*) as count").
 		Where("team_id = ? AND uploaded_by_id IN ? AND created_at >= ? AND created_at <= ?",
 			teamID, userIDs, firstDay, lastDay).
 		Group("uploaded_by_id, day").
@@ -97,7 +110,7 @@ func (h *Handler) ActivityHeatmap(c *gin.Context) {
 	// Batch fetch all view counts for the team
 	var viewResults []UserDayCount
 	h.DB.Table("video_views").
-		Select("video_views.user_id, CAST(strftime('%d', video_views.created_at) AS INTEGER) as day, COUNT(*) as count").
+		Select("video_views.user_id, "+viewDaySQL+", COUNT(*) as count").
 		Joins("JOIN videos ON video_views.video_id = videos.id").
 		Where("videos.team_id = ? AND video_views.user_id IN ? AND video_views.created_at >= ? AND video_views.created_at <= ?",
 			teamID, userIDs, firstDay, lastDay).
@@ -113,6 +126,10 @@ func (h *Handler) ActivityHeatmap(c *gin.Context) {
 			Email:   member.Email,
 			Avatar:  avatarMap[member.UserID],
 			DayData: make(map[int]DayData),
+		}
+		if lastSeen := lastSeenMap[member.UserID]; lastSeen != nil {
+			formatted := lastSeen.Format(time.RFC3339)
+			userActivity.LastSeenAt = &formatted
 		}
 
 		// Populate upload data
