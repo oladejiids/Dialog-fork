@@ -171,7 +171,6 @@ export default function AllVideosPage() {
       <VideoGalleryPage
         title="All Videos"
         items={items}
-        showProjectInsteadOfUploader
         loading={loading}
       />
       {hasMore && !loading && (

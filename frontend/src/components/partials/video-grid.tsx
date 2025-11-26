@@ -106,41 +106,85 @@ export function VideoGrid({ items, className, onSelect, showProjectInsteadOfUplo
                 <div className="text-xs text-muted-foreground space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     {v.createdAt && <span>{formatDate(v.createdAt)}</span>}
-                    {(showProjectInsteadOfUploader && v.projectName) ? (
-                      <span className="inline-flex items-center gap-1">
-                        {v.createdAt && <span>•</span>}
-                        <span>{v.projectName}</span>
-                      </span>
-                    ) : v.uploadedBy && (
-                      <span className="inline-flex items-center gap-1">
-                        {v.createdAt && <span>•</span>}
-                        <Avatar className="h-4 w-4">
-                          <AvatarImage src={v.uploadedByAvatar} alt={v.uploadedBy} />
-                          <AvatarFallback>{initials(v.uploadedBy)}</AvatarFallback>
-                        </Avatar>
-                        {v.uploadedById ? (
-                          <button
-                            type="button"
-                            className="hover:underline text-left"
-                            onClick={(e) => {
-                              e.preventDefault()
-                              e.stopPropagation()
-                              navigate(`/users/${v.uploadedById}`)
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
+                    {showProjectInsteadOfUploader === true ? (
+                      v.projectName && (
+                        <span className="inline-flex items-center gap-1">
+                          {v.createdAt && <span>•</span>}
+                          <span>{v.projectName}</span>
+                        </span>
+                      )
+                    ) : showProjectInsteadOfUploader === false ? (
+                      v.uploadedBy && (
+                        <span className="inline-flex items-center gap-1">
+                          {v.createdAt && <span>•</span>}
+                          <Avatar className="h-4 w-4">
+                            <AvatarImage src={v.uploadedByAvatar} alt={v.uploadedBy} />
+                            <AvatarFallback>{initials(v.uploadedBy)}</AvatarFallback>
+                          </Avatar>
+                          {v.uploadedById ? (
+                            <button
+                              type="button"
+                              className="hover:underline text-left"
+                              onClick={(e) => {
                                 e.preventDefault()
                                 e.stopPropagation()
                                 navigate(`/users/${v.uploadedById}`)
-                              }
-                            }}
-                          >
-                            {v.uploadedBy}
-                          </button>
-                        ) : (
-                          <span>{v.uploadedBy}</span>
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault()
+                                  e.stopPropagation()
+                                  navigate(`/users/${v.uploadedById}`)
+                                }
+                              }}
+                            >
+                              {v.uploadedBy}
+                            </button>
+                          ) : (
+                            <span>{v.uploadedBy}</span>
+                          )}
+                        </span>
+                      )
+                    ) : (
+                      <>
+                        {v.uploadedBy && (
+                          <span className="inline-flex items-center gap-1">
+                            {v.createdAt && <span>•</span>}
+                            <Avatar className="h-4 w-4">
+                              <AvatarImage src={v.uploadedByAvatar} alt={v.uploadedBy} />
+                              <AvatarFallback>{initials(v.uploadedBy)}</AvatarFallback>
+                            </Avatar>
+                            {v.uploadedById ? (
+                              <button
+                                type="button"
+                                className="hover:underline text-left"
+                                onClick={(e) => {
+                                  e.preventDefault()
+                                  e.stopPropagation()
+                                  navigate(`/users/${v.uploadedById}`)
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault()
+                                    e.stopPropagation()
+                                    navigate(`/users/${v.uploadedById}`)
+                                  }
+                                }}
+                              >
+                                {v.uploadedBy}
+                              </button>
+                            ) : (
+                              <span>{v.uploadedBy}</span>
+                            )}
+                          </span>
                         )}
-                      </span>
+                        {v.projectName && (
+                          <span className="inline-flex items-center gap-1">
+                            {(v.createdAt || v.uploadedBy) && <span>•</span>}
+                            <span>{v.projectName}</span>
+                          </span>
+                        )}
+                      </>
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
