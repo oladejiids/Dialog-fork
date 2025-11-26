@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { useParams } from 'react-router-dom'
+import { useParams, useSearchParams } from 'react-router-dom'
 import { apiUrl } from '@/lib/api'
 import { useAuth } from '@/context/AuthContext'
 import VideoGalleryPage from '@/components/pages/video-gallery-page'
@@ -39,8 +39,19 @@ type TeamMember = {
   avatarUrl: string
 }
 
+const toStartOfDayISO = (date: string): string | null => {
+  const parsed = new Date(`${date}T00:00:00.000Z`)
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString()
+}
+
+const toEndOfDayISO = (date: string): string | null => {
+  const parsed = new Date(`${date}T23:59:59.999Z`)
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString()
+}
+
 export default function UserVideosPage() {
   const { userId } = useParams<{ userId: string }>()
+  const [searchParams] = useSearchParams()
   const { profile } = useAuth()
   const [items, setItems] = useState<VideoItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -53,6 +64,9 @@ export default function UserVideosPage() {
   const [hasMore, setHasMore] = useState(true)
   const observerTarget = useRef<HTMLDivElement>(null)
   const limit = 50
+  const filterDate = searchParams.get('date')
+  const fromParam = searchParams.get('from')
+  const toParam = searchParams.get('to')
 
   useEffect(() => {
     document.title = userName ? `${userName}'s Videos - Ascents Dialog` : 'User Videos - Ascents Dialog'
@@ -101,7 +115,23 @@ export default function UserVideosPage() {
 
     try {
       const currentOffset = append ? offset : 0
-      const response = await fetch(apiUrl(`/videos?limit=${limit}&offset=${currentOffset}`), { 
+      const params = new URLSearchParams()
+      params.set('limit', String(limit))
+      params.set('offset', String(currentOffset))
+      params.set('uploadedById', userId)
+      if (filterDate) {
+        params.set('date', filterDate)
+      }
+      const fromIso = fromParam ? toStartOfDayISO(fromParam) : null
+      if (fromIso) {
+        params.set('from', fromIso)
+      }
+      const toIso = toParam ? toEndOfDayISO(toParam) : null
+      if (toIso) {
+        params.set('to', toIso)
+      }
+
+      const response = await fetch(apiUrl(`/videos?${params.toString()}`), {
         credentials: 'include', 
         cache: 'no-store' 
       })
@@ -111,11 +141,8 @@ export default function UserVideosPage() {
       }
 
       const data: PaginatedVideosResponse = await response.json()
-      
-      // Filter videos by the specific user
-      const userVideos = data.items.filter(v => v.uploadedById === userId)
-      
-      const transformedItems = userVideos.map((v: VideoApiResponse) => ({
+
+      const transformedItems = data.items.map((v: VideoApiResponse) => ({
         id: v.id,
         title: v.title,
         duration: v.duration,
@@ -135,14 +162,13 @@ export default function UserVideosPage() {
 
       if (append) {
         setItems(prev => [...prev, ...transformedItems])
-        setOffset(currentOffset + data.items.length)
       } else {
         setItems(transformedItems)
-        setOffset(data.items.length)
       }
-      
-      // Check if there are more items (accounting for filter)
-      setHasMore(currentOffset + data.items.length < data.total)
+
+      const nextOffset = currentOffset + data.items.length
+      setOffset(nextOffset)
+      setHasMore(nextOffset < data.total)
     } catch (err: unknown) {
       if (!silent) {
         setError(err instanceof Error ? err.message : 'Failed to load videos')
@@ -156,7 +182,7 @@ export default function UserVideosPage() {
         }
       }
     }
-  }, [userId, offset])
+  }, [userId, offset, filterDate, fromParam, toParam])
 
   const handleLoadMore = useCallback(() => {
     if (!hasMore || loading || loadingMore) return
@@ -164,8 +190,13 @@ export default function UserVideosPage() {
   }, [hasMore, loading, loadingMore, fetchVideos])
 
   useEffect(() => {
+    setItems([])
+    setOffset(0)
+    setHasMore(true)
     fetchVideos()
-  }, [])
+    // We intentionally omit fetchVideos from the dependency array to avoid infinite loops with offset updates.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, filterDate, fromParam, toParam])
 
   // Infinite scroll observer
   useEffect(() => {

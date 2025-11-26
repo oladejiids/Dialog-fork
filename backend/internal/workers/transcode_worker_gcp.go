@@ -10,12 +10,15 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	transcoder "cloud.google.com/go/video/transcoder/apiv1"
 	transcoderpb "cloud.google.com/go/video/transcoder/apiv1/transcoderpb"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
+	"golang.org/x/sync/errgroup"
 	"google.golang.org/api/option"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 // transcodeVideoGCP submits a job to Google Cloud Transcoder and waits for completion.
@@ -139,50 +142,59 @@ func (w *VideoWorker) waitForGCPJob(ctx context.Context, client *transcoder.Clie
 
 	slog.Info("Starting GCP transcode job polling", "job", jobName, "poll_interval", poll)
 
+	// Immediate first check
+	job, err := client.GetJob(ctx, &transcoderpb.GetJobRequest{Name: jobName})
+	if err != nil {
+		slog.Error("Failed to get GCP transcode job status", "job", jobName, "error", err)
+		return nil, fmt.Errorf("get job status: %w", err)
+	}
+	if isJobDone(job.GetState()) {
+		return handleJobCompletion(job, jobName)
+	}
+
+	ticker := time.NewTicker(poll)
+	defer ticker.Stop()
+
 	for {
-		job, err := client.GetJob(ctx, &transcoderpb.GetJobRequest{Name: jobName})
-		if err != nil {
-			slog.Error("Failed to get GCP transcode job status", "job", jobName, "error", err)
-			return nil, fmt.Errorf("get job status: %w", err)
-		}
+		select {
+		case <-ctx.Done():
+			slog.Warn("GCP transcode job polling cancelled", "job", jobName, "error", ctx.Err())
+			return nil, ctx.Err()
+		case <-ticker.C:
+			job, err := client.GetJob(ctx, &transcoderpb.GetJobRequest{Name: jobName})
+			if err != nil {
+				slog.Error("Failed to get GCP transcode job status", "job", jobName, "error", err)
+				return nil, fmt.Errorf("get job status: %w", err)
+			}
 
-		state := job.GetState()
-		slog.Info("GCP transcode job status", 
-			"job", jobName, 
-			"state", state.String())
+			if isJobDone(job.GetState()) {
+				return handleJobCompletion(job, jobName)
+			}
 
-		switch state {
-		case transcoderpb.Job_SUCCEEDED:
-			slog.Info("GCP transcode job succeeded", "job", jobName)
-			return job, nil
-		case transcoderpb.Job_FAILED:
-			reason := "unknown failure"
-			if st := job.GetError(); st != nil && strings.TrimSpace(st.GetMessage()) != "" {
-				reason = strings.TrimSpace(st.GetMessage())
-			}
-			slog.Error("GCP transcode job failed", "job", jobName, "reason", reason)
-			return nil, fmt.Errorf("%s", reason)
-		case transcoderpb.Job_PENDING, transcoderpb.Job_RUNNING:
-			slog.Debug("GCP transcode job in progress, waiting for next poll", 
-				"job", jobName, 
-				"state", state.String(), 
-				"next_check_in", poll)
-			select {
-			case <-ctx.Done():
-				slog.Warn("GCP transcode job polling cancelled", "job", jobName, "error", ctx.Err())
-				return nil, ctx.Err()
-			case <-time.After(poll):
-			}
-		default:
-			slog.Warn("GCP transcode job in unknown state", "job", jobName, "state", state.String())
-			select {
-			case <-ctx.Done():
-				slog.Warn("GCP transcode job polling cancelled", "job", jobName, "error", ctx.Err())
-				return nil, ctx.Err()
-			case <-time.After(poll):
-			}
+			slog.Debug("GCP transcode job in progress",
+				"job", jobName,
+				"state", job.GetState().String())
 		}
 	}
+}
+
+func isJobDone(state transcoderpb.Job_ProcessingState) bool {
+	return state == transcoderpb.Job_SUCCEEDED || state == transcoderpb.Job_FAILED
+}
+
+func handleJobCompletion(job *transcoderpb.Job, jobName string) (*transcoderpb.Job, error) {
+	state := job.GetState()
+	if state == transcoderpb.Job_SUCCEEDED {
+		slog.Info("GCP transcode job succeeded", "job", jobName)
+		return job, nil
+	}
+
+	reason := "unknown failure"
+	if st := job.GetError(); st != nil && strings.TrimSpace(st.GetMessage()) != "" {
+		reason = strings.TrimSpace(st.GetMessage())
+	}
+	slog.Error("GCP transcode job failed", "job", jobName, "reason", reason)
+	return nil, fmt.Errorf("%s", reason)
 }
 
 func (w *VideoWorker) collectGCPRenditions(ctx context.Context, teamID, videoID string, qualities []string, completedAt time.Time) (map[string]models.TranscodedVersion, int64, error) {
@@ -219,47 +231,57 @@ func (w *VideoWorker) collectGCPRenditions(ctx context.Context, teamID, videoID 
 // Returns a map of quality -> local file path.
 func (w *VideoWorker) downloadGCPRenditions(ctx context.Context, teamID, videoID string, qualities []string, tmpDir string) (map[string]string, error) {
 	renditionFiles := make(map[string]string, len(qualities))
+	var mu sync.Mutex
+
+	g, ctx := errgroup.WithContext(ctx)
 
 	for _, quality := range qualities {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
+		quality := quality // capture loop variable
+		g.Go(func() error {
+			// GCS key for this rendition
+			key := path.Join("transcoded_videos", teamID, videoID, fmt.Sprintf("%s.mp4", quality))
 
-		// GCS key for this rendition
-		key := path.Join("transcoded_videos", teamID, videoID, fmt.Sprintf("%s.mp4", quality))
-		
-		// Local destination path
-		localPath := filepath.Join(tmpDir, fmt.Sprintf("%s.mp4", quality))
+			// Local destination path
+			localPath := filepath.Join(tmpDir, fmt.Sprintf("%s.mp4", quality))
 
-		// Download from storage
-		slog.Debug("Downloading GCP rendition", "quality", quality, "key", key, "local_path", localPath)
-		reader, size, _, err := w.store.Get(ctx, key)
-		if err != nil {
-			return nil, fmt.Errorf("get rendition %s from storage: %w", quality, err)
-		}
-		defer reader.Close()
+			// Download from storage
+			slog.Debug("Downloading GCP rendition", "quality", quality, "key", key, "local_path", localPath)
+			reader, size, _, err := w.store.Get(ctx, key)
+			if err != nil {
+				return fmt.Errorf("get rendition %s from storage: %w", quality, err)
+			}
+			defer reader.Close()
 
-		// Create local file
-		outFile, err := os.Create(localPath)
-		if err != nil {
-			return nil, fmt.Errorf("create local file for %s: %w", quality, err)
-		}
+			// Create local file
+			outFile, err := os.Create(localPath)
+			if err != nil {
+				return fmt.Errorf("create local file for %s: %w", quality, err)
+			}
 
-		// Copy data
-		copied, err := io.Copy(outFile, reader)
-		outFile.Close()
-		if err != nil {
-			os.Remove(localPath)
-			return nil, fmt.Errorf("download rendition %s: %w", quality, err)
-		}
+			// Copy data
+			copied, err := io.Copy(outFile, reader)
+			outFile.Close()
+			if err != nil {
+				os.Remove(localPath)
+				return fmt.Errorf("download rendition %s: %w", quality, err)
+			}
 
-		if size > 0 && copied != size {
-			os.Remove(localPath)
-			return nil, fmt.Errorf("incomplete download for %s: expected %d bytes, got %d", quality, size, copied)
-		}
+			if size > 0 && copied != size {
+				os.Remove(localPath)
+				return fmt.Errorf("incomplete download for %s: expected %d bytes, got %d", quality, size, copied)
+			}
 
-		renditionFiles[quality] = localPath
-		slog.Debug("Downloaded GCP rendition", "quality", quality, "bytes", copied)
+			mu.Lock()
+			renditionFiles[quality] = localPath
+			mu.Unlock()
+
+			slog.Debug("Downloaded GCP rendition", "quality", quality, "bytes", copied)
+			return nil
+		})
+	}
+
+	if err := g.Wait(); err != nil {
+		return nil, err
 	}
 
 	if len(renditionFiles) == 0 {
@@ -330,6 +352,9 @@ func (w *VideoWorker) buildGCPJobConfig(qualities []string) *transcoderpb.JobCon
 								HeightPixels: int32(height),
 								FrameRate:    30,
 								BitrateBps:   int32(videoBitrate * 1000),
+								GopMode: &transcoderpb.VideoStream_Vp9CodecSettings_GopDuration{
+									GopDuration: &durationpb.Duration{Seconds: 2},
+								},
 							},
 						},
 					},

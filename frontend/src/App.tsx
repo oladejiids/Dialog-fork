@@ -30,6 +30,7 @@ const ProjectSettingsPage = lazy(() => import('@/components/pages/project-settin
 const CalendarPage = lazy(() => import('@/components/pages/calendar'));
 const UsersPage = lazy(() => import('@/components/pages/users'));
 const UserVideosPage = lazy(() => import('@/components/pages/user-videos'));
+const ActivityPage = lazy(() => import('@/components/pages/activity'));
 
 // Loading fallback component
 const PageLoader = () => (
@@ -136,7 +137,7 @@ function App() {
       <Toaster />
       <AppSidebar />
       <SidebarInset>
-  <AppHeader />
+        <AppHeader />
         <Suspense fallback={<PageLoader />}>
           <Routes>
             <Route path="/" element={<Home />} />
@@ -157,8 +158,7 @@ function App() {
             <Route path="/users" element={<UsersPage />} />
             <Route path="/users/:userId" element={<UserVideosPage />} />
             {/* Insights routes -> Coming Soon */}
-            <Route path="/activity" element={<ComingSoon />} />
-            <Route path="/activity/*" element={<ComingSoon />} />
+            <Route path="/activity" element={<ActivityPage />} />
             <Route path="/summaries" element={<ComingSoon />} />
             <Route path="/summaries/*" element={<ComingSoon />} />
             <Route path="/goals" element={<ComingSoon />} />
@@ -373,7 +373,7 @@ function ProjectVideosPage() {
       if (!projectResponse.ok) {
         throw new Error('Failed to fetch project')
       }
-  const videosResponse = await fetch(apiUrl(`/projects/${slug}/videos`), { credentials: 'include', cache: 'no-store' })
+      const videosResponse = await fetch(apiUrl(`/projects/${slug}/videos`), { credentials: 'include', cache: 'no-store' })
       if (!videosResponse.ok) {
         throw new Error('Failed to fetch videos')
       }

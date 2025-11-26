@@ -161,30 +161,63 @@ export function VideoGallery({
                       <div className="text-xs text-muted-foreground space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           {v.createdAt && <span>{formatDate(v.createdAt)}</span>}
-                          {(showProjectInsteadOfUploader && v.projectName) ? (
-                            <span className="inline-flex items-center gap-1">
-                              {v.createdAt && <span>•</span>}
-                              <span>{v.projectName}</span>
-                            </span>
-                          ) : v.uploadedBy && (
-                            <span className="inline-flex items-center gap-1">
-                              {v.createdAt && <span>•</span>}
-                              <Avatar className="h-4 w-4">
-                                <AvatarImage src={v.uploadedByAvatar} alt={v.uploadedBy} />
-                                <AvatarFallback>{initials(v.uploadedBy)}</AvatarFallback>
-                              </Avatar>
-                              {v.uploadedById ? (
-                                <Link 
-                                  to={`/users/${v.uploadedById}`} 
-                                  className="hover:underline"
-                                  onClick={(e) => e.stopPropagation()}
-                                >
-                                  {v.uploadedBy}
-                                </Link>
-                              ) : (
-                                <span>{v.uploadedBy}</span>
+                          {showProjectInsteadOfUploader === true ? (
+                            v.projectName && (
+                              <span className="inline-flex items-center gap-1">
+                                {v.createdAt && <span>•</span>}
+                                <span>{v.projectName}</span>
+                              </span>
+                            )
+                          ) : showProjectInsteadOfUploader === false ? (
+                            v.uploadedBy && (
+                              <span className="inline-flex items-center gap-1">
+                                {v.createdAt && <span>•</span>}
+                                <Avatar className="h-4 w-4">
+                                  <AvatarImage src={v.uploadedByAvatar} alt={v.uploadedBy} />
+                                  <AvatarFallback>{initials(v.uploadedBy)}</AvatarFallback>
+                                </Avatar>
+                                {v.uploadedById ? (
+                                  <Link 
+                                    to={`/users/${v.uploadedById}`} 
+                                    className="hover:underline"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    {v.uploadedBy}
+                                  </Link>
+                                ) : (
+                                  <span>{v.uploadedBy}</span>
+                                )}
+                              </span>
+                            )
+                          ) : (
+                            <>
+                              {v.uploadedBy && (
+                                <span className="inline-flex items-center gap-1">
+                                  {v.createdAt && <span>•</span>}
+                                  <Avatar className="h-4 w-4">
+                                    <AvatarImage src={v.uploadedByAvatar} alt={v.uploadedBy} />
+                                    <AvatarFallback>{initials(v.uploadedBy)}</AvatarFallback>
+                                  </Avatar>
+                                  {v.uploadedById ? (
+                                    <Link 
+                                      to={`/users/${v.uploadedById}`} 
+                                      className="hover:underline"
+                                      onClick={(e) => e.stopPropagation()}
+                                    >
+                                      {v.uploadedBy}
+                                    </Link>
+                                  ) : (
+                                    <span>{v.uploadedBy}</span>
+                                  )}
+                                </span>
                               )}
-                            </span>
+                              {v.projectName && (
+                                <span className="inline-flex items-center gap-1">
+                                  {(v.createdAt || v.uploadedBy) && <span>•</span>}
+                                  <span>{v.projectName}</span>
+                                </span>
+                              )}
+                            </>
                           )}
                         </div>
                         <div className="flex flex-wrap items-center gap-2">

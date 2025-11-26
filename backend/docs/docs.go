@@ -40,6 +40,32 @@ const docTemplate = `{
                 }
             }
         },
+        "/me/activity-heatmap": {
+            "get": {
+                "description": "Returns upload and view counts per user per day for the current month.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "me"
+                ],
+                "summary": "Get team activity heatmap data",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ActivityHeatmapResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
         "/me/projects": {
             "get": {
                 "description": "Returns projects the authenticated user is a member of.",
@@ -2030,6 +2056,18 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
+                        "description": "Filter by uploader user ID",
+                        "name": "uploadedById",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter to videos created on date (YYYY-MM-DD)",
+                        "name": "date",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
                         "description": "Created at from (RFC3339)",
                         "name": "from",
                         "in": "query"
@@ -3576,6 +3614,69 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "handlers.ActivityHeatmapDayData": {
+            "type": "object",
+            "properties": {
+                "uploads": {
+                    "type": "integer",
+                    "example": 2
+                },
+                "views": {
+                    "type": "integer",
+                    "example": 5
+                }
+            }
+        },
+        "handlers.ActivityHeatmapResponse": {
+            "type": "object",
+            "properties": {
+                "month": {
+                    "type": "integer",
+                    "example": 11
+                },
+                "users": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.ActivityHeatmapUser"
+                    }
+                },
+                "year": {
+                    "type": "integer",
+                    "example": 2025
+                }
+            }
+        },
+        "handlers.ActivityHeatmapUser": {
+            "type": "object",
+            "properties": {
+                "avatarUrl": {
+                    "type": "string",
+                    "example": "https://cdn.example.com/avatar.png"
+                },
+                "dayData": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/handlers.ActivityHeatmapDayData"
+                    }
+                },
+                "email": {
+                    "type": "string",
+                    "example": "miku@example.com"
+                },
+                "lastSeenAt": {
+                    "type": "string",
+                    "example": "2025-01-01T12:30:00Z"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Hatsune Miku"
+                },
+                "userId": {
+                    "type": "string",
+                    "example": "user-uuid"
+                }
+            }
+        },
         "handlers.AddProjectMembersRequest": {
             "type": "object",
             "properties": {
@@ -4428,6 +4529,10 @@ const docTemplate = `{
                     "type": "string",
                     "example": "2025-01-01T00:00:00Z"
                 },
+                "duration": {
+                    "type": "string",
+                    "example": "02:34"
+                },
                 "id": {
                     "type": "string",
                     "example": "video-uuid"
@@ -4455,6 +4560,18 @@ const docTemplate = `{
                 "title": {
                     "type": "string",
                     "example": "Release Demo"
+                },
+                "uploadedBy": {
+                    "type": "string",
+                    "example": "Alex Smith"
+                },
+                "uploadedByAvatar": {
+                    "type": "string",
+                    "example": "https://example.com/avatar.jpg"
+                },
+                "uploadedById": {
+                    "type": "string",
+                    "example": "user-uuid"
                 },
                 "views": {
                     "type": "integer",

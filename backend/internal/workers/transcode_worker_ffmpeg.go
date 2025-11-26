@@ -144,7 +144,7 @@ func defaultFFmpegTranscode(ctx context.Context, job ffmpegJob) error {
 	args := []string{
 		"-y",
 		"-i", job.InputPath,
-		"-vf", fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(%d-iw)/2:(%d-ih)/2,setsar=1,setdar=16/9,fps=24000/1001", job.Width, job.Height, job.Width, job.Height, job.Width, job.Height),
+		"-vf", fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(%d-iw)/2:(%d-ih)/2,setsar=1,setdar=16/9,fps=30", job.Width, job.Height, job.Width, job.Height, job.Width, job.Height),
 		"-c:v", "libsvtav1",
 		"-preset", "6", // SVT-AV1 preset (0-13, higher = faster but lower quality)
 		"-rc", "1", // VBR rate control to enable bitrate settings

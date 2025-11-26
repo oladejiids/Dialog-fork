@@ -79,16 +79,20 @@ type AddProjectMembersResponse struct {
 }
 
 type VideoSummary struct {
-	ID           string  `json:"id" example:"video-uuid"`
-	Title        string  `json:"title" example:"Release Demo"`
-	ProjectSlug  string  `json:"projectSlug" example:"project-alpha"`
-	ProjectName  string  `json:"projectName" example:"Project Alpha"`
-	State        string  `json:"state" example:"processing"`
-	CreatedAt    string  `json:"createdAt" example:"2025-01-01T00:00:00Z"`
-	ThumbnailURL *string `json:"thumbnailUrl" example:"data:image/png;base64,..."`
-	Views        int64   `json:"views" example:"0"`
-	Comments     int64   `json:"comments" example:"0"`
-	Shares       int64   `json:"shares" example:"0"`
+	ID               string  `json:"id" example:"video-uuid"`
+	Title            string  `json:"title" example:"Release Demo"`
+	ProjectSlug      string  `json:"projectSlug" example:"project-alpha"`
+	ProjectName      string  `json:"projectName" example:"Project Alpha"`
+	State            string  `json:"state" example:"processing"`
+	CreatedAt        string  `json:"createdAt" example:"2025-01-01T00:00:00Z"`
+	ThumbnailURL     *string `json:"thumbnailUrl" example:"data:image/png;base64,..."`
+	Views            int64   `json:"views" example:"0"`
+	Comments         int64   `json:"comments" example:"0"`
+	Shares           int64   `json:"shares" example:"0"`
+	Duration         string  `json:"duration" example:"02:34"`
+	UploadedByID     string  `json:"uploadedById" example:"user-uuid"`
+	UploadedBy       string  `json:"uploadedBy" example:"Alex Smith"`
+	UploadedByAvatar *string `json:"uploadedByAvatar,omitempty" example:"https://example.com/avatar.jpg"`
 }
 
 // PublicVideoSummary mirrors VideoSummary but includes sources for public share listings.
@@ -239,6 +243,27 @@ type VideoStatus struct {
 // Views ack
 type Ack struct {
 	Ack bool `json:"ack" example:"true"`
+}
+
+// Activity heatmap
+type ActivityHeatmapDayData struct {
+	Uploads int `json:"uploads" example:"2"`
+	Views   int `json:"views" example:"5"`
+}
+
+type ActivityHeatmapUser struct {
+	UserID     string                            `json:"userId" example:"user-uuid"`
+	Name       string                            `json:"name" example:"Hatsune Miku"`
+	Email      string                            `json:"email" example:"miku@example.com"`
+	AvatarURL  *string                           `json:"avatarUrl,omitempty" example:"https://cdn.example.com/avatar.png"`
+	LastSeenAt *string                           `json:"lastSeenAt,omitempty" example:"2025-01-01T12:30:00Z"`
+	DayData    map[string]ActivityHeatmapDayData `json:"dayData"`
+}
+
+type ActivityHeatmapResponse struct {
+	Year  int                   `json:"year" example:"2025"`
+	Month int                   `json:"month" example:"11"`
+	Users []ActivityHeatmapUser `json:"users"`
 }
 
 // Teams

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/config"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -103,15 +104,29 @@ func (h *Handler) ListTeamMembers(c *gin.Context) {
 func (h *Handler) ListMyTeams(c *gin.Context) {
 	uid := currentUserID(c)
 	var teams []models.Team
-	if err := h.DB.
-		Model(&models.Team{}).
-		Joins("JOIN team_members tm ON tm.team_id = teams.id").
-		Where("tm.user_id = ?", uid).
-		Order("teams.name ASC").
-		Find(&teams).Error; err != nil {
-		respondError(c, http.StatusInternalServerError, "db error")
-		return
+
+	// Super admin sees all teams
+	if config.IsSuperAdmin(uid) {
+		if err := h.DB.
+			Model(&models.Team{}).
+			Order("teams.name ASC").
+			Find(&teams).Error; err != nil {
+			respondError(c, http.StatusInternalServerError, "db error")
+			return
+		}
+	} else {
+		// Regular users only see teams they're members of
+		if err := h.DB.
+			Model(&models.Team{}).
+			Joins("JOIN team_members tm ON tm.team_id = teams.id").
+			Where("tm.user_id = ?", uid).
+			Order("teams.name ASC").
+			Find(&teams).Error; err != nil {
+			respondError(c, http.StatusInternalServerError, "db error")
+			return
+		}
 	}
+
 	out := make([]Team, 0, len(teams))
 	for _, t := range teams {
 		out = append(out, Team{
@@ -397,24 +412,26 @@ func (h *Handler) SwitchTeam(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "team not found")
 		return
 	}
-	// Validate membership (by user ID or email)
-	emailAny, _ := c.Get("user.email")
-	email, _ := emailAny.(string)
-	var cnt int64
-	// Build condition: team_id must match AND (user_id matches OR email matches when available)
-	q := h.DB.Model(&models.TeamMember{}).Where("team_id = ?", body.TeamID)
-	if email != "" {
-		q = q.Where("(user_id = ? OR email = ?)", uid, email)
-	} else {
-		q = q.Where("user_id = ?", uid)
-	}
-	if err := q.Count(&cnt).Error; err != nil {
-		respondError(c, http.StatusInternalServerError, "db error")
-		return
-	}
-	if cnt == 0 {
-		respondError(c, http.StatusForbidden, "not a member of team")
-		return
+	// Validate membership (by user ID or email), unless super admin
+	if !config.IsSuperAdmin(uid) {
+		emailAny, _ := c.Get("user.email")
+		email, _ := emailAny.(string)
+		var cnt int64
+		// Build condition: team_id must match AND (user_id matches OR email matches when available)
+		q := h.DB.Model(&models.TeamMember{}).Where("team_id = ?", body.TeamID)
+		if email != "" {
+			q = q.Where("(user_id = ? OR email = ?)", uid, email)
+		} else {
+			q = q.Where("user_id = ?", uid)
+		}
+		if err := q.Count(&cnt).Error; err != nil {
+			respondError(c, http.StatusInternalServerError, "db error")
+			return
+		}
+		if cnt == 0 {
+			respondError(c, http.StatusForbidden, "not a member of team")
+			return
+		}
 	}
 
 	// Get current team before switching (for audit log)
