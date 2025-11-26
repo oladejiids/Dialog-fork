@@ -50,19 +50,19 @@ type ColorScale = {
 const COLOR_SCALES: Record<string, ColorScale> = {
     fuchsia: {
         background: [
-            'bg-fuchsia-400',
-            'bg-fuchsia-500',
-            'bg-fuchsia-600',
-            'bg-fuchsia-700',
+            'bg-[#8a4278]',
+            'bg-[#a1588f]',
+            'bg-[#b974a7]',
+            'bg-[#d097c2]',
         ],
         text: 'text-fuchsia-300',
     },
     sky: {
         background: [
-            'bg-sky-400',
-            'bg-sky-500',
-            'bg-sky-600',
-            'bg-sky-700',
+            'bg-[#26778a]',
+            'bg-[#3c8fa1]',
+            'bg-[#5aa9b9]',
+            'bg-[#83c4d0]',
         ],
         text: 'text-sky-300',
     },
@@ -189,8 +189,7 @@ export default function ActivityPage() {
         if (count === 0 || maxUploadCount === 0) return 'bg-muted/40'
         const intensity = getIntensity(count, maxUploadCount)
         const index = Math.min(uploadScale.background.length - 1, Math.max(0, intensity - 1))
-        const reversedIndex = uploadScale.background.length - 1 - index
-        return uploadScale.background[reversedIndex]
+        return uploadScale.background[index]
     }
 
     // Views → Cyan (GitHub style gradient)
@@ -198,8 +197,7 @@ export default function ActivityPage() {
         if (count === 0 || maxViewCount === 0) return 'bg-muted/40'
         const intensity = getIntensity(count, maxViewCount)
         const index = Math.min(viewScale.background.length - 1, Math.max(0, intensity - 1))
-        const reversedIndex = viewScale.background.length - 1 - index
-        return viewScale.background[reversedIndex]
+        return viewScale.background[index]
     }
 
     const today = new Date()
