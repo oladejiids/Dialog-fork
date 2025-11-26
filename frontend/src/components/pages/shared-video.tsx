@@ -31,6 +31,7 @@ type VideoDetail = {
     hlsManifestUrl?: string
     dashManifestUrl?: string
   }
+  availableQualities?: Record<string, { streamUrl: string; downloadUrl: string; resolution?: string }>
   uploadedById?: string
   uploadedBy?: string
   uploadedByAvatar?: string
@@ -481,6 +482,7 @@ export default function SharedVideoPlayer() {
               language: 'en',
               label: 'Transcript'
             }] : []}
+            availableQualities={video.availableQualities}
             onPlay={handlePlay}
             onPause={handlePause}
             onSeeking={handleSeeking}
