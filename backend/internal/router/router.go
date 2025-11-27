@@ -118,6 +118,7 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.POST("/videos", h.CreateVideo)
 	protected.GET("/videos/:id", h.GetVideo)
 	protected.PATCH("/videos/:id", h.UpdateVideo)
+	protected.PATCH("/videos/:id/move", h.MoveVideo)
 	protected.DELETE("/videos/:id", h.DeleteVideo)
 	// Video share links
 	protected.POST("/videos/:id/sharelinks", h.CreateVideoShare)

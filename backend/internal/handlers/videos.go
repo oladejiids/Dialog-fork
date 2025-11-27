@@ -577,6 +577,139 @@ func (h *Handler) UpdateVideo(c *gin.Context) {
 	h.GetVideo(c)
 }
 
+// MoveVideo godoc
+//
+//	@Summary	Move video to a different project
+//	@Description	Moves a video from its current project to a new project within the same team. Updates project statistics accordingly.
+//	@Tags		videos
+//	@Accept		json
+//	@Produce	json
+//	@Param		id		path		string	true	"Video ID"
+//	@Param		request	body		object{projectSlug=string}	true	"New project slug"
+//	@Success	200		{object}	VideoDetail
+//	@Failure	400		{object}	ErrorEnvelope
+//	@Failure	401		{object}	ErrorEnvelope
+//	@Failure	403		{object}	ErrorEnvelope
+//	@Failure	404		{object}	ErrorEnvelope
+//	@Failure	500		{object}	ErrorEnvelope
+//	@Router		/videos/{id}/move [patch]
+func (h *Handler) MoveVideo(c *gin.Context) {
+	v, ok := h.ensureVideoWritePermission(c, c.Param("id"))
+	if !ok {
+		return
+	}
+
+	var body struct {
+		ProjectSlug string `json:"projectSlug" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		respondError(c, http.StatusBadRequest, "projectSlug is required")
+		return
+	}
+
+	// Validate the new project slug
+	newProjectSlug := strings.TrimSpace(body.ProjectSlug)
+	if newProjectSlug == "" {
+		respondError(c, http.StatusBadRequest, "projectSlug cannot be empty")
+		return
+	}
+
+	// Check if it's the same project
+	if newProjectSlug == v.ProjectSlug {
+		respondError(c, http.StatusBadRequest, "video is already in this project")
+		return
+	}
+
+	// Verify user has write permission to the new project
+	newProject, ok := h.ensureProjectPermission(c, newProjectSlug, false)
+	if !ok {
+		return
+	}
+
+	// Ensure both projects are in the same team
+	if newProject.TeamID != v.TeamID {
+		respondError(c, http.StatusBadRequest, "cannot move video to a project in a different team")
+		return
+	}
+
+	oldProjectSlug := v.ProjectSlug
+
+	// Start a transaction to ensure data consistency
+	tx := h.DB.Begin()
+	defer func() {
+		if r := recover(); r != nil {
+			tx.Rollback()
+		}
+	}()
+
+	// Update the video's project
+	v.ProjectSlug = newProjectSlug
+	if err := tx.Save(v).Error; err != nil {
+		tx.Rollback()
+		respondError(c, http.StatusInternalServerError, "failed to move video")
+		return
+	}
+
+	// Update old project statistics
+	oldProjectUpdates := map[string]interface{}{
+		"updated_at":   time.Now(),
+		"videos_count": gorm.Expr("CASE WHEN videos_count > 0 THEN videos_count - 1 ELSE 0 END"),
+	}
+
+	// Subtract duration from old project if video is ready
+	if v.State == models.VideoStateReady && v.DurationSec != nil && *v.DurationSec > 0 {
+		oldProjectUpdates["total_duration_sec"] = gorm.Expr("CASE WHEN total_duration_sec - ? < 0 THEN 0 ELSE total_duration_sec - ? END", *v.DurationSec, *v.DurationSec)
+	}
+
+	if err := tx.Model(&models.Project{}).
+		Where("slug = ? AND team_id = ?", oldProjectSlug, v.TeamID).
+		Updates(oldProjectUpdates).Error; err != nil {
+		tx.Rollback()
+		slog.Error("Failed to update old project stats", "error", err, "project_slug", oldProjectSlug)
+		respondError(c, http.StatusInternalServerError, "failed to update old project")
+		return
+	}
+
+	// Update new project statistics
+	newProjectUpdates := map[string]interface{}{
+		"updated_at":   time.Now(),
+		"videos_count": gorm.Expr("videos_count + 1"),
+	}
+
+	// Add duration to new project if video is ready
+	if v.State == models.VideoStateReady && v.DurationSec != nil && *v.DurationSec > 0 {
+		newProjectUpdates["total_duration_sec"] = gorm.Expr("COALESCE(total_duration_sec, 0) + ?", *v.DurationSec)
+	}
+
+	if err := tx.Model(&models.Project{}).
+		Where("slug = ? AND team_id = ?", newProjectSlug, v.TeamID).
+		Updates(newProjectUpdates).Error; err != nil {
+		tx.Rollback()
+		slog.Error("Failed to update new project stats", "error", err, "project_slug", newProjectSlug)
+		respondError(c, http.StatusInternalServerError, "failed to update new project")
+		return
+	}
+
+	// Commit the transaction
+	if err := tx.Commit().Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "failed to commit transaction")
+		return
+	}
+
+	// Log the move operation
+	userID := currentUserID(c)
+	slog.Info("video moved",
+		"event", "video.moved",
+		"user_id", userID,
+		"team_id", v.TeamID,
+		"video_id", v.ID,
+		"old_project_slug", oldProjectSlug,
+		"new_project_slug", newProjectSlug,
+	)
+
+	h.GetVideo(c)
+}
+
 // DeleteVideo godoc
 //
 //	@Summary	Delete a video

@@ -19,6 +19,7 @@ import { useVideoDetail } from "@/hooks/use-video-detail"
 import { useStreamingVideoSource } from "@/hooks/use-streaming-video-source"
 import { useVideoWatchTracker } from "@/hooks/use-video-watch-tracker"
 import { VideoPlayer } from "@/components/partials/video-player"
+import { MoveVideoModal } from "@/components/partials/move-video-modal"
 import { apiUrl } from "@/lib/api"
 
 const summaryMarkdownComponents: Components = {
@@ -201,6 +202,7 @@ export default function VideoDetailPage() {
   const isOwner = Boolean(video?.uploadedById && profile?.id && video.uploadedById === profile.id)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
+  const [moveVideoOpen, setMoveVideoOpen] = useState(false)
 
   // Collapsible section states with localStorage persistence
   const [transcriptOpen, setTranscriptOpen] = useState(() => {
@@ -1316,28 +1318,15 @@ export default function VideoDetailPage() {
       {/* Metadata */}
       <div className="space-y-3">
         <div className="text-base font-medium">
-          {isOwner ? (
-            isEditingTitle ? (
-              <div className="flex items-center gap-2">
-                <input
-                  autoFocus
-                  value={editTitle}
-                  onChange={(e) => setEditTitle(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault()
-                      const next = editTitle.trim()
-                      if (next && next !== title) {
-                        updateVideo({ title: next }).then(success => {
-                          if (success) setTitle(next)
-                        })
-                      }
-                      setIsEditingTitle(false)
-                    } else if (e.key === 'Escape') {
-                      setIsEditingTitle(false)
-                    }
-                  }}
-                  onBlur={() => {
+          {isEditingTitle ? (
+            <div className="flex items-center gap-2">
+              <input
+                autoFocus
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
                     const next = editTitle.trim()
                     if (next && next !== title) {
                       updateVideo({ title: next }).then(success => {
@@ -1345,65 +1334,95 @@ export default function VideoDetailPage() {
                       })
                     }
                     setIsEditingTitle(false)
-                  }}
-                  className="w-full max-w-xl rounded-md border bg-background px-2 py-1 text-sm"
-                />
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    const next = editTitle.trim()
-                    if (next && next !== title) {
-                      updateVideo({ title: next }).then(success => {
-                        if (success) setTitle(next)
-                      })
-                    }
+                  } else if (e.key === 'Escape') {
                     setIsEditingTitle(false)
-                  }}
-                  title="Save"
-                >
-                  <Check className="size-4" />
-                </Button>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => setIsEditingTitle(false)}
-                  title="Cancel"
-                >
-                  <X className="size-4" />
-                </Button>
-              </div>
-            ) : (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  className="cursor-text hover:underline"
-                  onClick={() => {
-                    setEditTitle(title)
-                    setIsEditingTitle(true)
-                  }}
-                  title="Click to edit title"
-                >
-                  {title}
-                </button>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  className="size-6 text-muted-foreground hover:text-foreground"
-                  onClick={() => {
-                    setEditTitle(title)
-                    setIsEditingTitle(true)
-                  }}
-                  title="Edit title"
-                >
-                  <Pencil className="size-3" />
-                </Button>
-              </div>
-            )
+                  }
+                }}
+                onBlur={() => {
+                  const next = editTitle.trim()
+                  if (next && next !== title) {
+                    updateVideo({ title: next }).then(success => {
+                      if (success) setTitle(next)
+                    })
+                  }
+                  setIsEditingTitle(false)
+                }}
+                className="w-full max-w-xl rounded-md border bg-background px-2 py-1 text-sm"
+              />
+              <Button
+                size="icon"
+                variant="ghost"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  const next = editTitle.trim()
+                  if (next && next !== title) {
+                    updateVideo({ title: next }).then(success => {
+                      if (success) setTitle(next)
+                    })
+                  }
+                  setIsEditingTitle(false)
+                }}
+                title="Save"
+              >
+                <Check className="size-4" />
+              </Button>
+              <Button
+                size="icon"
+                variant="ghost"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setIsEditingTitle(false)}
+                title="Cancel"
+              >
+                <X className="size-4" />
+              </Button>
+            </div>
           ) : (
-            <>{title}</>
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                className="cursor-text hover:underline"
+                onClick={() => {
+                  if (isOwner) {
+                    setEditTitle(title)
+                    setIsEditingTitle(true)
+                  }
+                }}
+                title={isOwner ? "Click to edit title" : undefined}
+              >
+                {title}
+              </button>
+              {isOwner && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="h-8 w-8"
+                      title="Video options"
+                    >
+                      <MoreHorizontal className="size-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem
+                      onClick={() => {
+                        setEditTitle(title)
+                        setIsEditingTitle(true)
+                      }}
+                    >
+                      <Pencil className="mr-2 size-4" />
+                      Edit Title
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => setMoveVideoOpen(true)}
+                    >
+                      <RefreshCw className="mr-2 size-4" />
+                      Move to Project
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+            </div>
           )}
         </div>
         <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
@@ -1706,6 +1725,20 @@ export default function VideoDetailPage() {
           }}
           resourceId={video.id}
           resourceTitle={video.title}
+        />
+      )}
+
+      {/* Move Video Modal */}
+      {video && (
+        <MoveVideoModal
+          open={moveVideoOpen}
+          onOpenChange={setMoveVideoOpen}
+          videoId={video.id}
+          currentProjectSlug={video.projectSlug}
+          onSuccess={(newProjectSlug) => {
+            // Redirect to the new project URL
+            navigate(`/projects/${newProjectSlug}/${video.id}`, { replace: true })
+          }}
         />
       )}
 

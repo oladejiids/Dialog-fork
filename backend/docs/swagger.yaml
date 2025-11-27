@@ -2444,6 +2444,57 @@ paths:
       summary: Download a video file (original or transcoded quality)
       tags:
       - videos
+  /videos/{id}/move:
+    patch:
+      consumes:
+      - application/json
+      description: Moves a video from its current project to a new project within
+        the same team. Updates project statistics accordingly.
+      parameters:
+      - description: Video ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: New project slug
+        in: body
+        name: request
+        required: true
+        schema:
+          properties:
+            projectSlug:
+              type: string
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.VideoDetail'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Move video to a different project
+      tags:
+      - videos
   /videos/{id}/sharelinks:
     get:
       description: Returns all share links for the video, created by any team member.
