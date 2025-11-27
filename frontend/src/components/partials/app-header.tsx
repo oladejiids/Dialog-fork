@@ -165,6 +165,11 @@ export default function AppHeader() {
       <div className="flex flex-1 items-center gap-2 px-4">
         <SidebarTrigger className="-ml-1" />
         <Separator orientation="vertical" className="mr-2 data-[orientation=vertical]:h-4" />
+        <Link to="/" className="flex items-center gap-2 font-semibold text-foreground hover:text-foreground/80 transition-colors">
+          <img src="/assets/favicon.png" alt="Ascents Dialog" className="h-6 w-6" />
+          <span className="hidden sm:inline">Ascents Dialog</span>
+        </Link>
+        <Separator orientation="vertical" className="mx-2 data-[orientation=vertical]:h-4" />
         <Breadcrumb>
           <BreadcrumbList>
             {crumbs.map((c, i) => (
