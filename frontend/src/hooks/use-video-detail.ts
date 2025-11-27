@@ -32,6 +32,7 @@ export interface VideoDetail {
 
 export interface Comment {
   id: string
+  authorId: string
   author: string
   avatar?: string
   text: string
@@ -272,16 +273,23 @@ const normalizeCommentRecord = (input: unknown): Comment | null => {
     return null
   }
 
+  // Backend sends nested author object: { id, name, avatarUrl }
+  const authorInfo = isJsonRecord(input.author) ? input.author : {}
   const userInfo = isJsonRecord(input.user) ? input.user : {}
   const fallbackId = `comment-${globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)}`
 
-  const author = getTrimmedString(input.author)
+  const authorId = getTrimmedString(authorInfo.id)
+    ?? getTrimmedString(input.authorId)
+    ?? getTrimmedString(userInfo.id)
+    ?? ''
+
+  const author = getTrimmedString(authorInfo.name)
     ?? getTrimmedString(input.userName)
     ?? getTrimmedString(userInfo.name)
-    ?? getTrimmedString(userInfo.id)
-    ?? 'You'
+    ?? 'Unknown User'
 
-  const avatar = getTrimmedString(input.avatar)
+  const avatar = getTrimmedString(authorInfo.avatarUrl)
+    ?? getTrimmedString(input.avatar)
     ?? getTrimmedString(input.avatarUrl)
     ?? getTrimmedString(userInfo.avatar)
     ?? getTrimmedString(userInfo.avatarUrl)
@@ -296,6 +304,7 @@ const normalizeCommentRecord = (input: unknown): Comment | null => {
 
   return {
     id,
+    authorId,
     author,
     avatar,
     text,

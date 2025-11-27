@@ -1649,7 +1649,7 @@ export default function VideoDetailPage() {
               </div>
               <div className="divide-y">
                 {comments.map(c => {
-                  const isMine = c.author === myName || c.author === 'You'
+                  const isMine = c.authorId === profile?.id
                   return (
                     <div key={c.id} className="flex items-start justify-between gap-2 p-3">
                       <div className="flex items-start gap-2">

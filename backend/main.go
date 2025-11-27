@@ -113,6 +113,7 @@ func main() {
 		&models.Comment{},
 		&models.CaptionTrack{},
 		&models.ShareLink{},
+		&models.Notification{},
 	); err != nil {
 		slog.Error("auto migrate", "err", err)
 		os.Exit(1)

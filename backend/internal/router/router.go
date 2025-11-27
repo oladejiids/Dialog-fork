@@ -167,6 +167,13 @@ func New(db *gorm.DB) *gin.Engine {
 	// Transcript
 	protected.GET("/videos/:id/transcript", h.GetTranscript)
 
+	// Notifications
+	protected.GET("/notifications", h.ListNotifications)
+	protected.GET("/notifications/unread-count", h.GetUnreadCount)
+	protected.PATCH("/notifications/:id/read", h.MarkNotificationRead)
+	protected.PATCH("/notifications/:id/unread", h.MarkNotificationUnread)
+	protected.POST("/notifications/read-all", h.MarkAllNotificationsRead)
+
 	// Public share links (no auth required)
 	api.GET("/share/:id/info", h.ShareGetInfo)
 	api.GET("/share/:id/video", h.ShareGetVideo)

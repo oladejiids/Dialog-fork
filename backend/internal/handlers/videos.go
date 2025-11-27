@@ -1590,6 +1590,22 @@ func (h *Handler) AddComment(c *gin.Context) {
 		return
 	}
 
+	// Create notification for video owner
+	var video models.Video
+	if err := h.DB.Where("id = ?", c.Param("id")).First(&video).Error; err == nil {
+		if video.UploadedByID != nil && *video.UploadedByID != uid {
+			h.createCommentNotification(
+				video.ID,
+				cm.ID,
+				*video.UploadedByID,
+				uid,
+				cm.Author.Name,
+				video.Title,
+				video.ProjectSlug,
+			)
+		}
+	}
+
 	avatarURL := cm.Author.AvatarURL
 	if avatarURL == nil || *avatarURL == "" {
 		avatarURL = generateGravatarURL(cm.Author.Email)

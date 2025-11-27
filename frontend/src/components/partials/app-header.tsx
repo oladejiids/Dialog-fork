@@ -20,6 +20,7 @@ import { apiUrl, coerceArrayResponse } from '@/lib/api'
 import { NewVideoButton } from '@/components/partials/new-video-button'
 import { useMultipartUpload, type UploadProgress } from '@/hooks/use-multipart-upload'
 import { useAuth } from '@/context/AuthContext'
+import { NotificationTray } from '@/components/partials/notification-tray'
 
 type ProjectListResponse = {
   slug: string;
@@ -195,6 +196,8 @@ export default function AppHeader() {
             <NewVideoButton onUploadClick={() => setUploadOpen(true)} />
           </div>
         )}
+        {!isHome && <div className="ml-auto" />}
+        <NotificationTray />
       </div>
       {uploadOpen && createPortal(
         <div className="fixed inset-0 z-[60]">
