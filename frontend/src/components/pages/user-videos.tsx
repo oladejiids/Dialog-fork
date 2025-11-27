@@ -60,7 +60,7 @@ export default function UserVideosPage() {
   const [userName, setUserName] = useState<string>('User')
   const [userAvatar, setUserAvatar] = useState<string>('')
   const [userNotFound, setUserNotFound] = useState(false)
-  const [offset, setOffset] = useState(0)
+  const offsetRef = useRef(0)
   const [hasMore, setHasMore] = useState(true)
   const observerTarget = useRef<HTMLDivElement>(null)
   const limit = 50
@@ -114,7 +114,7 @@ export default function UserVideosPage() {
     }
 
     try {
-      const currentOffset = append ? offset : 0
+      const currentOffset = append ? offsetRef.current : 0
       const params = new URLSearchParams()
       params.set('limit', String(limit))
       params.set('offset', String(currentOffset))
@@ -167,7 +167,7 @@ export default function UserVideosPage() {
       }
 
       const nextOffset = currentOffset + data.items.length
-      setOffset(nextOffset)
+      offsetRef.current = nextOffset
       setHasMore(nextOffset < data.total)
     } catch (err: unknown) {
       if (!silent) {
@@ -182,7 +182,7 @@ export default function UserVideosPage() {
         }
       }
     }
-  }, [userId, offset, filterDate, fromParam, toParam])
+  }, [userId, filterDate, fromParam, toParam])
 
   const handleLoadMore = useCallback(() => {
     if (!hasMore || loading || loadingMore) return
@@ -191,7 +191,7 @@ export default function UserVideosPage() {
 
   useEffect(() => {
     setItems([])
-    setOffset(0)
+    offsetRef.current = 0
     setHasMore(true)
     fetchVideos()
     // We intentionally omit fetchVideos from the dependency array to avoid infinite loops with offset updates.
