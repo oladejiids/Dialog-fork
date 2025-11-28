@@ -852,7 +852,7 @@ export default function ProjectsIndexPage() {
           {loading &&
             Array.from({ length: 8 }).map((_, index) => (
               <li key={`skeleton-${index}`}>
-                <Card className="overflow-hidden">
+                <Card className="overflow-hidden py-0 gap-0">
                   <Skeleton className="aspect-video w-full" />
                   <CardContent className="px-3 py-2">
                     <Skeleton className="h-5 w-3/4 mb-1" />
