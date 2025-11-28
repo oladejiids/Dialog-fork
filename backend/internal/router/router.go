@@ -177,6 +177,8 @@ func New(db *gorm.DB) *gin.Engine {
 	// Public share links (no auth required)
 	api.GET("/share/:id/info", h.ShareGetInfo)
 	api.GET("/share/:id/video", h.ShareGetVideo)
+	api.GET("/share/:id/video/captions", h.ShareGetCaptions)
+	api.GET("/share/:id/video/captions/:trackId/file", h.ShareGetCaptionFile)
 	api.GET("/share/:id/video/transcript", h.ShareGetTranscript)
 	api.GET("/share/:id/video/thumbnail", h.ShareVideoThumbnail)
 	api.GET("/share/:id/video/stream", h.ShareVideoStream)

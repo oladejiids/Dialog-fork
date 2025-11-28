@@ -2,8 +2,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { MouseEvent, KeyboardEvent } from "react"
 import ReactMarkdown from "react-markdown"
-import type { Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
+import { summaryMarkdownComponents } from "@/lib/markdown-components"
 import { useLocation, useNavigate, useParams, Link, Navigate } from "react-router-dom"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import ShareLinksModal from "@/components/partials/share-links-modal"
@@ -23,16 +23,6 @@ import { MoveVideoModal } from "@/components/partials/move-video-modal"
 import { TranscriptViewer } from "@/components/partials/transcript-viewer"
 import { apiUrl } from "@/lib/api"
 
-const summaryMarkdownComponents: Components = {
-  a: ({ ...props }) => (
-    <a
-      {...props}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="text-primary underline decoration-dotted underline-offset-4 transition hover:decoration-solid"
-    />
-  ),
-}
   const parseDurationStringToSeconds = (value: string | undefined | null): number | null => {
     if (!value) return null
     const trimmed = value.trim()
@@ -305,7 +295,6 @@ export default function VideoDetailPage() {
 
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const hasCustomDurationRef = useRef(false)
-  const [playbackError, setPlaybackError] = useState<string | null>(null)
   const [currentTime, setCurrentTime] = useState(0)
   
   // Track transcoding completion for seamless transition
@@ -633,7 +622,6 @@ export default function VideoDetailPage() {
   }, [id, getViewTrackingKey])
 
   useEffect(() => {
-    setPlaybackError(null)
     // Don't reset hasTrackedPlayback here - it's managed via sessionStorage
     // and should persist across page reloads within the same session
   }, [video?.id, video?.streamUrl])
@@ -837,29 +825,6 @@ export default function VideoDetailPage() {
     flushSegmentsAndRefresh({ silent: true })
   }, [watchTracker, flushSegmentsAndRefresh])
 
-  const handleVideoError = useCallback(() => {
-    const mediaError = videoRef.current?.error
-    if (!mediaError) return
-
-    // VideoPlayer handles buffering logic for network errors
-    // We just need to set the appropriate error message
-    let message = "We couldn't play this video."
-    switch (mediaError.code) {
-      case mediaError.MEDIA_ERR_NETWORK:
-        message = "The connection was interrupted while streaming this video."
-        break
-      case mediaError.MEDIA_ERR_DECODE:
-        message = "The video file appears to be corrupted."
-        break
-      case mediaError.MEDIA_ERR_SRC_NOT_SUPPORTED:
-        message = "This video format isn't supported by your browser."
-        break
-      default:
-        message = "We couldn't play this video."
-    }
-    setPlaybackError(`${message} Try downloading the file instead.`)
-  }, [])
-
   const handleDownloadTranscriptAndSummary = useCallback(() => {
     const content = []
 
@@ -914,14 +879,6 @@ export default function VideoDetailPage() {
   // downloadUrl always points to the original video file (not transcoded versions)
   const downloadUrl = video?.downloadUrl
   const posterUrl = video?.thumbnailUrl
-
-  // Since we're using direct streaming (not MediaSource), we need credentials for same-origin requests
-  const videoCrossOrigin = useMemo(() => {
-    const candidateSource = video?.streamUrl ?? video?.hlsManifestUrl ?? video?.dashManifestUrl
-    if (!candidateSource) return undefined
-    // Use 'use-credentials' for cross-origin or to include credentials with requests
-    return candidateSource.startsWith('http') ? 'use-credentials' : undefined
-  }, [video?.streamUrl, video?.hlsManifestUrl, video?.dashManifestUrl])
 
   if (loading || checkingTeam) {
     return (
@@ -1073,9 +1030,7 @@ export default function VideoDetailPage() {
         hlsManifestUrl={video.hlsManifestUrl}
         dashManifestUrl={video.dashManifestUrl}
         posterUrl={posterUrl}
-        crossOrigin={videoCrossOrigin}
         videoState={video.state}
-        playbackError={playbackError}
         captions={captions}
         downloadUrl={downloadUrl}
         availableQualities={video?.availableQualities}
@@ -1084,7 +1039,6 @@ export default function VideoDetailPage() {
         onSeeking={handleSeeking}
         onSeeked={handleSeeked}
         onRateChange={handleRateChange}
-        onError={handleVideoError}
         processingMessage="Processing video…"
         processingSubMessage="We'll refresh every 5 seconds."
         noStreamMessage="Streaming isn't available yet."

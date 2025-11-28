@@ -21,11 +21,9 @@ interface VideoPlayerProps {
   hlsManifestUrl?: string
   dashManifestUrl?: string
   posterUrl?: string
-  crossOrigin?: 'anonymous' | 'use-credentials'
   
   // Video state (raw from backend)
   videoState?: string // 'processing', 'transcoding', 'ready', etc.
-  playbackError?: string | null
   
   // Captions
   captions?: Caption[]
@@ -63,9 +61,7 @@ export function VideoPlayer({
   hlsManifestUrl,
   dashManifestUrl,
   posterUrl,
-  crossOrigin,
   videoState,
-  playbackError = null,
   captions = [],
   downloadUrl,
   availableQualities,
@@ -88,6 +84,15 @@ export function VideoPlayer({
   const [playback, setPlayback] = useState(1)
   const bufferingTimeoutRef = useRef<number | null>(null)
   const [adaptiveDisabled, setAdaptiveDisabled] = useState(false)
+  const [playbackError, setPlaybackError] = useState<string | null>(null)
+  
+  // Compute cross-origin attribute based on source URLs
+  const crossOrigin = useMemo(() => {
+    const candidateSource = streamUrl ?? hlsManifestUrl ?? dashManifestUrl
+    if (!candidateSource) return undefined
+    // Use 'use-credentials' for cross-origin requests to include credentials
+    return candidateSource.startsWith('http') ? 'use-credentials' : undefined
+  }, [streamUrl, hlsManifestUrl, dashManifestUrl])
   
   // Compute processing and transcoding states from video state and available streams
   const hasAdaptiveStreams = Boolean(hlsManifestUrl || dashManifestUrl)
@@ -468,32 +473,39 @@ export function VideoPlayer({
     const mediaError = videoRef.current?.error
     if (!mediaError) return
 
-    // Network errors might recover, wait 15 seconds before showing error
-    if (mediaError.code === mediaError.MEDIA_ERR_NETWORK) {
-      if (bufferingTimeoutRef.current) {
-        window.clearTimeout(bufferingTimeoutRef.current)
-      }
-      
-      bufferingTimeoutRef.current = window.setTimeout(() => {
-        if (onError) {
-          onError()
+    // Determine error message based on error code
+    let message = "We couldn't play this video."
+    switch (mediaError.code) {
+      case mediaError.MEDIA_ERR_NETWORK:
+        message = "The connection was interrupted while streaming this video."
+        // Network errors might recover, wait 15 seconds before showing error
+        if (bufferingTimeoutRef.current) {
+          window.clearTimeout(bufferingTimeoutRef.current)
         }
-      }, 15000)
-      return
+        bufferingTimeoutRef.current = window.setTimeout(() => {
+          setPlaybackError(`${message} Try downloading the file instead.`)
+          if (onError) onError()
+        }, 15000)
+        return
+      case mediaError.MEDIA_ERR_DECODE:
+        message = "The video file appears to be corrupted."
+        break
+      case mediaError.MEDIA_ERR_SRC_NOT_SUPPORTED:
+        message = "This video format isn't supported by your browser."
+        break
     }
-
-    // For other errors, call the error handler immediately
-    if (onError) {
-      onError()
-    }
+    
+    setPlaybackError(`${message} Try downloading the file instead.`)
+    if (onError) onError()
   }, [videoRef, onError])
 
   const handlePlaybackRecovered = useCallback(() => {
-    // Clear any buffering timeouts
+    // Clear any buffering timeouts and error state
     if (bufferingTimeoutRef.current) {
       window.clearTimeout(bufferingTimeoutRef.current)
       bufferingTimeoutRef.current = null
     }
+    setPlaybackError(null)
     
     if (onLoadedData) {
       onLoadedData()
