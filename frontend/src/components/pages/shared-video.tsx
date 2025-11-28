@@ -60,17 +60,6 @@ const summaryMarkdownComponents: Components = {
   ),
 }
 
-const parseVTTTimestamp = (timestamp: string): number => {
-  const parts = timestamp.split(':')
-  if (parts.length === 3) {
-    const hours = parseFloat(parts[0])
-    const minutes = parseFloat(parts[1])
-    const seconds = parseFloat(parts[2])
-    return hours * 3600 + minutes * 60 + seconds
-  }
-  return 0
-}
-
 export default function SharedVideoPlayer() {
   const { shareId } = useParams<{ shareId: string }>()
   const [video, setVideo] = useState<VideoDetail | null>(null)
@@ -357,9 +346,6 @@ export default function SharedVideoPlayer() {
   }, [tracker])
 
   const hasSummary = useMemo(() => Boolean(video?.summary && video.summary.trim().length > 0), [video?.summary])
-  const hasAdaptiveStreams = video ? Boolean(video.sources.hlsManifestUrl || video.sources.dashManifestUrl) : false
-  const hasStreamSource = video ? Boolean(video.sources.streamUrl || hasAdaptiveStreams) : false
-  const shareProcessingState = video ? (video.state === 'processing' || !hasAdaptiveStreams) : true
   const shareCrossOrigin = useMemo(() => {
     if (!video) return undefined
     const candidate = video.sources.hlsManifestUrl || video.sources.dashManifestUrl || video.sources.streamUrl
@@ -438,8 +424,7 @@ export default function SharedVideoPlayer() {
             dashManifestUrl={video.sources.dashManifestUrl}
             posterUrl={video.thumbnailUrl}
             crossOrigin={shareCrossOrigin}
-            isProcessing={shareProcessingState}
-            hasStream={hasStreamSource}
+            videoState={video.state}
             playbackError={null}
             captions={captionUrl ? [{
               id: 'transcript',
@@ -456,6 +441,7 @@ export default function SharedVideoPlayer() {
             onError={handleVideoError}
             processingMessage="Video is processing..."
             processingSubMessage="Please check back later"
+            showTranscodingBanner={true}
           />
 
           {/* Video Info */}

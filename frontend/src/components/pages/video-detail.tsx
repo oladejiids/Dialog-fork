@@ -612,18 +612,6 @@ export default function VideoDetailPage() {
     }
   }, [seekToTime])
   
-  // Parse VTT timestamp (HH:MM:SS.mmm) to seconds
-  const parseVTTTimestamp = useCallback((timestamp: string): number => {
-    const parts = timestamp.split(':')
-    if (parts.length === 3) {
-      const hours = parseFloat(parts[0])
-      const minutes = parseFloat(parts[1])
-      const seconds = parseFloat(parts[2])
-      return hours * 3600 + minutes * 60 + seconds
-    }
-    return 0
-  }, [])
-  
   // Track views using sessionStorage to persist across page reloads
   // This ensures we only track once per session, not on every page reload
   const getViewTrackingKey = useCallback((videoId: string) => `video_view_tracked_${videoId}`, [])
@@ -923,7 +911,6 @@ export default function VideoDetailPage() {
     URL.revokeObjectURL(url)
   }, [title, video?.summary, transcript.segments, transcript.text])
 
-  const hasStream = Boolean(streamSource || video?.hlsManifestUrl || video?.dashManifestUrl)
   // downloadUrl always points to the original video file (not transcoded versions)
   const downloadUrl = video?.downloadUrl
   const posterUrl = video?.thumbnailUrl
@@ -1087,9 +1074,7 @@ export default function VideoDetailPage() {
         dashManifestUrl={video.dashManifestUrl}
         posterUrl={posterUrl}
         crossOrigin={videoCrossOrigin}
-        isProcessing={isProcessing}
-        isTranscoding={isTranscoding}
-        hasStream={hasStream}
+        videoState={video.state}
         playbackError={playbackError}
         captions={captions}
         downloadUrl={downloadUrl}
@@ -1104,6 +1089,7 @@ export default function VideoDetailPage() {
         processingSubMessage="We'll refresh every 5 seconds."
         noStreamMessage="Streaming isn't available yet."
         noStreamSubMessage={downloadUrl ? "You can still download the video while we prepare the streaming version." : undefined}
+        showTranscodingBanner={true}
       >
         {/* Custom action buttons in controls bar */}
         <Button size="sm" variant="outline" onClick={handleDownloadTranscriptAndSummary} title="Download transcript & summary">
@@ -1130,17 +1116,6 @@ export default function VideoDetailPage() {
           </Button>
         )}
       </VideoPlayer>
-
-      {/* Transcoding indicator */}
-      {isTranscoding && (
-        <div className="flex items-center gap-3 rounded-lg border bg-card/60 p-3 text-sm">
-          <Loader2 className="size-4 animate-spin text-primary" />
-          <div className="flex-1">
-            <div className="font-medium">Preparing additional quality options…</div>
-            <div className="text-xs text-muted-foreground">You're watching in original quality. Lower quality options and adaptive streaming will be available shortly.</div>
-          </div>
-        </div>
-      )}
 
       {/* Metadata */}
       <div className="space-y-3">

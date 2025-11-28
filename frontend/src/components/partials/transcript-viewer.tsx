@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback, KeyboardEvent, MouseEvent } from 'react'
+import { useEffect, useRef, useState, useCallback, type KeyboardEvent } from 'react'
 
 export interface TranscriptSegment {
   start: string

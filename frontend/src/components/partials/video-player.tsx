@@ -23,10 +23,8 @@ interface VideoPlayerProps {
   posterUrl?: string
   crossOrigin?: 'anonymous' | 'use-credentials'
   
-  // Video state
-  isProcessing?: boolean
-  isTranscoding?: boolean
-  hasStream?: boolean
+  // Video state (raw from backend)
+  videoState?: string // 'processing', 'transcoding', 'ready', etc.
   playbackError?: string | null
   
   // Captions
@@ -53,6 +51,7 @@ interface VideoPlayerProps {
   processingSubMessage?: string
   noStreamMessage?: string
   noStreamSubMessage?: string
+  showTranscodingBanner?: boolean // Show banner below player when transcoding
   
   // Custom action buttons in controls bar
   children?: React.ReactNode
@@ -65,9 +64,7 @@ export function VideoPlayer({
   dashManifestUrl,
   posterUrl,
   crossOrigin,
-  isProcessing = false,
-  isTranscoding = false,
-  hasStream = true,
+  videoState,
   playbackError = null,
   captions = [],
   downloadUrl,
@@ -84,12 +81,45 @@ export function VideoPlayer({
   processingSubMessage = "We'll refresh every 5 seconds.",
   noStreamMessage = "Streaming isn't available yet.",
   noStreamSubMessage,
+  showTranscodingBanner = false,
   children,
 }: VideoPlayerProps) {
   const [ccOn, setCcOn] = useState(true)
   const [playback, setPlayback] = useState(1)
   const bufferingTimeoutRef = useRef<number | null>(null)
   const [adaptiveDisabled, setAdaptiveDisabled] = useState(false)
+  
+  // Compute processing and transcoding states from video state and available streams
+  const hasAdaptiveStreams = Boolean(hlsManifestUrl || dashManifestUrl)
+  const hasStreamSource = Boolean(streamUrl || hasAdaptiveStreams)
+  
+  const isProcessing = useMemo(() => {
+    // Check if backend says it's explicitly in "processing" state (not transcoding)
+    const backendProcessing = videoState && videoState.toLowerCase() === 'processing'
+    if (backendProcessing) {
+      return true
+    }
+    
+    // Check if it's in transcoding state - this means original is available for playback
+    const isTranscodingState = videoState && videoState.toLowerCase() === 'transcoding'
+    if (isTranscodingState) {
+      return false // Original video is playable during transcoding
+    }
+    
+    // If no clear state and no stream source, consider it processing
+    return !hasStreamSource
+  }, [videoState, hasStreamSource])
+  
+  const isTranscoding = useMemo(() => {
+    // Video is transcoding if:
+    // 1. Explicitly in transcoding state, OR
+    // 2. Original video is available but no transcoded outputs yet (implicit transcoding)
+    const isTranscodingState = videoState && videoState.toLowerCase() === 'transcoding'
+    const hasTranscodedQualities = availableQualities && Object.keys(availableQualities).length > 0
+    return isTranscodingState || (!hasAdaptiveStreams && Boolean(streamUrl) && videoState !== 'processing' && !hasTranscodedQualities)
+  }, [videoState, hasAdaptiveStreams, streamUrl, availableQualities])
+  
+  const hasStream = hasStreamSource
   
   // Get supported resolutions from ENV (comma-separated), default to "1080p,720p,480p"
   const supportedResolutions = useMemo(() => {
@@ -505,8 +535,9 @@ export function VideoPlayer({
   }, [videoRef, availableQualities])
 
   return (
-    <div className="w-full overflow-hidden rounded-lg border bg-muted/40">
-      <div className="relative aspect-video bg-black">
+    <>
+      <div className="w-full overflow-hidden rounded-lg border bg-muted/40">
+        <div className="relative aspect-video bg-black">
         <video
           ref={videoRef}
           className="h-full w-full"
@@ -641,5 +672,17 @@ export function VideoPlayer({
         </div>
       </div>
     </div>
+      
+    {/* Transcoding banner */}
+    {showTranscodingBanner && isTranscoding && (
+        <div className="flex items-center gap-3 rounded-lg border bg-card/60 p-3 text-sm mt-4">
+          <Loader2 className="size-4 animate-spin text-primary" />
+          <div className="flex-1">
+            <div className="font-medium">Preparing additional quality options…</div>
+            <div className="text-xs text-muted-foreground">You're watching in original quality. Lower quality options and adaptive streaming will be available shortly.</div>
+          </div>
+        </div>
+      )}
+    </>
   )
 }
