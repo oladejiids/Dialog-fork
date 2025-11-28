@@ -198,7 +198,6 @@ export default function VideoDetailPage() {
   }, [location.pathname, location.state, title, navigate])
 
   const [newComment, setNewComment] = useState("")
-  const myName = (profile?.name as string) || 'You'
   const isOwner = Boolean(video?.uploadedById && profile?.id && video.uploadedById === profile.id)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
