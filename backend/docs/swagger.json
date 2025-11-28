@@ -9,9 +9,9 @@
             "url": "http://ascents.ai",
             "email": "luigi.pizzolito@hotmail.com"
         },
-        "version": "1.0"
+        "version": "0.38"
     },
-    "host": "localhost:8080",
+    "host": "dialog.ascents.ai",
     "basePath": "/api/v1",
     "paths": {
         "/auth/me": {

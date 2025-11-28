@@ -767,7 +767,7 @@ definitions:
       updatedAt:
         type: string
     type: object
-host: localhost:8080
+host: dialog.ascents.ai
 info:
   contact:
     email: luigi.pizzolito@hotmail.com
@@ -776,7 +776,7 @@ info:
   description: This is the API documentation for the Ascents Dialog backend service.
   termsOfService: http://swagger.io/terms/
   title: Ascents Dialog API
-  version: "1.0"
+  version: "0.38"
 paths:
   /auth/me:
     get:

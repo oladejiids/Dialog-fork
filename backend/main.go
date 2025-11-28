@@ -22,7 +22,7 @@ import (
 )
 
 //@title			Ascents Dialog API
-//@version			1.0
+//@version			0.38
 //@description		This is the API documentation for the Ascents Dialog backend service.
 //@termsOfService	http://swagger.io/terms/
 
@@ -30,7 +30,7 @@ import (
 //@contact.url		http://ascents.ai
 //@contact.email	luigi.pizzolito@hotmail.com
 
-// @host			localhost:8080
+// @host			dialog.ascents.ai
 // @BasePath		/api/v1
 
 // cleanupExpiredInvites runs in a goroutine to periodically delete expired team invites.

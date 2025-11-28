@@ -48,13 +48,13 @@ func New(db *gorm.DB) *gin.Engine {
 		)
 	})
 
-	// Swagger docs
-	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
-
 	apiBase := config.APIBasePath()
 	api := r.Group(apiBase)
 	h := handlers.New(db)
 	h.APIBasePath = apiBase
+
+	// Swagger docs under /api/v1
+	api.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	// Auth (Hanko-based; no legacy token exchange)
 
