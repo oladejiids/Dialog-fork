@@ -20,6 +20,7 @@ import { useStreamingVideoSource } from "@/hooks/use-streaming-video-source"
 import { useVideoWatchTracker } from "@/hooks/use-video-watch-tracker"
 import { VideoPlayer } from "@/components/partials/video-player"
 import { MoveVideoModal } from "@/components/partials/move-video-modal"
+import { TranscriptViewer } from "@/components/partials/transcript-viewer"
 import { apiUrl } from "@/lib/api"
 
 const summaryMarkdownComponents: Components = {
@@ -305,12 +306,7 @@ export default function VideoDetailPage() {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const hasCustomDurationRef = useRef(false)
   const [playbackError, setPlaybackError] = useState<string | null>(null)
-  const [activeSegmentIndex, setActiveSegmentIndex] = useState<number | null>(null)
-  const activeSegmentRef = useRef<HTMLDivElement | null>(null)
-  const transcriptContainerRef = useRef<HTMLDivElement | null>(null)
-  const [transcriptDenseMode, setTranscriptDenseMode] = useState(false)
-  const wasPlayingBeforeDenseModeRef = useRef(false)
-  const denseModePendingRef = useRef(false)
+  const [currentTime, setCurrentTime] = useState(0)
   
   // Track transcoding completion for seamless transition
   const wasTranscodingRef = useRef(false)
@@ -794,191 +790,23 @@ export default function VideoDetailPage() {
     }
   }, [video?.duration])
 
-  // Update current time and active segment as video plays
+  // Update current time as video plays
   useEffect(() => {
     const el = videoRef.current
     if (!el) return
 
     const handleTimeUpdate = () => {
-      const time = el.currentTime
+      setCurrentTime(el.currentTime)
       watchTracker.handleTimeUpdate(el)
-
-      // Find the active segment based on current time
-      if (transcript.segments.length > 0) {
-        const activeIndex = transcript.segments.findIndex((segment, index) => {
-          const start = parseVTTTimestamp(segment.start)
-          const nextStart = index < transcript.segments.length - 1 
-            ? parseVTTTimestamp(transcript.segments[index + 1].start) 
-            : Infinity
-          
-          return time >= start && time < nextStart
-        })
-        
-        setActiveSegmentIndex(activeIndex >= 0 ? activeIndex : null)
-      }
     }
 
     el.addEventListener('timeupdate', handleTimeUpdate)
     return () => {
       el.removeEventListener('timeupdate', handleTimeUpdate)
     }
-  }, [transcript.segments, parseVTTTimestamp, watchTracker])
+  }, [watchTracker])
 
-  // Exit dense mode when video starts playing
-  useEffect(() => {
-    const el = videoRef.current
-    if (!el) return
 
-    const handlePlay = () => {
-      // If in dense mode when user plays video, exit dense mode
-      setTranscriptDenseMode(prevMode => {
-        if (prevMode) {
-          console.log('[Dense Mode] Exiting due to video play')
-          wasPlayingBeforeDenseModeRef.current = false
-          denseModePendingRef.current = false
-        }
-        return false
-      })
-    }
-
-    el.addEventListener('play', handlePlay)
-    return () => {
-      el.removeEventListener('play', handlePlay)
-    }
-  }, [])
-
-  // Initialize first segment as active when transcript loads
-  useEffect(() => {
-    if (transcript.segments.length > 0 && activeSegmentIndex === null) {
-      setActiveSegmentIndex(0)
-    }
-  }, [transcript.segments, activeSegmentIndex])
-
-  // Auto-scroll to active segment within the transcript container
-  useEffect(() => {
-    if (activeSegmentIndex !== null && activeSegmentRef.current && transcriptContainerRef.current) {
-      const container = transcriptContainerRef.current
-      const element = activeSegmentRef.current
-      
-      const containerRect = container.getBoundingClientRect()
-      const elementRect = element.getBoundingClientRect()
-      
-      // Calculate the scroll position to center the element in the container
-      const scrollOffset = (elementRect.top - containerRect.top) + container.scrollTop - (container.clientHeight / 2) + (element.clientHeight / 2)
-      
-      container.scrollTo({
-        top: scrollOffset,
-        behavior: 'smooth'
-      })
-    }
-  }, [activeSegmentIndex])
-
-  // Detect when user scrolls past the active segment to enable dense mode
-  useEffect(() => {
-    const container = transcriptContainerRef.current
-    if (!container) return
-
-    const handleScroll = () => {
-      if (activeSegmentIndex === null || !activeSegmentRef.current) {
-        setTranscriptDenseMode(false)
-        return
-      }
-
-      // Check if scrolled to the top (with small threshold)
-      const isAtTop = container.scrollTop <= 10
-      
-      // If at top, switch back to normal mode
-      if (isAtTop) {
-        setTranscriptDenseMode(prevMode => {
-          if (prevMode) {
-            // Exiting dense mode
-            console.log('[Dense Mode Exit] wasPlayingBeforeDenseMode:', wasPlayingBeforeDenseModeRef.current)
-            console.log('[Dense Mode Exit] video paused?:', videoRef.current?.paused)
-            
-            // Resume video if we paused it
-            if (wasPlayingBeforeDenseModeRef.current && videoRef.current?.paused) {
-              console.log('[Dense Mode Exit] Attempting to resume playback')
-              videoRef.current.play().catch((error) => {
-                console.error('[Dense Mode Exit] Failed to resume playback:', error)
-              })
-            }
-            wasPlayingBeforeDenseModeRef.current = false
-            denseModePendingRef.current = false
-            
-            // Trigger a re-scroll to active segment
-            setTimeout(() => {
-              if (activeSegmentRef.current && transcriptContainerRef.current) {
-                const container = transcriptContainerRef.current
-                const element = activeSegmentRef.current
-                
-                const containerRect = container.getBoundingClientRect()
-                const elementRect = element.getBoundingClientRect()
-                
-                // Use the same scroll calculation as the auto-scroll effect
-                const scrollOffset = (elementRect.top - containerRect.top) + container.scrollTop - (container.clientHeight / 2) + (element.clientHeight / 2) + (2.5*element.clientHeight)
-                
-                container.scrollTo({
-                  top: scrollOffset,
-                  behavior: 'smooth'
-                })
-              }
-            }, 100)
-          }
-          return false
-        })
-        return
-      }
-      
-      // Only check if we should enter dense mode if not already in it
-      setTranscriptDenseMode(prevMode => {
-        if (prevMode) {
-          // Already in dense mode, stay in dense mode (only exit at top)
-          denseModePendingRef.current = false // Clear pending flag now that we're in dense mode
-          return true
-        }
-        
-        // Check if we're already in the process of entering dense mode
-        if (denseModePendingRef.current) {
-          return true // Return true to enter dense mode (state transition in progress)
-        }
-        
-        // Not in dense mode yet, check if we should enter it
-        const containerRect = container.getBoundingClientRect()
-        const activeRect = activeSegmentRef.current!.getBoundingClientRect()
-        
-        // Check if active segment is above the visible area (user scrolled past it)
-        const isActiveAboveView = activeRect.bottom < containerRect.top + 50 // 50px buffer
-        
-        if (isActiveAboveView) {
-          // Entering dense mode - pause video if it's playing
-          // Check BEFORE we change the mode, so video state is still accurate
-          const wasPlaying = videoRef.current && !videoRef.current.paused
-          console.log('[Dense Mode Enter] Video was playing:', wasPlaying)
-          
-          // Store state BEFORE pausing
-          wasPlayingBeforeDenseModeRef.current = !!wasPlaying
-          denseModePendingRef.current = true
-          
-          if (wasPlaying) {
-            console.log('[Dense Mode Enter] Pausing video')
-            videoRef.current!.pause()
-          }
-          
-          return true // Enter dense mode
-        }
-        
-        return false // Stay in normal mode
-      })
-    }
-
-    container.addEventListener('scroll', handleScroll)
-    // Initial check
-    handleScroll()
-
-    return () => {
-      container.removeEventListener('scroll', handleScroll)
-    }
-  }, [activeSegmentIndex])
 
   const handlePlay = useCallback(() => {
     if (!hasTrackedPlayback && !isProcessing && id) {
@@ -1488,118 +1316,19 @@ export default function VideoDetailPage() {
             </CollapsibleTrigger>
           </div>
           <CollapsibleContent>
-            <div 
-              ref={transcriptContainerRef} 
-              className={`rounded-lg border p-3 text-sm text-muted-foreground overflow-auto transition-all duration-300 ease-in-out ${
-                transcriptDenseMode ? 'max-h-96' : 'max-h-40'
-              }`}
-              tabIndex={0}
-              onKeyDown={(e) => {
-                // Handle Ctrl+A / Cmd+A to select all transcript text (not timestamps)
-                if ((e.ctrlKey || e.metaKey) && e.key === 'a') {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  
-                  // Select only the text spans (not timestamps)
-                  const container = transcriptContainerRef.current
-                  if (container) {
-                    const textElements = container.querySelectorAll('.select-text')
-                    if (textElements.length > 0) {
-                      const range = document.createRange()
-                      const selection = window.getSelection()
-                      
-                      // Select from first to last text element
-                      range.setStartBefore(textElements[0])
-                      range.setEndAfter(textElements[textElements.length - 1])
-                      
-                      selection?.removeAllRanges()
-                      selection?.addRange(range)
-                    }
-                  }
-                }
-              }}
-            >
-              {transcript.segments.length > 0 ? (
-                <div className={`transition-all duration-200 ${transcriptDenseMode ? 'space-y-0' : 'space-y-3'}`}>
-                  {transcript.segments.map((segment, index) => {
-                    const isActive = activeSegmentIndex === index
-                    
-                    if (transcriptDenseMode) {
-                      // Dense mode: compact layout with non-selectable timestamps
-                      return (
-                        <div 
-                          key={index} 
-                          ref={isActive ? activeSegmentRef : null}
-                          className={`flex gap-2 items-center transition-all duration-200 ${
-                            isActive 
-                              ? 'bg-primary/20 border-l-2 border-primary pl-2 py-0.5' 
-                              : 'py-0.5'
-                          }`}
-                        >
-                          <button
-                            onClick={() => {
-                              const targetTime = parseVTTTimestamp(segment.start) - 0.1
-                              seekToTime(Math.max(0, targetTime))
-                              // Auto-play if paused
-                              if (videoRef.current?.paused) {
-                                videoRef.current.play()
-                              }
-                            }}
-                            className="select-none pointer-events-auto font-mono text-xs text-muted-foreground/60 hover:text-primary hover:underline flex-shrink-0 min-w-[3.5rem] text-left cursor-pointer transition-colors"
-                            title="Jump to this time"
-                            style={{ userSelect: 'none', WebkitUserSelect: 'none', MozUserSelect: 'none', msUserSelect: 'none' }}
-                          >
-                            {segment.start.substring(0, 8)}
-                          </button>
-                          <span 
-                            className={`select-text ${
-                              isActive 
-                                ? 'text-foreground font-medium' 
-                                : 'text-foreground/90'
-                            }`}
-                            style={{ userSelect: 'text', WebkitUserSelect: 'text' }}
-                          >
-                            {segment.text}
-                          </span>
-                        </div>
-                      )
-                    }
-                    
-                    // Normal mode: spacious layout with timestamps
-                    return (
-                      <div 
-                        key={index} 
-                        ref={isActive ? activeSegmentRef : null}
-                        className={`flex gap-3 p-2 rounded transition-colors ${
-                          isActive 
-                            ? 'bg-primary/20 border border-primary/40' 
-                            : 'hover:bg-muted/50'
-                        }`}
-                      >
-                        <div className={`flex-shrink-0 font-mono text-xs min-w-[5rem] ${
-                          isActive 
-                            ? 'text-primary font-semibold' 
-                            : 'text-muted-foreground/70'
-                        }`}>
-                          {segment.start.substring(0, 8)}
-                        </div>
-                        <div className={`flex-1 select-text ${
-                          isActive 
-                            ? 'text-foreground font-medium' 
-                            : 'text-foreground/90'
-                        }`}>
-                          {segment.text}
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              ) : (
-                <div className="whitespace-pre-wrap">
-                  {transcript.text || "No transcript available for this video."}
-                </div>
-              )}
-            </div>
+            {transcript.segments.length > 0 ? (
+              <TranscriptViewer
+                segments={transcript.segments}
+                currentTime={currentTime}
+                videoElement={videoRef.current}
+                onSeek={seekToTime}
+                enableDenseMode={true}
+              />
+            ) : (
+              <div className="rounded-lg border p-3 text-sm text-muted-foreground">
+                {transcript.text || "No transcript available for this video."}
+              </div>
+            )}
           </CollapsibleContent>
         </div>
       </Collapsible>

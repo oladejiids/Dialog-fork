@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { useVideoWatchTracker } from '@/hooks/use-video-watch-tracker'
 import { VideoPlayer } from '@/components/partials/video-player'
+import { TranscriptViewer } from '@/components/partials/transcript-viewer'
 
 type VideoDetail = {
   id: string
@@ -76,14 +77,12 @@ export default function SharedVideoPlayer() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
-  const transcriptContainerRef = useRef<HTMLDivElement | null>(null)
-  const activeSegmentRef = useRef<HTMLDivElement | null>(null)
   const captionUrlRef = useRef<string | null>(null)
   const [transcript, setTranscript] = useState<TranscriptResponse>({ text: '', segments: [] })
   const [transcriptError, setTranscriptError] = useState<string | null>(null)
-  const [activeSegmentIndex, setActiveSegmentIndex] = useState<number | null>(null)
   const [transcriptLoading, setTranscriptLoading] = useState(false)
   const [captionUrl, setCaptionUrl] = useState<string | null>(null)
+  const [currentTime, setCurrentTime] = useState(0)
   const hasInitializedCc = useRef(false)
 
   // Initialize watch tracker for anonymous viewers
@@ -341,55 +340,21 @@ export default function SharedVideoPlayer() {
     console.error('Video playback error:', message)
   }, [])
 
-  // Track active transcript segment based on video time
+  // Track current time for transcript viewer
   useEffect(() => {
     const el = videoRef.current
     if (!el) return
 
     const handleTimeUpdate = () => {
-      const current = el.currentTime
-      
-      // Track watch segments
+      setCurrentTime(el.currentTime)
       tracker.handleTimeUpdate(el)
-      
-      if (transcript.segments.length === 0) {
-        setActiveSegmentIndex(null)
-        return
-      }
-
-      const index = transcript.segments.findIndex((segment, idx) => {
-        const start = parseVTTTimestamp(segment.start)
-        const nextStart = idx < transcript.segments.length - 1
-          ? parseVTTTimestamp(transcript.segments[idx + 1].start)
-          : Infinity
-        return current >= start && current < nextStart
-      })
-
-      setActiveSegmentIndex(index >= 0 ? index : null)
     }
 
     el.addEventListener('timeupdate', handleTimeUpdate)
     return () => {
       el.removeEventListener('timeupdate', handleTimeUpdate)
     }
-  }, [transcript.segments, tracker])
-
-  useEffect(() => {
-    if (activeSegmentIndex === null || !transcriptContainerRef.current || !activeSegmentRef.current) {
-      return
-    }
-
-    const container = transcriptContainerRef.current
-    const element = activeSegmentRef.current
-    const containerRect = container.getBoundingClientRect()
-    const elementRect = element.getBoundingClientRect()
-    const offset = (elementRect.top - containerRect.top) + container.scrollTop - (container.clientHeight / 2) + (element.clientHeight / 2)
-
-    container.scrollTo({
-      top: offset,
-      behavior: 'smooth',
-    })
-  }, [activeSegmentIndex])
+  }, [tracker])
 
   const hasSummary = useMemo(() => Boolean(video?.summary && video.summary.trim().length > 0), [video?.summary])
   const hasAdaptiveStreams = video ? Boolean(video.sources.hlsManifestUrl || video.sources.dashManifestUrl) : false
@@ -537,48 +502,31 @@ export default function SharedVideoPlayer() {
                 </CollapsibleTrigger>
               </div>
               <CollapsibleContent forceMount>
-                <div ref={transcriptContainerRef} className="rounded-lg border p-3 text-sm text-muted-foreground max-h-40 overflow-auto">
-                  {transcriptLoading ? (
+                {transcriptLoading ? (
+                  <div className="rounded-lg border p-3 text-sm text-muted-foreground">
                     <div className="text-xs text-muted-foreground">Loading transcript…</div>
-                  ) : transcript.segments.length > 0 ? (
-                    <div className="space-y-3">
-                      {transcript.segments.map((segment, index) => (
-                        <div
-                          key={`${segment.start}-${index}`}
-                          ref={activeSegmentIndex === index ? activeSegmentRef : null}
-                          className={`flex gap-3 p-2 rounded transition-colors ${
-                            activeSegmentIndex === index
-                              ? 'bg-primary/20 border border-primary/40'
-                              : 'hover:bg-muted/50'
-                          }`}
-                        >
-                          <div
-                            className={`flex-shrink-0 font-mono text-xs min-w-[5rem] ${
-                              activeSegmentIndex === index
-                                ? 'text-primary font-semibold'
-                                : 'text-muted-foreground/70'
-                            }`}
-                          >
-                            {segment.start.substring(0, 8)}
-                          </div>
-                          <div
-                            className={`flex-1 ${
-                              activeSegmentIndex === index
-                                ? 'text-foreground font-medium'
-                                : 'text-foreground/90'
-                            }`}
-                          >
-                            {segment.text}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : transcriptError ? (
+                  </div>
+                ) : transcript.segments.length > 0 ? (
+                  <TranscriptViewer
+                    segments={transcript.segments}
+                    currentTime={currentTime}
+                    videoElement={videoRef.current}
+                    onSeek={(time) => {
+                      if (videoRef.current) {
+                        videoRef.current.currentTime = time
+                      }
+                    }}
+                    enableDenseMode={true}
+                  />
+                ) : transcriptError ? (
+                  <div className="rounded-lg border p-3 text-sm text-muted-foreground">
                     <div className="text-xs text-muted-foreground">{transcriptError}</div>
-                  ) : (
+                  </div>
+                ) : (
+                  <div className="rounded-lg border p-3 text-sm text-muted-foreground">
                     <div className="text-xs text-muted-foreground">Transcript not available for this video.</div>
-                  )}
-                </div>
+                  </div>
+                )}
               </CollapsibleContent>
             </div>
           </Collapsible>
