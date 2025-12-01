@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiUrl } from '@/lib/api';
+import { LOGOUT_EVENT, resetLogoutEventFlag } from '@/lib/fetch-interceptor';
 
 // Minimal user shape we expose to the app
 type TeamInfo = {
@@ -165,7 +166,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 return false;
             }
         },
-    [persistProfile]
+        [persistProfile]
     );
 
     // Helper: refresh user from backend (/auth/me) or Hanko SDK, and subscribe to session events
@@ -203,7 +204,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     useEffect(() => {
         persistProfile(profile);
+
+        // Reset the logout event flag when user successfully logs in
+        if (profile) {
+            resetLogoutEventFlag();
+        }
     }, [profile, persistProfile]);
+
+    // Listen for unauthorized events from fetch interceptor
+    useEffect(() => {
+        const handleUnauthorized = () => {
+            console.log('[AuthContext] Unauthorized event detected, logging out user');
+            setProfile(null);
+            persistProfile(null);
+            // Redirect to login page
+            navigate('/login', { replace: true });
+        };
+
+        window.addEventListener(LOGOUT_EVENT, handleUnauthorized);
+
+        return () => {
+            window.removeEventListener(LOGOUT_EVENT, handleUnauthorized);
+        };
+    }, [navigate, persistProfile]);
 
     const signOut = useCallback(async () => {
         // 1) Call backend API logout first
