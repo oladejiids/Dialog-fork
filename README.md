@@ -22,6 +22,14 @@ Ascents Dialog is a comprehensive video management and collaboration platform de
   - Project thumbnail uploads with cloud storage
   - Video metadata extraction and duration calculation
   - Built-in screen recording to capture and upload walkthroughs directly from the browser
+- 🎬 **Multi-Quality Transcoding**: Automatic video transcoding to multiple quality levels
+  - Configurable target resolutions (1080p, 720p, 480p, 360p)
+  - AV1 codec encoding for superior compression and quality
+  - Storage quota tracking for transcoded content per team
+- 📡 **Adaptive Streaming**: Professional-grade video delivery with HLS/DASH support
+  - CMAF packaging for cross-platform compatibility
+  - Quality selector in video player with seamless switching
+  - Automatic fallback to progressive download when adaptive streaming unavailable
 - 📊 **Viewer Analytics**: Live watch-activity timeline per viewer with merged segments, playback-speed labels, and seekable bars
   - Anonymous viewer tracking via share links with IP-based identification
   - Real-time segment tracking with immediate flush on user interactions
@@ -31,6 +39,9 @@ Ascents Dialog is a comprehensive video management and collaboration platform de
   - Super admin mode for cross-team management
   - Project-level ownership controls and member management
 - 🎬 **Automated Processing**: Automatic thumbnail generation and video metadata extraction
+  - Resilient video pipeline with deterministic state transitions (processing → transcoding → ready)
+  - Automatic retry with configurable attempts and delays
+  - Background recovery for failed uploads and interrupted processing
 - 📝 **AI-Powered Features**:
   - Automated caption generation (Google Cloud Speech-to-Text / OpenAI Whisper)
   - AI-generated video summaries (OpenAI GPT)
@@ -66,6 +77,8 @@ Ascents Dialog is a comprehensive video management and collaboration platform de
 ├─────────────────────────────────────────────────────────┤
 │  Storage: Local / S3 / GCS (with multipart uploads)    │
 ├─────────────────────────────────────────────────────────┤
+│  Transcoding: FFmpeg (local) / Google Cloud Transcoder  │
+├─────────────────────────────────────────────────────────┤
 │  AI Services: OpenAI / Google Cloud Speech              │
 ├─────────────────────────────────────────────────────────┤
 │  Database: PostgreSQL / SQLite                          │
@@ -81,7 +94,10 @@ Ascents Dialog is a comprehensive video management and collaboration platform de
 - **Go** 1.24 or higher
 - **Node.js** 18+ and npm
 - **PostgreSQL** (recommended) or SQLite for development
-- **FFmpeg** (for video processing)
+- **FFmpeg** (for video processing and transcoding)
+  - Required for local transcoding provider
+  - Must include SVT-AV1 encoder for AV1 output
+  - Required for CMAF packaging (HLS/DASH manifests)
 
 ### 1. Clone the Repository
 
@@ -132,6 +148,12 @@ STORAGE_PROVIDER=local
 # For GCP:
 # GCP_BUCKET=your-bucket
 # GCP_CREDENTIALS_FILE=gcp.json
+
+# Transcoding (Optional - defaults to ffmpeg)
+TRANSCODE_PROVIDER=ffmpeg  # or: gcp, skip
+TRANSCODE_TARGET_RESOLUTIONS=1080p,720p,480p
+# TRANSCODE_MAX_RETRIES=3
+# TRANSCODE_RETRY_DELAY_SECONDS=30
 
 # AI Services (Optional)
 TRANSCRIPT_PROVIDER=skip  # or: google, openai
@@ -285,6 +307,28 @@ db.AutoMigrate(
 - **Recovery Service**: Automatic detection and cleanup of failed uploads
 - **Browser Screen Recording**: Capture screen-share sessions in-app and upload instantly without external tools
 
+### Video Transcoding & Streaming
+
+- **Multi-Quality Transcoding**: Automatic encoding to multiple resolutions
+  - Configurable target resolutions via `TRANSCODE_TARGET_RESOLUTIONS` (e.g., 1080p, 720p, 480p)
+  - AV1 codec for efficient compression with FFmpeg (local)
+  - VP9 codec with Google Cloud Transcoder (managed)
+  - Source resolution filtering to avoid upscaling
+- **Adaptive Streaming**: Professional HLS/DASH delivery
+  - CMAF packaging for cross-platform compatibility
+  - Automatic manifest generation (master.m3u8 / stream.mpd)
+  - Seamless quality switching in video player
+  - Fallback to progressive MP4 download
+- **Provider Abstraction**: Pluggable transcoding backends
+  - `ffmpeg`: Local transcoding (development/small deployments)
+  - `gcp`: Google Cloud Transcoder (production/scalable)
+  - `skip`: Bypass transcoding for testing
+- **Resilient Pipeline**: Fault-tolerant processing workflow
+  - Deterministic state machine (processing → transcoding → ready)
+  - Configurable retry attempts and delays
+  - Idempotent job submission with checkpointing
+  - Dead-letter handling for manual intervention
+
 ### Team & Project Management
 
 - **Team Workspaces**: Isolated environments for different teams
@@ -394,6 +438,39 @@ SUMMARY_PROVIDER=openai
 OPENAI_API_KEY=sk-...
 ```
 
+### Video Transcoding
+
+#### Local FFmpeg (Default)
+```env
+TRANSCODE_PROVIDER=ffmpeg
+TRANSCODE_TARGET_RESOLUTIONS=1080p,720p,480p
+# Optional: Limit concurrent transcode jobs (default: 1)
+MAX_CONCURRENT_TRANSCODES=1
+```
+
+#### Google Cloud Transcoder (Production)
+```env
+TRANSCODE_PROVIDER=gcp
+TRANSCODE_TARGET_RESOLUTIONS=1080p,720p,480p
+GCP_CREDENTIALS_FILE=gcp.json
+GCP_BUCKET=your-bucket-name
+# Optional: GCP Transcoder location (default: us-central1)
+TRANSCODE_LOCATION=us-central1
+```
+
+#### Transcoding Options
+```env
+# Retry configuration
+TRANSCODE_MAX_RETRIES=3              # Max retry attempts (default: 3)
+TRANSCODE_RETRY_DELAY_SECONDS=30     # Delay between retries (default: 30)
+
+# GCP-specific polling
+TRANSCODE_POLL_INTERVAL_SECONDS=15   # Job status poll interval (default: 15)
+
+# Skip transcoding entirely (testing)
+TRANSCODE_PROVIDER=skip
+```
+
 ---
 
 ## 🚢 Deployment
@@ -482,6 +559,8 @@ npm run test  # If test script is configured
 
 - **Caching**: Team-based in-memory cache (tcache)
 - **Background Processing**: Async video processing workers
+- **Concurrent Transcoding**: Configurable limits to prevent resource exhaustion
+- **Adaptive Streaming**: Efficient bandwidth usage with quality auto-selection
 - **Multipart Uploads**: Efficient large file handling
 - **Database Indexing**: Optimized queries with proper indexes
 - **Recovery Service**: Automatic cleanup of failed uploads every 30 minutes
@@ -515,6 +594,50 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 ---
 
 ## 📝 Changelog
+
+### v0.4.0 - November 28, 2025
+
+#### 🎯 New Features
+- **Multi-Quality Video Transcoding**: Automatic encoding to multiple resolutions for optimal playback
+  - Configurable target resolutions (1080p, 720p, 480p, 360p) via `TRANSCODE_TARGET_RESOLUTIONS`
+  - AV1 codec encoding with FFmpeg for superior compression efficiency
+  - VP9 codec support with Google Cloud Transcoder for managed scalability
+  - Source resolution filtering to prevent unnecessary upscaling
+- **Adaptive Streaming (HLS/DASH)**: Professional-grade video delivery
+  - CMAF packaging for cross-platform compatibility (iOS, Android, Web)
+  - Automatic manifest generation (master.m3u8 for HLS, stream.mpd for DASH)
+  - Quality selector in video player with seamless quality switching
+  - Intelligent fallback to progressive MP4 download when adaptive streaming unavailable
+- **Google Cloud Transcoder Integration**: Managed transcoding service for production deployments
+  - Automatic job submission and polling with configurable intervals
+  - VP9 codec output with AAC audio packaging
+  - Direct integration with GCS bucket storage
+- **Resilient Video Pipeline**: Fault-tolerant processing workflow
+  - Deterministic state machine: processing → transcoding → ready
+  - Configurable retry attempts (`TRANSCODE_MAX_RETRIES`) and delays (`TRANSCODE_RETRY_DELAY_SECONDS`)
+  - Idempotent job submission with checkpointing for restart safety
+  - Transcoding backfill for videos uploaded before transcoding was enabled
+
+#### ⚡ Performance Improvements
+- **Concurrent Transcoding Control**: Configurable limits for transcoding jobs
+  - `MAX_CONCURRENT_TRANSCODES` environment variable to prevent resource exhaustion
+  - Semaphore-based slot management for both FFmpeg and GCP providers
+- **Storage Quota Tracking**: Accurate tracking of transcoded content
+  - `TranscodedBytes` field tracking storage usage per video
+  - Team-level quota accounting for transcoded content
+
+#### 🛠️ Technical Changes
+- Added `TranscodedVersions` map to Video model storing resolution → version metadata
+- Added `StreamManifests` JSON field for HLS/DASH manifest references
+- New `transcode_worker.go` with provider abstraction (ffmpeg, gcp, mock, skip)
+- New `transcode_worker_ffmpeg.go` with AV1 encoding and CMAF packaging
+- New `transcode_worker_gcp.go` with Google Cloud Transcoder integration
+- New `transcode_backfill.go` for retroactive transcoding of existing videos
+- Updated video processing pipeline with transcoding state transitions
+- New API endpoints for serving adaptive streaming assets
+- Frontend quality selector with adaptive streaming support
+
+---
 
 ### v0.3.0 - November 10, 2025
 
