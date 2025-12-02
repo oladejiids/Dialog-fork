@@ -82,17 +82,25 @@ export default function AppHeader() {
       .join(' ')
   const crumbs = [
     { label: 'Home', to: '/' },
-    ...segments.map((seg, idx) => ({
-      label: (() => {
-        const isVideoDetail = segments[0] === 'projects' && segments.length === 3
-        const isUserDetail = segments[0] === 'users' && segments.length === 2
-        const isLast = idx === segments.length - 1
-        if (isVideoDetail && isLast && st.videoTitle) return st.videoTitle
-        if (isUserDetail && isLast && userNames[seg]) return userNames[seg]
-        return toTitleCase(decodeURIComponent(seg.replace(/[-_]/g, ' ')))
-      })(),
-      to: '/' + segments.slice(0, idx + 1).join('/'),
-    })),
+    ...segments.map((seg, idx) => {
+      const isLiveCall = segments[0] === 'live-call' && segments.length === 2 && idx === 1
+      const isShare = segments[0] === 'share' && segments.length === 2 && idx === 1
+      const isSharedCall = segments[0] === 'shared' && segments[1] === 'call' && segments.length === 3 && idx === 2
+      // Skip displaying IDs for these routes
+      if (isLiveCall || isShare || isSharedCall) return null
+      
+      return {
+        label: (() => {
+          const isVideoDetail = segments[0] === 'projects' && segments.length === 3
+          const isUserDetail = segments[0] === 'users' && segments.length === 2
+          const isLast = idx === segments.length - 1
+          if (isVideoDetail && isLast && st.videoTitle) return st.videoTitle
+          if (isUserDetail && isLast && userNames[seg]) return userNames[seg]
+          return toTitleCase(decodeURIComponent(seg.replace(/[-_]/g, ' ')))
+        })(),
+        to: '/' + segments.slice(0, idx + 1).join('/'),
+      }
+    }).filter(Boolean) as Array<{ label: string; to: string }>,
   ]
 
   const [uploadOpen, setUploadOpen] = useState(false)

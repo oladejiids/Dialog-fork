@@ -11,6 +11,7 @@ import (
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/buckets"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/config"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/services"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/tcache"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/workers"
 	"github.com/gin-gonic/gin"
@@ -26,6 +27,7 @@ type Handler struct {
 	VideosLimit  int64
 	VideoWorker  *workers.VideoWorker
 	APIBasePath  string
+	LiveKit      *services.LiveKitService
 }
 
 func New(db *gorm.DB) *Handler {
@@ -65,6 +67,14 @@ func New(db *gorm.DB) *Handler {
 
 	h.Store = buckets.NewFromEnv()
 	h.VideoWorker = workers.NewVideoWorker(db, h.Store)
+
+	lkService, err := services.NewLiveKitService()
+	if err != nil {
+		// Log error but don't fail - LiveKit is optional for some features
+		// The service will be nil and handlers should check for it
+	}
+	h.LiveKit = lkService
+
 	return h
 }
 

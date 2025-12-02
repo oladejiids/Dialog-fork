@@ -114,6 +114,9 @@ func main() {
 		&models.CaptionTrack{},
 		&models.ShareLink{},
 		&models.Notification{},
+		&models.Call{},
+		&models.CallParticipant{},
+		&models.CallRecording{},
 	); err != nil {
 		slog.Error("auto migrate", "err", err)
 		os.Exit(1)

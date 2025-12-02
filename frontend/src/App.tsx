@@ -31,6 +31,10 @@ const CalendarPage = lazy(() => import('@/components/pages/calendar'));
 const UsersPage = lazy(() => import('@/components/pages/users'));
 const UserVideosPage = lazy(() => import('@/components/pages/user-videos'));
 const ActivityPage = lazy(() => import('@/components/pages/activity'));
+const CallsHome = lazy(() => import('@/components/pages/calls-home'));
+const LiveCall = lazy(() => import('@/components/pages/live-call'));
+const SharedCall = lazy(() => import('@/components/pages/shared-call'));
+const CallDetail = lazy(() => import('@/components/pages/call-detail'));
 
 // Loading fallback component
 const PageLoader = () => (
@@ -104,6 +108,7 @@ function App() {
             <Route path="/share/:id" element={<ShareResolver />} />
             <Route path="/shared/video/:shareId" element={<SharedVideoPlayer />} />
             <Route path="/shared/project/:shareId" element={<SharedProjectPage />} />
+            <Route path="/shared/call/:shareId" element={<SharedCall />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/auth/callback" element={<AuthCallbackPage />} />
             <Route path="/invite/:invitecode" element={<InvitePage />} />
@@ -174,6 +179,11 @@ function App() {
             <Route path="/share/:id" element={<ShareResolver />} />
             <Route path="/shared/video/:shareId" element={<SharedVideoPlayer />} />
             <Route path="/shared/project/:shareId" element={<SharedProjectPage />} />
+            {/* Call routes */}
+            <Route path="/calls" element={<CallsHome />} />
+            <Route path="/live-call/:callId" element={<LiveCall />} />
+            <Route path="/shared/call/:shareId" element={<SharedCall />} />
+            <Route path="/calls/:callId" element={<CallDetail />} />
             {/* Catch-all for signed-in */}
             <Route path="*" element={<NotFound />} />
           </Routes>
