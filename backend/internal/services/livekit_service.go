@@ -79,7 +79,11 @@ func (s *LiveKitService) StartRecording(roomName string) (string, error) {
 		return "", errors.New("room name is required")
 	}
 
-	bucketName := strings.TrimSpace(os.Getenv("GCP_BUCKET"))
+	// Check for dedicated LiveKit recording bucket first
+	bucketName := strings.TrimSpace(os.Getenv("LIVEKIT_RECORDING_BUCKET"))
+	if bucketName == "" {
+		bucketName = strings.TrimSpace(os.Getenv("GCP_BUCKET"))
+	}
 	if bucketName == "" {
 		bucketName = strings.TrimSpace(os.Getenv("S3_BUCKET"))
 	}
@@ -87,7 +91,7 @@ func (s *LiveKitService) StartRecording(roomName string) (string, error) {
 		bucketName = strings.TrimSpace(os.Getenv("GCS_BUCKET_NAME"))
 	}
 	if bucketName == "" {
-		return "", errors.New("GCP_BUCKET or S3_BUCKET environment variable is required for recording")
+		return "", errors.New("LIVEKIT_RECORDING_BUCKET or GCP_BUCKET environment variable is required for recording")
 	}
 
 	egressClient := lksdk.NewEgressClient(s.url, s.apiKey, s.apiSecret)

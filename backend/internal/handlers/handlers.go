@@ -19,15 +19,16 @@ import (
 )
 
 type Handler struct {
-	DB           *gorm.DB
-	ThumbCache   *tcache.Cache
-	Store        buckets.ObjectStore
-	ThumbMaxAge  string
-	StorageLimit int64
-	VideosLimit  int64
-	VideoWorker  *workers.VideoWorker
-	APIBasePath  string
-	LiveKit      *services.LiveKitService
+	DB                  *gorm.DB
+	ThumbCache          *tcache.Cache
+	Store               buckets.ObjectStore
+	ThumbMaxAge         string
+	StorageLimit        int64
+	VideosLimit         int64
+	VideoWorker         *workers.VideoWorker
+	RecordingCopyWorker *workers.RecordingCopyWorker
+	APIBasePath         string
+	LiveKit             *services.LiveKitService
 }
 
 func New(db *gorm.DB) *Handler {
@@ -67,6 +68,7 @@ func New(db *gorm.DB) *Handler {
 
 	h.Store = buckets.NewFromEnv()
 	h.VideoWorker = workers.NewVideoWorker(db, h.Store)
+	h.RecordingCopyWorker = workers.NewRecordingCopyWorker(db, h.Store)
 
 	lkService, err := services.NewLiveKitService()
 	if err != nil {

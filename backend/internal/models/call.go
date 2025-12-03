@@ -34,6 +34,9 @@ type CallRecording struct {
 	EgressID    string     `gorm:"unique;not null" json:"egressId"`
 	StoragePath string     `json:"storagePath"`
 	Status      string     `gorm:"default:'processing'" json:"status"`
+	CopyStatus  string     `gorm:"default:'pending'" json:"copyStatus"`
+	VideoID     *string    `gorm:"type:char(36)" json:"videoId,omitempty"`
+	TeamID      string     `gorm:"type:char(36)" json:"teamId"`
 	CreatedAt   time.Time  `gorm:"default:CURRENT_TIMESTAMP" json:"createdAt"`
 	CompletedAt *time.Time `json:"completedAt,omitempty"`
 }

@@ -7,6 +7,7 @@ import {
   ControlBar,
   LayoutContextProvider,
   useLocalParticipant,
+  Chat,
 } from '@livekit/components-react';
 import { Track, LocalParticipant, Room, RemoteParticipant } from 'livekit-client';
 import '@livekit/components-styles';
@@ -16,10 +17,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { Loader2, Video, AlertCircle, Share2, Check, Circle, MessageSquare, Send } from 'lucide-react';
+import { Loader2, Video, AlertCircle, Share2, Check, Circle } from 'lucide-react';
 import { useCallControls } from '@/hooks/use-call-controls';
 import { apiUrl } from '@/lib/api';
 import { toast } from 'sonner';
+import { cn } from '@/lib/utils';
 
 export default function LiveCall() {
   const { callId: rawCallId } = useParams<{ callId: string }>();
@@ -38,7 +40,9 @@ export default function LiveCall() {
   const [shareLinkCopied, setShareLinkCopied] = useState(false);
   const [call, setCall] = useState<{ createdBy: string } | null>(null);
   const [isRecording, setIsRecording] = useState(false);
+  // Chat state - controls sidebar visibility
   const [isChatOpen, setIsChatOpen] = useState(false);
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const [chatMessages, setChatMessages] = useState<Array<{
     id: string;
     participantId: string;
@@ -47,9 +51,11 @@ export default function LiveCall() {
     timestamp: number;
     isLocal: boolean;
   }>>([]);
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const [chatInput, setChatInput] = useState('');
   const cameraErrorShown = useRef(false);
   const roomRef = useRef<Room | null>(null);
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const chatMessagesEndRef = useRef<HTMLDivElement>(null);
   
   const { 
@@ -423,216 +429,269 @@ export default function LiveCall() {
   }
 
   // Custom Chat Component - Better UI/UX than LiveKit's default
-  function CustomChat() {
-    const { localParticipant } = useLocalParticipant();
-    const chatInputRef = useRef<HTMLInputElement>(null);
+  // NOT CURRENTLY USED: Using LiveKit's built-in chat instead
+  // Can be re-enabled if we want custom chat UI in the future
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  // function _CustomChat() {
+  //   const { localParticipant } = useLocalParticipant();
+  //   const chatInputRef = useRef<HTMLInputElement>(null);
 
-    // Auto-scroll to bottom when new messages arrive
-    useEffect(() => {
-      chatMessagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }, [chatMessages]);
+  //   // Auto-scroll to bottom when new messages arrive
+  //   useEffect(() => {
+  //     chatMessagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  //   }, [chatMessages]);
 
-    // Listen for chat messages via data channel
-    useEffect(() => {
-      const room = roomRef.current;
-      if (!room || !localParticipant) return;
+  //   // Listen for chat messages via data channel
+  //   useEffect(() => {
+  //     const room = roomRef.current;
+  //     if (!room || !localParticipant) return;
 
-      const handleDataReceived = (payload: Uint8Array, participant?: RemoteParticipant | LocalParticipant) => {
-        try {
-          const decoder = new TextDecoder();
-          const message = JSON.parse(decoder.decode(payload));
+  //     const handleDataReceived = (payload: Uint8Array, participant?: RemoteParticipant | LocalParticipant) => {
+  //       try {
+  //         const decoder = new TextDecoder();
+  //         const message = JSON.parse(decoder.decode(payload));
           
-          if (message.type === 'chat' && message.text) {
-            // Skip if this is our own message (we already added it optimistically)
-            if (participant?.identity === localParticipant.identity) {
-              return;
-            }
+  //         if (message.type === 'chat' && message.text) {
+  //           // Skip if this is our own message (we already added it optimistically)
+  //           if (participant?.identity === localParticipant.identity) {
+  //             return;
+  //           }
             
-            const participantName = participant?.name || participant?.identity || 'Unknown';
-            const participantId = participant?.identity || 'unknown';
+  //           const participantName = participant?.name || participant?.identity || 'Unknown';
+  //           const participantId = participant?.identity || 'unknown';
             
-            setChatMessages(prev => {
-              // Check if message already exists (prevent duplicates)
-              const exists = prev.some(m => 
-                m.participantId === participantId && 
-                m.text === message.text && 
-                Math.abs(m.timestamp - message.timestamp) < 1000
-              );
-              if (exists) return prev;
+  //           setChatMessages(prev => {
+  //             // Check if message already exists (prevent duplicates)
+  //             const exists = prev.some(m => 
+  //               m.participantId === participantId && 
+  //               m.text === message.text && 
+  //               Math.abs(m.timestamp - message.timestamp) < 1000
+  //             );
+  //             if (exists) return prev;
               
-              return [...prev, {
-                id: `${message.timestamp}-${participantId}-${Math.random()}`,
-                participantId,
-                participantName,
-                text: message.text,
-                timestamp: message.timestamp || Date.now(),
-                isLocal: false,
-              }];
-            });
-          }
-        } catch (err) {
-          console.error('Failed to parse chat message:', err);
+  //             return [...prev, {
+  //               id: `${message.timestamp}-${participantId}-${Math.random()}`,
+  //               participantId,
+  //               participantName,
+  //               text: message.text,
+  //               timestamp: message.timestamp || Date.now(),
+  //               isLocal: false,
+  //             }];
+  //           });
+  //         }
+  //       } catch (err) {
+  //         console.error('Failed to parse chat message:', err);
+  //       }
+  //     };
+
+  //     room.on('dataReceived', handleDataReceived);
+
+  //     return () => {
+  //       room.off('dataReceived', handleDataReceived);
+  //     };
+  //   }, [localParticipant]);
+
+  //   const handleSendMessage = async () => {
+  //     if (!chatInput.trim() || !localParticipant) return;
+
+  //     const room = roomRef.current;
+  //     if (!room) return;
+
+  //     const messageText = chatInput.trim();
+  //     const timestamp = Date.now();
+  //     const participantName = localParticipant.name || localParticipant.identity || 'You';
+  //     const participantId = localParticipant.identity;
+
+  //     // Add message optimistically (show immediately)
+  //     const optimisticMessage = {
+  //       id: `${timestamp}-${participantId}-optimistic`,
+  //       participantId,
+  //       participantName,
+  //       text: messageText,
+  //       timestamp,
+  //       isLocal: true,
+  //     };
+
+  //     setChatMessages(prev => [...prev, optimisticMessage]);
+  //     setChatInput('');
+  //     chatInputRef.current?.focus();
+
+  //     // Scroll to bottom
+  //     setTimeout(() => {
+  //       chatMessagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  //     }, 100);
+
+  //     try {
+  //       const encoder = new TextEncoder();
+  //       const message = JSON.stringify({
+  //         type: 'chat',
+  //         text: messageText,
+  //         timestamp,
+  //       });
+
+  //       await localParticipant.publishData(
+  //         encoder.encode(message),
+  //         { reliable: true }
+  //       );
+  //     } catch (err) {
+  //       console.error('Failed to send message:', err);
+  //       toast.error('Failed to send message');
+  //       // Remove optimistic message on error
+  //       setChatMessages(prev => prev.filter(m => m.id !== optimisticMessage.id));
+  //     }
+  //   };
+
+  //   const handleKeyPress = (e: React.KeyboardEvent<HTMLInputElement>) => {
+  //     if (e.key === 'Enter' && !e.shiftKey) {
+  //       e.preventDefault();
+  //       handleSendMessage();
+  //     }
+  //   };
+
+  //   const getParticipantInitials = (name: string) => {
+  //     return name
+  //       .split(' ')
+  //       .map(n => n[0])
+  //       .join('')
+  //       .toUpperCase()
+  //       .slice(0, 2) || '?';
+  //   };
+
+  //   const formatTime = (timestamp: number) => {
+  //     const date = new Date(timestamp);
+  //     const now = new Date();
+  //     const diffMs = now.getTime() - date.getTime();
+  //     const diffMins = Math.floor(diffMs / 60000);
+      
+  //     if (diffMins < 1) return 'just now';
+  //     if (diffMins < 60) return `${diffMins}m ago`;
+  //     return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  //   };
+
+  //   return (
+  //     <div className="flex flex-col h-full bg-background">
+  //       {/* Messages Area */}
+  //       <div className="flex-1 overflow-y-auto p-4 space-y-4 min-h-0">
+  //         {chatMessages.length === 0 ? (
+  //           <div className="flex items-center justify-center h-full text-center text-muted-foreground">
+  //             <div>
+  //               <MessageSquare className="mx-auto size-12 mb-4 opacity-50" />
+  //               <p className="text-sm font-medium">No messages yet</p>
+  //               <p className="text-xs mt-1 opacity-70">Start the conversation!</p>
+  //             </div>
+  //           </div>
+  //         ) : (
+  //           chatMessages.map((message) => {
+  //             const isLocal = message.isLocal;
+  //             return (
+  //               <div
+  //                 key={message.id}
+  //                 className={`flex gap-3 ${isLocal ? 'flex-row-reverse' : 'flex-row'}`}
+  //               >
+  //                 <Avatar className="size-8 shrink-0">
+  //                   <AvatarFallback className={`text-xs ${isLocal ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground'}`}>
+  //                     {getParticipantInitials(message.participantName)}
+  //                   </AvatarFallback>
+  //                 </Avatar>
+  //                 <div className={`flex flex-col gap-1 max-w-[75%] ${isLocal ? 'items-end' : 'items-start'}`}>
+  //                   <div className={`flex items-center gap-2 ${isLocal ? 'flex-row-reverse' : 'flex-row'}`}>
+  //                     <span className="text-xs font-medium text-muted-foreground">
+  //                       {isLocal ? 'You' : message.participantName}
+  //                     </span>
+  //                     <span className="text-xs text-muted-foreground/60">
+  //                       {formatTime(message.timestamp)}
+  //                     </span>
+  //                   </div>
+  //                   <div
+  //                     className={`rounded-lg px-3 py-2 text-sm break-words ${
+  //                       isLocal
+  //                         ? 'bg-primary text-primary-foreground rounded-br-sm'
+  //                         : 'bg-muted text-foreground rounded-bl-sm'
+  //                     }`}
+  //                   >
+  //                     {message.text}
+  //                   </div>
+  //                 </div>
+  //               </div>
+  //             );
+  //           })
+  //         )}
+  //         <div ref={chatMessagesEndRef} />
+  //       </div>
+
+  //       {/* Input Area */}
+  //       <div className="border-t border-border p-4 bg-background shrink-0">
+  //         <div className="flex gap-2">
+  //           <Input
+  //             ref={chatInputRef}
+  //             value={chatInput}
+  //             onChange={(e) => setChatInput(e.target.value)}
+  //             onKeyDown={handleKeyPress}
+  //             placeholder="Type a message..."
+  //             className="flex-1"
+  //           />
+  //           <Button
+  //             onClick={handleSendMessage}
+  //             disabled={!chatInput.trim()}
+  //             size="icon"
+  //             className="shrink-0"
+  //           >
+  //             <Send className="size-4" />
+  //           </Button>
+  //         </div>
+  //       </div>
+  //     </div>
+  //   );
+  // }
+
+  // Chat Toggle Handler - Syncs chat state with ControlBar chat button using useChatToggle
+  function ChatToggleHandler({ 
+    setIsChatOpen 
+  }: { 
+    setIsChatOpen: (value: boolean | ((prev: boolean) => boolean)) => void;
+  }) {
+    // Sync sidebar state with LiveKit's chat toggle state by observing the chat button
+    useEffect(() => {
+      const checkChatState = () => {
+        const chatButton = document.querySelector('[data-lk-control="chat"]');
+        if (chatButton) {
+          const isPressed = chatButton.getAttribute('aria-pressed') === 'true';
+          setIsChatOpen(isPressed);
         }
       };
-
-      room.on('dataReceived', handleDataReceived);
-
-      return () => {
-        room.off('dataReceived', handleDataReceived);
-      };
-    }, [localParticipant]);
-
-    const handleSendMessage = async () => {
-      if (!chatInput.trim() || !localParticipant) return;
-
-      const room = roomRef.current;
-      if (!room) return;
-
-      const messageText = chatInput.trim();
-      const timestamp = Date.now();
-      const participantName = localParticipant.name || localParticipant.identity || 'You';
-      const participantId = localParticipant.identity;
-
-      // Add message optimistically (show immediately)
-      const optimisticMessage = {
-        id: `${timestamp}-${participantId}-optimistic`,
-        participantId,
-        participantName,
-        text: messageText,
-        timestamp,
-        isLocal: true,
-      };
-
-      setChatMessages(prev => [...prev, optimisticMessage]);
-      setChatInput('');
-      chatInputRef.current?.focus();
-
-      // Scroll to bottom
-      setTimeout(() => {
-        chatMessagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-      }, 100);
-
-      try {
-        const encoder = new TextEncoder();
-        const message = JSON.stringify({
-          type: 'chat',
-          text: messageText,
-          timestamp,
-        });
-
-        await localParticipant.publishData(
-          encoder.encode(message),
-          { reliable: true }
-        );
-      } catch (err) {
-        console.error('Failed to send message:', err);
-        toast.error('Failed to send message');
-        // Remove optimistic message on error
-        setChatMessages(prev => prev.filter(m => m.id !== optimisticMessage.id));
-      }
-    };
-
-    const handleKeyPress = (e: React.KeyboardEvent<HTMLInputElement>) => {
-      if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault();
-        handleSendMessage();
-      }
-    };
-
-    const getParticipantInitials = (name: string) => {
-      return name
-        .split(' ')
-        .map(n => n[0])
-        .join('')
-        .toUpperCase()
-        .slice(0, 2) || '?';
-    };
-
-    const formatTime = (timestamp: number) => {
-      const date = new Date(timestamp);
-      const now = new Date();
-      const diffMs = now.getTime() - date.getTime();
-      const diffMins = Math.floor(diffMs / 60000);
       
-      if (diffMins < 1) return 'just now';
-      if (diffMins < 60) return `${diffMins}m ago`;
-      return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    };
-
-    return (
-      <div className="flex flex-col h-full bg-background">
-        {/* Messages Area */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4 min-h-0">
-          {chatMessages.length === 0 ? (
-            <div className="flex items-center justify-center h-full text-center text-muted-foreground">
-              <div>
-                <MessageSquare className="mx-auto size-12 mb-4 opacity-50" />
-                <p className="text-sm font-medium">No messages yet</p>
-                <p className="text-xs mt-1 opacity-70">Start the conversation!</p>
-              </div>
-            </div>
-          ) : (
-            chatMessages.map((message) => {
-              const isLocal = message.isLocal;
-              return (
-                <div
-                  key={message.id}
-                  className={`flex gap-3 ${isLocal ? 'flex-row-reverse' : 'flex-row'}`}
-                >
-                  <Avatar className="size-8 shrink-0">
-                    <AvatarFallback className={`text-xs ${isLocal ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground'}`}>
-                      {getParticipantInitials(message.participantName)}
-                    </AvatarFallback>
-                  </Avatar>
-                  <div className={`flex flex-col gap-1 max-w-[75%] ${isLocal ? 'items-end' : 'items-start'}`}>
-                    <div className={`flex items-center gap-2 ${isLocal ? 'flex-row-reverse' : 'flex-row'}`}>
-                      <span className="text-xs font-medium text-muted-foreground">
-                        {isLocal ? 'You' : message.participantName}
-                      </span>
-                      <span className="text-xs text-muted-foreground/60">
-                        {formatTime(message.timestamp)}
-                      </span>
-                    </div>
-                    <div
-                      className={`rounded-lg px-3 py-2 text-sm break-words ${
-                        isLocal
-                          ? 'bg-primary text-primary-foreground rounded-br-sm'
-                          : 'bg-muted text-foreground rounded-bl-sm'
-                      }`}
-                    >
-                      {message.text}
-                    </div>
-                  </div>
-                </div>
-              );
-            })
-          )}
-          <div ref={chatMessagesEndRef} />
-        </div>
-
-        {/* Input Area */}
-        <div className="border-t border-border p-4 bg-background shrink-0">
-          <div className="flex gap-2">
-            <Input
-              ref={chatInputRef}
-              value={chatInput}
-              onChange={(e) => setChatInput(e.target.value)}
-              onKeyDown={handleKeyPress}
-              placeholder="Type a message..."
-              className="flex-1"
-            />
-            <Button
-              onClick={handleSendMessage}
-              disabled={!chatInput.trim()}
-              size="icon"
-              className="shrink-0"
-            >
-              <Send className="size-4" />
-            </Button>
-          </div>
-        </div>
-      </div>
-    );
+      // Initial check
+      checkChatState();
+      
+      // Listen for changes to the chat button state
+      const observer = new MutationObserver(checkChatState);
+      
+      const chatButton = document.querySelector('[data-lk-control="chat"]');
+      if (chatButton) {
+        observer.observe(chatButton, {
+          attributes: true,
+          attributeFilter: ['aria-pressed', 'class'],
+        });
+      }
+      
+      // Also listen for click events as a fallback
+      const handleClick = () => {
+        setTimeout(checkChatState, 50);
+      };
+      
+      if (chatButton) {
+        chatButton.addEventListener('click', handleClick);
+      }
+      
+      return () => {
+        observer.disconnect();
+        if (chatButton) {
+          chatButton.removeEventListener('click', handleClick);
+        }
+      };
+    }, [setIsChatOpen]);
+    
+    return null;
   }
 
   // Simple Video Conference Component - Shows all participants
@@ -714,50 +773,160 @@ export default function LiveCall() {
 
     return (
       <LayoutContextProvider>
-        <div className="h-full w-full relative bg-black">
-          {/* Simple Grid Layout - Show all participants */}
+        <div className="h-full w-full relative bg-black flex">
+          {/* Video Grid Container - Adjusts width when chat is open */}
           <div 
-            className="h-full w-full p-2 overflow-auto"
-            style={{
-              display: 'grid',
-              gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))`,
-              gap: '0.5rem',
-            }}
+            className={cn(
+              "relative transition-all duration-300 ease-in-out",
+              "h-full overflow-hidden",
+              isChatOpen ? "w-[calc(100%-400px)]" : "w-full"
+            )}
           >
-            {tracks.map((track) => {
-              return (
-                <ParticipantVideo
-                  key={track.participant.identity}
-                  track={track}
-                />
-              );
-            })}
+            {/* Simple Grid Layout - Show all participants */}
+            <div 
+              className="h-full w-full p-2 overflow-auto"
+              style={{
+                display: 'grid',
+                gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))`,
+                gap: '0.5rem',
+              }}
+            >
+              {tracks.map((track) => {
+                return (
+                  <ParticipantVideo
+                    key={track.participant.identity}
+                    track={track}
+                  />
+                );
+              })}
+            </div>
+
+            {/* Control Bar - Always visible at bottom */}
+            <div className="absolute bottom-0 left-0 right-0 z-40">
+              <ControlBar
+                controls={{
+                  microphone: true,
+                  camera: true,
+                  chat: true,
+                  screenShare: true,
+                  leave: true,
+                  settings: true,
+                }}
+                variation="minimal"
+              />
+            </div>
           </div>
 
-          {/* Control Bar - Always visible at bottom */}
-          <div className="absolute bottom-0 left-0 right-0 z-40">
-            <ControlBar
-              controls={{
-                microphone: true,
-                camera: true,
-                chat: false,
-                screenShare: true,
-                leave: true,
-                settings: true,
-              }}
-              variation="minimal"
-            />
-            {/* Custom Chat Button */}
-            <div className="absolute bottom-20 right-4 z-50">
-              <Button
-                onClick={() => setIsChatOpen(!isChatOpen)}
-                variant="secondary"
-                size="icon"
-                className="size-12 rounded-full shadow-lg bg-background/90 backdrop-blur-sm hover:bg-background"
-                title={isChatOpen ? 'Close chat' : 'Open chat'}
-              >
-                <MessageSquare className="size-5" />
-              </Button>
+          {/* Chat Sidebar - Desktop: Right side, slide-in animation */}
+          <div
+            className={cn(
+              "hidden md:flex flex-col",
+              "absolute right-0 top-0 h-full w-[400px]",
+              "bg-background border-l border-border",
+              "transform transition-transform duration-300 ease-in-out",
+              "z-50 shadow-2xl",
+              isChatOpen 
+                ? "translate-x-0" 
+                : "translate-x-full"
+            )}
+          >
+            {/* Sidebar Header */}
+            <div className="flex items-center p-4 border-b border-border shrink-0">
+              <h2 className="text-lg font-semibold">Chat</h2>
+            </div>
+            
+            {/* Chat Component - Properly styled container */}
+            <div className="flex-1 overflow-hidden min-h-0 flex flex-col relative">
+              <style>{`
+                /* Fix LiveKit Chat component in sidebar */
+                .lk-chat {
+                  display: flex !important;
+                  flex-direction: column !important;
+                  height: 100% !important;
+                  width: 100% !important;
+                  max-width: 100% !important;
+                  background: transparent !important;
+                }
+                
+                /* Fix chat input field - ensure proper padding and visibility */
+                .lk-chat input[type="text"],
+                .lk-chat textarea,
+                .lk-chat input {
+                  padding-left: 1rem !important;
+                  padding-right: 1rem !important;
+                  width: 100% !important;
+                  max-width: 100% !important;
+                  box-sizing: border-box !important;
+                  position: relative !important;
+                  left: 0 !important;
+                  right: auto !important;
+                }
+                
+                /* Fix chat input container */
+                .lk-chat form,
+                .lk-chat .lk-form,
+                .lk-chat [class*="input"],
+                .lk-chat [class*="form"],
+                .lk-chat [class*="entry"] {
+                  width: 100% !important;
+                  max-width: 100% !important;
+                  padding: 0.75rem 1rem !important;
+                  box-sizing: border-box !important;
+                  position: relative !important;
+                  left: 0 !important;
+                  right: 0 !important;
+                  margin: 0 !important;
+                }
+                
+                /* Fix chat messages container */
+                .lk-chat [class*="messages"],
+                .lk-chat [class*="message-list"],
+                .lk-chat ul,
+                .lk-chat [class*="list"] {
+                  padding: 1rem !important;
+                  width: 100% !important;
+                  max-width: 100% !important;
+                  box-sizing: border-box !important;
+                  overflow-x: hidden !important;
+                }
+                
+                /* Ensure all chat elements respect container bounds */
+                .lk-chat * {
+                  max-width: 100% !important;
+                  box-sizing: border-box !important;
+                }
+                
+                /* Hide "Messages" label */
+                .lk-chat > [class*="header"]:not([class*="message"]):not([class*="bubble"]):not([class*="content"]),
+                .lk-chat > [class*="title"]:not([class*="message"]):not([class*="bubble"]):not([class*="content"]),
+                .lk-chat > h2:not([class*="message"]),
+                .lk-chat > h3:not([class*="message"]),
+                .lk-chat [class*="lk-chat-header"],
+                .lk-chat [class*="chat-header"],
+                .lk-chat [class*="Messages"]:not([class*="message"]):not([class*="bubble"]):not([class*="content"]):not([class*="item"]) {
+                  display: none !important;
+                }
+                
+                /* Reduce spacing between username and message */
+                .lk-chat [class*="message"] [class*="name"],
+                .lk-chat [class*="message"] [class*="sender"],
+                .lk-chat [class*="message"] [class*="author"],
+                .lk-chat li [class*="name"],
+                .lk-chat li [class*="sender"],
+                .lk-chat li [class*="author"] {
+                  margin-bottom: 0.25rem !important;
+                }
+                
+                .lk-chat [class*="message"] [class*="bubble"],
+                .lk-chat [class*="message"] [class*="content"],
+                .lk-chat li [class*="bubble"],
+                .lk-chat li [class*="content"] {
+                  margin-top: 0 !important;
+                }
+              `}</style>
+              <div className="absolute inset-0 flex flex-col">
+                <Chat />
+              </div>
             </div>
           </div>
         </div>
@@ -857,20 +1026,188 @@ export default function LiveCall() {
           )}
         </div>
 
-        {/* Chat Panel - Right side Sheet */}
+        {/* Chat Panel - Mobile: Full-screen sheet overlay */}
         <Sheet open={isChatOpen} onOpenChange={setIsChatOpen}>
-          <SheetContent side="right" className="w-full sm:w-96 p-0 flex flex-col bg-background">
-            <SheetHeader className="px-4 py-3 border-b border-border">
-              <SheetTitle className="flex items-center gap-2 text-lg">
-                <MessageSquare className="size-5" />
+          <SheetContent side="right" className="w-full sm:w-96 p-0 flex flex-col bg-background md:hidden">
+            <SheetHeader className="px-4 py-3 border-b border-border shrink-0">
+              <SheetTitle className="text-lg">
                 Chat
               </SheetTitle>
             </SheetHeader>
-            <div className="flex-1 overflow-hidden min-h-0">
-              <CustomChat />
+            <div className="flex-1 overflow-hidden min-h-0 flex flex-col relative">
+              <style>{`
+                /* Fix LiveKit Chat component in mobile sheet */
+                .lk-chat {
+                  display: flex !important;
+                  flex-direction: column !important;
+                  height: 100% !important;
+                  width: 100% !important;
+                  max-width: 100% !important;
+                  background: transparent !important;
+                }
+                
+                /* Fix chat input field - ensure proper padding and visibility */
+                .lk-chat input[type="text"],
+                .lk-chat textarea,
+                .lk-chat input {
+                  padding-left: 1rem !important;
+                  padding-right: 1rem !important;
+                  width: 100% !important;
+                  max-width: 100% !important;
+                  box-sizing: border-box !important;
+                  position: relative !important;
+                  left: 0 !important;
+                  right: auto !important;
+                }
+                
+                /* Fix chat input container */
+                .lk-chat form,
+                .lk-chat .lk-form,
+                .lk-chat [class*="input"],
+                .lk-chat [class*="form"],
+                .lk-chat [class*="entry"] {
+                  width: 100% !important;
+                  max-width: 100% !important;
+                  padding: 0.75rem 1rem !important;
+                  box-sizing: border-box !important;
+                  position: relative !important;
+                  left: 0 !important;
+                  right: 0 !important;
+                  margin: 0 !important;
+                  display: flex !important;
+                  gap: 0.5rem !important;
+                  align-items: center !important;
+                }
+                
+                /* Input field styling */
+                .lk-chat form input[type="text"],
+                .lk-chat form textarea,
+                .lk-chat form input,
+                .lk-chat .lk-form input[type="text"],
+                .lk-chat [class*="form"] input[type="text"],
+                .lk-chat [class*="entry"] input[type="text"] {
+                  flex: 1 1 auto !important;
+                  width: auto !important;
+                  max-width: 100% !important;
+                  padding-left: 1rem !important;
+                  padding-right: 1rem !important;
+                  padding-top: 0.75rem !important;
+                  padding-bottom: 0.75rem !important;
+                  box-sizing: border-box !important;
+                  position: relative !important;
+                  left: 0 !important;
+                  right: auto !important;
+                }
+                
+                /* Send button - square icon button */
+                .lk-chat form button[type="submit"],
+                .lk-chat form button[class*="send"],
+                .lk-chat [class*="form"] button[type="submit"],
+                .lk-chat [class*="form"] button[class*="send"],
+                .lk-chat [class*="send-button"],
+                .lk-chat [aria-label*="send" i],
+                .lk-chat [class*="entry"] button {
+                  flex: 0 0 auto !important;
+                  width: 2.5rem !important;
+                  height: 2.5rem !important;
+                  min-width: 2.5rem !important;
+                  min-height: 2.5rem !important;
+                  max-width: 2.5rem !important;
+                  max-height: 2.5rem !important;
+                  aspect-ratio: 1 !important;
+                  font-size: 0 !important;
+                  padding: 0 !important;
+                  display: flex !important;
+                  align-items: center !important;
+                  justify-content: center !important;
+                  position: relative !important;
+                }
+                
+                /* Send icon using ::after pseudo-element */
+                .lk-chat form button[type="submit"]::after,
+                .lk-chat form button[class*="send"]::after,
+                .lk-chat [class*="form"] button[type="submit"]::after,
+                .lk-chat [class*="form"] button[class*="send"]::after,
+                .lk-chat [class*="send-button"]::after,
+                .lk-chat [aria-label*="send" i]::after,
+                .lk-chat [class*="entry"] button::after {
+                  content: "" !important;
+                  display: block !important;
+                  width: 1rem !important;
+                  height: 1rem !important;
+                  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m22 2-7 20-4-9-9-4Z'/%3E%3Cpath d='M22 2 11 13'/%3E%3C/svg%3E") !important;
+                  background-size: contain !important;
+                  background-repeat: no-repeat !important;
+                  background-position: center !important;
+                  position: absolute !important;
+                }
+                
+                /* Hide text content in send button */
+                .lk-chat form button[type="submit"] > *,
+                .lk-chat form button[class*="send"] > *,
+                .lk-chat [class*="form"] button[type="submit"] > *,
+                .lk-chat [class*="form"] button[class*="send"] > *,
+                .lk-chat [class*="send-button"] > *,
+                .lk-chat [aria-label*="send" i] > *,
+                .lk-chat [class*="entry"] button > * {
+                  display: none !important;
+                }
+                
+                /* Fix chat messages container */
+                .lk-chat [class*="messages"],
+                .lk-chat [class*="message-list"],
+                .lk-chat ul,
+                .lk-chat [class*="list"] {
+                  padding: 1rem !important;
+                  width: 100% !important;
+                  max-width: 100% !important;
+                  box-sizing: border-box !important;
+                  overflow-x: hidden !important;
+                }
+                
+                /* Ensure all chat elements respect container bounds */
+                .lk-chat * {
+                  max-width: 100% !important;
+                  box-sizing: border-box !important;
+                }
+                
+                /* Hide "Messages" label */
+                .lk-chat > [class*="header"]:not([class*="message"]):not([class*="bubble"]):not([class*="content"]),
+                .lk-chat > [class*="title"]:not([class*="message"]):not([class*="bubble"]):not([class*="content"]),
+                .lk-chat > h2:not([class*="message"]),
+                .lk-chat > h3:not([class*="message"]),
+                .lk-chat [class*="lk-chat-header"],
+                .lk-chat [class*="chat-header"],
+                .lk-chat [class*="Messages"]:not([class*="message"]):not([class*="bubble"]):not([class*="content"]):not([class*="item"]) {
+                  display: none !important;
+                }
+                
+                /* Reduce spacing between username and message */
+                .lk-chat [class*="message"] [class*="name"],
+                .lk-chat [class*="message"] [class*="sender"],
+                .lk-chat [class*="message"] [class*="author"],
+                .lk-chat li [class*="name"],
+                .lk-chat li [class*="sender"],
+                .lk-chat li [class*="author"] {
+                  margin-bottom: 0.25rem !important;
+                }
+                
+                .lk-chat [class*="message"] [class*="bubble"],
+                .lk-chat [class*="message"] [class*="content"],
+                .lk-chat li [class*="bubble"],
+                .lk-chat li [class*="content"] {
+                  margin-top: 0 !important;
+                }
+              `}</style>
+              <div className="absolute inset-0 flex flex-col">
+                <Chat />
+              </div>
             </div>
           </SheetContent>
         </Sheet>
+        
+        {/* Chat Toggle Handler - Syncs with LiveKit's chat state */}
+        <ChatToggleHandler setIsChatOpen={setIsChatOpen} />
       </LiveKitRoom>
     </div>
   );

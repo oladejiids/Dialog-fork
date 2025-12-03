@@ -205,6 +205,9 @@ func New(db *gorm.DB) *gin.Engine {
 	// Public share endpoint for calls
 	api.GET("/share/:id/call", h.GetCallShareInfo)
 
+	// LiveKit webhook (no auth required - LiveKit will call this)
+	api.POST("/webhooks/livekit/egress", h.HandleLiveKitWebhook)
+
 	return r
 }
 

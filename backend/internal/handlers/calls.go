@@ -257,9 +257,7 @@ func (h *Handler) EndCall(c *gin.Context) {
 				if err := h.LiveKit.StopRecording(recording.EgressID); err != nil {
 					slog.Error("failed to auto-stop recording on call end", "err", err, "egress_id", recording.EgressID)
 				} else {
-					now := time.Now()
-					recording.Status = "completed"
-					recording.CompletedAt = &now
+					recording.Status = "processing"
 					h.DB.Save(&recording)
 				}
 			}
@@ -332,7 +330,14 @@ func (h *Handler) StartRecording(c *gin.Context) {
 
 	egressID, err := h.LiveKit.StartRecording(call.RoomName)
 	if err != nil {
-		respondError(c, http.StatusInternalServerError, "Failed to start recording")
+		slog.Error("failed to start recording", "err", err, "call_id", callID, "room_name", call.RoomName)
+		respondError(c, http.StatusInternalServerError, fmt.Sprintf("Failed to start recording: %v", err))
+		return
+	}
+
+	teamID := c.GetString("team.id")
+	if teamID == "" {
+		respondError(c, http.StatusUnauthorized, "team not found")
 		return
 	}
 
@@ -340,6 +345,7 @@ func (h *Handler) StartRecording(c *gin.Context) {
 		CallID:   call.ID,
 		EgressID: egressID,
 		Status:   "processing",
+		TeamID:   teamID,
 	}
 	if err := h.DB.Create(recording).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "Failed to create recording record")
@@ -417,18 +423,17 @@ func (h *Handler) StopRecording(c *gin.Context) {
 	}
 
 	if err := h.LiveKit.StopRecording(egressID); err != nil {
-		respondError(c, http.StatusInternalServerError, "Failed to stop recording")
+		slog.Error("failed to stop recording", "err", err, "call_id", callID, "egress_id", egressID)
+		respondError(c, http.StatusInternalServerError, fmt.Sprintf("Failed to stop recording: %v", err))
 		return
 	}
 
-	now := time.Now()
-	recording.Status = "completed"
-	recording.CompletedAt = &now
+	recording.Status = "processing"
 	if err := h.DB.Save(&recording).Error; err != nil {
 		slog.Error("failed to update recording status", "err", err)
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Recording stopped successfully"})
+	c.JSON(http.StatusOK, gin.H{"message": "Recording stopped"})
 }
 
 // GetCallParticipants retrieves all participants for a call
@@ -787,7 +792,7 @@ func (h *Handler) UploadRecordingToProject(c *gin.Context) {
 		return
 	}
 
-	if recording.Status != "completed" {
+	if recording.Status != "completed" || recording.CopyStatus != "completed" {
 		respondError(c, http.StatusBadRequest, "Recording is not ready yet")
 		return
 	}
@@ -798,14 +803,11 @@ func (h *Handler) UploadRecordingToProject(c *gin.Context) {
 		return
 	}
 
-	recordingKey := recording.StoragePath
-	if recordingKey == "" {
-		recordingKey = fmt.Sprintf("recordings/calls/%s/%s.mp4",
-			call.RoomName,
-			recording.CreatedAt.Format("2006-01-02_15-04-05"))
+	videoID := uuid.New().String()
+	if recording.VideoID != nil && *recording.VideoID != "" {
+		videoID = *recording.VideoID
 	}
 
-	videoID := uuid.New().String()
 	userIDStr := userID.String()
 	video := &models.Video{
 		ID:           videoID,
@@ -824,30 +826,28 @@ func (h *Handler) UploadRecordingToProject(c *gin.Context) {
 
 	targetKey := fmt.Sprintf("videos/%s/%s", teamID, videoID)
 
-	recordingSize, err := h.Store.GetObjectSize(c.Request.Context(), recordingKey)
+	if recording.StoragePath != targetKey {
+		if err := h.Store.Copy(c.Request.Context(), recording.StoragePath, targetKey); err != nil {
+			slog.Error("failed to copy recording to video location", "err", err, "source", recording.StoragePath, "target", targetKey)
+			respondError(c, http.StatusInternalServerError, "Failed to copy recording")
+			return
+		}
+		recording.StoragePath = targetKey
+		if err := h.DB.Save(&recording).Error; err != nil {
+			slog.Error("failed to update recording storage path", "err", err)
+		}
+	}
+
+	recordingSize, err := h.Store.GetObjectSize(c.Request.Context(), targetKey)
 	if err != nil {
-		slog.Error("failed to get recording size", "err", err, "key", recordingKey)
+		slog.Error("failed to get recording size", "err", err, "key", targetKey)
 		respondError(c, http.StatusInternalServerError, "Failed to access recording file")
 		return
 	}
 
-	recordingReader, _, _, err := h.Store.Get(c.Request.Context(), recordingKey)
-	if err != nil {
-		slog.Error("failed to get recording file", "err", err, "key", recordingKey)
-		respondError(c, http.StatusInternalServerError, "Failed to access recording file")
-		return
-	}
-	defer recordingReader.Close()
-
-	if err := h.Store.Put(c.Request.Context(), targetKey, recordingReader, recordingSize, "video/mp4"); err != nil {
-		slog.Error("failed to copy recording to video location", "err", err, "source", recordingKey, "target", targetKey)
-		respondError(c, http.StatusInternalServerError, "Failed to copy recording")
-		return
-	}
-
-	recording.StoragePath = targetKey
-	if err := h.DB.Save(&recording).Error; err != nil {
-		slog.Error("failed to update recording storage path", "err", err)
+	video.FileSizeBytes = &recordingSize
+	if err := h.DB.Save(video).Error; err != nil {
+		slog.Error("failed to update video file size", "err", err)
 	}
 
 	if h.VideoWorker != nil {
