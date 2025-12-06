@@ -64,7 +64,16 @@ func (w *RecordingCopyWorker) CopyRecording(recordingID uuid.UUID) {
 		targetKey := fmt.Sprintf("videos/%s/%s", teamID, videoID)
 		sourceKey := recording.StoragePath
 
-		logger.Info("Starting server-side copy", "source", sourceKey, "target", targetKey)
+		logger.Info("Starting server-side copy", "source", sourceKey, "target", targetKey, "recording_id", recordingID, "team_id", teamID)
+
+		// Verify source file exists before copying
+		sourceSize, err := w.store.GetObjectSize(context.Background(), sourceKey)
+		if err != nil {
+			logger.Error("Source file not found or inaccessible", "error", err, "source", sourceKey)
+			w.updateCopyStatus(recordingID, "failed", fmt.Sprintf("Source file not found: %v", err))
+			return
+		}
+		logger.Info("Source file verified", "source", sourceKey, "size_bytes", sourceSize)
 
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
@@ -75,7 +84,14 @@ func (w *RecordingCopyWorker) CopyRecording(recordingID uuid.UUID) {
 			return
 		}
 
-		logger.Info("Recording copied successfully", "target", targetKey)
+		// Verify target file exists after copying
+		targetSize, err := w.store.GetObjectSize(context.Background(), targetKey)
+		if err != nil {
+			logger.Error("Target file not found after copy", "error", err, "target", targetKey)
+			w.updateCopyStatus(recordingID, "failed", fmt.Sprintf("Target file verification failed: %v", err))
+			return
+		}
+		logger.Info("Recording copied successfully", "target", targetKey, "source_size", sourceSize, "target_size", targetSize)
 
 		recording.StoragePath = targetKey
 		recording.CopyStatus = "completed"

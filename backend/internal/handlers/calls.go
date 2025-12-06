@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -117,6 +118,78 @@ func (h *Handler) GetCall(c *gin.Context) {
 	c.JSON(http.StatusOK, call)
 }
 
+// JoinCallBot handles joining a LiveKit call as a recording bot (no auth required)
+// @Summary Join a call as recording bot
+// @Tags calls
+// @Accept json
+// @Produce json
+// @Param id path string true "Call ID"
+// @Param body body object true "Join request"
+// @Success 200 {object} map[string]interface{}
+// @Failure 400 {object} map[string]string
+// @Failure 404 {object} map[string]string
+// @Failure 500 {object} map[string]string
+// @Router /calls/{id}/join-bot [post]
+func (h *Handler) JoinCallBot(c *gin.Context) {
+	callID := c.Param("id")
+
+	// Parse and validate UUID
+	callUUID, err := uuid.Parse(callID)
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "Invalid call ID format")
+		return
+	}
+
+	var req struct {
+		DisplayName string `json:"displayName" binding:"required"`
+	}
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	var call models.Call
+	if err := h.DB.Where("id = ?", callUUID).First(&call).Error; err != nil {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusNotFound, "Call not found")
+		} else {
+			slog.Error("failed to fetch call", "err", err, "callID", callID)
+			respondError(c, http.StatusInternalServerError, "Failed to fetch call")
+		}
+		return
+	}
+
+	if h.LiveKit == nil {
+		respondError(c, http.StatusInternalServerError, "LiveKit service not configured")
+		return
+	}
+
+	participantID := fmt.Sprintf("recording-bot-%s", uuid.New().String())
+
+	// Generate token with read-only permissions (subscribe only, no publish, hidden)
+	token, err := h.LiveKit.GenerateRecordingBotToken(
+		call.RoomName,
+		participantID,
+		req.DisplayName,
+	)
+	if err != nil {
+		slog.Error("failed to generate recording bot token", "err", err, "callID", callID)
+		respondError(c, http.StatusInternalServerError, "Failed to generate recording bot token")
+		return
+	}
+
+	// Don't create participant record for recording bot (it's hidden from others)
+	slog.Info("Recording bot joining call", "callID", callID, "roomName", call.RoomName, "participantID", participantID)
+
+	c.JSON(http.StatusOK, gin.H{
+		"token":     token,
+		"serverUrl": h.LiveKit.GetServerURL(),
+		"roomName":  call.RoomName,
+		"callId":    call.ID,
+	})
+}
+
 // JoinCall generates a token for a participant to join the call
 // @Summary Join a video call
 // @Tags calls
@@ -140,7 +213,8 @@ func (h *Handler) JoinCall(c *gin.Context) {
 	}
 
 	var req struct {
-		DisplayName string `json:"displayName" binding:"required"`
+		DisplayName  string `json:"displayName" binding:"required"`
+		RecordingBot bool   `json:"recordingBot,omitempty"` // Indicates this is a recording bot (headless browser)
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -174,6 +248,7 @@ func (h *Handler) JoinCall(c *gin.Context) {
 		return
 	}
 
+	// Regular participant token generation
 	participantID := uuid.New().String()
 
 	token, err := h.LiveKit.GenerateToken(
@@ -270,8 +345,10 @@ func (h *Handler) EndCall(c *gin.Context) {
 // StartRecording starts recording the call
 // @Summary Start recording a call (organizer only)
 // @Tags calls
+// @Accept json
 // @Produce json
 // @Param id path string true "Call ID"
+// @Param request body StartRecordingRequest false "Recording options (optional)"
 // @Success 200 {object} map[string]string
 // @Failure 403 {object} map[string]string "Only organizer can start recording"
 // @Failure 409 {object} map[string]string "Recording already exists"
@@ -328,7 +405,9 @@ func (h *Handler) StartRecording(c *gin.Context) {
 		return
 	}
 
-	egressID, err := h.LiveKit.StartRecording(call.RoomName)
+	// Recording type is determined by environment variable, not request body
+	// This ensures consistent recording behavior across all recordings
+	egressID, err := h.LiveKit.StartRecording(call.RoomName, "", callID)
 	if err != nil {
 		slog.Error("failed to start recording", "err", err, "call_id", callID, "room_name", call.RoomName)
 		respondError(c, http.StatusInternalServerError, fmt.Sprintf("Failed to start recording: %v", err))
@@ -348,11 +427,23 @@ func (h *Handler) StartRecording(c *gin.Context) {
 		TeamID:   teamID,
 	}
 	if err := h.DB.Create(recording).Error; err != nil {
+		slog.Error("failed to create recording record", "err", err, "call_id", callID, "egress_id", egressID)
 		respondError(c, http.StatusInternalServerError, "Failed to create recording record")
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"egressId": egressID, "recordingId": recording.ID})
+	// Get actual recording type from environment variable (determined by service)
+	recordingType := strings.TrimSpace(os.Getenv("LIVEKIT_RECORDING_TYPE"))
+	if recordingType == "" {
+		recordingType = "room_composite" // Default
+	}
+
+	slog.Info("Recording started", "call_id", callID, "recording_id", recording.ID, "egress_id", egressID, "room_name", call.RoomName, "team_id", teamID, "recording_type", recordingType)
+
+	c.JSON(http.StatusOK, gin.H{
+		"egressId":    egressID,
+		"recordingId": recording.ID,
+	})
 }
 
 // StopRecording stops recording the call
@@ -639,6 +730,46 @@ func (h *Handler) GetCallRecordings(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, recordings)
+}
+
+// GetRecordingStatus checks the egress status via LiveKit API
+// @Summary Get recording egress status
+// @Tags calls
+// @Produce json
+// @Param egressId query string true "Egress ID"
+// @Success 200 {object} map[string]interface{}
+// @Failure 400 {object} map[string]string
+// @Failure 500 {object} map[string]string
+// @Router /calls/recordings/status [get]
+func (h *Handler) GetRecordingStatus(c *gin.Context) {
+	egressID := c.Query("egressId")
+	if egressID == "" {
+		respondError(c, http.StatusBadRequest, "Egress ID is required")
+		return
+	}
+
+	if h.LiveKit == nil {
+		respondError(c, http.StatusInternalServerError, "LiveKit service not configured")
+		return
+	}
+
+	info, err := h.LiveKit.GetEgressStatus(egressID)
+	if err != nil {
+		slog.Error("failed to get egress status", "err", err, "egress_id", egressID)
+		respondError(c, http.StatusInternalServerError, fmt.Sprintf("Failed to get egress status: %v", err))
+		return
+	}
+
+	response := gin.H{
+		"egressId":  info.EgressId,
+		"status":    info.Status.String(),
+		"roomName":  info.RoomName,
+		"startedAt": info.StartedAt,
+		"endedAt":   info.EndedAt,
+		"error":     info.Error,
+	}
+
+	c.JSON(http.StatusOK, response)
 }
 
 // GetRecordingStream streams a recording file

@@ -39,6 +39,8 @@ type LiveKitEgressSegment struct {
 }
 
 func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
+	slog.Info("Webhook endpoint hit", "method", c.Request.Method, "path", c.Request.URL.Path, "content_type", c.ContentType())
+	
 	var webhook LiveKitEgressWebhook
 	if err := c.ShouldBindJSON(&webhook); err != nil {
 		slog.Error("Failed to parse webhook payload", "error", err)
@@ -46,10 +48,10 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 		return
 	}
 
-	slog.Info("Received LiveKit webhook", "event", webhook.Event, "egress_id", webhook.EgressID, "status", webhook.Status)
+	slog.Info("Received LiveKit webhook", "event", webhook.Event, "egress_id", webhook.EgressID, "status", webhook.Status, "room_id", webhook.RoomID)
 
 	if webhook.Event != "egress_ended" {
-		slog.Info("Ignoring webhook event", "event", webhook.Event)
+		slog.Info("Ignoring webhook event", "event", webhook.Event, "egress_id", webhook.EgressID)
 		c.JSON(http.StatusOK, gin.H{"message": "Event ignored"})
 		return
 	}
@@ -70,12 +72,16 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 		storagePath := ""
 		if webhook.File != nil && webhook.File.Location != "" {
 			storagePath = extractPathFromGCSURI(webhook.File.Location)
+			slog.Info("Extracted storage path from file", "egress_id", webhook.EgressID, "file_location", webhook.File.Location, "storage_path", storagePath, "file_size", webhook.File.Size)
 		} else if len(webhook.Segments) > 0 && webhook.Segments[0].Location != "" {
 			storagePath = extractPathFromGCSURI(webhook.Segments[0].Location)
+			slog.Info("Extracted storage path from segment", "egress_id", webhook.EgressID, "segment_location", webhook.Segments[0].Location, "storage_path", storagePath, "segment_size", webhook.Segments[0].Size)
+		} else {
+			slog.Warn("No file or segments in webhook", "egress_id", webhook.EgressID, "file", webhook.File, "segments_count", len(webhook.Segments))
 		}
 
 		if storagePath == "" {
-			slog.Error("No storage path in webhook", "egress_id", webhook.EgressID)
+			slog.Error("No storage path in webhook", "egress_id", webhook.EgressID, "file", webhook.File, "segments", webhook.Segments)
 			recording.Status = "failed"
 			h.DB.Save(&recording)
 			c.JSON(http.StatusOK, gin.H{"message": "No storage path found"})
@@ -103,6 +109,15 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 
 		c.JSON(http.StatusOK, gin.H{"message": "Webhook processed"})
 	} else if webhook.Status == "EGRESS_FAILED" || webhook.Status == "EGRESS_ABORTED" {
+		slog.Error("Recording failed",
+			"egress_id", webhook.EgressID,
+			"status", webhook.Status,
+			"error", webhook.Error,
+			"recording_id", recording.ID,
+			"room_id", webhook.RoomID,
+			"started_at", webhook.StartedAt,
+			"ended_at", webhook.EndedAt)
+
 		recording.Status = "failed"
 		if err := h.DB.Save(&recording).Error; err != nil {
 			slog.Error("Failed to update recording status", "error", err, "recording_id", recording.ID)
@@ -129,4 +144,3 @@ func extractPathFromGCSURI(uri string) string {
 	}
 	return uri
 }
-

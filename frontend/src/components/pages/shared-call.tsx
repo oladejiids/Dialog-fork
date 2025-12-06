@@ -39,6 +39,15 @@ export default function SharedCall() {
   const [error, setError] = useState<string | null>(null);
   const [callInfo, setCallInfo] = useState<CallInfo | null>(null);
 
+  // Check if this is a recording bot (headless browser from LiveKit Web Egress)
+  const isRecordingBot = searchParams.get('recordingBot') === 'true';
+  
+  // Check if recording bot bypass is enabled via environment variable
+  const recordingBotBypassEnabled = import.meta.env.VITE_DISABLE_LIVE_CALL_AUTH === 'true';
+  
+  // Allow bypass only if: (1) recordingBot param is present AND (2) bypass is enabled
+  const allowBypass = isRecordingBot && recordingBotBypassEnabled;
+
   useEffect(() => {
     if (!shareId) {
       setError('Invalid share link');
@@ -48,8 +57,9 @@ export default function SharedCall() {
 
     const fetchCallInfo = async () => {
       try {
+        // For recording bot, try without credentials first (public endpoint)
         const response = await fetch(apiUrl(`share/${shareId}/call`), {
-          credentials: 'include',
+          credentials: allowBypass ? 'omit' : 'include',
         });
 
         if (!response.ok) {
@@ -73,19 +83,36 @@ export default function SharedCall() {
     };
 
     fetchCallInfo();
-  }, [shareId]);
+  }, [shareId, allowBypass]);
+
+  // Auto-navigate to live-call if recording bot (bypass authentication)
+  useEffect(() => {
+    if (allowBypass && callInfo && !loading && !authLoading) {
+      // Recording bot: auto-navigate to live-call with recordingBot parameter
+      navigate(`/live-call/${callInfo.callId}?recordingBot=true`, { replace: true });
+    }
+  }, [allowBypass, callInfo, loading, authLoading, navigate]);
 
   const handleJoinCall = () => {
+    // If recording bot bypass is allowed, navigate directly
+    if (allowBypass && callInfo) {
+      navigate(`/live-call/${callInfo.callId}?recordingBot=true`);
+      return;
+    }
+
     if (!isAuthenticated) {
-      // Redirect to login with returnTo parameter
-      const returnTo = encodeURIComponent(`/shared/call/${shareId}`);
+      // Redirect to login with returnTo parameter (preserve recordingBot if present)
+      const returnTo = encodeURIComponent(
+        `/shared/call/${shareId}${isRecordingBot ? '?recordingBot=true' : ''}`
+      );
       navigate(`/login?returnTo=${returnTo}`);
       return;
     }
 
-    // If authenticated, navigate to the call
+    // If authenticated, navigate to the call (preserve recordingBot if present)
     if (callInfo) {
-      navigate(`/live-call/${callInfo.callId}`);
+      const url = `/live-call/${callInfo.callId}${isRecordingBot ? '?recordingBot=true' : ''}`;
+      navigate(url);
     }
   };
 
@@ -104,11 +131,14 @@ export default function SharedCall() {
     );
   };
 
-  if (loading || authLoading) {
+  // Show loading state (or auto-navigating for recording bot)
+  if (loading || authLoading || (allowBypass && callInfo && !error)) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-background">
         <Loader2 className="size-12 animate-spin text-primary" />
-        <p className="mt-4 text-sm text-muted-foreground">Loading call information...</p>
+        <p className="mt-4 text-sm text-muted-foreground">
+          {allowBypass ? 'Recording bot: Joining call...' : 'Loading call information...'}
+        </p>
       </div>
     );
   }
@@ -186,7 +216,17 @@ export default function SharedCall() {
 
           {/* Join Button */}
           <div className="space-y-3">
-            {!isAuthenticated ? (
+            {allowBypass ? (
+              <>
+                <p className="text-center text-sm text-muted-foreground">
+                  Recording bot: Auto-joining call...
+                </p>
+                <Button onClick={handleJoinCall} className="w-full" size="lg" disabled>
+                  <Video className="mr-2 size-4" />
+                  Joining...
+                </Button>
+              </>
+            ) : !isAuthenticated ? (
               <>
                 <p className="text-center text-sm text-muted-foreground">
                   Please sign in to join this call

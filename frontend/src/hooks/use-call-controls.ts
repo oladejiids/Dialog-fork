@@ -22,10 +22,14 @@ export function useCallControls(): UseCallControlsReturn {
       setIsLoading(true);
       setError(null);
 
-      const response = await apiRequest<{ egressId: string }>(
+      const response = await apiRequest<{ egressId: string; recordingId: string }>(
         `/calls/${callId}/recording/start`,
         { method: 'POST' }
       );
+
+      if (!response.egressId) {
+        throw new Error('No egress ID returned from server');
+      }
 
       setEgressId(response.egressId);
       setIsRecording(true);
@@ -41,22 +45,27 @@ export function useCallControls(): UseCallControlsReturn {
 
   const stopRecording = useCallback(
     async (callId: string, recordingEgressId: string) => {
+      if (!recordingEgressId) {
+        const errorMsg = 'Egress ID is required to stop recording';
+        setError(errorMsg);
+        console.error(errorMsg);
+        return;
+      }
+
       try {
         setIsLoading(true);
         setError(null);
 
-        await apiRequest(
-          `/calls/${callId}/recording/stop?egressId=${recordingEgressId}`,
-          { method: 'POST' }
-        );
+        const url = `/calls/${callId}/recording/stop?egressId=${encodeURIComponent(recordingEgressId)}`;
+        await apiRequest(url, { method: 'POST' });
 
         setIsRecording(false);
         setEgressId(null);
       } catch (err) {
         console.error('Failed to stop recording:', err);
-        setError(
-          err instanceof Error ? err.message : 'Failed to stop recording'
-        );
+        const errorMsg = err instanceof Error ? err.message : 'Failed to stop recording';
+        setError(errorMsg);
+        throw err; // Re-throw so caller can handle it
       } finally {
         setIsLoading(false);
       }

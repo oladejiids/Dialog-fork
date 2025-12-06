@@ -98,6 +98,7 @@ function App() {
   }, [isAuthenticated, profile?.team, navigate]);
 
   // Render a simple layout when signed out (no sidebar)
+  // Include live-call route for recording bot access (when auth bypass is enabled)
   if (!isAuthenticated) {
     return (
       <main className="min-h-svh">
@@ -109,6 +110,8 @@ function App() {
             <Route path="/shared/video/:shareId" element={<SharedVideoPlayer />} />
             <Route path="/shared/project/:shareId" element={<SharedProjectPage />} />
             <Route path="/shared/call/:shareId" element={<SharedCall />} />
+            {/* Allow live-call route for recording bot (when VITE_DISABLE_LIVE_CALL_AUTH=true) */}
+            <Route path="/live-call/:callId" element={<LiveCall />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/auth/callback" element={<AuthCallbackPage />} />
             <Route path="/invite/:invitecode" element={<InvitePage />} />
