@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react'
+import { useState, useCallback, useEffect, useRef, type MouseEvent } from 'react'
 import Countdown from 'react-countdown'
 import { Button } from '@/components/ui/button'
 import { Play, Pause, SkipForward } from 'lucide-react'
@@ -9,9 +9,15 @@ interface CountdownOverlayProps {
   onComplete: () => void
 }
 
+type CountdownApi = {
+  start?: () => void
+  stop?: () => void
+  pause?: () => void
+}
+
 export function CountdownOverlay({ show, countdownStartTime, onComplete }: CountdownOverlayProps) {
   const [isCountdownPaused, setIsCountdownPaused] = useState(false)
-  const countdownRef = useRef<any>(null)
+  const countdownRef = useRef<CountdownApi | null>(null)
 
   const handleCountdownComplete = useCallback(() => {
     setIsCountdownPaused(false)
@@ -19,9 +25,7 @@ export function CountdownOverlay({ show, countdownStartTime, onComplete }: Count
   }, [onComplete])
 
   const handleSkipCountdown = useCallback(() => {
-    if (countdownRef.current) {
-      countdownRef.current.stop()
-    }
+    countdownRef.current?.stop?.()
     setIsCountdownPaused(false)
     onComplete() // This will hide overlay and resume recording
   }, [onComplete])
@@ -52,7 +56,7 @@ export function CountdownOverlay({ show, countdownStartTime, onComplete }: Count
     }
   }, [isCountdownPaused])
 
-  const handleCountdownOverlayClick = useCallback((e: React.MouseEvent) => {
+  const handleCountdownOverlayClick = useCallback((e: MouseEvent) => {
     if (e.target === e.currentTarget || (e.target as HTMLElement).classList.contains('countdown-overlay-backdrop')) {
       if (isCountdownPaused) {
         handleResumeCountdown()

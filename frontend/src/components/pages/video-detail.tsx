@@ -203,7 +203,7 @@ export default function VideoDetailPage() {
           const states = JSON.parse(stored)
           return states.transcript ?? false
         }
-      } catch (e) {
+      } catch {
         // Ignore localStorage errors
       }
     }
@@ -218,7 +218,7 @@ export default function VideoDetailPage() {
           const states = JSON.parse(stored)
           return states.summary ?? false
         }
-      } catch (e) {
+      } catch {
         // Ignore localStorage errors
       }
     }
@@ -233,7 +233,7 @@ export default function VideoDetailPage() {
           const states = JSON.parse(stored)
           return states.metrics ?? false
         }
-      } catch (e) {
+      } catch {
         // Ignore localStorage errors
       }
     }
@@ -248,7 +248,7 @@ export default function VideoDetailPage() {
           const states = JSON.parse(stored)
           return states.comments ?? false
         }
-      } catch (e) {
+      } catch {
         // Ignore localStorage errors
       }
     }
@@ -260,7 +260,7 @@ export default function VideoDetailPage() {
     if (typeof window !== 'undefined') {
       try {
         localStorage.setItem('video-detail-collapsible-states', JSON.stringify(states))
-      } catch (e) {
+      } catch {
         // Ignore localStorage errors
       }
     }
@@ -842,7 +842,7 @@ export default function VideoDetailPage() {
         .replace(/\*\*(.*?)\*\*/g, '$1') // Remove bold
         .replace(/\*(.*?)\*/g, '$1') // Remove italic
         .replace(/`(.*?)`/g, '$1') // Remove inline code
-        .replace(/\[([^\]]+)\]\([^\)]+\)/g, '$1') // Remove links, keep text
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1') // Remove links, keep text
         .replace(/^\s*[-*+]\s+/gm, '') // Remove list markers
         .replace(/^\s*\d+\.\s+/gm, '') // Remove numbered list markers
       content.push(plainSummary)

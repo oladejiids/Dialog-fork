@@ -342,7 +342,7 @@ export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderPro
     onClose()
   }, [isRecording, isPaused, stopRecording, onClose])
 
-  const handleUploadComplete = useCallback((_videoId: string) => {
+  const handleUploadComplete = useCallback(() => {
     setRecordedBlob(null)
     onClose()
   }, [onClose])

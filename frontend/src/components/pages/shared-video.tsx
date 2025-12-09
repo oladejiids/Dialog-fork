@@ -57,6 +57,21 @@ type TranscriptResponse = {
   segments: TranscriptSegment[]
 }
 
+type RawCaptionTrack = {
+  id?: string
+  fileUUID?: string | null
+  language?: string | null
+  label?: string | null
+}
+
+const isRawCaptionTrack = (value: unknown): value is RawCaptionTrack => {
+  if (!value || typeof value !== 'object') {
+    return false
+  }
+  const record = value as Record<string, unknown>
+  return typeof record.fileUUID === 'string' || record.fileUUID === null || typeof record.id === 'string'
+}
+
 export default function SharedVideoPlayer() {
   const { shareId } = useParams<{ shareId: string }>()
   const [video, setVideo] = useState<VideoDetail | null>(null)
@@ -141,13 +156,17 @@ export default function SharedVideoPlayer() {
         if (Array.isArray(data)) {
           // Transform backend caption format to VideoPlayer format
           const formattedCaptions: Caption[] = data
-            .filter((track: any) => track.fileUUID)
-            .map((track: any, index: number) => ({
-              id: track.id || `caption-${index}`,
-              url: apiUrl(`share/${shareId}/video/captions/${track.id}/file`),
-              language: track.language || 'en',
-              label: track.label || 'Captions',
-            }))
+            .filter(isRawCaptionTrack)
+            .filter((track) => Boolean(track.fileUUID))
+            .map((track, index) => {
+              const id = track.id ?? `caption-${index}`
+              return {
+                id,
+                url: apiUrl(`share/${shareId}/video/captions/${id}/file`),
+                language: track.language || 'en',
+                label: track.label || 'Captions',
+              }
+            })
           setCaptions(formattedCaptions)
         }
       } catch (err) {

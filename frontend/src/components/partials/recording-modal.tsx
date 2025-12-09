@@ -213,7 +213,7 @@ export function RecordingModal({
       }
       
       return { canUpload: true }
-    } catch (error) {
+    } catch {
       return { canUpload: true }
     }
   }, [])
@@ -289,7 +289,6 @@ export function RecordingModal({
             if (retryCount < MAX_UPLOAD_RETRIES) {
               setCanRetry(true)
             }
-          } else if (progress.stage === 'done') {
           }
         }
       })

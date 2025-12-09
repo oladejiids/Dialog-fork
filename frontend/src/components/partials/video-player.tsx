@@ -208,6 +208,21 @@ export function VideoPlayer({
       return
     }
 
+    type DashQualityChangeEvent = {
+      mediaType?: string
+      newQuality?: number
+    }
+
+    type HlsLevelSwitchedEvent = {
+      level: number
+    }
+
+    type HlsErrorEvent = {
+      type?: string
+      details?: string
+      fatal?: boolean
+    }
+
     let hls: InstanceType<Hls> | null = null
     let dashPlayer: MediaPlayerClass | null = null
     let cleanedUp = false
@@ -284,18 +299,19 @@ export function VideoPlayer({
           disableAdaptive('dash.js fatal error')
         }
 
-        const handleQualityChange = (e: any) => {
-          if (e.mediaType === 'video') {
-            const bitrateInfo = (dashPlayer as any)?.getBitrateInfoListFor('video')?.[e.newQuality]
-            if (bitrateInfo) {
-              console.log(`[DASH] Quality switched: ${bitrateInfo.width}x${bitrateInfo.height} @ ${Math.round(bitrateInfo.bitrate / 1000)}kbps`)
-            }
+        const handleQualityChange = (event: DashQualityChangeEvent) => {
+          if (event.mediaType !== 'video' || typeof event.newQuality !== 'number') {
+            return
+          }
+          const bitrateInfo = dashPlayer?.getBitrateInfoListFor?.('video')?.[event.newQuality]
+          if (bitrateInfo) {
+            console.log(`[DASH] Quality switched: ${bitrateInfo.width}x${bitrateInfo.height} @ ${Math.round((bitrateInfo.bitrate ?? 0) / 1000)}kbps`)
           }
         }
 
         console.log('[DASH] Using dash.js polyfill')
         dashPlayer.on(dashjs.MediaPlayer.events.ERROR, handleDashError)
-        dashPlayer.on(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, handleQualityChange as any)
+        dashPlayer.on(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, handleQualityChange)
         dashPlayer.initialize(video, dashManifestUrl, false)
       }).catch(err => {
         console.error('[DASH] Failed to load dash.js:', err)
@@ -338,7 +354,7 @@ export function VideoPlayer({
             },
           })
 
-          const handleHlsError = (_event: string, data: { type?: string; details?: string; fatal?: boolean }) => {
+          const handleHlsError = (_event: string, data: HlsErrorEvent) => {
             if (!data?.fatal) return
             disableAdaptive(`hls.js fatal error (${data.type ?? 'unknown'}:${data.details ?? 'unknown'})`)
           }
@@ -348,8 +364,8 @@ export function VideoPlayer({
             hls?.loadSource(hlsManifestUrl)
           }
 
-          const handleLevelSwitched = (_event: string, data: { level: number }) => {
-            const level = (hls as any)?.levels?.[data.level]
+          const handleLevelSwitched = (_event: string, data: HlsLevelSwitchedEvent) => {
+            const level = hls?.levels?.[data.level]
             if (level) {
               console.log(`[HLS] Quality switched: ${level.width}x${level.height} @ ${Math.round(level.bitrate / 1000)}kbps`)
             }
@@ -415,17 +431,18 @@ export function VideoPlayer({
           disableAdaptive('dash.js fatal error')
         }
 
-        const handleQualityChange = (e: any) => {
-          if (e.mediaType === 'video') {
-            const bitrateInfo = (dashPlayer as any)?.getBitrateInfoListFor('video')?.[e.newQuality]
-            if (bitrateInfo) {
-              console.log(`[DASH] Quality switched: ${bitrateInfo.width}x${bitrateInfo.height} @ ${Math.round(bitrateInfo.bitrate / 1000)}kbps`)
-            }
+        const handleQualityChange = (event: DashQualityChangeEvent) => {
+          if (event.mediaType !== 'video' || typeof event.newQuality !== 'number') {
+            return
+          }
+          const bitrateInfo = dashPlayer?.getBitrateInfoListFor?.('video')?.[event.newQuality]
+          if (bitrateInfo) {
+            console.log(`[DASH] Quality switched: ${bitrateInfo.width}x${bitrateInfo.height} @ ${Math.round((bitrateInfo.bitrate ?? 0) / 1000)}kbps`)
           }
         }
 
         dashPlayer.on(dashjs.MediaPlayer.events.ERROR, handleDashError)
-        dashPlayer.on(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, handleQualityChange as any)
+        dashPlayer.on(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, handleQualityChange)
         dashPlayer.initialize(video, dashManifestUrl, false)
       }).catch(err => {
         console.error('[DASH] Failed to load dash.js:', err)

@@ -19,7 +19,7 @@ export interface DeleteRecordingResponse {
   message?: string
 }
 
-export function saveRecordingLocally(blob: Blob, _metadata: Partial<RecordingMetadata>): string {
+export function saveRecordingLocally(blob: Blob): string {
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-')
   const filename = `${RECORDING_FILENAME_PREFIX}${timestamp}${RECORDING_FILE_EXTENSION}`
   
@@ -40,12 +40,13 @@ export async function saveRecording(
   metadata: Partial<RecordingMetadata>
 ): Promise<SaveRecordingResponse> {
   try {
-    const filename = saveRecordingLocally(blob, metadata)
+    const filename = saveRecordingLocally(blob)
+    const recordingLabel = metadata?.title ? ` "${metadata.title}"` : ''
     
     return {
       id: `${RECORDING_FILENAME_PREFIX}${Date.now()}`,
       success: true,
-      message: `Recording saved locally as ${filename}`
+      message: `Recording${recordingLabel} saved locally as ${filename}`
     }
   } catch (error) {
     return {
@@ -86,7 +87,7 @@ export async function getRecording(recordingId: string): Promise<GetRecordingRes
         mimeType: data.mimeType
       }
     }
-  } catch (error) {
+  } catch {
     return null
   }
 }

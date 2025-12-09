@@ -28,28 +28,23 @@ window.fetch = async function interceptedFetch(
     input: RequestInfo | URL,
     init?: RequestInit
 ): Promise<Response> {
-    try {
-        const response = await originalFetch(input, init);
+    const response = await originalFetch(input, init);
 
-        // Check if the response is 401 Unauthorized
-        if (response.status === 401) {
-            // Get the URL from the request
-            const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    // Check if the response is 401 Unauthorized
+    if (response.status === 401) {
+        // Get the URL from the request
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
 
-            // Only dispatch the event if it's not an auth endpoint
-            // Auth endpoints are expected to return 401 in certain scenarios
-            if (!isAuthEndpoint(url) && !logoutEventDispatched) {
-                logoutEventDispatched = true;
-                console.log('[FetchInterceptor] 401 detected on non-auth endpoint, dispatching logout event');
-                window.dispatchEvent(new CustomEvent(LOGOUT_EVENT));
-            }
+        // Only dispatch the event if it's not an auth endpoint
+        // Auth endpoints are expected to return 401 in certain scenarios
+        if (!isAuthEndpoint(url) && !logoutEventDispatched) {
+            logoutEventDispatched = true;
+            console.log('[FetchInterceptor] 401 detected on non-auth endpoint, dispatching logout event');
+            window.dispatchEvent(new CustomEvent(LOGOUT_EVENT));
         }
-
-        return response;
-    } catch (error) {
-        // Re-throw the error to maintain normal error handling
-        throw error;
     }
+
+    return response;
 };
 
 // Export the original fetch in case it's needed
