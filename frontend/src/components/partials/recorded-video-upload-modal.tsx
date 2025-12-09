@@ -107,7 +107,7 @@ export function RecordedVideoUploadModal({
           const data: ProjectListResponse[] = await response.json()
           setProjects(data)
         }
-      } catch (error) {
+      } catch {
         // Failed to fetch projects
       } finally {
         setLoadingProjects(false)
@@ -142,7 +142,7 @@ export function RecordedVideoUploadModal({
       }
       
       return { canUpload: true }
-    } catch (error) {
+    } catch {
       return { canUpload: true }
     }
   }, [])
@@ -215,7 +215,6 @@ export function RecordedVideoUploadModal({
             if (retryCount < MAX_UPLOAD_RETRIES) {
               setCanRetry(true)
             }
-          } else if (progress.stage === 'done') {
           }
         }
       })
@@ -236,7 +235,7 @@ export function RecordedVideoUploadModal({
         setCanRetry(true)
       }
     }
-  }, [title, projectSlug, recordedBlob, checkQuota, validateFileSize, uploadVideo, retryCount, cleanupBlob, onUploadComplete])
+  }, [title, projectSlug, recordedBlob, checkQuota, validateFileSize, uploadVideo, retryCount, cleanupBlob, onUploadComplete, videoDuration])
 
   const handleRetry = useCallback(() => {
     if (retryCount >= MAX_UPLOAD_RETRIES) {

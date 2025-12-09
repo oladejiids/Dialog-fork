@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback } from "react"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Button } from "@/components/ui/button"
@@ -26,13 +26,7 @@ export function MoveVideoModal({ open, onOpenChange, videoId, currentProjectSlug
   const [moving, setMoving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    if (open) {
-      fetchProjects()
-    }
-  }, [open])
-
-  const fetchProjects = async () => {
+  const fetchProjects = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
@@ -54,7 +48,13 @@ export function MoveVideoModal({ open, onOpenChange, videoId, currentProjectSlug
     } finally {
       setLoading(false)
     }
-  }
+  }, [currentProjectSlug])
+
+  useEffect(() => {
+    if (open) {
+      fetchProjects()
+    }
+  }, [open, fetchProjects])
 
   const handleMove = async () => {
     if (!selectedProjectSlug) return

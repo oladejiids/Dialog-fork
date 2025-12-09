@@ -170,7 +170,7 @@ export default function ProjectsIndexPage() {
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [offset, setOffset] = useState(0)
+  const offsetRef = useRef(0)
   const [hasMore, setHasMore] = useState(true)
   const observerTarget = useRef<HTMLDivElement>(null)
   const limit = 50
@@ -258,7 +258,7 @@ export default function ProjectsIndexPage() {
     }
 
     try {
-      const currentOffset = append ? offset : 0
+      const currentOffset = append ? offsetRef.current : 0
       const response = await fetch(apiUrl(`projects?limit=${limit}&offset=${currentOffset}`), { credentials: 'include' })
       if (!response.ok) {
         throw new Error('Failed to fetch projects')
@@ -301,15 +301,16 @@ export default function ProjectsIndexPage() {
         })
       )
 
+      const nextOffset = append ? currentOffset + projectsWithVideos.length : projectsWithVideos.length
+
       if (append) {
         setProjectList(prev => [...prev, ...projectsWithVideos])
-        setOffset(currentOffset + projectsWithVideos.length)
       } else {
         setProjectList(projectsWithVideos)
-        setOffset(projectsWithVideos.length)
       }
 
-      setHasMore(currentOffset + projectsWithVideos.length < data.total)
+      offsetRef.current = nextOffset
+      setHasMore(nextOffset < data.total)
     } catch (err: unknown) {
       if (!silent) {
         setError(err instanceof Error ? err.message : 'Failed to load projects')
@@ -323,7 +324,7 @@ export default function ProjectsIndexPage() {
         }
       }
     }
-  }, [offset])
+  }, [limit])
 
   const handleLoadMore = useCallback(() => {
     if (!hasMore || loading || loadingMore) return
@@ -334,7 +335,7 @@ export default function ProjectsIndexPage() {
     // Fetch team members for user selection
     fetchTeamMembers()
     fetchProjects()
-  }, [])
+  }, [fetchTeamMembers, fetchProjects])
 
   // Infinite scroll observer
   useEffect(() => {
@@ -511,7 +512,7 @@ export default function ProjectsIndexPage() {
     } finally {
       setCreating(false)
     }
-  }, [creating, newIcon, newThumbFile, profile?.email, resetCreateForm, uploadProjectThumbnail, validateNewProject])
+  }, [creating, newIcon, newThumbFile, profile?.email, profile?.id, profile?.name, resetCreateForm, uploadProjectThumbnail, validateNewProject])
   const potentialUsers = useMemo(() => {
     const me = profile ? [{ id: profile.id || 'me', name: String(profile.name || 'You'), avatar: String(profile.picture || 'https://i.pravatar.cc/48?u=me'), email: profile.email || '' }] : []
     // Filter out current user from team members to avoid duplicates

@@ -35,7 +35,7 @@ export default function AllVideosPage() {
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [offset, setOffset] = useState(0)
+  const offsetRef = useRef(0)
   const [hasMore, setHasMore] = useState(true)
   const observerTarget = useRef<HTMLDivElement>(null)
   const limit = 50
@@ -52,7 +52,7 @@ export default function AllVideosPage() {
       }
 
       try {
-        const currentOffset = append ? offset : 0
+        const currentOffset = append ? offsetRef.current : 0
         const response = await fetch(apiUrl(`/videos?limit=${limit}&offset=${currentOffset}`), {
           credentials: 'include',
           cache: 'no-store',
@@ -85,15 +85,16 @@ export default function AllVideosPage() {
             (typeof profile?.picture === 'string' ? profile.picture : undefined),
         }))
         
+        const nextOffset = append ? currentOffset + transformedItems.length : transformedItems.length
+
         if (append) {
           setItems(prev => [...prev, ...transformedItems])
-          setOffset(currentOffset + transformedItems.length)
         } else {
           setItems(transformedItems)
-          setOffset(transformedItems.length)
         }
-        
-        setHasMore((append ? currentOffset : 0) + transformedItems.length < data.total)
+
+        offsetRef.current = nextOffset
+        setHasMore(nextOffset < data.total)
       } catch (err: unknown) {
         if (!silent) {
           setError(
@@ -110,7 +111,7 @@ export default function AllVideosPage() {
         }
       }
     },
-    [profile?.name, profile?.picture, offset]
+    [profile?.name, profile?.picture, limit]
   )
 
   const handleLoadMore = useCallback(() => {
@@ -120,7 +121,7 @@ export default function AllVideosPage() {
 
   useEffect(() => {
     fetchVideos()
-  }, [])
+  }, [fetchVideos])
 
   // Infinite scroll observer
   useEffect(() => {

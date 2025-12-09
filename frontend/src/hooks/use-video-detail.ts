@@ -88,10 +88,8 @@ const hasTranscodedOutputs = (video?: VideoDetail | null): boolean => {
     return false
   }
 
-  const hasQualities = Boolean(
-    video.availableQualities && Object.keys(video.availableQualities).length > 0
-  )
-  const hasAdaptiveManifests = Boolean(video.hlsManifestUrl || video.dashManifestUrl)
+  const hasQualities = Boolean(video.availableQualities) && Object.keys(video.availableQualities ?? {}).length > 0
+  const hasAdaptiveManifests = Boolean(video.hlsManifestUrl) || Boolean(video.dashManifestUrl)
 
   return hasQualities || hasAdaptiveManifests
 }
@@ -114,7 +112,7 @@ const isVideoStillProcessing = (video?: VideoDetail | null): boolean => {
 
   // If not explicitly processing or transcoding, check if transcoded outputs exist
   // If no outputs and no clear state, consider it still processing
-  return !hasTranscodedOutputs(video) && !Boolean(video?.streamUrl)
+  return !hasTranscodedOutputs(video) && !video?.streamUrl
 }
 
 const isVideoTranscoding = (video?: VideoDetail | null): boolean => {
@@ -201,7 +199,7 @@ const normalizeVideoResponse = (rawInput: unknown, fallback?: VideoDetail | null
   const availableQualities = isJsonRecord(raw.availableQualities) 
     ? Object.fromEntries(
         Object.entries(raw.availableQualities)
-          .filter(([_, value]) => isJsonRecord(value))
+          .filter(([, value]) => isJsonRecord(value))
           .map(([key, value]) => {
             const quality = value as JsonRecord
             return [
@@ -794,7 +792,7 @@ export function useVideoDetail(videoId: string) {
         computedTranscoding,
       })
     }
-  }, [video?.id, video?.state, video?.processing, video?.streamUrl, video?.availableQualities, video?.hlsManifestUrl, video?.dashManifestUrl, computedProcessing, computedTranscoding])
+  }, [video, computedProcessing, computedTranscoding])
 
   useEffect(() => {
     const wasProcessing = wasProcessingRef.current
