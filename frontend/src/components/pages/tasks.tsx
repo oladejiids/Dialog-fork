@@ -61,6 +61,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
+import { TagInput } from "@/components/ui/tag-input"
 import { cn } from "@/lib/utils"
 import { apiUrl } from "@/lib/api"
 import {
@@ -176,6 +177,12 @@ type TagMetadata = {
 }
 function toStateSlug(value: string) {
   return value.trim().toLowerCase().replace(/\s+/g, "-")
+}
+
+const STATUS_ORDER_LOOKUP = new Map(STATUS_PRESETS.map((status, index) => [toStateSlug(status), index]))
+
+function getStatusSortWeight(stateSlug: string) {
+  return STATUS_ORDER_LOOKUP.get(stateSlug) ?? STATUS_PRESETS.length
 }
 
 function fallbackProjectName(slug: string) {
@@ -450,15 +457,23 @@ function md5(input: string) {
   return hash.toLowerCase()
 }
 
-function buildTaskView(task: ApiTask, projectName: string): TaskView {
+function buildTaskView(task: ApiTask, projectName: string, membersMap: MembersMap): TaskView {
   const { priority, label, otherTags } = parseTagMetadata(task.tags)
+  const projectMembers = membersMap[task.projectSlug] ?? []
+  const memberLookup = projectMembers.length
+    ? new Map(projectMembers.map((member) => [member.userId, member]))
+    : undefined
   const assignees: TaskAssigneeView[] = (task.assignees ?? []).map((assignee) => {
-    const name = assignee.userName || assignee.userEmail || assignee.userId
+    const member = memberLookup?.get(assignee.userId)
+    const email = member?.email || member?.userEmail || assignee.userEmail || ""
+    const name =
+      member?.name || member?.userName || assignee.userName || assignee.userEmail || assignee.userId
+    const avatarUrl = member?.avatarUrl || gravatarUrl(email || assignee.userId)
     return {
       id: assignee.userId,
       name,
-      email: assignee.userEmail,
-      avatarUrl: gravatarUrl(assignee.userEmail || assignee.userId),
+      email,
+      avatarUrl,
       initials: initialsFromName(name || assignee.userId),
     }
   })
@@ -533,8 +548,8 @@ export default function TasksPage() {
 
   const [filters, setFilters] = useState({ project: "all", status: "all", priority: "all" })
   const [sort, setSort] = useState<{ key: TaskSortKey; direction: TaskSortDirection }>({
-    key: "updatedAt",
-    direction: "desc",
+    key: "state",
+    direction: "asc",
   })
   const [tasks, setTasks] = useState<ApiTask[]>([])
   const [projects, setProjects] = useState<ProjectOption[]>([])
@@ -645,13 +660,34 @@ export default function TasksPage() {
   const taskViews = useMemo(() => {
     return filteredTasks.map((task) => {
       const projectName = projectLookup.get(task.projectSlug) ?? fallbackProjectName(task.projectSlug)
-      return buildTaskView(task, projectName)
+      return buildTaskView(task, projectName, projectMembers)
     })
-  }, [filteredTasks, projectLookup])
+  }, [filteredTasks, projectLookup, projectMembers])
+
+  const sortedTaskViews = useMemo(() => {
+    if (sort.key !== "state") {
+      return taskViews
+    }
+    const directionMultiplier = sort.direction === "asc" ? 1 : -1
+    return [...taskViews].sort((a, b) => {
+      const stateWeightDiff = (getStatusSortWeight(a.stateSlug) - getStatusSortWeight(b.stateSlug)) * directionMultiplier
+      if (stateWeightDiff !== 0) {
+        return stateWeightDiff
+      }
+      if (a.stateSlug !== b.stateSlug) {
+        return directionMultiplier * a.state.localeCompare(b.state)
+      }
+      if (a.progress !== b.progress) {
+        const progressDiff = a.progress - b.progress
+        return sort.direction === "asc" ? progressDiff : -progressDiff
+      }
+      return sort.direction === "asc" ? a.number - b.number : b.number - a.number
+    })
+  }, [taskViews, sort])
 
   const projectGroups = useMemo(
-    () => computeProjectGroups(taskViews, projects),
-    [taskViews, projects],
+    () => computeProjectGroups(sortedTaskViews, projects),
+    [sortedTaskViews, projects],
   )
 
   const activeTask = useMemo(
@@ -662,8 +698,8 @@ export default function TasksPage() {
   const activeTaskView = useMemo(() => {
     if (!activeTask) return null
     const projectName = projectLookup.get(activeTask.projectSlug) ?? fallbackProjectName(activeTask.projectSlug)
-    return buildTaskView(activeTask, projectName)
-  }, [activeTask, projectLookup])
+    return buildTaskView(activeTask, projectName, projectMembers)
+  }, [activeTask, projectLookup, projectMembers])
 
   const ensureMembers = useCallback(
     async (slug: string) => {
@@ -888,16 +924,16 @@ export default function TasksPage() {
   )
 
   return (
-    <div className="flex flex-1 flex-col gap-5 p-6">
-      <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-        <div className="flex flex-col gap-0.5">
-          <h2 className="text-xl font-semibold tracking-tight">Design &amp; Development</h2>
-          <p className="text-xs text-muted-foreground">Active initiatives grouped by workspace project.</p>
+    <div className="flex flex-1 flex-col gap-6 p-6 sm:p-8">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-1">
+          <h2 className="text-2xl font-bold tracking-tight">Welcome back!</h2>
+          <p className="text-sm text-muted-foreground">Here&apos;s a list of your tasks for this month.</p>
         </div>
         <div className="flex items-center gap-2">
           <Button
-            variant="outline"
-            className="h-8 gap-1"
+            variant="default"
+            className="h-9 gap-2"
             onClick={() => {
               if (projects[0]) {
                 void ensureMembers(projects[0].slug)
@@ -905,23 +941,23 @@ export default function TasksPage() {
               setIsCreateOpen(true)
             }}
           >
-            <Plus className="h-3.5 w-3.5" />
-            New task
+            <Plus className="h-4 w-4" />
+            Add task
           </Button>
-          <Button variant="outline" size="icon" className="h-8 w-8" disabled>
-            <Filter className="h-3.5 w-3.5" />
+          <Button variant="outline" size="icon" className="h-9 w-9" disabled>
+            <Filter className="h-4 w-4" />
           </Button>
         </div>
       </div>
 
-      <Card className="border-muted-foreground/20">
-        <CardHeader className="flex flex-col gap-3 border-b border-border/60 px-4 py-3">
+      <Card className="border-border/70 shadow-sm">
+        <CardHeader className="flex flex-col gap-3 border-b border-border/80 px-4 py-3 sm:px-6 sm:py-4">
           <div className="flex w-full flex-wrap items-center gap-3">
             <div className="relative min-w-[200px] flex-1 md:max-w-sm">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
                 placeholder="Search tasks or IDs"
-                className="h-8 pl-8 text-sm"
+                className="h-9 pl-9 text-sm"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
               />
@@ -930,7 +966,7 @@ export default function TasksPage() {
               value={filters.project}
               onValueChange={(value) => setFilters((prev) => ({ ...prev, project: value }))}
             >
-              <SelectTrigger className="h-8 w-[180px] text-sm">
+              <SelectTrigger className="h-9 w-[200px] text-sm">
                 <SelectValue placeholder="All projects" />
               </SelectTrigger>
               <SelectContent>
@@ -966,7 +1002,7 @@ export default function TasksPage() {
           <div className="overflow-x-auto">
             <table className="w-full min-w-[860px] text-sm">
               <thead>
-                <tr className="border-b bg-muted/30 text-[11px] uppercase tracking-wide text-muted-foreground">
+                <tr className="border-b bg-muted/40 text-[11px] uppercase tracking-wide text-muted-foreground">
                   <th className="w-28 px-3 py-2 text-left">
                     <button
                       type="button"
@@ -975,6 +1011,16 @@ export default function TasksPage() {
                     >
                       ID
                       <SortIndicator active={sort.key === "number"} direction={sort.direction} />
+                    </button>
+                  </th>
+                  <th className="w-24 px-3 py-2 text-left">
+                    <button
+                      type="button"
+                      className="flex items-center gap-1"
+                      onClick={() => handleSort("label")}
+                    >
+                      Category
+                      <SortIndicator active={sort.key === "label"} direction={sort.direction} />
                     </button>
                   </th>
                   <th className="px-3 py-2 text-left">
@@ -1007,6 +1053,17 @@ export default function TasksPage() {
                       <SortIndicator active={sort.key === "progress"} direction={sort.direction} />
                     </button>
                   </th>
+                  <th className="w-20 px-3 py-2 text-left">
+                    <button
+                      type="button"
+                      className="flex items-center gap-1"
+                      onClick={() => handleSort("priority")}
+                    >
+                      Priority
+                      <SortIndicator active={sort.key === "priority"} direction={sort.direction} />
+                    </button>
+                  </th>
+                  <th className="px-3 py-2 text-left">Tags</th>
                   <th className="w-36 px-3 py-2 text-left">Assignees</th>
                   <th className="w-32 px-3 py-2 text-left">
                     <button
@@ -1042,7 +1099,7 @@ export default function TasksPage() {
                 ))}
                 {loading && taskViews.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-3 py-10 text-center text-sm text-muted-foreground">
+                    <td colSpan={10} className="px-3 py-10 text-center text-sm text-muted-foreground">
                       <div className="flex items-center justify-center gap-2">
                         <Loader2 className="h-4 w-4 animate-spin" />
                         Loading tasks…
@@ -1052,14 +1109,14 @@ export default function TasksPage() {
                 ) : null}
                 {!loading && taskViews.length === 0 && !error ? (
                   <tr>
-                    <td colSpan={7} className="px-3 py-10 text-center text-sm text-muted-foreground">
+                    <td colSpan={10} className="px-3 py-10 text-center text-sm text-muted-foreground">
                       No tasks match the current filters.
                     </td>
                   </tr>
                 ) : null}
                 {error ? (
                   <tr>
-                    <td colSpan={7} className="px-3 py-10 text-center text-sm text-rose-600">
+                    <td colSpan={10} className="px-3 py-10 text-center text-sm text-rose-600">
                       <div className="flex items-center justify-center gap-2">
                         <AlertTriangle className="h-4 w-4" />
                         {error}
@@ -1195,31 +1252,31 @@ function formatUpdatedAt(value: string) {
   })
 }
 const STATUS_BADGE_STYLES: Record<string, string> = {
-  backlog: "bg-slate-500/10 text-slate-600",
-  todo: "bg-sky-500/10 text-sky-600",
-  "in-progress": "bg-amber-500/10 text-amber-600",
-  review: "bg-indigo-500/10 text-indigo-600",
-  blocked: "bg-rose-500/10 text-rose-600",
-  done: "bg-emerald-500/10 text-emerald-600",
-  canceled: "bg-muted text-muted-foreground",
+  backlog: "bg-slate-500/15 text-slate-700 ring-1 ring-slate-500/30",
+  todo: "bg-sky-500/15 text-sky-700 ring-1 ring-sky-500/40",
+  "in-progress": "bg-amber-500/15 text-amber-700 ring-1 ring-amber-500/40",
+  review: "bg-purple-500/15 text-purple-700 ring-1 ring-purple-500/40",
+  blocked: "bg-rose-500/15 text-rose-700 ring-1 ring-rose-500/40",
+  done: "bg-emerald-500/15 text-emerald-700 ring-1 ring-emerald-500/40",
+  canceled: "bg-slate-500/15 text-slate-600 ring-1 ring-slate-400/30",
 }
 
 const PRIORITY_BADGE_STYLES: Record<string, string> = {
-  high: "bg-rose-500/10 text-rose-600",
-  medium: "bg-amber-500/10 text-amber-600",
-  low: "bg-slate-500/10 text-slate-600",
+  high: "bg-rose-500/15 text-rose-700 ring-1 ring-rose-500/30",
+  medium: "bg-amber-500/15 text-amber-700 ring-1 ring-amber-500/30",
+  low: "bg-slate-500/15 text-slate-600 ring-1 ring-slate-400/30",
 }
 
 const LABEL_BADGE_STYLES: Record<string, string> = {
-  feature: "bg-sky-500/10 text-sky-600",
-  bug: "bg-rose-500/10 text-rose-600",
-  documentation: "bg-emerald-500/10 text-emerald-600",
-  improvement: "bg-indigo-500/10 text-indigo-600",
-  ui: "bg-purple-500/10 text-purple-600",
-  research: "bg-cyan-500/10 text-cyan-600",
-  design: "bg-pink-500/10 text-pink-600",
-  maintenance: "bg-amber-500/10 text-amber-600",
-  cleanup: "bg-slate-500/10 text-slate-600",
+  feature: "bg-sky-500/15 text-sky-700 ring-1 ring-sky-500/30",
+  bug: "bg-rose-500/15 text-rose-700 ring-1 ring-rose-500/30",
+  documentation: "bg-emerald-500/15 text-emerald-700 ring-1 ring-emerald-500/30",
+  improvement: "bg-indigo-500/15 text-indigo-700 ring-1 ring-indigo-500/30",
+  ui: "bg-purple-500/15 text-purple-700 ring-1 ring-purple-500/30",
+  research: "bg-cyan-500/15 text-cyan-700 ring-1 ring-cyan-500/30",
+  design: "bg-pink-500/15 text-pink-700 ring-1 ring-pink-500/30",
+  maintenance: "bg-amber-500/15 text-amber-700 ring-1 ring-amber-500/30",
+  cleanup: "bg-slate-500/15 text-slate-600 ring-1 ring-slate-400/30",
 }
 function ProjectSection({
   group,
@@ -1249,7 +1306,7 @@ function ProjectSection({
   return (
     <>
       <tr className="bg-muted/40">
-        <td colSpan={7} className="px-3 py-2">
+        <td colSpan={10} className="px-3 py-2">
           <button
             type="button"
             className="flex w-full items-center justify-between gap-3"
@@ -1297,6 +1354,57 @@ function ProjectSection({
     </>
   )
 }
+
+function TaskProgressIcon({ stateSlug }: { stateSlug: string; progress: number }) {
+  const iconClasses = "h-4 w-4"
+  
+  if (stateSlug === "done") {
+    return <CheckCircle2 className={cn(iconClasses, "text-emerald-600")} />
+  }
+  if (stateSlug === "canceled") {
+    return <Trash2 className={cn(iconClasses, "text-slate-500")} />
+  }
+  if (stateSlug === "blocked") {
+    return <AlertTriangle className={cn(iconClasses, "text-rose-600")} />
+  }
+  if (stateSlug === "review") {
+    return <Eye className={cn(iconClasses, "text-purple-600")} />
+  }
+  if (stateSlug === "in-progress") {
+    return <Loader2 className={cn(iconClasses, "animate-spin text-amber-600")} />
+  }
+  if (stateSlug === "todo") {
+    return <CircleDot className={cn(iconClasses, "text-sky-600")} />
+  }
+  if (stateSlug === "backlog") {
+    return <CircleDot className={cn(iconClasses, "text-slate-500")} />
+  }
+  return <CircleDot className={cn(iconClasses, "text-slate-500")} />
+}
+
+function PriorityIndicator({ priority }: { priority: string }) {
+  const barCount = priority === "high" ? 3 : priority === "medium" ? 2 : 1
+  return (
+    <div className="flex items-center gap-1">
+      {Array.from({ length: 3 }).map((_, i) => (
+        <div
+          key={i}
+          className={cn(
+            "h-2 w-0.5 rounded-full",
+            i < barCount
+              ? priority === "high"
+                ? "bg-rose-600"
+                : priority === "medium"
+                  ? "bg-amber-600"
+                  : "bg-slate-500"
+              : "bg-muted"
+          )}
+        />
+      ))}
+    </div>
+  )
+}
+
 function TaskRow({
   task,
   onView,
@@ -1319,52 +1427,60 @@ function TaskRow({
   isMutating: boolean
 }) {
   const stateTone = STATUS_BADGE_STYLES[task.stateSlug] ?? "bg-muted text-muted-foreground"
-  const priorityTone = PRIORITY_BADGE_STYLES[task.priority] ?? "bg-muted text-muted-foreground"
   const labelTone = LABEL_BADGE_STYLES[task.label] ?? "bg-muted text-muted-foreground"
 
   return (
-    <tr className="border-b">
+    <tr className="border-b transition-colors hover:bg-muted/30">
       <td className="px-3 py-3 align-top">
-        <Badge variant="secondary" className="rounded-sm bg-muted text-[11px] font-mono">
-          {task.displayId}
+        <div className="flex items-center gap-2.5">
+          <TaskProgressIcon stateSlug={task.stateSlug} progress={task.progress} />
+          <Badge variant="secondary" className="rounded-sm bg-muted text-[11px] font-mono">
+            {task.displayId}
+          </Badge>
+        </div>
+      </td>
+      <td className="px-3 py-3 align-top">
+        <Badge variant="secondary" className={cn("text-[10px] capitalize", labelTone)}>
+          {task.label}
         </Badge>
       </td>
       <td className="px-3 py-3 align-top">
-        <div className="flex flex-col gap-1">
+        <div className="flex min-w-0 max-w-full flex-col gap-1">
           <button
             type="button"
-            className="line-clamp-1 text-left text-sm font-medium hover:underline"
+            className="line-clamp-1 break-words text-left text-sm font-medium hover:underline"
             onClick={() => onView(task)}
           >
             {task.title}
           </button>
           {task.description ? (
-            <p className="line-clamp-2 text-xs text-muted-foreground">{task.description}</p>
+            <p className="line-clamp-2 break-words text-xs text-muted-foreground" style={{ overflowWrap: 'break-word', wordBreak: 'break-word' }}>{task.description}</p>
           ) : null}
-          <div className="flex flex-wrap gap-1 pt-1">
-            <Badge variant="secondary" className={cn("text-[10px] capitalize", labelTone)}>
-              {task.label}
-            </Badge>
-            <Badge variant="secondary" className={cn("text-[10px] capitalize", priorityTone)}>
-              {task.priority} priority
-            </Badge>
-            {task.otherTags.map((tag) => (
-              <Badge key={tag} variant="secondary" className="text-[10px]">
-                #{tag}
-              </Badge>
-            ))}
-          </div>
         </div>
       </td>
       <td className="px-3 py-3 align-top">
-        <Badge variant="secondary" className={cn("text-[11px] capitalize", stateTone)}>
-          {task.state}
-        </Badge>
+        <div className="flex items-center gap-2">
+          <Badge variant="secondary" className={cn("text-[11px] font-medium capitalize", stateTone)}>
+            {task.state}
+          </Badge>
+        </div>
       </td>
       <td className="px-3 py-3 align-top">
         <div className="flex flex-col gap-1">
           <Progress value={task.progress} className="h-2" />
           <span className="text-xs text-muted-foreground">{task.progress}%</span>
+        </div>
+      </td>
+      <td className="px-3 py-3 align-top">
+        <PriorityIndicator priority={task.priority} />
+      </td>
+      <td className="px-3 py-3 align-top">
+        <div className="flex flex-wrap gap-1">
+          {task.otherTags.map((tag) => (
+            <Badge key={tag} variant="secondary" className="text-[10px]">
+              #{tag}
+            </Badge>
+          ))}
         </div>
       </td>
       <td className="px-3 py-3 align-top">
@@ -1458,14 +1574,19 @@ function AssigneeCell({
               >
                 <div className="flex items-center gap-2">
                   <Avatar className="h-6 w-6 border">
-                    <AvatarImage src={gravatarUrl(member.userEmail || member.userId)} alt={member.userName} />
-                    <AvatarFallback>{initialsFromName(member.userName || member.userId)}</AvatarFallback>
+                    <AvatarImage
+                      src={member.avatarUrl || gravatarUrl(member.email || member.userEmail || member.userId)}
+                      alt={member.name || member.userName || member.email || member.userEmail || member.userId}
+                    />
+                    <AvatarFallback>
+                      {initialsFromName(member.name || member.userName || member.email || member.userEmail || member.userId)}
+                    </AvatarFallback>
                   </Avatar>
                   <div className="flex flex-col">
                     <span className="text-sm font-medium leading-tight">
-                      {member.userName || member.userEmail || member.userId}
+                      {member.name || member.userName || member.email || member.userEmail || member.userId}
                     </span>
-                    <span className="text-[11px] text-muted-foreground">{member.userEmail}</span>
+                    <span className="text-[11px] text-muted-foreground">{member.email || member.userEmail}</span>
                   </div>
                 </div>
               </DropdownMenuCheckboxItem>
@@ -1537,12 +1658,6 @@ function TaskActions({
     </DropdownMenu>
   )
 }
-function parseOtherTagsInput(input: string) {
-  return input
-    .split(/[,#]/)
-    .map((part) => part.trim())
-    .filter(Boolean)
-}
 
 function defaultTaskForm(projectSlug?: string): TaskFormState {
   return {
@@ -1576,7 +1691,6 @@ function TaskDialog({
 }) {
   const initialProjectSlug = projectOptions[0]?.slug ?? ""
   const [form, setForm] = useState<TaskFormState>(() => defaultTaskForm(initialProjectSlug))
-  const [tagsInput, setTagsInput] = useState("")
   const activeMembers = form.projectSlug ? membersByProject[form.projectSlug] ?? [] : []
   const activeMembersLoading = form.projectSlug ? Boolean(membersLoading[form.projectSlug]) : false
 
@@ -1584,7 +1698,6 @@ function TaskDialog({
     if (open) {
       const slug = form.projectSlug || initialProjectSlug
       setForm(defaultTaskForm(slug))
-      setTagsInput("")
       if (slug) {
         void ensureMembers(slug)
       }
@@ -1615,13 +1728,11 @@ function TaskDialog({
         ...form,
         title: form.title.trim(),
         description: form.description,
-        otherTags: parseOtherTagsInput(tagsInput),
       }
       await onSubmit(payload)
       setForm(defaultTaskForm(initialProjectSlug))
-      setTagsInput("")
     },
-    [form, onSubmit, tagsInput, initialProjectSlug],
+    [form, onSubmit, initialProjectSlug],
   )
 
   const handleToggleAssignee = useCallback(
@@ -1695,7 +1806,15 @@ function TaskDialog({
                 <Label>Status</Label>
                 <Select
                   value={form.state}
-                  onValueChange={(value) => setForm((prev) => ({ ...prev, state: value }))}
+                  onValueChange={(value) => {
+                    setForm((prev) => {
+                      const newState = { ...prev, state: value }
+                      if (value === "done") {
+                        newState.progress = 100
+                      }
+                      return newState
+                    })
+                  }}
                 >
                   <SelectTrigger>
                     <SelectValue />
@@ -1746,26 +1865,42 @@ function TaskDialog({
                 </SelectContent>
               </Select>
             </div>
-            <div className="grid gap-1">
-              <Label htmlFor="task-progress">Progress (%)</Label>
-              <Input
+            <div className="grid gap-2">
+              <Label htmlFor="task-progress">Progress</Label>
+              <input
                 id="task-progress"
-                type="number"
+                type="range"
                 min={0}
                 max={100}
+                step={5}
                 value={form.progress}
-                onChange={(event) =>
-                  setForm((prev) => ({ ...prev, progress: Number(event.target.value) || 0 }))
-                }
+                onChange={(event) => {
+                  const newProgress = Number(event.target.value) || 0
+                  setForm((prev) => {
+                    let newState = prev.state
+                    if (newProgress === 100) {
+                      newState = "done"
+                    } else if (newProgress > 0 && (prev.state === "backlog" || prev.state === "todo")) {
+                      newState = "in-progress"
+                    }
+                    return { ...prev, progress: newProgress, state: newState }
+                  })
+                }}
+                disabled={form.state === "done"}
+                className={cn("h-2 w-full cursor-pointer accent-primary", form.state === "done" && "cursor-not-allowed opacity-50")}
               />
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span>0%</span>
+                <span>{form.progress}%</span>
+                <span>100%</span>
+              </div>
             </div>
             <div className="grid gap-1">
               <Label htmlFor="task-tags">Tags</Label>
-              <Input
-                id="task-tags"
-                placeholder="Comma separated tags"
-                value={tagsInput}
-                onChange={(event) => setTagsInput(event.target.value)}
+              <TagInput
+                value={form.otherTags}
+                onChange={(tags) => setForm((prev) => ({ ...prev, otherTags: tags }))}
+                placeholder="Add tags (comma separated)"
               />
             </div>
             <div className="grid gap-1">
@@ -1822,17 +1957,23 @@ function AssigneePicker({
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap gap-2">
         {selectedMembers.length > 0 ? (
-          selectedMembers.map((member) => (
-            <Badge key={member.userId} variant="secondary" className="gap-2">
-              <Avatar className="h-5 w-5 border">
-                <AvatarImage src={gravatarUrl(member.userEmail || member.userId)} alt={member.userName} />
-                <AvatarFallback>{initialsFromName(member.userName || member.userId)}</AvatarFallback>
-              </Avatar>
-              <span className="text-xs font-medium">
-                {member.userName || member.userEmail || member.userId}
-              </span>
-            </Badge>
-          ))
+          selectedMembers.map((member) => {
+            const email = member.email || member.userEmail || ""
+            const displayName =
+              member.name || member.userName || member.email || member.userEmail || member.userId
+            const avatarSrc = member.avatarUrl || gravatarUrl(email || member.userId)
+            return (
+              <Badge key={member.userId} variant="secondary" className="gap-2">
+                <Avatar className="h-5 w-5 border">
+                  <AvatarImage src={avatarSrc} alt={displayName} />
+                  <AvatarFallback>{initialsFromName(displayName)}</AvatarFallback>
+                </Avatar>
+                <span className="text-xs font-medium">
+                  {displayName}
+                </span>
+              </Badge>
+            )
+          })
         ) : (
           <span className="text-xs text-muted-foreground">No assignees</span>
         )}
@@ -1857,27 +1998,33 @@ function AssigneePicker({
               No team members found.
             </div>
           ) : (
-            members.map((member) => (
-              <DropdownMenuCheckboxItem
-                key={member.userId}
-                checked={selectedSet.has(member.userId)}
-                disabled={disabled}
-                onCheckedChange={(checked) => onToggle(member.userId, Boolean(checked))}
-              >
-                <div className="flex items-center gap-2">
-                  <Avatar className="h-6 w-6 border">
-                    <AvatarImage src={gravatarUrl(member.userEmail || member.userId)} alt={member.userName} />
-                    <AvatarFallback>{initialsFromName(member.userName || member.userId)}</AvatarFallback>
-                  </Avatar>
-                  <div className="flex flex-col">
-                    <span className="text-sm font-medium leading-tight">
-                      {member.userName || member.userEmail || member.userId}
-                    </span>
-                    <span className="text-[11px] text-muted-foreground">{member.userEmail}</span>
+            members.map((member) => {
+              const email = member.email || member.userEmail || ""
+              const displayName =
+                member.name || member.userName || member.email || member.userEmail || member.userId
+              const avatarSrc = member.avatarUrl || gravatarUrl(email || member.userId)
+              return (
+                <DropdownMenuCheckboxItem
+                  key={member.userId}
+                  checked={selectedSet.has(member.userId)}
+                  disabled={disabled}
+                  onCheckedChange={(checked) => onToggle(member.userId, Boolean(checked))}
+                >
+                  <div className="flex items-center gap-2">
+                    <Avatar className="h-6 w-6 border">
+                      <AvatarImage src={avatarSrc} alt={displayName} />
+                      <AvatarFallback>{initialsFromName(displayName)}</AvatarFallback>
+                    </Avatar>
+                    <div className="flex flex-col">
+                      <span className="text-sm font-medium leading-tight">{displayName}</span>
+                      {email ? (
+                        <span className="text-[11px] text-muted-foreground">{email}</span>
+                      ) : null}
+                    </div>
                   </div>
-                </div>
-              </DropdownMenuCheckboxItem>
-            ))
+                </DropdownMenuCheckboxItem>
+              )
+            })
           )}
         </DropdownMenuContent>
       </DropdownMenu>
@@ -1916,7 +2063,6 @@ function TaskSheet({
   ensureMembers: (slug: string) => Promise<void> | void
 }) {
   const [form, setForm] = useState<TaskFormState | null>(null)
-  const [tagsInput, setTagsInput] = useState("")
 
   useEffect(() => {
     if (open && task) {
@@ -1928,10 +2074,8 @@ function TaskSheet({
     if (mode === "edit" && task) {
       const nextForm = taskToForm(task)
       setForm(nextForm)
-      setTagsInput(task.otherTags.join(", "))
     } else {
       setForm(null)
-      setTagsInput("")
     }
   }, [mode, task])
 
@@ -1939,13 +2083,9 @@ function TaskSheet({
     async (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault()
       if (!form) return
-      const payload: TaskFormState = {
-        ...form,
-        otherTags: parseOtherTagsInput(tagsInput),
-      }
-      await onSubmit(payload)
+      await onSubmit(form)
     },
-    [form, onSubmit, tagsInput],
+    [form, onSubmit],
   )
 
   const handleToggleLocalAssignee = useCallback(
@@ -1997,13 +2137,13 @@ function TaskSheet({
 
   return (
     <Sheet open={open} onOpenChange={(next) => (next ? void 0 : onClose())}>
-      <SheetContent side="right" className="w-full max-w-2xl overflow-y-auto">
+      <SheetContent side="right" className="w-full max-w-2xl overflow-y-auto px-6 pb-10 pt-10 sm:px-10">
         {task ? (
           <div className="flex h-full flex-col gap-6">
-            <SheetHeader className="space-y-4">
+            <SheetHeader className="space-y-4 p-0">
               <div className="flex items-start justify-between gap-4">
                 <div className="flex flex-col gap-1">
-                  <SheetTitle className="text-left text-xl font-semibold">
+                  <SheetTitle className="break-words text-left text-xl font-semibold">
                     {mode === "edit" && form ? form.title || task.title : task.title}
                   </SheetTitle>
                   <SheetDescription className="text-left text-xs">
@@ -2020,16 +2160,7 @@ function TaskSheet({
                         <Trash2 className="mr-1 h-3.5 w-3.5" /> Delete
                       </Button>
                     </>
-                  ) : (
-                    <>
-                      <Button variant="outline" size="sm" onClick={onCancelEdit} disabled={mutating}>
-                        Cancel
-                      </Button>
-                      <Button type="submit" form="task-sheet-form" size="sm" disabled={mutating}>
-                        Save changes
-                      </Button>
-                    </>
-                  )}
+                  ) : null}
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -2083,7 +2214,16 @@ function TaskSheet({
                       <Label>Status</Label>
                       <Select
                         value={form.state}
-                        onValueChange={(value) => setForm((prev) => (prev ? { ...prev, state: value } : prev))}
+                        onValueChange={(value) => 
+                          setForm((prev) => {
+                            if (!prev) return prev
+                            const newForm = { ...prev, state: value }
+                            if (value === "done") {
+                              newForm.progress = 100
+                            }
+                            return newForm
+                          })
+                        }
                       >
                         <SelectTrigger>
                           <SelectValue />
@@ -2136,26 +2276,43 @@ function TaskSheet({
                       </SelectContent>
                     </Select>
                   </div>
-                  <div className="grid gap-1">
-                    <Label htmlFor="sheet-progress">Progress (%)</Label>
-                    <Input
+                  <div className="grid gap-2">
+                    <Label htmlFor="sheet-progress">Progress</Label>
+                    <input
                       id="sheet-progress"
-                      type="number"
+                      type="range"
                       min={0}
                       max={100}
+                      step={5}
                       value={form.progress}
-                      onChange={(event) =>
-                        setForm((prev) => (prev ? { ...prev, progress: Number(event.target.value) || 0 } : prev))
-                      }
+                      onChange={(event) => {
+                        const newProgress = Number(event.target.value) || 0
+                        setForm((prev) => {
+                          if (!prev) return prev
+                          let newState = prev.state
+                          if (newProgress === 100) {
+                            newState = "done"
+                          } else if (newProgress > 0 && (prev.state === "backlog" || prev.state === "todo")) {
+                            newState = "in-progress"
+                          }
+                          return { ...prev, progress: newProgress, state: newState }
+                        })
+                      }}
+                      disabled={form.state === "done"}
+                      className={cn("h-2 w-full cursor-pointer accent-primary", form.state === "done" && "cursor-not-allowed opacity-50")}
                     />
+                    <div className="flex items-center justify-between text-xs text-muted-foreground">
+                      <span>0%</span>
+                      <span>{form.progress}%</span>
+                      <span>100%</span>
+                    </div>
                   </div>
                   <div className="grid gap-1">
                     <Label htmlFor="sheet-tags">Tags</Label>
-                    <Input
-                      id="sheet-tags"
-                      value={tagsInput}
-                      onChange={(event) => setTagsInput(event.target.value)}
-                      placeholder="Comma separated"
+                    <TagInput
+                      value={form.otherTags}
+                      onChange={(tags) => setForm((prev) => (prev ? { ...prev, otherTags: tags } : prev))}
+                      placeholder="Add tags (comma separated)"
                     />
                   </div>
                   <div className="grid gap-1">
@@ -2192,7 +2349,7 @@ function TaskSheet({
                 </div>
                 <div className="flex flex-col gap-2">
                   <span className="text-sm font-medium">Description</span>
-                  <p className="whitespace-pre-wrap text-sm text-muted-foreground">
+                  <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">
                     {task.description || "No description"}
                   </p>
                 </div>
@@ -2225,10 +2382,21 @@ function TaskSheet({
               </div>
             )}
 
-            <SheetFooter className="mt-auto">
-              <Button type="button" variant="outline" onClick={onClose} disabled={mutating}>
-                Close
-              </Button>
+            <SheetFooter className="sm:flex-row sm:justify-end">
+              {mode === "edit" ? (
+                <>
+                  <Button type="button" variant="outline" onClick={onCancelEdit} disabled={mutating}>
+                    Cancel
+                  </Button>
+                  <Button type="submit" form="task-sheet-form" disabled={mutating}>
+                    Save changes
+                  </Button>
+                </>
+              ) : (
+                <Button type="button" variant="outline" onClick={onClose} disabled={mutating}>
+                  Close
+                </Button>
+              )}
             </SheetFooter>
           </div>
         ) : (

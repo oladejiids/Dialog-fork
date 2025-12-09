@@ -38,8 +38,10 @@ export type ApiTaskListResponse = {
 
 export type ProjectMember = {
   userId: string
-  name: string
-  email: string
+  name?: string
+  userName?: string
+  email?: string
+  userEmail?: string
   role: string
   avatarUrl?: string
 }
