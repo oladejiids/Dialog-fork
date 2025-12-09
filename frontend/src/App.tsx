@@ -185,6 +185,7 @@ function App() {
             {/* Call routes */}
             <Route path="/calls" element={<CallsHome />} />
             <Route path="/live-call/:callId" element={<LiveCall />} />
+            {/* Call routes end */}
             <Route path="/shared/call/:shareId" element={<SharedCall />} />
             <Route path="/calls/:callId" element={<CallDetail />} />
             {/* Catch-all for signed-in */}

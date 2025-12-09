@@ -38,6 +38,7 @@ export function useCallControls(): UseCallControlsReturn {
       setError(
         err instanceof Error ? err.message : 'Failed to start recording'
       );
+      throw err; // Re-throw so caller can handle it
     } finally {
       setIsLoading(false);
     }

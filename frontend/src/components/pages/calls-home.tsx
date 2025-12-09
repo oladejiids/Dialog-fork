@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Video, Plus, Link as LinkIcon, Loader2 } from 'lucide-react';
+import { ProjectSelector } from '@/components/partials/project-selector';
 
 interface Call {
   id: string;
@@ -17,6 +18,7 @@ interface Call {
 export default function CallsHome() {
   const navigate = useNavigate();
   const [title, setTitle] = useState('');
+  const [projectSlug, setProjectSlug] = useState('');
   const [callId, setCallId] = useState('');
   const [isCreating, setIsCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -32,6 +34,7 @@ export default function CallsHome() {
         method: 'POST',
         body: JSON.stringify({
           title: title.trim(),
+          projectSlug: projectSlug || undefined,
         }),
       });
 
@@ -92,6 +95,18 @@ export default function CallsHome() {
                         createCall();
                       }
                     }}
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <label htmlFor="project" className="text-sm font-medium">
+                    Project (Optional)
+                  </label>
+                  <ProjectSelector
+                    value={projectSlug}
+                    onValueChange={setProjectSlug}
+                    placeholder="Select a project"
+                    disabled={isCreating}
                   />
                 </div>
 
