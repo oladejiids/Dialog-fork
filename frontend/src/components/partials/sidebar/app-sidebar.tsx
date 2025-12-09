@@ -17,6 +17,7 @@ import {
   Bot,
   Users,
   Calendar,
+  ListTree,
 } from "lucide-react"
 
 import { NavMain } from "@/components/partials/sidebar/nav-main"
@@ -70,6 +71,11 @@ const data = {
       title: "Calendar",
       url: "/calendar",
       icon: Calendar,
+    },
+    {
+      title: "Tasks",
+      url: "/tasks",
+      icon: ListTree,
     },
     {
       title: "Users",

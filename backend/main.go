@@ -114,6 +114,10 @@ func main() {
 		&models.CaptionTrack{},
 		&models.ShareLink{},
 		&models.Notification{},
+		&models.Task{},
+		&models.TaskAssignee{},
+		&models.TaskSequence{},
+		&models.TaskStatePreset{},
 	); err != nil {
 		slog.Error("auto migrate", "err", err)
 		os.Exit(1)

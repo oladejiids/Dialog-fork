@@ -1,0 +1,975 @@
+package handlers
+
+import (
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+type TaskPayload struct {
+	ID            uint                  `json:"id"`
+	TeamID        string                `json:"teamId"`
+	ProjectSlug   string                `json:"projectSlug"`
+	Subproject    *string               `json:"subproject,omitempty"`
+	Number        int64                 `json:"number"`
+	Title         string                `json:"title"`
+	Description   string                `json:"description,omitempty"`
+	State         string                `json:"state"`
+	Progress      int                   `json:"progress"`
+	Tags          []string              `json:"tags"`
+	DueDate       *time.Time            `json:"dueDate,omitempty"`
+	ParentTaskID  *uint                 `json:"parentTaskId,omitempty"`
+	ParentNumber  *int64                `json:"parentNumber,omitempty"`
+	Assignees     []models.TaskAssignee `json:"assignees"`
+	CreatedBy     string                `json:"createdBy"`
+	CreatedByName string                `json:"createdByName"`
+	Permalink     string                `json:"permalink"`
+	CreatedAt     time.Time             `json:"createdAt"`
+	UpdatedAt     time.Time             `json:"updatedAt"`
+	Children      []TaskPayload         `json:"children,omitempty"`
+}
+
+var defaultTaskStates = []models.TaskStatePreset{
+	{Name: "Backlog", Color: "slate"},
+	{Name: "Todo", Color: "blue"},
+	{Name: "In Progress", Color: "amber"},
+	{Name: "Review", Color: "purple"},
+	{Name: "Blocked", Color: "red"},
+	{Name: "Done", Color: "green"},
+}
+
+func (h *Handler) toTaskPayload(task models.Task, parentNumber *int64) TaskPayload {
+	var tags []string
+	if len(task.Tags) > 0 {
+		_ = json.Unmarshal(task.Tags, &tags)
+	}
+	permalink := h.apiURL("projects/" + task.ProjectSlug + "/tasks/" + strconv.FormatInt(task.Number, 10))
+	return TaskPayload{
+		ID:            task.ID,
+		TeamID:        task.TeamID,
+		ProjectSlug:   task.ProjectSlug,
+		Subproject:    task.Subproject,
+		Number:        task.Number,
+		Title:         task.Title,
+		Description:   task.Description,
+		State:         task.State,
+		Progress:      task.Progress,
+		Tags:          tags,
+		DueDate:       task.DueDate,
+		ParentTaskID:  task.ParentTaskID,
+		ParentNumber:  parentNumber,
+		Assignees:     task.Assignees,
+		CreatedBy:     task.CreatedBy,
+		CreatedByName: task.CreatedByName,
+		Permalink:     permalink,
+		CreatedAt:     task.CreatedAt,
+		UpdatedAt:     task.UpdatedAt,
+	}
+}
+
+func normalizeProgress(p int) int {
+	if p < 0 {
+		return 0
+	}
+	if p > 100 {
+		return 100
+	}
+	return p
+}
+
+func parseTags(tags []string) ([]byte, error) {
+	clean := make([]string, 0, len(tags))
+	for _, t := range tags {
+		trimmed := strings.TrimSpace(t)
+		if trimmed != "" {
+			clean = append(clean, trimmed)
+		}
+	}
+	if len(clean) == 0 {
+		return json.Marshal([]string{})
+	}
+	return json.Marshal(clean)
+}
+
+func parseDateOnlyOrRFC3339(value string) (*time.Time, error) {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return nil, nil
+	}
+	if len(trimmed) <= len("2006-01-02") {
+		if t, err := time.Parse("2006-01-02", trimmed); err == nil {
+			tt := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+			return &tt, nil
+		}
+	}
+	if t, err := time.Parse(time.RFC3339, trimmed); err == nil {
+		tt := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+		return &tt, nil
+	}
+	return nil, errors.New("invalid date")
+}
+
+// ListTasks returns tasks for the current team with optional filters.
+func (h *Handler) ListTasks(c *gin.Context) {
+	teamID := c.GetString("team.id")
+	projectSlug := strings.TrimSpace(c.Query("project"))
+	subproject := strings.TrimSpace(c.Query("subproject"))
+	states := c.QueryArray("state")
+	tags := c.QueryArray("tag")
+	assignees := c.QueryArray("assignee")
+	q := strings.TrimSpace(c.Query("q"))
+	parentNumberStr := strings.TrimSpace(c.Query("parentNumber"))
+	includeChildren := strings.EqualFold(strings.TrimSpace(c.Query("includeChildren")), "true")
+	sortQuery := strings.TrimSpace(c.Query("sort"))
+	directionQuery := strings.ToLower(strings.TrimSpace(c.Query("direction")))
+
+	var dueFrom *time.Time
+	if raw := strings.TrimSpace(c.Query("dueFrom")); raw != "" {
+		if t, err := parseDateOnlyOrRFC3339(raw); err == nil {
+			dueFrom = t
+		}
+	}
+	var dueTo *time.Time
+	if raw := strings.TrimSpace(c.Query("dueTo")); raw != "" {
+		if t, err := parseDateOnlyOrRFC3339(raw); err == nil {
+			dueTo = t
+		}
+	}
+
+	progressMin := 0
+	progressMax := 100
+	if v := strings.TrimSpace(c.Query("progressMin")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			progressMin = normalizeProgress(n)
+		}
+	}
+	if v := strings.TrimSpace(c.Query("progressMax")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			progressMax = normalizeProgress(n)
+		}
+	}
+	if progressMax < progressMin {
+		progressMax = progressMin
+	}
+
+	limit := parseLimit(c, 50, 200)
+	offset := parseOffset(c)
+
+	base := h.DB.Model(&models.Task{}).Where("team_id = ?", teamID)
+	if projectSlug != "" {
+		base = base.Where("project_slug = ?", projectSlug)
+	}
+	if subproject != "" {
+		base = base.Where("subproject = ?", subproject)
+	}
+	if parentNumberStr != "" {
+		num, err := strconv.ParseInt(parentNumberStr, 10, 64)
+		if err != nil {
+			respondError(c, http.StatusBadRequest, "invalid parentNumber")
+			return
+		}
+		var parent models.Task
+		if err := h.DB.First(&parent, "team_id = ? AND project_slug = ? AND number = ?", teamID, projectSlug, num).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				respondError(c, http.StatusNotFound, "parent task not found")
+				return
+			}
+			respondError(c, http.StatusInternalServerError, "db error")
+			return
+		}
+		base = base.Where("parent_task_id = ?", parent.ID)
+	}
+	if len(states) > 0 {
+		base = base.Where("state IN ?", states)
+	}
+	if len(tags) > 0 {
+		for _, t := range tags {
+			base = base.Where("tags LIKE ?", "%\""+t+"\"%")
+		}
+	}
+	base = base.Where("progress >= ? AND progress <= ?", progressMin, progressMax)
+	if dueFrom != nil {
+		base = base.Where("due_date >= ?", dueFrom)
+	}
+	if dueTo != nil {
+		base = base.Where("due_date <= ?", dueTo)
+	}
+	if q != "" {
+		like := "%" + strings.ToLower(q) + "%"
+		base = base.Where("LOWER(title) LIKE ? OR LOWER(description) LIKE ?", like, like)
+	}
+	if len(assignees) > 0 {
+		base = base.Joins("JOIN task_assignees ta ON ta.task_id = tasks.id").Where("ta.user_id IN ?", assignees).Distinct()
+	}
+
+	// Sorting
+	sortKey := strings.ToLower(sortQuery)
+	if directionQuery != "asc" {
+		directionQuery = "desc"
+	}
+	orderColumns := make([]string, 0, 3)
+	switch sortKey {
+	case "number":
+		orderColumns = append(orderColumns, "tasks.number "+strings.ToUpper(directionQuery))
+	case "title":
+		orderColumns = append(orderColumns, "LOWER(tasks.title) "+strings.ToUpper(directionQuery))
+	case "state":
+		orderColumns = append(orderColumns, "LOWER(tasks.state) "+strings.ToUpper(directionQuery))
+	case "progress":
+		orderColumns = append(orderColumns, "tasks.progress "+strings.ToUpper(directionQuery))
+	case "updatedat", "updated_at":
+		orderColumns = append(orderColumns, "tasks.updated_at "+strings.ToUpper(directionQuery))
+	case "createdat", "created_at":
+		orderColumns = append(orderColumns, "tasks.created_at "+strings.ToUpper(directionQuery))
+	case "duedate", "due_date":
+		if directionQuery == "asc" {
+			orderColumns = append(orderColumns, "CASE WHEN tasks.due_date IS NULL THEN 1 ELSE 0 END ASC", "tasks.due_date ASC")
+		} else {
+			orderColumns = append(orderColumns, "CASE WHEN tasks.due_date IS NULL THEN 0 ELSE 1 END ASC", "tasks.due_date DESC")
+		}
+	default:
+		orderColumns = append(orderColumns, "tasks.updated_at DESC")
+	}
+	orderColumns = append(orderColumns, "tasks.number ASC")
+	for _, clause := range orderColumns {
+		base = base.Order(clause)
+	}
+
+	// Count
+	var total int64
+	if err := base.Count(&total).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	var tasks []models.Task
+	if err := base.Preload("Assignees").Limit(limit).Offset(offset).Find(&tasks).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	// If asked for children, fetch full descendant tree of the matched tasks
+	if includeChildren && len(tasks) > 0 {
+		rootIDs := make([]uint, 0, len(tasks))
+		seen := make(map[uint]bool)
+		for _, t := range tasks {
+			rootIDs = append(rootIDs, t.ID)
+			seen[t.ID] = true
+		}
+		if descendants, err := h.fetchDescendants(teamID, rootIDs, seen); err == nil {
+			tasks = append(tasks, descendants...)
+		} else {
+			slog.Error("failed to fetch descendants", "err", err)
+		}
+	}
+
+	// Build parent number lookup
+	idToNumber := make(map[uint]int64, len(tasks))
+	parentIDs := make([]uint, 0)
+	for _, t := range tasks {
+		idToNumber[t.ID] = t.Number
+		if t.ParentTaskID != nil {
+			parentIDs = append(parentIDs, *t.ParentTaskID)
+		}
+	}
+	if len(parentIDs) > 0 {
+		var parents []struct {
+			ID     uint
+			Number int64
+		}
+		if err := h.DB.Model(&models.Task{}).Select("id, number").Where("id IN ?", parentIDs).Find(&parents).Error; err == nil {
+			for _, p := range parents {
+				idToNumber[p.ID] = p.Number
+			}
+		}
+	}
+
+	idToPayload := make(map[uint]*TaskPayload, len(tasks))
+	orderedPayloads := make([]TaskPayload, 0, len(tasks))
+	for _, t := range tasks {
+		var pn *int64
+		if t.ParentTaskID != nil {
+			if num, ok := idToNumber[*t.ParentTaskID]; ok {
+				pn = &num
+			}
+		}
+		payload := h.toTaskPayload(t, pn)
+		idToPayload[t.ID] = &payload
+		orderedPayloads = append(orderedPayloads, payload)
+	}
+
+	if includeChildren {
+		rootPayloads := make([]TaskPayload, 0)
+		for _, p := range orderedPayloads {
+			if p.ParentTaskID != nil {
+				if parentPayload, ok := idToPayload[*p.ParentTaskID]; ok {
+					parentPayload.Children = append(parentPayload.Children, p)
+				}
+				continue
+			}
+			rootPayloads = append(rootPayloads, p)
+		}
+		c.JSON(http.StatusOK, gin.H{
+			"items":  rootPayloads,
+			"total":  total,
+			"limit":  limit,
+			"offset": offset,
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"items":  orderedPayloads,
+		"total":  total,
+		"limit":  limit,
+		"offset": offset,
+	})
+}
+
+// ListProjectTasks is a convenience wrapper for project-scoped listing.
+func (h *Handler) ListProjectTasks(c *gin.Context) {
+	c.Request.URL.RawQuery = c.Request.URL.RawQuery + "&project=" + c.Param("slug")
+	h.ListTasks(c)
+}
+
+// CreateTask creates a new task with per-project numbering.
+func (h *Handler) CreateTask(c *gin.Context) {
+	var body struct {
+		Title            string   `json:"title"`
+		Description      string   `json:"description"`
+		ProjectSlug      string   `json:"projectSlug"`
+		Subproject       *string  `json:"subproject"`
+		State            string   `json:"state"`
+		Progress         int      `json:"progress"`
+		Tags             []string `json:"tags"`
+		DueDate          *string  `json:"dueDate"`
+		Assignees        []string `json:"assignees"`
+		ParentTaskID     *uint    `json:"parentTaskId"`
+		ParentTaskNumber *int64   `json:"parentTaskNumber"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil || strings.TrimSpace(body.Title) == "" || strings.TrimSpace(body.ProjectSlug) == "" {
+		respondError(c, http.StatusBadRequest, "invalid request")
+		return
+	}
+
+	// Permission: must be member of project
+	if _, ok := h.ensureProjectPermission(c, body.ProjectSlug, false); !ok {
+		return
+	}
+
+	teamID := c.GetString("team.id")
+	dueTime := (*time.Time)(nil)
+	if body.DueDate != nil {
+		if t, err := parseDateOnlyOrRFC3339(*body.DueDate); err == nil {
+			dueTime = t
+		}
+	}
+
+	var parentNumber *int64
+	if body.ParentTaskNumber != nil {
+		var parent models.Task
+		if err := h.DB.First(&parent, "team_id = ? AND project_slug = ? AND number = ?", teamID, body.ProjectSlug, *body.ParentTaskNumber).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				respondError(c, http.StatusNotFound, "parent task not found")
+				return
+			}
+			respondError(c, http.StatusInternalServerError, "db error")
+			return
+		}
+		body.ParentTaskID = &parent.ID
+		parentNumber = &parent.Number
+	}
+	if body.ParentTaskID != nil && parentNumber == nil {
+		var parent models.Task
+		if err := h.DB.Select("id, number, project_slug, team_id").First(&parent, "id = ?", *body.ParentTaskID).Error; err != nil {
+			respondError(c, http.StatusBadRequest, "invalid parent task")
+			return
+		}
+		if parent.TeamID != teamID || parent.ProjectSlug != strings.TrimSpace(body.ProjectSlug) {
+			respondError(c, http.StatusBadRequest, "parent task must belong to same project")
+			return
+		}
+		parentNumber = &parent.Number
+	}
+
+	tagsJSON, err := parseTags(body.Tags)
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "invalid tags")
+		return
+	}
+
+	// Validate assignees are team members
+	validAssignees := make([]models.TaskAssignee, 0, len(body.Assignees))
+	if len(body.Assignees) > 0 {
+		var members []models.TeamMember
+		if err := h.DB.Where("team_id = ? AND user_id IN ?", teamID, body.Assignees).Find(&members).Error; err != nil {
+			respondError(c, http.StatusInternalServerError, "db error")
+			return
+		}
+		memberMap := make(map[string]models.TeamMember)
+		for _, m := range members {
+			memberMap[m.UserID] = m
+		}
+		for _, id := range body.Assignees {
+			if m, ok := memberMap[id]; ok {
+				validAssignees = append(validAssignees, models.TaskAssignee{
+					UserID:     m.UserID,
+					UserName:   m.Name,
+					UserEmail:  m.Email,
+					AssignedAt: time.Now(),
+				})
+			}
+		}
+	}
+
+	userID := c.GetString("user.subject")
+	createdByName := c.GetString("user.name")
+	createdByEmail := c.GetString("user.email")
+
+	task := models.Task{
+		TeamID:         teamID,
+		ProjectSlug:    strings.TrimSpace(body.ProjectSlug),
+		Subproject:     body.Subproject,
+		Title:          strings.TrimSpace(body.Title),
+		Description:    strings.TrimSpace(body.Description),
+		State:          strings.TrimSpace(body.State),
+		Progress:       normalizeProgress(body.Progress),
+		Tags:           tagsJSON,
+		DueDate:        dueTime,
+		ParentTaskID:   body.ParentTaskID,
+		CreatedBy:      userID,
+		CreatedByName:  createdByName,
+		CreatedByEmail: createdByEmail,
+	}
+
+	err = h.DB.Transaction(func(tx *gorm.DB) error {
+		// Lock or create task sequence row
+		var seq models.TaskSequence
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("team_id = ? AND project_slug = ?", teamID, task.ProjectSlug).First(&seq).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				seq = models.TaskSequence{TeamID: teamID, ProjectSlug: task.ProjectSlug, NextNumber: 1}
+				if err := tx.Create(&seq).Error; err != nil {
+					return err
+				}
+			} else {
+				return err
+			}
+		}
+
+		task.Number = seq.NextNumber
+		seq.NextNumber++
+		if err := tx.Save(&seq).Error; err != nil {
+			return err
+		}
+
+		if err := tx.Create(&task).Error; err != nil {
+			return err
+		}
+
+		for _, a := range validAssignees {
+			a.TaskID = task.ID
+			if err := tx.Create(&a).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "could not create task")
+		return
+	}
+
+	if err := h.DB.Preload("Assignees").First(&task, task.ID).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	c.JSON(http.StatusCreated, h.toTaskPayload(task, parentNumber))
+}
+
+// GetTaskByNumber fetches a task by project slug and number.
+func (h *Handler) GetTaskByNumber(c *gin.Context) {
+	projectSlug := c.Param("slug")
+	teamID := c.GetString("team.id")
+	numberStr := c.Param("number")
+	number, err := strconv.ParseInt(numberStr, 10, 64)
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "invalid number")
+		return
+	}
+
+	var task models.Task
+	if err := h.DB.Preload("Assignees").First(&task, "project_slug = ? AND number = ? AND team_id = ?", projectSlug, number, teamID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			respondError(c, http.StatusNotFound, "task not found")
+			return
+		}
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	var parentNumber *int64
+	if task.ParentTaskID != nil {
+		var parent models.Task
+		if err := h.DB.Select("number").First(&parent, "id = ?", *task.ParentTaskID).Error; err == nil {
+			parentNumber = &parent.Number
+		}
+	}
+
+	c.JSON(http.StatusOK, h.toTaskPayload(task, parentNumber))
+}
+
+// UpdateTaskByNumber partially updates a task fields including state/progress.
+func (h *Handler) UpdateTaskByNumber(c *gin.Context) {
+	projectSlug := c.Param("slug")
+	teamID := c.GetString("team.id")
+	numberStr := c.Param("number")
+	number, err := strconv.ParseInt(numberStr, 10, 64)
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "invalid number")
+		return
+	}
+
+	if _, ok := h.ensureProjectPermission(c, projectSlug, false); !ok {
+		return
+	}
+
+	var task models.Task
+	if err := h.DB.Preload("Assignees").First(&task, "project_slug = ? AND number = ? AND team_id = ?", projectSlug, number, teamID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			respondError(c, http.StatusNotFound, "task not found")
+			return
+		}
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	var body struct {
+		Title            *string  `json:"title"`
+		Description      *string  `json:"description"`
+		State            *string  `json:"state"`
+		Progress         *int     `json:"progress"`
+		Tags             []string `json:"tags"`
+		DueDate          *string  `json:"dueDate"`
+		Assignees        []string `json:"assignees"`
+		Subproject       *string  `json:"subproject"`
+		ParentTaskID     *uint    `json:"parentTaskId"`
+		ParentTaskNumber *int64   `json:"parentTaskNumber"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		respondError(c, http.StatusBadRequest, "invalid request")
+		return
+	}
+
+	updates := make(map[string]any)
+
+	if body.Title != nil {
+		task.Title = strings.TrimSpace(*body.Title)
+		updates["title"] = task.Title
+	}
+	if body.Description != nil {
+		task.Description = strings.TrimSpace(*body.Description)
+		updates["description"] = task.Description
+	}
+	if body.State != nil {
+		task.State = strings.TrimSpace(*body.State)
+		updates["state"] = task.State
+	}
+	if body.Progress != nil {
+		task.Progress = normalizeProgress(*body.Progress)
+		updates["progress"] = task.Progress
+	}
+	if body.Subproject != nil {
+		trimmed := strings.TrimSpace(*body.Subproject)
+		if trimmed == "" {
+			task.Subproject = nil
+			updates["subproject"] = nil
+		} else {
+			task.Subproject = &trimmed
+			updates["subproject"] = trimmed
+		}
+	}
+
+	var parentNumber *int64
+	if body.ParentTaskNumber != nil {
+		var parent models.Task
+		if err := h.DB.First(&parent, "team_id = ? AND project_slug = ? AND number = ?", teamID, projectSlug, *body.ParentTaskNumber).Error; err != nil {
+			respondError(c, http.StatusBadRequest, "invalid parent task")
+			return
+		}
+		task.ParentTaskID = &parent.ID
+		updates["parent_task_id"] = parent.ID
+		parentNumber = &parent.Number
+	}
+	if body.ParentTaskID != nil && body.ParentTaskNumber == nil {
+		if *body.ParentTaskID == 0 {
+			task.ParentTaskID = nil
+			updates["parent_task_id"] = nil
+		} else {
+			var parent models.Task
+			if err := h.DB.Select("id, number, project_slug, team_id").First(&parent, "id = ?", *body.ParentTaskID).Error; err != nil {
+				respondError(c, http.StatusBadRequest, "invalid parent task")
+				return
+			}
+			if parent.TeamID != teamID || parent.ProjectSlug != projectSlug {
+				respondError(c, http.StatusBadRequest, "parent must be in same project")
+				return
+			}
+			task.ParentTaskID = &parent.ID
+			updates["parent_task_id"] = parent.ID
+			parentNumber = &parent.Number
+		}
+	}
+
+	if body.DueDate != nil {
+		if strings.TrimSpace(*body.DueDate) == "" {
+			task.DueDate = nil
+			updates["due_date"] = nil
+		} else if t, err := parseDateOnlyOrRFC3339(*body.DueDate); err == nil {
+			task.DueDate = t
+			updates["due_date"] = t
+		}
+	}
+
+	if body.Tags != nil {
+		tagsJSON, err := parseTags(body.Tags)
+		if err != nil {
+			respondError(c, http.StatusBadRequest, "invalid tags")
+			return
+		}
+		task.Tags = tagsJSON
+		updates["tags"] = tagsJSON
+	}
+
+	if len(body.Assignees) > 0 {
+		var members []models.TeamMember
+		if err := h.DB.Where("team_id = ? AND user_id IN ?", teamID, body.Assignees).Find(&members).Error; err != nil {
+			respondError(c, http.StatusInternalServerError, "db error")
+			return
+		}
+		memberMap := make(map[string]models.TeamMember)
+		for _, m := range members {
+			memberMap[m.UserID] = m
+		}
+
+		// Replace assignees transactionally
+		err := h.DB.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Where("task_id = ?", task.ID).Delete(&models.TaskAssignee{}).Error; err != nil {
+				return err
+			}
+			for _, id := range body.Assignees {
+				if m, ok := memberMap[id]; ok {
+					if err := tx.Create(&models.TaskAssignee{
+						TaskID:     task.ID,
+						UserID:     m.UserID,
+						UserName:   m.Name,
+						UserEmail:  m.Email,
+						AssignedAt: time.Now(),
+					}).Error; err != nil {
+						return err
+					}
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			respondError(c, http.StatusInternalServerError, "could not update assignees")
+			return
+		}
+	}
+
+	if len(updates) > 0 {
+		if err := h.DB.Model(&task).Updates(updates).Error; err != nil {
+			respondError(c, http.StatusInternalServerError, "db error")
+			return
+		}
+	}
+
+	if err := h.DB.Preload("Assignees").First(&task, task.ID).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+	if parentNumber == nil && task.ParentTaskID != nil {
+		var parent models.Task
+		if err := h.DB.Select("number").First(&parent, "id = ?", *task.ParentTaskID).Error; err == nil {
+			parentNumber = &parent.Number
+		}
+	}
+
+	c.JSON(http.StatusOK, h.toTaskPayload(task, parentNumber))
+}
+
+// DeleteTaskByNumber removes a task and its assignees.
+func (h *Handler) DeleteTaskByNumber(c *gin.Context) {
+	projectSlug := c.Param("slug")
+	teamID := c.GetString("team.id")
+	numberStr := c.Param("number")
+	number, err := strconv.ParseInt(numberStr, 10, 64)
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "invalid number")
+		return
+	}
+
+	if _, ok := h.ensureProjectPermission(c, projectSlug, true); !ok {
+		return
+	}
+
+	var task models.Task
+	if err := h.DB.First(&task, "project_slug = ? AND number = ? AND team_id = ?", projectSlug, number, teamID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			respondError(c, http.StatusNotFound, "task not found")
+			return
+		}
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	if err := h.DB.Delete(&task).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "could not delete task")
+		return
+	}
+
+	c.Status(http.StatusNoContent)
+}
+
+// fetchDescendants walks the task tree depth-first to return all children for the given roots.
+func (h *Handler) fetchDescendants(teamID string, rootIDs []uint, seen map[uint]bool) ([]models.Task, error) {
+	frontier := append([]uint(nil), rootIDs...)
+	var all []models.Task
+	for len(frontier) > 0 {
+		var children []models.Task
+		if err := h.DB.Preload("Assignees").Where("team_id = ? AND parent_task_id IN ?", teamID, frontier).Find(&children).Error; err != nil {
+			return nil, err
+		}
+		frontier = frontier[:0]
+		for _, child := range children {
+			if seen[child.ID] {
+				continue
+			}
+			seen[child.ID] = true
+			all = append(all, child)
+			frontier = append(frontier, child.ID)
+		}
+	}
+	return all, nil
+}
+
+// BulkUpdateTasks applies the same set of updates to multiple tasks at once.
+func (h *Handler) BulkUpdateTasks(c *gin.Context) {
+	teamID := c.GetString("team.id")
+	var body struct {
+		Items []struct {
+			ProjectSlug string `json:"projectSlug"`
+			Number      int64  `json:"number"`
+		} `json:"items"`
+		State      *string  `json:"state"`
+		Progress   *int     `json:"progress"`
+		Tags       []string `json:"tags"`
+		DueDate    *string  `json:"dueDate"`
+		Assignees  []string `json:"assignees"`
+		Subproject *string  `json:"subproject"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil || len(body.Items) == 0 {
+		respondError(c, http.StatusBadRequest, "invalid request")
+		return
+	}
+
+	var tagsJSON []byte
+	if body.Tags != nil {
+		var err error
+		tagsJSON, err = parseTags(body.Tags)
+		if err != nil {
+			respondError(c, http.StatusBadRequest, "invalid tags")
+			return
+		}
+	}
+
+	var duePtr *time.Time
+	if body.DueDate != nil {
+		if t, err := parseDateOnlyOrRFC3339(*body.DueDate); err == nil {
+			duePtr = t
+		}
+	}
+
+	progressVal := 0
+	if body.Progress != nil {
+		progressVal = normalizeProgress(*body.Progress)
+	}
+
+	// Validate assignees once
+	validAssignees := make(map[string]models.TeamMember)
+	if len(body.Assignees) > 0 {
+		var members []models.TeamMember
+		if err := h.DB.Where("team_id = ? AND user_id IN ?", teamID, body.Assignees).Find(&members).Error; err != nil {
+			respondError(c, http.StatusInternalServerError, "db error")
+			return
+		}
+		for _, m := range members {
+			validAssignees[m.UserID] = m
+		}
+	}
+
+	// Cache project permission checks
+	projectAccess := make(map[string]bool)
+	updated := make([]TaskPayload, 0, len(body.Items))
+
+	for _, item := range body.Items {
+		if item.ProjectSlug == "" || item.Number <= 0 {
+			continue
+		}
+		if _, ok := projectAccess[item.ProjectSlug]; !ok {
+			if _, ok := h.ensureProjectPermission(c, item.ProjectSlug, false); !ok {
+				return
+			}
+			projectAccess[item.ProjectSlug] = true
+		}
+
+		var task models.Task
+		if err := h.DB.Preload("Assignees").First(&task, "team_id = ? AND project_slug = ? AND number = ?", teamID, item.ProjectSlug, item.Number).Error; err != nil {
+			continue
+		}
+
+		updates := make(map[string]any)
+		if body.State != nil {
+			task.State = strings.TrimSpace(*body.State)
+			updates["state"] = task.State
+		}
+		if body.Progress != nil {
+			task.Progress = progressVal
+			updates["progress"] = task.Progress
+		}
+		if body.Subproject != nil {
+			trimmed := strings.TrimSpace(*body.Subproject)
+			if trimmed == "" {
+				task.Subproject = nil
+				updates["subproject"] = nil
+			} else {
+				task.Subproject = &trimmed
+				updates["subproject"] = trimmed
+			}
+		}
+		if body.DueDate != nil {
+			task.DueDate = duePtr
+			updates["due_date"] = duePtr
+		}
+		if body.Tags != nil {
+			task.Tags = tagsJSON
+			updates["tags"] = tagsJSON
+		}
+
+		if len(updates) > 0 {
+			if err := h.DB.Model(&task).Updates(updates).Error; err != nil {
+				respondError(c, http.StatusInternalServerError, "db error")
+				return
+			}
+		}
+
+		if body.Assignees != nil {
+			if err := h.DB.Transaction(func(tx *gorm.DB) error {
+				if err := tx.Where("task_id = ?", task.ID).Delete(&models.TaskAssignee{}).Error; err != nil {
+					return err
+				}
+				for _, id := range body.Assignees {
+					if m, ok := validAssignees[id]; ok {
+						if err := tx.Create(&models.TaskAssignee{
+							TaskID:     task.ID,
+							UserID:     m.UserID,
+							UserName:   m.Name,
+							UserEmail:  m.Email,
+							AssignedAt: time.Now(),
+						}).Error; err != nil {
+							return err
+						}
+					}
+				}
+				return nil
+			}); err != nil {
+				respondError(c, http.StatusInternalServerError, "could not update assignees")
+				return
+			}
+		}
+
+		if err := h.DB.Preload("Assignees").First(&task, task.ID).Error; err == nil {
+			payload := h.toTaskPayload(task, nil)
+			updated = append(updated, payload)
+		}
+	}
+
+	c.JSON(http.StatusOK, gin.H{"items": updated})
+}
+
+// ListTaskStates returns project-specific state presets (tag style) or defaults.
+func (h *Handler) ListTaskStates(c *gin.Context) {
+	teamID := c.GetString("team.id")
+	slug := c.Param("slug")
+	var states []models.TaskStatePreset
+	if err := h.DB.Where("team_id = ? AND project_slug = ?", teamID, slug).Order("id ASC").Find(&states).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+	if len(states) == 0 {
+		states = defaultTaskStates
+	}
+	c.JSON(http.StatusOK, gin.H{"items": states})
+}
+
+// UpsertTaskStates replaces state presets for a project.
+func (h *Handler) UpsertTaskStates(c *gin.Context) {
+	slug := c.Param("slug")
+	teamID := c.GetString("team.id")
+	if _, ok := h.ensureProjectPermission(c, slug, true); !ok {
+		return
+	}
+	var body struct {
+		States []struct {
+			Name  string `json:"name"`
+			Color string `json:"color"`
+		} `json:"states"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil || len(body.States) == 0 {
+		respondError(c, http.StatusBadRequest, "invalid states payload")
+		return
+	}
+
+	// Deduplicate by name
+	seen := make(map[string]bool)
+	newStates := make([]models.TaskStatePreset, 0, len(body.States))
+	for _, s := range body.States {
+		name := strings.TrimSpace(s.Name)
+		if name == "" || seen[strings.ToLower(name)] {
+			continue
+		}
+		color := strings.TrimSpace(s.Color)
+		if color == "" {
+			color = "slate"
+		}
+		seen[strings.ToLower(name)] = true
+		newStates = append(newStates, models.TaskStatePreset{TeamID: teamID, ProjectSlug: slug, Name: name, Color: color})
+	}
+	if len(newStates) == 0 {
+		respondError(c, http.StatusBadRequest, "no valid states")
+		return
+	}
+
+	if err := h.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("team_id = ? AND project_slug = ?", teamID, slug).Delete(&models.TaskStatePreset{}).Error; err != nil {
+			return err
+		}
+		return tx.Create(&newStates).Error
+	}); err != nil {
+		respondError(c, http.StatusInternalServerError, "could not save states")
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"items": newStates})
+}

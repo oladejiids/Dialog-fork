@@ -90,6 +90,16 @@ func New(db *gorm.DB) *gin.Engine {
 	// Project thumbnails
 	protected.POST("/projects/:slug/thumbnail", h.UploadProjectThumbnail)
 	protected.GET("/projects/:slug/thumbnail", h.GetProjectThumbnail)
+	// Tasks
+	protected.GET("/tasks", h.ListTasks)
+	protected.POST("/tasks", h.CreateTask)
+	protected.PATCH("/tasks/bulk", h.BulkUpdateTasks)
+	protected.GET("/projects/:slug/tasks", h.ListProjectTasks)
+	protected.GET("/projects/:slug/tasks/:number", h.GetTaskByNumber)
+	protected.PATCH("/projects/:slug/tasks/:number", h.UpdateTaskByNumber)
+	protected.DELETE("/projects/:slug/tasks/:number", h.DeleteTaskByNumber)
+	protected.GET("/projects/:slug/tasks/states", h.ListTaskStates)
+	protected.PUT("/projects/:slug/tasks/states", h.UpsertTaskStates)
 
 	// Project members
 	protected.GET("/projects/:slug/members", h.ListMembers)

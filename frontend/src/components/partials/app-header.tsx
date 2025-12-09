@@ -150,7 +150,7 @@ export default function AppHeader() {
             const data = coerceArrayResponse<ProjectListResponse>(payload)
             setProjects(data.map((p: ProjectListResponse) => ({ slug: p.slug, name: p.name })))
           }
-        } catch (error) {
+        } catch {
           // Failed to fetch projects
         } finally {
           setLoadingProjects(false)
