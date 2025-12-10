@@ -1,13 +1,23 @@
 @startuml
+!pragma horizontalLineBetweenDifferentPackageAllowed
+skinparam rankdir LR
 <style>
 package {
     LineStyle 5-5
 }
 </style>
+
+left to right direction
+
 actor User
 
 package Frontend {
     agent "Web Interface"
+}
+
+package "Reverse Proxy Layer" {
+    node "Caddy L4 Proxy" as Caddy
+    node "NGINX Cache Proxy"
 }
 
 package Backend {
@@ -15,60 +25,85 @@ package Backend {
         agent "API Server"
         database "Postgres DB (Vector)"
     }
-    frame "Caching Layer" {
-        node "NGINX Cache Proxy"
-    }
     frame "Video Processing" {
         agent "Transcode Worker\n(FFmpeg/AV1)"
     }
 }
 
 package "LiveKit Services (Coming Soon)" {
-    frame "Real-Time Communication" {
-        node "Caddy L4 Proxy" as Caddy
-        agent "LiveKit Server" as LiveKit
-        agent "LiveKit Egress" as Egress
-        database "Redis" as Redis
-    }
-}
-
-frame "OpenAI API" {
-    cloud "Whisper API"
-}
-
-frame "Google Cloud Services" {
-    storage "GCP S3 Buckets"
-    cloud "GCP Transcoder"
-    cloud "Gemini LLM API"
+    agent "LiveKit Server" as LiveKit
+    agent "LiveKit Egress" as Egress
+    database "Redis" as Redis
 }
 
 frame "External Services" {
     cloud "Hanko Auth" as Hanko
     cloud "Gravatar" as Gravatar
+    storage "GCP S3 Buckets"
 }
 
-User <-> "Web Interface" : "React+ShadCN"
-"Web Interface" <-> Caddy : "HTTPS\n(All Traffic)"
+frame "AI Services" {
+    cloud "OpenAI Whisper"
+    cloud "OpenAI ChatGPT"
+    cloud "Google Gemini"
+}
 
-Caddy <-> LiveKit : "SNI: livekit.ascents.ai\nWebRTC/TURN"
-Caddy <-> "NGINX Cache Proxy" : "SNI: dialog.ascents.ai\nHTTP/REST API"
-"NGINX Cache Proxy" <-> "API Server" : "Reverse Proxy"
+frame "Cloud Processing" {
+    cloud "GCP Transcoder"
+}
 
-LiveKit <--> Redis : "Coordination"
-LiveKit <--> Egress : "Recording"
+' Force left-to-right layout with hidden links
+User -[hidden]right- "Web Interface"
+"Web Interface" -[hidden]right- Caddy
+Caddy -[hidden]right- "NGINX Cache Proxy"
+"NGINX Cache Proxy" -[hidden]right- "API Server"
+"API Server" -[hidden]right- Hanko
+Hanko -[hidden]right- "GCP S3 Buckets"
 
-"Web Interface" <--> Hanko : "Passkey Auth\n(WebAuthn)"
-"API Server" <--> Hanko : "JWT Validation"
-"API Server" <--> Gravatar : "User Avatars"
+' Internal vertical stacking
+Caddy -[hidden]down- "NGINX Cache Proxy"
+"API Server" -[hidden]down- "Postgres DB (Vector)"
+"Postgres DB (Vector)" -[hidden]down- "Transcode Worker\n(FFmpeg/AV1)"
+LiveKit -[hidden]down- Redis
+Redis -[hidden]down- Egress
+Hanko -[hidden]down- Gravatar
+Gravatar -[hidden]down- "GCP S3 Buckets"
+"OpenAI Whisper" -[hidden]down- "OpenAI ChatGPT"
+"OpenAI ChatGPT" -[hidden]down- "Google Gemini"
 
-"API Server" <--> "Postgres DB (Vector)"
-"API Server" <--> "Whisper API"
-"API Server" <--> "GCP S3 Buckets" : "Media I/O"
-"API Server" <--> "Gemini LLM API"
-"API Server" <--> "Transcode Worker\n(FFmpeg/AV1)" : "Job Queue"
-"API Server" <--> "GCP Transcoder" : "Cloud Transcode"
-"Transcode Worker\n(FFmpeg/AV1)" <--> "GCP S3 Buckets" : "Video I/O"
-"GCP Transcoder" <--> "GCP S3 Buckets"
+' Main flow
+User --> "Web Interface" : "React+ShadCN"
+"Web Interface" --> Caddy : "HTTPS\n(All Traffic)"
+Caddy --> "NGINX Cache Proxy" : "SNI: dialog.ascents.ai"
+Caddy --> LiveKit : "SNI: livekit.ascents.ai"
+"NGINX Cache Proxy" --> "API Server" : "Reverse Proxy"
+
+' Backend internal
+"API Server" --> "Postgres DB (Vector)"
+"API Server" --> "Transcode Worker\n(FFmpeg/AV1)" : "Job Queue"
+
+' LiveKit services
+LiveKit --> Redis
+LiveKit --> Egress : "Recording"
+
+' API Server to external services
+"Web Interface" -[#blue]-> Hanko : "Passkey Auth"
+"API Server" -[#blue]-> Hanko : "JWT Validation"
+"API Server" --> Gravatar : "User Avatars"
+"API Server" --> "GCP S3 Buckets" : "Media I/O"
+
+' API Server to AI services
+"API Server" --> "OpenAI Whisper" : "Transcription"
+"API Server" --> "OpenAI ChatGPT" : "Summaries"
+"API Server" --> "Google Gemini"
+
+' API Server to cloud processing
+"API Server" --> "GCP Transcoder" : "Cloud Transcode"
+
+' Workers to storage
+"Transcode Worker\n(FFmpeg/AV1)" --> "GCP S3 Buckets" : "Video I/O"
+Egress --> "GCP S3 Buckets" : "Save Recordings"
+"GCP Transcoder" --> "GCP S3 Buckets"
 
 note bottom of Caddy
   Layer 4 SNI-based routing:
@@ -79,7 +114,7 @@ note bottom of Caddy
 end note
 
 note bottom of "NGINX Cache Proxy"
-  Path based routing:
+  Layer 7 Path-based routing:
   - /api/v1 → Go Backend Server
   - */stream, */thumbnail → NGINX byte-rage/static cache
   - * → NGINX Static HTTP Server from Vite compile
