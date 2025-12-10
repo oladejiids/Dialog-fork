@@ -1,5 +1,5 @@
 declare module 'hls.js' {
-  type HlsEventHandler = (...args: any[]) => void
+  type HlsEventHandler = (...args: unknown[]) => void
 
   export interface HlsConfig {
     enableWorker?: boolean
@@ -17,6 +17,7 @@ declare module 'hls.js' {
     on(event: string, handler: HlsEventHandler): void
     off(event: string, handler: HlsEventHandler): void
     destroy(): void
+    levels?: Array<{ width?: number; height?: number; bitrate?: number }>
   }
 
   export default Hls
@@ -34,6 +35,7 @@ declare module 'dashjs' {
     on(event: string, handler: (...args: unknown[]) => void): void
     off(event: string, handler: (...args: unknown[]) => void): void
     reset(): void
+    getBitrateInfoListFor?(type: string): Array<{ width?: number; height?: number; bitrate?: number }>
   }
 
   export interface MediaPlayerFactory {

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
 
 /**
- * Custom hook that redirects unauthenticated users to the home page.
+ * Custom hook that redirects unauthenticated users to the login page.
  * Use this in any component that requires authentication.
  * 
  * @example
@@ -20,7 +20,7 @@ export function useRequireAuth() {
 
   useEffect(() => {
     if (!loading && !isAuthenticated) {
-      navigate('/', { replace: true })
+      navigate('/login', { replace: true })
     }
   }, [loading, isAuthenticated, navigate])
 

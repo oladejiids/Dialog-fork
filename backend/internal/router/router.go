@@ -39,6 +39,12 @@ func New(db *gorm.DB) *gin.Engine {
 		start := time.Now()
 		c.Next()
 		dur := time.Since(start)
+
+		// Skip logging health check requests (Docker healthcheck hits this frequently)
+		if c.Request.URL.Path == config.APIBasePath()+"/health" {
+			return
+		}
+
 		slog.Info("http",
 			"method", c.Request.Method,
 			"path", c.Request.URL.Path,
@@ -48,13 +54,16 @@ func New(db *gorm.DB) *gin.Engine {
 		)
 	})
 
-	// Swagger docs
-	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
-
 	apiBase := config.APIBasePath()
 	api := r.Group(apiBase)
 	h := handlers.New(db)
 	h.APIBasePath = apiBase
+
+	// Health check endpoint (no auth required)
+	api.GET("/health", HealthCheck)
+
+	// Swagger docs under /api/v1
+	api.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	// Auth (Hanko-based; no legacy token exchange)
 
@@ -90,6 +99,16 @@ func New(db *gorm.DB) *gin.Engine {
 	// Project thumbnails
 	protected.POST("/projects/:slug/thumbnail", h.UploadProjectThumbnail)
 	protected.GET("/projects/:slug/thumbnail", h.GetProjectThumbnail)
+	// Tasks
+	protected.GET("/tasks", h.ListTasks)
+	protected.POST("/tasks", h.CreateTask)
+	protected.PATCH("/tasks/bulk", h.BulkUpdateTasks)
+	protected.GET("/projects/:slug/tasks", h.ListProjectTasks)
+	protected.GET("/projects/:slug/tasks/:number", h.GetTaskByNumber)
+	protected.PATCH("/projects/:slug/tasks/:number", h.UpdateTaskByNumber)
+	protected.DELETE("/projects/:slug/tasks/:number", h.DeleteTaskByNumber)
+	protected.GET("/projects/:slug/tasks/states", h.ListTaskStates)
+	protected.PUT("/projects/:slug/tasks/states", h.UpsertTaskStates)
 
 	// Project members
 	protected.GET("/projects/:slug/members", h.ListMembers)
@@ -118,6 +137,7 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.POST("/videos", h.CreateVideo)
 	protected.GET("/videos/:id", h.GetVideo)
 	protected.PATCH("/videos/:id", h.UpdateVideo)
+	protected.PATCH("/videos/:id/move", h.MoveVideo)
 	protected.DELETE("/videos/:id", h.DeleteVideo)
 	// Video share links
 	protected.POST("/videos/:id/sharelinks", h.CreateVideoShare)
@@ -166,9 +186,18 @@ func New(db *gorm.DB) *gin.Engine {
 	// Transcript
 	protected.GET("/videos/:id/transcript", h.GetTranscript)
 
+	// Notifications
+	protected.GET("/notifications", h.ListNotifications)
+	protected.GET("/notifications/unread-count", h.GetUnreadCount)
+	protected.PATCH("/notifications/:id/read", h.MarkNotificationRead)
+	protected.PATCH("/notifications/:id/unread", h.MarkNotificationUnread)
+	protected.POST("/notifications/read-all", h.MarkAllNotificationsRead)
+
 	// Public share links (no auth required)
 	api.GET("/share/:id/info", h.ShareGetInfo)
 	api.GET("/share/:id/video", h.ShareGetVideo)
+	api.GET("/share/:id/video/captions", h.ShareGetCaptions)
+	api.GET("/share/:id/video/captions/:trackId/file", h.ShareGetCaptionFile)
 	api.GET("/share/:id/video/transcript", h.ShareGetTranscript)
 	api.GET("/share/:id/video/thumbnail", h.ShareVideoThumbnail)
 	api.GET("/share/:id/video/stream", h.ShareVideoStream)
@@ -181,6 +210,17 @@ func New(db *gorm.DB) *gin.Engine {
 	api.POST("/share/:id/watch-session", h.ShareTrackSession)
 
 	return r
+}
+
+// HealthCheck godoc
+// @Summary Health check endpoint
+// @Description Returns the health status of the API server
+// @Tags system
+// @Produce json
+// @Success 200 {object} map[string]string "status: ok"
+// @Router /health [get]
+func HealthCheck(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
 
 func notImplemented(c *gin.Context) {

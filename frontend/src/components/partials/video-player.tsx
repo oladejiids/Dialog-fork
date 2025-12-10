@@ -21,13 +21,9 @@ interface VideoPlayerProps {
   hlsManifestUrl?: string
   dashManifestUrl?: string
   posterUrl?: string
-  crossOrigin?: 'anonymous' | 'use-credentials'
   
-  // Video state
-  isProcessing?: boolean
-  isTranscoding?: boolean
-  hasStream?: boolean
-  playbackError?: string | null
+  // Video state (raw from backend)
+  videoState?: string // 'processing', 'transcoding', 'ready', etc.
   
   // Captions
   captions?: Caption[]
@@ -53,6 +49,7 @@ interface VideoPlayerProps {
   processingSubMessage?: string
   noStreamMessage?: string
   noStreamSubMessage?: string
+  showTranscodingBanner?: boolean // Show banner below player when transcoding
   
   // Custom action buttons in controls bar
   children?: React.ReactNode
@@ -64,11 +61,7 @@ export function VideoPlayer({
   hlsManifestUrl,
   dashManifestUrl,
   posterUrl,
-  crossOrigin,
-  isProcessing = false,
-  isTranscoding = false,
-  hasStream = true,
-  playbackError = null,
+  videoState,
   captions = [],
   downloadUrl,
   availableQualities,
@@ -84,12 +77,54 @@ export function VideoPlayer({
   processingSubMessage = "We'll refresh every 5 seconds.",
   noStreamMessage = "Streaming isn't available yet.",
   noStreamSubMessage,
+  showTranscodingBanner = false,
   children,
 }: VideoPlayerProps) {
   const [ccOn, setCcOn] = useState(true)
   const [playback, setPlayback] = useState(1)
   const bufferingTimeoutRef = useRef<number | null>(null)
   const [adaptiveDisabled, setAdaptiveDisabled] = useState(false)
+  const [playbackError, setPlaybackError] = useState<string | null>(null)
+  
+  // Compute cross-origin attribute based on source URLs
+  const crossOrigin = useMemo(() => {
+    const candidateSource = streamUrl ?? hlsManifestUrl ?? dashManifestUrl
+    if (!candidateSource) return undefined
+    // Use 'use-credentials' for cross-origin requests to include credentials
+    return candidateSource.startsWith('http') ? 'use-credentials' : undefined
+  }, [streamUrl, hlsManifestUrl, dashManifestUrl])
+  
+  // Compute processing and transcoding states from video state and available streams
+  const hasAdaptiveStreams = Boolean(hlsManifestUrl || dashManifestUrl)
+  const hasStreamSource = Boolean(streamUrl || hasAdaptiveStreams)
+  
+  const isProcessing = useMemo(() => {
+    // Check if backend says it's explicitly in "processing" state (not transcoding)
+    const backendProcessing = videoState && videoState.toLowerCase() === 'processing'
+    if (backendProcessing) {
+      return true
+    }
+    
+    // Check if it's in transcoding state - this means original is available for playback
+    const isTranscodingState = videoState && videoState.toLowerCase() === 'transcoding'
+    if (isTranscodingState) {
+      return false // Original video is playable during transcoding
+    }
+    
+    // If no clear state and no stream source, consider it processing
+    return !hasStreamSource
+  }, [videoState, hasStreamSource])
+  
+  const isTranscoding = useMemo(() => {
+    // Video is transcoding if:
+    // 1. Explicitly in transcoding state, OR
+    // 2. Original video is available but no transcoded outputs yet (implicit transcoding)
+    const isTranscodingState = videoState && videoState.toLowerCase() === 'transcoding'
+    const hasTranscodedQualities = availableQualities && Object.keys(availableQualities).length > 0
+    return isTranscodingState || (!hasAdaptiveStreams && Boolean(streamUrl) && videoState !== 'processing' && !hasTranscodedQualities)
+  }, [videoState, hasAdaptiveStreams, streamUrl, availableQualities])
+  
+  const hasStream = hasStreamSource
   
   // Get supported resolutions from ENV (comma-separated), default to "1080p,720p,480p"
   const supportedResolutions = useMemo(() => {
@@ -173,6 +208,21 @@ export function VideoPlayer({
       return
     }
 
+    type DashQualityChangeEvent = {
+      mediaType?: string
+      newQuality?: number
+    }
+
+    type HlsLevelSwitchedEvent = {
+      level: number
+    }
+
+    type HlsErrorEvent = {
+      type?: string
+      details?: string
+      fatal?: boolean
+    }
+
     let hls: InstanceType<Hls> | null = null
     let dashPlayer: MediaPlayerClass | null = null
     let cleanedUp = false
@@ -249,12 +299,13 @@ export function VideoPlayer({
           disableAdaptive('dash.js fatal error')
         }
 
-        const handleQualityChange = (e: any) => {
-          if (e.mediaType === 'video') {
-            const bitrateInfo = (dashPlayer as any)?.getBitrateInfoListFor('video')?.[e.newQuality]
-            if (bitrateInfo) {
-              console.log(`[DASH] Quality switched: ${bitrateInfo.width}x${bitrateInfo.height} @ ${Math.round(bitrateInfo.bitrate / 1000)}kbps`)
-            }
+        const handleQualityChange = (event: DashQualityChangeEvent) => {
+          if (event.mediaType !== 'video' || typeof event.newQuality !== 'number') {
+            return
+          }
+          const bitrateInfo = dashPlayer?.getBitrateInfoListFor?.('video')?.[event.newQuality]
+          if (bitrateInfo) {
+            console.log(`[DASH] Quality switched: ${bitrateInfo.width}x${bitrateInfo.height} @ ${Math.round((bitrateInfo.bitrate ?? 0) / 1000)}kbps`)
           }
         }
 
@@ -303,7 +354,7 @@ export function VideoPlayer({
             },
           })
 
-          const handleHlsError = (_event: string, data: { type?: string; details?: string; fatal?: boolean }) => {
+          const handleHlsError = (_event: string, data: HlsErrorEvent) => {
             if (!data?.fatal) return
             disableAdaptive(`hls.js fatal error (${data.type ?? 'unknown'}:${data.details ?? 'unknown'})`)
           }
@@ -313,16 +364,16 @@ export function VideoPlayer({
             hls?.loadSource(hlsManifestUrl)
           }
 
-          const handleLevelSwitched = (_event: string, data: { level: number }) => {
-            const level = (hls as any)?.levels?.[data.level]
+          const handleLevelSwitched = (_event: string, data: HlsLevelSwitchedEvent) => {
+            const level = hls?.levels?.[data.level]
             if (level) {
-              console.log(`[HLS] Quality switched: ${level.width}x${level.height} @ ${Math.round(level.bitrate / 1000)}kbps`)
+              console.log(`[HLS] Quality switched: ${level.width}x${level.height} @ ${Math.round((level.bitrate ?? 0) / 1000)}kbps`)
             }
           }
 
-          hls.on(Hls.Events.ERROR, handleHlsError)
+          hls.on(Hls.Events.ERROR, handleHlsError as any)
           hls.on(Hls.Events.MEDIA_ATTACHED, handleMediaAttached)
-          hls.on(Hls.Events.LEVEL_SWITCHED, handleLevelSwitched)
+          hls.on(Hls.Events.LEVEL_SWITCHED, handleLevelSwitched as any)
           hls.attachMedia(video)
         } else {
           disableAdaptive('hls.js not supported')
@@ -380,12 +431,13 @@ export function VideoPlayer({
           disableAdaptive('dash.js fatal error')
         }
 
-        const handleQualityChange = (e: any) => {
-          if (e.mediaType === 'video') {
-            const bitrateInfo = (dashPlayer as any)?.getBitrateInfoListFor('video')?.[e.newQuality]
-            if (bitrateInfo) {
-              console.log(`[DASH] Quality switched: ${bitrateInfo.width}x${bitrateInfo.height} @ ${Math.round(bitrateInfo.bitrate / 1000)}kbps`)
-            }
+        const handleQualityChange = (event: DashQualityChangeEvent) => {
+          if (event.mediaType !== 'video' || typeof event.newQuality !== 'number') {
+            return
+          }
+          const bitrateInfo = dashPlayer?.getBitrateInfoListFor?.('video')?.[event.newQuality]
+          if (bitrateInfo) {
+            console.log(`[DASH] Quality switched: ${bitrateInfo.width}x${bitrateInfo.height} @ ${Math.round((bitrateInfo.bitrate ?? 0) / 1000)}kbps`)
           }
         }
 
@@ -438,32 +490,39 @@ export function VideoPlayer({
     const mediaError = videoRef.current?.error
     if (!mediaError) return
 
-    // Network errors might recover, wait 15 seconds before showing error
-    if (mediaError.code === mediaError.MEDIA_ERR_NETWORK) {
-      if (bufferingTimeoutRef.current) {
-        window.clearTimeout(bufferingTimeoutRef.current)
-      }
-      
-      bufferingTimeoutRef.current = window.setTimeout(() => {
-        if (onError) {
-          onError()
+    // Determine error message based on error code
+    let message = "We couldn't play this video."
+    switch (mediaError.code) {
+      case mediaError.MEDIA_ERR_NETWORK:
+        message = "The connection was interrupted while streaming this video."
+        // Network errors might recover, wait 15 seconds before showing error
+        if (bufferingTimeoutRef.current) {
+          window.clearTimeout(bufferingTimeoutRef.current)
         }
-      }, 15000)
-      return
+        bufferingTimeoutRef.current = window.setTimeout(() => {
+          setPlaybackError(`${message} Try downloading the file instead.`)
+          if (onError) onError()
+        }, 15000)
+        return
+      case mediaError.MEDIA_ERR_DECODE:
+        message = "The video file appears to be corrupted."
+        break
+      case mediaError.MEDIA_ERR_SRC_NOT_SUPPORTED:
+        message = "This video format isn't supported by your browser."
+        break
     }
-
-    // For other errors, call the error handler immediately
-    if (onError) {
-      onError()
-    }
+    
+    setPlaybackError(`${message} Try downloading the file instead.`)
+    if (onError) onError()
   }, [videoRef, onError])
 
   const handlePlaybackRecovered = useCallback(() => {
-    // Clear any buffering timeouts
+    // Clear any buffering timeouts and error state
     if (bufferingTimeoutRef.current) {
       window.clearTimeout(bufferingTimeoutRef.current)
       bufferingTimeoutRef.current = null
     }
+    setPlaybackError(null)
     
     if (onLoadedData) {
       onLoadedData()
@@ -505,8 +564,9 @@ export function VideoPlayer({
   }, [videoRef, availableQualities])
 
   return (
-    <div className="w-full overflow-hidden rounded-lg border bg-muted/40">
-      <div className="relative aspect-video bg-black">
+    <>
+      <div className="w-full overflow-hidden rounded-lg border bg-muted/40">
+        <div className="relative aspect-video bg-black">
         <video
           ref={videoRef}
           className="h-full w-full"
@@ -641,5 +701,17 @@ export function VideoPlayer({
         </div>
       </div>
     </div>
+      
+    {/* Transcoding banner */}
+    {showTranscodingBanner && isTranscoding && (
+        <div className="flex items-center gap-3 rounded-lg border bg-card/60 p-3 text-sm mt-4">
+          <Loader2 className="size-4 animate-spin text-primary" />
+          <div className="flex-1">
+            <div className="font-medium">Preparing additional quality options…</div>
+            <div className="text-xs text-muted-foreground">You're watching in original quality. Lower quality options and adaptive streaming will be available shortly.</div>
+          </div>
+        </div>
+      )}
+    </>
   )
 }

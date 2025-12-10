@@ -713,7 +713,61 @@ definitions:
           $ref: '#/definitions/handlers.VideoWatchEntry'
         type: array
     type: object
-host: localhost:8080
+  models.Notification:
+    properties:
+      actor:
+        $ref: '#/definitions/models.User'
+      actorId:
+        description: User who triggered the notification
+        type: string
+      commentId:
+        type: string
+      createdAt:
+        type: string
+      id:
+        type: string
+      linkUrl:
+        type: string
+      message:
+        type: string
+      read:
+        type: boolean
+      readAt:
+        type: string
+      title:
+        type: string
+      type:
+        $ref: '#/definitions/models.NotificationType'
+      userId:
+        type: string
+      videoId:
+        description: Optional metadata for specific notification types
+        type: string
+    type: object
+  models.NotificationType:
+    enum:
+    - comment
+    type: string
+    x-enum-varnames:
+    - NotificationTypeComment
+  models.User:
+    properties:
+      avatarUrl:
+        type: string
+      createdAt:
+        type: string
+      email:
+        type: string
+      id:
+        type: string
+      lastAuthedAt:
+        type: string
+      name:
+        type: string
+      updatedAt:
+        type: string
+    type: object
+host: dialog.ascents.ai
 info:
   contact:
     email: luigi.pizzolito@hotmail.com
@@ -722,7 +776,7 @@ info:
   description: This is the API documentation for the Ascents Dialog backend service.
   termsOfService: http://swagger.io/terms/
   title: Ascents Dialog API
-  version: "1.0"
+  version: "0.38"
 paths:
   /auth/me:
     get:
@@ -738,6 +792,21 @@ paths:
       summary: Get current user profile
       tags:
       - auth
+  /health:
+    get:
+      description: Returns the health status of the API server
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 'status: ok'
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Health check endpoint
+      tags:
+      - system
   /me/activity-heatmap:
     get:
       description: Returns upload and view counts per user per day for the current
@@ -789,6 +858,108 @@ paths:
       summary: Get current user quota usage
       tags:
       - me
+  /notifications:
+    get:
+      parameters:
+      - description: Filter to unread only
+        in: query
+        name: unread
+        type: boolean
+      - description: Limit results
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/models.Notification'
+            type: array
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: List user notifications
+      tags:
+      - notifications
+  /notifications/{id}/read:
+    patch:
+      parameters:
+      - description: Notification ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Mark notification as read
+      tags:
+      - notifications
+  /notifications/{id}/unread:
+    patch:
+      parameters:
+      - description: Notification ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Mark notification as unread
+      tags:
+      - notifications
+  /notifications/read-all:
+    post:
+      responses:
+        "204":
+          description: No Content
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Mark all notifications as read
+      tags:
+      - notifications
+  /notifications/unread-count:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              format: int64
+              type: integer
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Get unread notification count
+      tags:
+      - notifications
   /projects:
     get:
       description: Returns all projects optionally filtered by search query q.
@@ -1352,6 +1523,69 @@ paths:
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
       summary: Resolve a video share link (public)
+      tags:
+      - public
+  /share/{id}/video/captions:
+    get:
+      parameters:
+      - description: Share link ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/handlers.CaptionTrack'
+            type: array
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "410":
+          description: Gone
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: List caption tracks for a shared video (public)
+      tags:
+      - public
+  /share/{id}/video/captions/{trackId}/file:
+    get:
+      parameters:
+      - description: Share link ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Track ID
+        in: path
+        name: trackId
+        required: true
+        type: string
+      produces:
+      - text/vtt
+      responses:
+        "200":
+          description: VTT file content
+          schema:
+            type: string
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "410":
+          description: Gone
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Get caption file content via share link (public)
       tags:
       - public
   /share/{id}/video/download:
@@ -2442,6 +2676,57 @@ paths:
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
       summary: Download a video file (original or transcoded quality)
+      tags:
+      - videos
+  /videos/{id}/move:
+    patch:
+      consumes:
+      - application/json
+      description: Moves a video from its current project to a new project within
+        the same team. Updates project statistics accordingly.
+      parameters:
+      - description: Video ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: New project slug
+        in: body
+        name: request
+        required: true
+        schema:
+          properties:
+            projectSlug:
+              type: string
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.VideoDetail'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Move video to a different project
       tags:
       - videos
   /videos/{id}/sharelinks:

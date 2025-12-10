@@ -2,6 +2,7 @@ import { useEffect, useState, useMemo, useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
 import { apiUrl } from '@/lib/api'
+import { useIsMobile } from '@/hooks/use-mobile'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Card, CardContent, CardHeader, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -87,6 +88,7 @@ const formatDateParam = (year: number, monthIndex: number, day: number) => {
 
 export default function ActivityPage() {
     const { profile } = useAuth()
+    const isMobile = useIsMobile()
     const [currentDate, setCurrentDate] = useState(new Date())
     const [activityData, setActivityData] = useState<ActivityHeatmapResponse | null>(null)
     const [loading, setLoading] = useState(true)
@@ -409,7 +411,11 @@ export default function ActivityPage() {
                                                     return <div key={day}>{staticCell}</div>
                                                 }
 
-                                                const cell = (
+                                                const cell = isMobile ? (
+                                                    <div className={baseClasses}>
+                                                        {cellContent}
+                                                    </div>
+                                                ) : (
                                                     <Link
                                                         to={`/users/${user.userId}?date=${dateParam}`}
                                                         className={baseClasses}

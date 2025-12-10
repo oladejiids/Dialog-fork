@@ -3,13 +3,15 @@ import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import type { Components } from 'react-markdown'
+import { summaryMarkdownComponents } from '@/lib/markdown-components'
 import { apiUrl } from '@/lib/api'
 import { Loader2, Calendar, ChevronDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { useVideoWatchTracker } from '@/hooks/use-video-watch-tracker'
+import { useVideoMetaTags } from '@/hooks/use-video-meta-tags'
 import { VideoPlayer } from '@/components/partials/video-player'
+import { TranscriptViewer } from '@/components/partials/transcript-viewer'
 
 type VideoDetail = {
   id: string
@@ -37,6 +39,13 @@ type VideoDetail = {
   uploadedByAvatar?: string
 }
 
+type Caption = {
+  id: string
+  url: string
+  language: string
+  label: string
+}
+
 type TranscriptSegment = {
   start: string
   end: string
@@ -48,26 +57,19 @@ type TranscriptResponse = {
   segments: TranscriptSegment[]
 }
 
-const summaryMarkdownComponents: Components = {
-  a: ({ ...props }) => (
-    <a
-      {...props}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="text-primary underline decoration-dotted underline-offset-4 transition hover:decoration-solid"
-    />
-  ),
+type RawCaptionTrack = {
+  id?: string
+  fileUUID?: string | null
+  language?: string | null
+  label?: string | null
 }
 
-const parseVTTTimestamp = (timestamp: string): number => {
-  const parts = timestamp.split(':')
-  if (parts.length === 3) {
-    const hours = parseFloat(parts[0])
-    const minutes = parseFloat(parts[1])
-    const seconds = parseFloat(parts[2])
-    return hours * 3600 + minutes * 60 + seconds
+const isRawCaptionTrack = (value: unknown): value is RawCaptionTrack => {
+  if (!value || typeof value !== 'object') {
+    return false
   }
-  return 0
+  const record = value as Record<string, unknown>
+  return typeof record.fileUUID === 'string' || record.fileUUID === null || typeof record.id === 'string'
 }
 
 export default function SharedVideoPlayer() {
@@ -76,15 +78,14 @@ export default function SharedVideoPlayer() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
-  const transcriptContainerRef = useRef<HTMLDivElement | null>(null)
-  const activeSegmentRef = useRef<HTMLDivElement | null>(null)
-  const captionUrlRef = useRef<string | null>(null)
+  const [captions, setCaptions] = useState<Caption[]>([])
   const [transcript, setTranscript] = useState<TranscriptResponse>({ text: '', segments: [] })
   const [transcriptError, setTranscriptError] = useState<string | null>(null)
-  const [activeSegmentIndex, setActiveSegmentIndex] = useState<number | null>(null)
   const [transcriptLoading, setTranscriptLoading] = useState(false)
-  const [captionUrl, setCaptionUrl] = useState<string | null>(null)
-  const hasInitializedCc = useRef(false)
+  const [currentTime, setCurrentTime] = useState(0)
+
+  // Use meta tags hook for social sharing
+  useVideoMetaTags(video)
 
   // Initialize watch tracker for anonymous viewers
   const tracker = useVideoWatchTracker({
@@ -139,78 +140,43 @@ export default function SharedVideoPlayer() {
     fetchData()
   }, [shareId])
 
-  // Update meta tags for social sharing
   useEffect(() => {
-    if (!video) return
+    const fetchCaptions = async () => {
+      if (!shareId) return
+      try {
+        const response = await fetch(apiUrl(`share/${shareId}/video/captions`), {
+          credentials: 'include',
+        })
 
-    const manifestUrl = video.sources.hlsManifestUrl || video.sources.dashManifestUrl || video.sources.streamUrl
-    const manifestMime = video.sources.hlsManifestUrl
-      ? 'application/vnd.apple.mpegurl'
-      : video.sources.dashManifestUrl
-        ? 'application/dash+xml'
-        : 'video/mp4'
+        if (!response.ok) {
+          throw new Error(`status ${response.status}`)
+        }
 
-    const updateMetaTag = (property: string, content: string) => {
-      let element = document.querySelector(`meta[property="${property}"]`) as HTMLMetaElement
-      if (!element) {
-        element = document.createElement('meta')
-        element.setAttribute('property', property)
-        document.head.appendChild(element)
+        const data = await response.json()
+        if (Array.isArray(data)) {
+          // Transform backend caption format to VideoPlayer format
+          const formattedCaptions: Caption[] = data
+            .filter(isRawCaptionTrack)
+            .filter((track) => Boolean(track.fileUUID))
+            .map((track, index) => {
+              const id = track.id ?? `caption-${index}`
+              return {
+                id,
+                url: apiUrl(`share/${shareId}/video/captions/${id}/file`),
+                language: track.language || 'en',
+                label: track.label || 'Captions',
+              }
+            })
+          setCaptions(formattedCaptions)
+        }
+      } catch (err) {
+        console.warn('Failed to load captions for shared video:', err)
+        setCaptions([])
       }
-      element.setAttribute('content', content)
     }
 
-    const updateMetaName = (name: string, content: string) => {
-      let element = document.querySelector(`meta[name="${name}"]`) as HTMLMetaElement
-      if (!element) {
-        element = document.createElement('meta')
-        element.setAttribute('name', name)
-        document.head.appendChild(element)
-      }
-      element.setAttribute('content', content)
-    }
-
-    // Update document title
-    document.title = `${video.title} - Ascents Dialog`
-
-    // Open Graph tags
-    updateMetaTag('og:title', video.title)
-    updateMetaTag('og:type', 'video.other')
-    updateMetaTag('og:url', window.location.href)
-    updateMetaTag('og:image', video.thumbnailUrl || '')
-    updateMetaTag('og:video', manifestUrl)
-    updateMetaTag('og:video:secure_url', manifestUrl)
-    updateMetaTag('og:video:type', manifestMime)
-    updateMetaTag('og:site_name', 'Ascents Dialog')
-    
-    if (video.description) {
-      updateMetaTag('og:description', video.description)
-    } else if (video.summary) {
-      // Use first 200 chars of summary if no description
-      const summaryText = video.summary.slice(0, 200) + (video.summary.length > 200 ? '...' : '')
-      updateMetaTag('og:description', summaryText)
-    }
-
-    // Twitter Card tags
-    updateMetaName('twitter:card', 'player')
-    updateMetaName('twitter:title', video.title)
-    updateMetaName('twitter:image', video.thumbnailUrl || '')
-    updateMetaName('twitter:player', manifestUrl)
-    updateMetaName('twitter:player:width', '1280')
-    updateMetaName('twitter:player:height', '720')
-    
-    if (video.description) {
-      updateMetaName('twitter:description', video.description)
-    } else if (video.summary) {
-      const summaryText = video.summary.slice(0, 200) + (video.summary.length > 200 ? '...' : '')
-      updateMetaName('twitter:description', summaryText)
-    }
-
-    // Cleanup function to reset title on unmount
-    return () => {
-      document.title = 'Ascents Dialog'
-    }
-  }, [video])
+    fetchCaptions()
+  }, [shareId])
 
   useEffect(() => {
     const fetchTranscript = async () => {
@@ -247,44 +213,6 @@ export default function SharedVideoPlayer() {
     fetchTranscript()
   }, [shareId])
 
-  useEffect(() => {
-    // Clean up any previously created caption object URL before creating a new one
-    if (captionUrlRef.current) {
-      URL.revokeObjectURL(captionUrlRef.current)
-      captionUrlRef.current = null
-    }
-
-    if (transcript.segments.length === 0) {
-      setCaptionUrl(null)
-      hasInitializedCc.current = false
-      return
-    }
-
-    const vttLines: string[] = ['WEBVTT', '']
-    transcript.segments.forEach((segment, index) => {
-      vttLines.push(String(index + 1))
-      vttLines.push(`${segment.start} --> ${segment.end}`)
-      vttLines.push(segment.text)
-      vttLines.push('')
-    })
-
-    const blob = new Blob([vttLines.join('\n')], { type: 'text/vtt' })
-    const url = URL.createObjectURL(blob)
-    captionUrlRef.current = url
-    setCaptionUrl(url)
-
-    if (!hasInitializedCc.current) {
-      hasInitializedCc.current = true
-    }
-
-    return () => {
-      if (captionUrlRef.current) {
-        URL.revokeObjectURL(captionUrlRef.current)
-        captionUrlRef.current = null
-      }
-    }
-  }, [transcript.segments])
-
   const handlePlay = useCallback(() => {
     if (videoRef.current) {
       tracker.handlePlay(videoRef.current)
@@ -318,89 +246,23 @@ export default function SharedVideoPlayer() {
     flushSegments()
   }, [tracker, flushSegments])
 
-  const handleVideoError = useCallback(() => {
-    const mediaError = videoRef.current?.error
-    if (!mediaError) return
-
-    // VideoPlayer handles buffering logic for network errors
-    // We just need to log the appropriate error message
-    let message = "We couldn't play this video."
-    switch (mediaError.code) {
-      case mediaError.MEDIA_ERR_NETWORK:
-        message = "The connection was interrupted while streaming this video."
-        break
-      case mediaError.MEDIA_ERR_DECODE:
-        message = "The video file appears to be corrupted."
-        break
-      case mediaError.MEDIA_ERR_SRC_NOT_SUPPORTED:
-        message = "This video format isn't supported by your browser."
-        break
-      default:
-        message = "We couldn't play this video."
-    }
-    console.error('Video playback error:', message)
-  }, [])
-
-  // Track active transcript segment based on video time
+  // Track current time for transcript viewer
   useEffect(() => {
     const el = videoRef.current
     if (!el) return
 
     const handleTimeUpdate = () => {
-      const current = el.currentTime
-      
-      // Track watch segments
+      setCurrentTime(el.currentTime)
       tracker.handleTimeUpdate(el)
-      
-      if (transcript.segments.length === 0) {
-        setActiveSegmentIndex(null)
-        return
-      }
-
-      const index = transcript.segments.findIndex((segment, idx) => {
-        const start = parseVTTTimestamp(segment.start)
-        const nextStart = idx < transcript.segments.length - 1
-          ? parseVTTTimestamp(transcript.segments[idx + 1].start)
-          : Infinity
-        return current >= start && current < nextStart
-      })
-
-      setActiveSegmentIndex(index >= 0 ? index : null)
     }
 
     el.addEventListener('timeupdate', handleTimeUpdate)
     return () => {
       el.removeEventListener('timeupdate', handleTimeUpdate)
     }
-  }, [transcript.segments, tracker])
-
-  useEffect(() => {
-    if (activeSegmentIndex === null || !transcriptContainerRef.current || !activeSegmentRef.current) {
-      return
-    }
-
-    const container = transcriptContainerRef.current
-    const element = activeSegmentRef.current
-    const containerRect = container.getBoundingClientRect()
-    const elementRect = element.getBoundingClientRect()
-    const offset = (elementRect.top - containerRect.top) + container.scrollTop - (container.clientHeight / 2) + (element.clientHeight / 2)
-
-    container.scrollTo({
-      top: offset,
-      behavior: 'smooth',
-    })
-  }, [activeSegmentIndex])
+  }, [tracker])
 
   const hasSummary = useMemo(() => Boolean(video?.summary && video.summary.trim().length > 0), [video?.summary])
-  const hasAdaptiveStreams = video ? Boolean(video.sources.hlsManifestUrl || video.sources.dashManifestUrl) : false
-  const hasStreamSource = video ? Boolean(video.sources.streamUrl || hasAdaptiveStreams) : false
-  const shareProcessingState = video ? (video.state === 'processing' || !hasAdaptiveStreams) : true
-  const shareCrossOrigin = useMemo(() => {
-    if (!video) return undefined
-    const candidate = video.sources.hlsManifestUrl || video.sources.dashManifestUrl || video.sources.streamUrl
-    if (!candidate) return undefined
-    return candidate.startsWith('http') ? 'use-credentials' : undefined
-  }, [video])
 
   if (loading) {
     return (
@@ -472,25 +334,17 @@ export default function SharedVideoPlayer() {
             hlsManifestUrl={video.sources.hlsManifestUrl}
             dashManifestUrl={video.sources.dashManifestUrl}
             posterUrl={video.thumbnailUrl}
-            crossOrigin={shareCrossOrigin}
-            isProcessing={shareProcessingState}
-            hasStream={hasStreamSource}
-            playbackError={null}
-            captions={captionUrl ? [{
-              id: 'transcript',
-              url: captionUrl,
-              language: 'en',
-              label: 'Transcript'
-            }] : []}
+            videoState={video.state}
+            captions={captions}
             availableQualities={video.availableQualities}
             onPlay={handlePlay}
             onPause={handlePause}
             onSeeking={handleSeeking}
             onSeeked={handleSeeked}
             onRateChange={handleRateChange}
-            onError={handleVideoError}
             processingMessage="Video is processing..."
             processingSubMessage="Please check back later"
+            showTranscodingBanner={true}
           />
 
           {/* Video Info */}
@@ -537,48 +391,31 @@ export default function SharedVideoPlayer() {
                 </CollapsibleTrigger>
               </div>
               <CollapsibleContent forceMount>
-                <div ref={transcriptContainerRef} className="rounded-lg border p-3 text-sm text-muted-foreground max-h-40 overflow-auto">
-                  {transcriptLoading ? (
+                {transcriptLoading ? (
+                  <div className="rounded-lg border p-3 text-sm text-muted-foreground">
                     <div className="text-xs text-muted-foreground">Loading transcript…</div>
-                  ) : transcript.segments.length > 0 ? (
-                    <div className="space-y-3">
-                      {transcript.segments.map((segment, index) => (
-                        <div
-                          key={`${segment.start}-${index}`}
-                          ref={activeSegmentIndex === index ? activeSegmentRef : null}
-                          className={`flex gap-3 p-2 rounded transition-colors ${
-                            activeSegmentIndex === index
-                              ? 'bg-primary/20 border border-primary/40'
-                              : 'hover:bg-muted/50'
-                          }`}
-                        >
-                          <div
-                            className={`flex-shrink-0 font-mono text-xs min-w-[5rem] ${
-                              activeSegmentIndex === index
-                                ? 'text-primary font-semibold'
-                                : 'text-muted-foreground/70'
-                            }`}
-                          >
-                            {segment.start.substring(0, 8)}
-                          </div>
-                          <div
-                            className={`flex-1 ${
-                              activeSegmentIndex === index
-                                ? 'text-foreground font-medium'
-                                : 'text-foreground/90'
-                            }`}
-                          >
-                            {segment.text}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : transcriptError ? (
+                  </div>
+                ) : transcript.segments.length > 0 ? (
+                  <TranscriptViewer
+                    segments={transcript.segments}
+                    currentTime={currentTime}
+                    videoElement={videoRef.current}
+                    onSeek={(time) => {
+                      if (videoRef.current) {
+                        videoRef.current.currentTime = time
+                      }
+                    }}
+                    enableDenseMode={true}
+                  />
+                ) : transcriptError ? (
+                  <div className="rounded-lg border p-3 text-sm text-muted-foreground">
                     <div className="text-xs text-muted-foreground">{transcriptError}</div>
-                  ) : (
+                  </div>
+                ) : (
+                  <div className="rounded-lg border p-3 text-sm text-muted-foreground">
                     <div className="text-xs text-muted-foreground">Transcript not available for this video.</div>
-                  )}
-                </div>
+                  </div>
+                )}
               </CollapsibleContent>
             </div>
           </Collapsible>

@@ -22,7 +22,7 @@ import (
 )
 
 //@title			Ascents Dialog API
-//@version			1.0
+//@version			0.38
 //@description		This is the API documentation for the Ascents Dialog backend service.
 //@termsOfService	http://swagger.io/terms/
 
@@ -30,7 +30,7 @@ import (
 //@contact.url		http://ascents.ai
 //@contact.email	luigi.pizzolito@hotmail.com
 
-// @host			localhost:8080
+// @host			dialog.ascents.ai
 // @BasePath		/api/v1
 
 // cleanupExpiredInvites runs in a goroutine to periodically delete expired team invites.
@@ -58,7 +58,7 @@ func main() {
 	_ = godotenv.Load()
 
 	// Configure logging format based on LOG_FORMAT env variable
-	// LOG_FORMAT can be: pretty (default) | json
+	// LOG_FORMAT can be: pretty (default) | json | compact
 	logFormat := strings.ToLower(os.Getenv("LOG_FORMAT"))
 	if logFormat == "" {
 		logFormat = "pretty"
@@ -81,6 +81,8 @@ func main() {
 	if logFormat == "json" {
 		handler := slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl})
 		slog.SetDefault(slog.New(handler))
+	} else if logFormat == "compact" {
+		slog.SetDefault(plogger.New(os.Stdout, &plogger.Options{Level: lvl, TimeFormat: "15:04:05", Compact: true}))
 	} else {
 		slog.SetDefault(plogger.New(os.Stdout, &plogger.Options{Level: lvl, TimeFormat: "15:04:05"}))
 	}
@@ -113,6 +115,11 @@ func main() {
 		&models.Comment{},
 		&models.CaptionTrack{},
 		&models.ShareLink{},
+		&models.Notification{},
+		&models.Task{},
+		&models.TaskAssignee{},
+		&models.TaskSequence{},
+		&models.TaskStatePreset{},
 	); err != nil {
 		slog.Error("auto migrate", "err", err)
 		os.Exit(1)

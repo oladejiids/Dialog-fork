@@ -80,6 +80,15 @@ export function useScreenRecorder(options: ScreenRecorderOptions = {}): ScreenRe
     combinedStreamRef.current = null
   }, [])
 
+  const stopRecording = useCallback(() => {
+    if (mediaRecorderRef.current && status !== 'stopped') {
+      if (status === 'recording' || status === 'paused') {
+        mediaRecorderRef.current.stop()
+      }
+    }
+    cleanupStreams()
+  }, [status, cleanupStreams])
+
   useEffect(() => {
     return () => {
       cleanupStreams()
@@ -185,7 +194,7 @@ export function useScreenRecorder(options: ScreenRecorderOptions = {}): ScreenRe
         maxDurationTimerRef.current = null
       }
     }
-  }, [status, maxRecordingDuration])
+  }, [status, maxRecordingDuration, stopRecording])
 
   useEffect(() => {
     if (status === 'recording' && pausedAtRef.current !== null) {
@@ -221,26 +230,29 @@ export function useScreenRecorder(options: ScreenRecorderOptions = {}): ScreenRe
           video: true,
           audio: systemAudioEnabled,
         })
-        } catch (displayMediaError: any) {
+      } catch (displayMediaError: unknown) {
         console.error('[ScreenRecorder] getDisplayMedia error:', displayMediaError)
-        
-        const isUserCancellation = 
-          displayMediaError.name === 'AbortError' ||
-          displayMediaError.name === 'NotAllowedError' ||
-          displayMediaError.name === 'PermissionDeniedError'
-        
+
+        const errorDetails = (displayMediaError as Partial<DOMException> & { message?: string }) ?? {}
+        const errorName = typeof errorDetails.name === 'string' ? errorDetails.name : ''
+
+        const isUserCancellation =
+          errorName === 'AbortError' ||
+          errorName === 'NotAllowedError' ||
+          errorName === 'PermissionDeniedError'
+
         if (isUserCancellation) {
           setError(null)
           setStatus('idle')
           cleanupStreams()
           return
         }
-        
+
         let errorMessage = SCREEN_RECORDING_API_ERROR
-        if (displayMediaError.name === 'NotSupportedError' || displayMediaError.name === 'NotFoundError') {
+        if (errorName === 'NotSupportedError' || errorName === 'NotFoundError') {
           errorMessage = SCREEN_RECORDING_NOT_SUPPORTED_BROWSER
-        } else if (displayMediaError.message) {
-          errorMessage = displayMediaError.message
+        } else if (typeof errorDetails.message === 'string' && errorDetails.message) {
+          errorMessage = errorDetails.message
         }
 
         setError(errorMessage)
@@ -375,15 +387,6 @@ export function useScreenRecorder(options: ScreenRecorderOptions = {}): ScreenRe
       setStatus('idle')
     }
   }, [microphoneEnabled, systemAudioEnabled, onStop, onError, cleanupStreams])
-
-  const stopRecording = useCallback(() => {
-    if (mediaRecorderRef.current && status !== 'stopped') {
-      if (status === 'recording' || status === 'paused') {
-        mediaRecorderRef.current.stop()
-      }
-    }
-    cleanupStreams()
-  }, [status, cleanupStreams])
 
   const pauseRecording = useCallback(() => {
     if (mediaRecorderRef.current && status === 'recording') {

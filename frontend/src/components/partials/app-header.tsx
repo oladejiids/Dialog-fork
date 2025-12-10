@@ -20,6 +20,7 @@ import { apiUrl, coerceArrayResponse } from '@/lib/api'
 import { NewVideoButton } from '@/components/partials/new-video-button'
 import { useMultipartUpload, type UploadProgress } from '@/hooks/use-multipart-upload'
 import { useAuth } from '@/context/AuthContext'
+import { NotificationTray } from '@/components/partials/notification-tray'
 
 type ProjectListResponse = {
   slug: string;
@@ -149,7 +150,7 @@ export default function AppHeader() {
             const data = coerceArrayResponse<ProjectListResponse>(payload)
             setProjects(data.map((p: ProjectListResponse) => ({ slug: p.slug, name: p.name })))
           }
-        } catch (error) {
+        } catch {
           // Failed to fetch projects
         } finally {
           setLoadingProjects(false)
@@ -165,6 +166,11 @@ export default function AppHeader() {
       <div className="flex flex-1 items-center gap-2 px-4">
         <SidebarTrigger className="-ml-1" />
         <Separator orientation="vertical" className="mr-2 data-[orientation=vertical]:h-4" />
+        <Link to="/" className="flex items-center gap-2 font-semibold text-foreground hover:text-foreground/80 transition-colors">
+          <img src="/assets/favicon.png" alt="Ascents Dialog" className="h-6 w-6" />
+          <span className="hidden sm:inline">Ascents Dialog</span>
+        </Link>
+        <Separator orientation="vertical" className="mx-2 data-[orientation=vertical]:h-4" />
         <Breadcrumb>
           <BreadcrumbList>
             {crumbs.map((c, i) => (
@@ -190,6 +196,8 @@ export default function AppHeader() {
             <NewVideoButton onUploadClick={() => setUploadOpen(true)} />
           </div>
         )}
+        {!isHome && <div className="ml-auto" />}
+        <NotificationTray />
       </div>
       {uploadOpen && createPortal(
         <div className="fixed inset-0 z-[60]">

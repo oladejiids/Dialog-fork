@@ -393,6 +393,95 @@ func (h *Handler) ShareGetVideo(c *gin.Context) {
 	c.JSON(http.StatusOK, response)
 }
 
+// ShareGetCaptions godoc
+//
+//	@Summary	List caption tracks for a shared video (public)
+//	@Tags		public
+//	@Produce	json
+//	@Param		id	path	string	true	"Share link ID"
+//	@Success	200	{array}		CaptionTrack
+//	@Failure	404	{object}	ErrorEnvelope
+//	@Failure	410	{object}	ErrorEnvelope
+//	@Router		/share/{id}/video/captions [get]
+func (h *Handler) ShareGetCaptions(c *gin.Context) {
+	id := c.Param("id")
+	sl, err := sharelinks.Resolve(c, h.DB, id)
+	if err != nil || sl.ResourceType != "video" {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusGone, "share link expired or revoked")
+		} else {
+			respondError(c, http.StatusNotFound, "not found")
+		}
+		return
+	}
+
+	var tracks []models.CaptionTrack
+	if err := h.DB.Where("video_id = ?", sl.ResourceID).Find(&tracks).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+	
+	c.JSON(http.StatusOK, tracks)
+}
+
+// ShareGetCaptionFile godoc
+//
+//	@Summary	Get caption file content via share link (public)
+//	@Tags		public
+//	@Produce	text/vtt
+//	@Param		id		path		string	true	"Share link ID"
+//	@Param		trackId	path		string	true	"Track ID"
+//	@Success	200		{string}	string	"VTT file content"
+//	@Failure	404		{object}	ErrorEnvelope
+//	@Failure	410		{object}	ErrorEnvelope
+//	@Failure	500		{object}	ErrorEnvelope
+//	@Router		/share/{id}/video/captions/{trackId}/file [get]
+func (h *Handler) ShareGetCaptionFile(c *gin.Context) {
+	id := c.Param("id")
+	sl, err := sharelinks.Resolve(c, h.DB, id)
+	if err != nil || sl.ResourceType != "video" {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusGone, "share link expired or revoked")
+		} else {
+			respondError(c, http.StatusNotFound, "not found")
+		}
+		return
+	}
+
+	// Get the caption track
+	var track models.CaptionTrack
+	if err := h.DB.First(&track, "id = ? AND video_id = ?", c.Param("trackId"), sl.ResourceID).Error; err != nil {
+		respondError(c, http.StatusNotFound, "caption track not found")
+		return
+	}
+
+	// Check if the track has a stored file
+	if track.FileUUID == nil {
+		respondError(c, http.StatusNotFound, "caption file not found")
+		return
+	}
+
+	// Retrieve the file from storage
+	// Files are stored as: captions/{teamID}/{videoID}.vtt
+	key := fmt.Sprintf("captions/%s/%s.vtt", sl.TeamID, sl.ResourceID)
+	rc, size, _, err := h.Store.Get(c.Request.Context(), key)
+	if err != nil {
+		respondError(c, http.StatusNotFound, "caption file not found in storage")
+		return
+	}
+	defer rc.Close()
+
+	// Serve the file
+	c.Header("Content-Type", "text/vtt")
+	c.Header("Content-Length", fmt.Sprintf("%d", size))
+	c.Header("Cache-Control", "public, max-age=3600")
+
+	if _, err := io.Copy(c.Writer, rc); err != nil {
+		// Error already sent headers, can't respond with error
+		return
+	}
+}
+
 // ShareGetTranscript godoc
 //
 //	@Summary	Resolve a video transcript via share link (public)

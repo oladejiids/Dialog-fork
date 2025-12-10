@@ -28,6 +28,7 @@ const AuthCallbackPage = lazy(() => import('@/components/pages/auth-callback'));
 const InvitePage = lazy(() => import('@/components/pages/invite'));
 const ProjectSettingsPage = lazy(() => import('@/components/pages/project-settings'));
 const CalendarPage = lazy(() => import('@/components/pages/calendar'));
+const TasksPage = lazy(() => import('@/components/pages/tasks'));
 const UsersPage = lazy(() => import('@/components/pages/users'));
 const UserVideosPage = lazy(() => import('@/components/pages/user-videos'));
 const ActivityPage = lazy(() => import('@/components/pages/activity'));
@@ -154,6 +155,8 @@ function App() {
             <Route path="/invite/:invitecode" element={<InvitePage />} />
             {/* Calendar route */}
             <Route path="/calendar" element={<CalendarPage />} />
+            {/* Tasks route */}
+            <Route path="/tasks" element={<TasksPage />} />
             {/* Users routes */}
             <Route path="/users" element={<UsersPage />} />
             <Route path="/users/:userId" element={<UserVideosPage />} />

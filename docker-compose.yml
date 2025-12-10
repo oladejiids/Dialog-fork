@@ -1,0 +1,147 @@
+
+services:
+  ################################################################################
+  #                            LIVEKIT SERVICES                                  #
+  ################################################################################
+
+  caddy:
+    container_name: livekit-caddy
+    image: livekit/caddyl4
+    command: run --config /etc/caddy.yaml --adapter yaml
+    restart: unless-stopped
+    network_mode: "host"
+    volumes:
+      - ./livekit/caddy.yaml:/etc/caddy.yaml
+      - ./livekit/caddy_data:/data
+
+  redis:
+    container_name: livekit-redis
+    image: redis:7-alpine
+    command: redis-server /etc/redis.conf
+    restart: unless-stopped
+    network_mode: "host"
+    volumes:
+      - ./livekit/redis.conf:/etc/redis.conf
+
+  livekit:
+    container_name: livekit-server
+    image: livekit/livekit-server:latest
+    command: --config /etc/livekit.yaml
+    restart: unless-stopped
+    network_mode: "host"
+    environment:
+      - LIVEKIT_API_KEY=${LIVEKIT_API_KEY}
+      - LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET}
+    volumes:
+      - ./livekit/livekit.yaml:/etc/livekit.yaml
+
+  egress:
+    container_name: livekit-egress
+    image: livekit/egress:latest
+    restart: unless-stopped
+    environment:
+      - EGRESS_CONFIG_FILE=/etc/egress.yaml
+      - LIVEKIT_API_KEY=${LIVEKIT_API_KEY}
+      - LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET}
+    network_mode: "host"
+    volumes:
+      - ./livekit/egress.yaml:/etc/egress.yaml
+    cap_add:
+      - CAP_SYS_ADMIN
+
+  ################################################################################
+  #                         APPLICATION SERVICES                                 #
+  ################################################################################
+
+  # PostgreSQL database - stores all application data
+  postgres:
+    container_name: dialog-postgres
+    image: postgres:15
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      # Use named volume for database persistence (avoids permission issues)
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      # Expose for local development/testing (e.g., psql, DB clients)
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+    # Nginx reverse proxy - routes traffic and caches responses
+  nginx:
+    container_name: dialog-nginx
+    image: nginx:alpine
+    ports:
+      # Main application entry point
+      - "8081:80"
+    volumes:
+      # Mount nginx configuration
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      # Persistent cache for videos, thumbnails, and API responses (named volumes)
+      - nginx_cache:/var/cache/nginx
+      # Optional: Mount logs to host for easy access (comment out to use named volume)
+      - ./nginx/logs:/var/log/nginx
+    depends_on:
+      postgres:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_started
+    restart: unless-stopped
+
+  # Go backend API server
+  backend:
+    container_name: dialog-backend
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    volumes:
+      # Mount .env file as read-only - changes take effect on container restart
+      - ./backend/.env:/root/.env:ro
+      # Mount logs directory for easy host access
+      - ./backend/logs:/root/logs
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8080/api/v1/health"]
+      interval: 3s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+    # No ports exposed - accessed only via nginx reverse proxy
+
+  # Vite frontend - built as static files served by nginx
+  frontend:
+    container_name: dialog-frontend
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    # No ports exposed - accessed only via nginx reverse proxy
+
+    # Hanko authentication service
+  # hanko:
+  #   container_name: dialog-hanko
+
+
+volumes:
+  # Named volumes for data persistence
+  postgres_data:
+  nginx_cache:
+
+networks:
+  default:
+    name: ascents-network

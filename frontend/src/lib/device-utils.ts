@@ -46,7 +46,9 @@ export function isMobileDevice(): boolean {
   } catch (error) {
     console.warn('[DeviceUtils] Error detecting device with ua-parser-js, falling back to regex:', error)
     
-    const userAgent = navigator.userAgent || navigator.vendor || (window as any).opera
+    type WindowWithOpera = Window & typeof globalThis & { opera?: string }
+    const { opera } = window as WindowWithOpera
+    const userAgent = navigator.userAgent || navigator.vendor || opera || ''
     const mobileRegex = /android|webos|iphone|ipad|ipod|blackberry|iemobile|opera mini/i
     const isMobileUserAgent = mobileRegex.test(userAgent)
     const hasTouchScreen = 'ontouchstart' in window || navigator.maxTouchPoints > 0

@@ -2,8 +2,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { MouseEvent, KeyboardEvent } from "react"
 import ReactMarkdown from "react-markdown"
-import type { Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
+import { summaryMarkdownComponents } from "@/lib/markdown-components"
 import { useLocation, useNavigate, useParams, Link, Navigate } from "react-router-dom"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import ShareLinksModal from "@/components/partials/share-links-modal"
@@ -19,18 +19,10 @@ import { useVideoDetail } from "@/hooks/use-video-detail"
 import { useStreamingVideoSource } from "@/hooks/use-streaming-video-source"
 import { useVideoWatchTracker } from "@/hooks/use-video-watch-tracker"
 import { VideoPlayer } from "@/components/partials/video-player"
+import { MoveVideoModal } from "@/components/partials/move-video-modal"
+import { TranscriptViewer } from "@/components/partials/transcript-viewer"
 import { apiUrl } from "@/lib/api"
 
-const summaryMarkdownComponents: Components = {
-  a: ({ ...props }) => (
-    <a
-      {...props}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="text-primary underline decoration-dotted underline-offset-4 transition hover:decoration-solid"
-    />
-  ),
-}
   const parseDurationStringToSeconds = (value: string | undefined | null): number | null => {
     if (!value) return null
     const trimmed = value.trim()
@@ -197,10 +189,10 @@ export default function VideoDetailPage() {
   }, [location.pathname, location.state, title, navigate])
 
   const [newComment, setNewComment] = useState("")
-  const myName = (profile?.name as string) || 'You'
   const isOwner = Boolean(video?.uploadedById && profile?.id && video.uploadedById === profile.id)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
+  const [moveVideoOpen, setMoveVideoOpen] = useState(false)
 
   // Collapsible section states with localStorage persistence
   const [transcriptOpen, setTranscriptOpen] = useState(() => {
@@ -211,7 +203,7 @@ export default function VideoDetailPage() {
           const states = JSON.parse(stored)
           return states.transcript ?? false
         }
-      } catch (e) {
+      } catch {
         // Ignore localStorage errors
       }
     }
@@ -226,7 +218,7 @@ export default function VideoDetailPage() {
           const states = JSON.parse(stored)
           return states.summary ?? false
         }
-      } catch (e) {
+      } catch {
         // Ignore localStorage errors
       }
     }
@@ -241,7 +233,7 @@ export default function VideoDetailPage() {
           const states = JSON.parse(stored)
           return states.metrics ?? false
         }
-      } catch (e) {
+      } catch {
         // Ignore localStorage errors
       }
     }
@@ -256,7 +248,7 @@ export default function VideoDetailPage() {
           const states = JSON.parse(stored)
           return states.comments ?? false
         }
-      } catch (e) {
+      } catch {
         // Ignore localStorage errors
       }
     }
@@ -268,7 +260,7 @@ export default function VideoDetailPage() {
     if (typeof window !== 'undefined') {
       try {
         localStorage.setItem('video-detail-collapsible-states', JSON.stringify(states))
-      } catch (e) {
+      } catch {
         // Ignore localStorage errors
       }
     }
@@ -303,13 +295,7 @@ export default function VideoDetailPage() {
 
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const hasCustomDurationRef = useRef(false)
-  const [playbackError, setPlaybackError] = useState<string | null>(null)
-  const [activeSegmentIndex, setActiveSegmentIndex] = useState<number | null>(null)
-  const activeSegmentRef = useRef<HTMLDivElement | null>(null)
-  const transcriptContainerRef = useRef<HTMLDivElement | null>(null)
-  const [transcriptDenseMode, setTranscriptDenseMode] = useState(false)
-  const wasPlayingBeforeDenseModeRef = useRef(false)
-  const denseModePendingRef = useRef(false)
+  const [currentTime, setCurrentTime] = useState(0)
   
   // Track transcoding completion for seamless transition
   const wasTranscodingRef = useRef(false)
@@ -615,18 +601,6 @@ export default function VideoDetailPage() {
     }
   }, [seekToTime])
   
-  // Parse VTT timestamp (HH:MM:SS.mmm) to seconds
-  const parseVTTTimestamp = useCallback((timestamp: string): number => {
-    const parts = timestamp.split(':')
-    if (parts.length === 3) {
-      const hours = parseFloat(parts[0])
-      const minutes = parseFloat(parts[1])
-      const seconds = parseFloat(parts[2])
-      return hours * 3600 + minutes * 60 + seconds
-    }
-    return 0
-  }, [])
-  
   // Track views using sessionStorage to persist across page reloads
   // This ensures we only track once per session, not on every page reload
   const getViewTrackingKey = useCallback((videoId: string) => `video_view_tracked_${videoId}`, [])
@@ -648,7 +622,6 @@ export default function VideoDetailPage() {
   }, [id, getViewTrackingKey])
 
   useEffect(() => {
-    setPlaybackError(null)
     // Don't reset hasTrackedPlayback here - it's managed via sessionStorage
     // and should persist across page reloads within the same session
   }, [video?.id, video?.streamUrl])
@@ -793,191 +766,23 @@ export default function VideoDetailPage() {
     }
   }, [video?.duration])
 
-  // Update current time and active segment as video plays
+  // Update current time as video plays
   useEffect(() => {
     const el = videoRef.current
     if (!el) return
 
     const handleTimeUpdate = () => {
-      const time = el.currentTime
+      setCurrentTime(el.currentTime)
       watchTracker.handleTimeUpdate(el)
-
-      // Find the active segment based on current time
-      if (transcript.segments.length > 0) {
-        const activeIndex = transcript.segments.findIndex((segment, index) => {
-          const start = parseVTTTimestamp(segment.start)
-          const nextStart = index < transcript.segments.length - 1 
-            ? parseVTTTimestamp(transcript.segments[index + 1].start) 
-            : Infinity
-          
-          return time >= start && time < nextStart
-        })
-        
-        setActiveSegmentIndex(activeIndex >= 0 ? activeIndex : null)
-      }
     }
 
     el.addEventListener('timeupdate', handleTimeUpdate)
     return () => {
       el.removeEventListener('timeupdate', handleTimeUpdate)
     }
-  }, [transcript.segments, parseVTTTimestamp, watchTracker])
+  }, [watchTracker])
 
-  // Exit dense mode when video starts playing
-  useEffect(() => {
-    const el = videoRef.current
-    if (!el) return
 
-    const handlePlay = () => {
-      // If in dense mode when user plays video, exit dense mode
-      setTranscriptDenseMode(prevMode => {
-        if (prevMode) {
-          console.log('[Dense Mode] Exiting due to video play')
-          wasPlayingBeforeDenseModeRef.current = false
-          denseModePendingRef.current = false
-        }
-        return false
-      })
-    }
-
-    el.addEventListener('play', handlePlay)
-    return () => {
-      el.removeEventListener('play', handlePlay)
-    }
-  }, [])
-
-  // Initialize first segment as active when transcript loads
-  useEffect(() => {
-    if (transcript.segments.length > 0 && activeSegmentIndex === null) {
-      setActiveSegmentIndex(0)
-    }
-  }, [transcript.segments, activeSegmentIndex])
-
-  // Auto-scroll to active segment within the transcript container
-  useEffect(() => {
-    if (activeSegmentIndex !== null && activeSegmentRef.current && transcriptContainerRef.current) {
-      const container = transcriptContainerRef.current
-      const element = activeSegmentRef.current
-      
-      const containerRect = container.getBoundingClientRect()
-      const elementRect = element.getBoundingClientRect()
-      
-      // Calculate the scroll position to center the element in the container
-      const scrollOffset = (elementRect.top - containerRect.top) + container.scrollTop - (container.clientHeight / 2) + (element.clientHeight / 2)
-      
-      container.scrollTo({
-        top: scrollOffset,
-        behavior: 'smooth'
-      })
-    }
-  }, [activeSegmentIndex])
-
-  // Detect when user scrolls past the active segment to enable dense mode
-  useEffect(() => {
-    const container = transcriptContainerRef.current
-    if (!container) return
-
-    const handleScroll = () => {
-      if (activeSegmentIndex === null || !activeSegmentRef.current) {
-        setTranscriptDenseMode(false)
-        return
-      }
-
-      // Check if scrolled to the top (with small threshold)
-      const isAtTop = container.scrollTop <= 10
-      
-      // If at top, switch back to normal mode
-      if (isAtTop) {
-        setTranscriptDenseMode(prevMode => {
-          if (prevMode) {
-            // Exiting dense mode
-            console.log('[Dense Mode Exit] wasPlayingBeforeDenseMode:', wasPlayingBeforeDenseModeRef.current)
-            console.log('[Dense Mode Exit] video paused?:', videoRef.current?.paused)
-            
-            // Resume video if we paused it
-            if (wasPlayingBeforeDenseModeRef.current && videoRef.current?.paused) {
-              console.log('[Dense Mode Exit] Attempting to resume playback')
-              videoRef.current.play().catch((error) => {
-                console.error('[Dense Mode Exit] Failed to resume playback:', error)
-              })
-            }
-            wasPlayingBeforeDenseModeRef.current = false
-            denseModePendingRef.current = false
-            
-            // Trigger a re-scroll to active segment
-            setTimeout(() => {
-              if (activeSegmentRef.current && transcriptContainerRef.current) {
-                const container = transcriptContainerRef.current
-                const element = activeSegmentRef.current
-                
-                const containerRect = container.getBoundingClientRect()
-                const elementRect = element.getBoundingClientRect()
-                
-                // Use the same scroll calculation as the auto-scroll effect
-                const scrollOffset = (elementRect.top - containerRect.top) + container.scrollTop - (container.clientHeight / 2) + (element.clientHeight / 2) + (2.5*element.clientHeight)
-                
-                container.scrollTo({
-                  top: scrollOffset,
-                  behavior: 'smooth'
-                })
-              }
-            }, 100)
-          }
-          return false
-        })
-        return
-      }
-      
-      // Only check if we should enter dense mode if not already in it
-      setTranscriptDenseMode(prevMode => {
-        if (prevMode) {
-          // Already in dense mode, stay in dense mode (only exit at top)
-          denseModePendingRef.current = false // Clear pending flag now that we're in dense mode
-          return true
-        }
-        
-        // Check if we're already in the process of entering dense mode
-        if (denseModePendingRef.current) {
-          return true // Return true to enter dense mode (state transition in progress)
-        }
-        
-        // Not in dense mode yet, check if we should enter it
-        const containerRect = container.getBoundingClientRect()
-        const activeRect = activeSegmentRef.current!.getBoundingClientRect()
-        
-        // Check if active segment is above the visible area (user scrolled past it)
-        const isActiveAboveView = activeRect.bottom < containerRect.top + 50 // 50px buffer
-        
-        if (isActiveAboveView) {
-          // Entering dense mode - pause video if it's playing
-          // Check BEFORE we change the mode, so video state is still accurate
-          const wasPlaying = videoRef.current && !videoRef.current.paused
-          console.log('[Dense Mode Enter] Video was playing:', wasPlaying)
-          
-          // Store state BEFORE pausing
-          wasPlayingBeforeDenseModeRef.current = !!wasPlaying
-          denseModePendingRef.current = true
-          
-          if (wasPlaying) {
-            console.log('[Dense Mode Enter] Pausing video')
-            videoRef.current!.pause()
-          }
-          
-          return true // Enter dense mode
-        }
-        
-        return false // Stay in normal mode
-      })
-    }
-
-    container.addEventListener('scroll', handleScroll)
-    // Initial check
-    handleScroll()
-
-    return () => {
-      container.removeEventListener('scroll', handleScroll)
-    }
-  }, [activeSegmentIndex])
 
   const handlePlay = useCallback(() => {
     if (!hasTrackedPlayback && !isProcessing && id) {
@@ -1020,29 +825,6 @@ export default function VideoDetailPage() {
     flushSegmentsAndRefresh({ silent: true })
   }, [watchTracker, flushSegmentsAndRefresh])
 
-  const handleVideoError = useCallback(() => {
-    const mediaError = videoRef.current?.error
-    if (!mediaError) return
-
-    // VideoPlayer handles buffering logic for network errors
-    // We just need to set the appropriate error message
-    let message = "We couldn't play this video."
-    switch (mediaError.code) {
-      case mediaError.MEDIA_ERR_NETWORK:
-        message = "The connection was interrupted while streaming this video."
-        break
-      case mediaError.MEDIA_ERR_DECODE:
-        message = "The video file appears to be corrupted."
-        break
-      case mediaError.MEDIA_ERR_SRC_NOT_SUPPORTED:
-        message = "This video format isn't supported by your browser."
-        break
-      default:
-        message = "We couldn't play this video."
-    }
-    setPlaybackError(`${message} Try downloading the file instead.`)
-  }, [])
-
   const handleDownloadTranscriptAndSummary = useCallback(() => {
     const content = []
 
@@ -1060,7 +842,7 @@ export default function VideoDetailPage() {
         .replace(/\*\*(.*?)\*\*/g, '$1') // Remove bold
         .replace(/\*(.*?)\*/g, '$1') // Remove italic
         .replace(/`(.*?)`/g, '$1') // Remove inline code
-        .replace(/\[([^\]]+)\]\([^\)]+\)/g, '$1') // Remove links, keep text
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1') // Remove links, keep text
         .replace(/^\s*[-*+]\s+/gm, '') // Remove list markers
         .replace(/^\s*\d+\.\s+/gm, '') // Remove numbered list markers
       content.push(plainSummary)
@@ -1094,18 +876,9 @@ export default function VideoDetailPage() {
     URL.revokeObjectURL(url)
   }, [title, video?.summary, transcript.segments, transcript.text])
 
-  const hasStream = Boolean(streamSource || video?.hlsManifestUrl || video?.dashManifestUrl)
   // downloadUrl always points to the original video file (not transcoded versions)
   const downloadUrl = video?.downloadUrl
   const posterUrl = video?.thumbnailUrl
-
-  // Since we're using direct streaming (not MediaSource), we need credentials for same-origin requests
-  const videoCrossOrigin = useMemo(() => {
-    const candidateSource = video?.streamUrl ?? video?.hlsManifestUrl ?? video?.dashManifestUrl
-    if (!candidateSource) return undefined
-    // Use 'use-credentials' for cross-origin or to include credentials with requests
-    return candidateSource.startsWith('http') ? 'use-credentials' : undefined
-  }, [video?.streamUrl, video?.hlsManifestUrl, video?.dashManifestUrl])
 
   if (loading || checkingTeam) {
     return (
@@ -1257,11 +1030,7 @@ export default function VideoDetailPage() {
         hlsManifestUrl={video.hlsManifestUrl}
         dashManifestUrl={video.dashManifestUrl}
         posterUrl={posterUrl}
-        crossOrigin={videoCrossOrigin}
-        isProcessing={isProcessing}
-        isTranscoding={isTranscoding}
-        hasStream={hasStream}
-        playbackError={playbackError}
+        videoState={video.state}
         captions={captions}
         downloadUrl={downloadUrl}
         availableQualities={video?.availableQualities}
@@ -1270,11 +1039,11 @@ export default function VideoDetailPage() {
         onSeeking={handleSeeking}
         onSeeked={handleSeeked}
         onRateChange={handleRateChange}
-        onError={handleVideoError}
         processingMessage="Processing video…"
         processingSubMessage="We'll refresh every 5 seconds."
         noStreamMessage="Streaming isn't available yet."
         noStreamSubMessage={downloadUrl ? "You can still download the video while we prepare the streaming version." : undefined}
+        showTranscodingBanner={true}
       >
         {/* Custom action buttons in controls bar */}
         <Button size="sm" variant="outline" onClick={handleDownloadTranscriptAndSummary} title="Download transcript & summary">
@@ -1302,42 +1071,18 @@ export default function VideoDetailPage() {
         )}
       </VideoPlayer>
 
-      {/* Transcoding indicator */}
-      {isTranscoding && (
-        <div className="flex items-center gap-3 rounded-lg border bg-card/60 p-3 text-sm">
-          <Loader2 className="size-4 animate-spin text-primary" />
-          <div className="flex-1">
-            <div className="font-medium">Preparing additional quality options…</div>
-            <div className="text-xs text-muted-foreground">You're watching in original quality. Lower quality options and adaptive streaming will be available shortly.</div>
-          </div>
-        </div>
-      )}
-
       {/* Metadata */}
       <div className="space-y-3">
         <div className="text-base font-medium">
-          {isOwner ? (
-            isEditingTitle ? (
-              <div className="flex items-center gap-2">
-                <input
-                  autoFocus
-                  value={editTitle}
-                  onChange={(e) => setEditTitle(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault()
-                      const next = editTitle.trim()
-                      if (next && next !== title) {
-                        updateVideo({ title: next }).then(success => {
-                          if (success) setTitle(next)
-                        })
-                      }
-                      setIsEditingTitle(false)
-                    } else if (e.key === 'Escape') {
-                      setIsEditingTitle(false)
-                    }
-                  }}
-                  onBlur={() => {
+          {isEditingTitle ? (
+            <div className="flex items-center gap-2">
+              <input
+                autoFocus
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
                     const next = editTitle.trim()
                     if (next && next !== title) {
                       updateVideo({ title: next }).then(success => {
@@ -1345,65 +1090,95 @@ export default function VideoDetailPage() {
                       })
                     }
                     setIsEditingTitle(false)
-                  }}
-                  className="w-full max-w-xl rounded-md border bg-background px-2 py-1 text-sm"
-                />
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    const next = editTitle.trim()
-                    if (next && next !== title) {
-                      updateVideo({ title: next }).then(success => {
-                        if (success) setTitle(next)
-                      })
-                    }
+                  } else if (e.key === 'Escape') {
                     setIsEditingTitle(false)
-                  }}
-                  title="Save"
-                >
-                  <Check className="size-4" />
-                </Button>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => setIsEditingTitle(false)}
-                  title="Cancel"
-                >
-                  <X className="size-4" />
-                </Button>
-              </div>
-            ) : (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  className="cursor-text hover:underline"
-                  onClick={() => {
-                    setEditTitle(title)
-                    setIsEditingTitle(true)
-                  }}
-                  title="Click to edit title"
-                >
-                  {title}
-                </button>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  className="size-6 text-muted-foreground hover:text-foreground"
-                  onClick={() => {
-                    setEditTitle(title)
-                    setIsEditingTitle(true)
-                  }}
-                  title="Edit title"
-                >
-                  <Pencil className="size-3" />
-                </Button>
-              </div>
-            )
+                  }
+                }}
+                onBlur={() => {
+                  const next = editTitle.trim()
+                  if (next && next !== title) {
+                    updateVideo({ title: next }).then(success => {
+                      if (success) setTitle(next)
+                    })
+                  }
+                  setIsEditingTitle(false)
+                }}
+                className="w-full max-w-xl rounded-md border bg-background px-2 py-1 text-sm"
+              />
+              <Button
+                size="icon"
+                variant="ghost"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  const next = editTitle.trim()
+                  if (next && next !== title) {
+                    updateVideo({ title: next }).then(success => {
+                      if (success) setTitle(next)
+                    })
+                  }
+                  setIsEditingTitle(false)
+                }}
+                title="Save"
+              >
+                <Check className="size-4" />
+              </Button>
+              <Button
+                size="icon"
+                variant="ghost"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setIsEditingTitle(false)}
+                title="Cancel"
+              >
+                <X className="size-4" />
+              </Button>
+            </div>
           ) : (
-            <>{title}</>
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                className="cursor-text hover:underline"
+                onClick={() => {
+                  if (isOwner) {
+                    setEditTitle(title)
+                    setIsEditingTitle(true)
+                  }
+                }}
+                title={isOwner ? "Click to edit title" : undefined}
+              >
+                {title}
+              </button>
+              {isOwner && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="h-8 w-8"
+                      title="Video options"
+                    >
+                      <MoreHorizontal className="size-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem
+                      onClick={() => {
+                        setEditTitle(title)
+                        setIsEditingTitle(true)
+                      }}
+                    >
+                      <Pencil className="mr-2 size-4" />
+                      Edit Title
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => setMoveVideoOpen(true)}
+                    >
+                      <RefreshCw className="mr-2 size-4" />
+                      Move to Project
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+            </div>
           )}
         </div>
         <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
@@ -1470,118 +1245,19 @@ export default function VideoDetailPage() {
             </CollapsibleTrigger>
           </div>
           <CollapsibleContent>
-            <div 
-              ref={transcriptContainerRef} 
-              className={`rounded-lg border p-3 text-sm text-muted-foreground overflow-auto transition-all duration-300 ease-in-out ${
-                transcriptDenseMode ? 'max-h-96' : 'max-h-40'
-              }`}
-              tabIndex={0}
-              onKeyDown={(e) => {
-                // Handle Ctrl+A / Cmd+A to select all transcript text (not timestamps)
-                if ((e.ctrlKey || e.metaKey) && e.key === 'a') {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  
-                  // Select only the text spans (not timestamps)
-                  const container = transcriptContainerRef.current
-                  if (container) {
-                    const textElements = container.querySelectorAll('.select-text')
-                    if (textElements.length > 0) {
-                      const range = document.createRange()
-                      const selection = window.getSelection()
-                      
-                      // Select from first to last text element
-                      range.setStartBefore(textElements[0])
-                      range.setEndAfter(textElements[textElements.length - 1])
-                      
-                      selection?.removeAllRanges()
-                      selection?.addRange(range)
-                    }
-                  }
-                }
-              }}
-            >
-              {transcript.segments.length > 0 ? (
-                <div className={`transition-all duration-200 ${transcriptDenseMode ? 'space-y-0' : 'space-y-3'}`}>
-                  {transcript.segments.map((segment, index) => {
-                    const isActive = activeSegmentIndex === index
-                    
-                    if (transcriptDenseMode) {
-                      // Dense mode: compact layout with non-selectable timestamps
-                      return (
-                        <div 
-                          key={index} 
-                          ref={isActive ? activeSegmentRef : null}
-                          className={`flex gap-2 items-center transition-all duration-200 ${
-                            isActive 
-                              ? 'bg-primary/20 border-l-2 border-primary pl-2 py-0.5' 
-                              : 'py-0.5'
-                          }`}
-                        >
-                          <button
-                            onClick={() => {
-                              const targetTime = parseVTTTimestamp(segment.start) - 0.1
-                              seekToTime(Math.max(0, targetTime))
-                              // Auto-play if paused
-                              if (videoRef.current?.paused) {
-                                videoRef.current.play()
-                              }
-                            }}
-                            className="select-none pointer-events-auto font-mono text-xs text-muted-foreground/60 hover:text-primary hover:underline flex-shrink-0 min-w-[3.5rem] text-left cursor-pointer transition-colors"
-                            title="Jump to this time"
-                            style={{ userSelect: 'none', WebkitUserSelect: 'none', MozUserSelect: 'none', msUserSelect: 'none' }}
-                          >
-                            {segment.start.substring(0, 8)}
-                          </button>
-                          <span 
-                            className={`select-text ${
-                              isActive 
-                                ? 'text-foreground font-medium' 
-                                : 'text-foreground/90'
-                            }`}
-                            style={{ userSelect: 'text', WebkitUserSelect: 'text' }}
-                          >
-                            {segment.text}
-                          </span>
-                        </div>
-                      )
-                    }
-                    
-                    // Normal mode: spacious layout with timestamps
-                    return (
-                      <div 
-                        key={index} 
-                        ref={isActive ? activeSegmentRef : null}
-                        className={`flex gap-3 p-2 rounded transition-colors ${
-                          isActive 
-                            ? 'bg-primary/20 border border-primary/40' 
-                            : 'hover:bg-muted/50'
-                        }`}
-                      >
-                        <div className={`flex-shrink-0 font-mono text-xs min-w-[5rem] ${
-                          isActive 
-                            ? 'text-primary font-semibold' 
-                            : 'text-muted-foreground/70'
-                        }`}>
-                          {segment.start.substring(0, 8)}
-                        </div>
-                        <div className={`flex-1 select-text ${
-                          isActive 
-                            ? 'text-foreground font-medium' 
-                            : 'text-foreground/90'
-                        }`}>
-                          {segment.text}
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              ) : (
-                <div className="whitespace-pre-wrap">
-                  {transcript.text || "No transcript available for this video."}
-                </div>
-              )}
-            </div>
+            {transcript.segments.length > 0 ? (
+              <TranscriptViewer
+                segments={transcript.segments}
+                currentTime={currentTime}
+                videoElement={videoRef.current}
+                onSeek={seekToTime}
+                enableDenseMode={true}
+              />
+            ) : (
+              <div className="rounded-lg border p-3 text-sm text-muted-foreground">
+                {transcript.text || "No transcript available for this video."}
+              </div>
+            )}
           </CollapsibleContent>
         </div>
       </Collapsible>
@@ -1630,7 +1306,7 @@ export default function VideoDetailPage() {
               </div>
               <div className="divide-y">
                 {comments.map(c => {
-                  const isMine = c.author === myName || c.author === 'You'
+                  const isMine = c.authorId === profile?.id
                   return (
                     <div key={c.id} className="flex items-start justify-between gap-2 p-3">
                       <div className="flex items-start gap-2">
@@ -1706,6 +1382,20 @@ export default function VideoDetailPage() {
           }}
           resourceId={video.id}
           resourceTitle={video.title}
+        />
+      )}
+
+      {/* Move Video Modal */}
+      {video && (
+        <MoveVideoModal
+          open={moveVideoOpen}
+          onOpenChange={setMoveVideoOpen}
+          videoId={video.id}
+          currentProjectSlug={video.projectSlug}
+          onSuccess={(newProjectSlug) => {
+            // Redirect to the new project URL
+            navigate(`/projects/${newProjectSlug}/${video.id}`, { replace: true })
+          }}
         />
       )}
 

@@ -3,9 +3,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { cn } from "@/lib/utils"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Eye, MessageSquare, Share2 } from "lucide-react"
-import { Link } from "react-router-dom"
+import { Link, useNavigate } from "react-router-dom"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Button } from "@/components/ui/button"
+import type { ElementType, MouseEvent } from "react"
 
 export type VideoItem = {
   id: string
@@ -89,12 +90,51 @@ export function VideoGallery({
   totalCount,
   showFooterButton = false,
 }: VideoGalleryProps) {
+  const navigate = useNavigate()
   const initials = (name: string) => {
     const parts = name.trim().split(/\s+/)
     return (parts[0]?.[0] || "").concat(parts[1]?.[0] || "").toUpperCase() || "U"
   }
   const limited = typeof maxItems === 'number' ? items.slice(0, Math.max(0, maxItems)) : items
   const displayCount = typeof totalCount === 'number' ? totalCount : items.length
+
+  const handleUploaderClick = (event: MouseEvent<HTMLElement>, userId: string) => {
+    event.stopPropagation()
+    event.preventDefault()
+    navigate(`/users/${userId}`)
+  }
+
+  const renderUploader = (video: VideoItem, outerIsLink: boolean) => {
+    if (!video.uploadedBy) {
+      return null
+    }
+
+    if (video.uploadedById) {
+      if (outerIsLink) {
+        return (
+          <button
+            type="button"
+            className="hover:underline focus:outline-none bg-transparent p-0 text-current"
+            onClick={(event) => handleUploaderClick(event, video.uploadedById as string)}
+          >
+            {video.uploadedBy}
+          </button>
+        )
+      }
+
+      return (
+        <Link
+          to={`/users/${video.uploadedById}`}
+          className="hover:underline"
+          onClick={(event) => event.stopPropagation()}
+        >
+          {video.uploadedBy}
+        </Link>
+      )
+    }
+
+    return <span>{video.uploadedBy}</span>
+  }
   return (
     <Card className={cn(className)}>
       <CardHeader>
@@ -124,8 +164,9 @@ export function VideoGallery({
             {limited.map((v) => {
               const href = v.projectSlug ? `/projects/${encodeURIComponent(v.projectSlug)}/${encodeURIComponent(v.id)}` : undefined
               const isProcessing = Boolean(v.processing ?? (typeof v.state === 'string' && v.state.toLowerCase() === 'processing'))
-              const Wrapper: React.ElementType = href ? Link : 'div'
+              const Wrapper: ElementType = href ? Link : 'div'
               const wrapperProps = href ? { to: href, state: { videoTitle: v.title, video: v } } : {}
+              const outerIsLink = Boolean(href)
               return (
                 <li key={v.id}>
                   <Wrapper
@@ -176,17 +217,7 @@ export function VideoGallery({
                                   <AvatarImage src={v.uploadedByAvatar} alt={v.uploadedBy} />
                                   <AvatarFallback>{initials(v.uploadedBy)}</AvatarFallback>
                                 </Avatar>
-                                {v.uploadedById ? (
-                                  <Link 
-                                    to={`/users/${v.uploadedById}`} 
-                                    className="hover:underline"
-                                    onClick={(e) => e.stopPropagation()}
-                                  >
-                                    {v.uploadedBy}
-                                  </Link>
-                                ) : (
-                                  <span>{v.uploadedBy}</span>
-                                )}
+                                {renderUploader(v, outerIsLink)}
                               </span>
                             )
                           ) : (
@@ -198,17 +229,7 @@ export function VideoGallery({
                                     <AvatarImage src={v.uploadedByAvatar} alt={v.uploadedBy} />
                                     <AvatarFallback>{initials(v.uploadedBy)}</AvatarFallback>
                                   </Avatar>
-                                  {v.uploadedById ? (
-                                    <Link 
-                                      to={`/users/${v.uploadedById}`} 
-                                      className="hover:underline"
-                                      onClick={(e) => e.stopPropagation()}
-                                    >
-                                      {v.uploadedBy}
-                                    </Link>
-                                  ) : (
-                                    <span>{v.uploadedBy}</span>
-                                  )}
+                                  {renderUploader(v, outerIsLink)}
                                 </span>
                               )}
                               {v.projectName && (
