@@ -1,5 +1,58 @@
 
 services:
+  ################################################################################
+  #                            LIVEKIT SERVICES                                  #
+  ################################################################################
+
+  caddy:
+    container_name: livekit-caddy
+    image: livekit/caddyl4
+    command: run --config /etc/caddy.yaml --adapter yaml
+    restart: unless-stopped
+    network_mode: "host"
+    volumes:
+      - ./livekit/caddy.yaml:/etc/caddy.yaml
+      - ./livekit/caddy_data:/data
+
+  redis:
+    container_name: livekit-redis
+    image: redis:7-alpine
+    command: redis-server /etc/redis.conf
+    restart: unless-stopped
+    network_mode: "host"
+    volumes:
+      - ./livekit/redis.conf:/etc/redis.conf
+
+  livekit:
+    container_name: livekit-server
+    image: livekit/livekit-server:latest
+    command: --config /etc/livekit.yaml
+    restart: unless-stopped
+    network_mode: "host"
+    environment:
+      - LIVEKIT_API_KEY=${LIVEKIT_API_KEY}
+      - LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET}
+    volumes:
+      - ./livekit/livekit.yaml:/etc/livekit.yaml
+
+  egress:
+    container_name: livekit-egress
+    image: livekit/egress:latest
+    restart: unless-stopped
+    environment:
+      - EGRESS_CONFIG_FILE=/etc/egress.yaml
+      - LIVEKIT_API_KEY=${LIVEKIT_API_KEY}
+      - LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET}
+    network_mode: "host"
+    volumes:
+      - ./livekit/egress.yaml:/etc/egress.yaml
+    cap_add:
+      - CAP_SYS_ADMIN
+
+  ################################################################################
+  #                         APPLICATION SERVICES                                 #
+  ################################################################################
+
   # PostgreSQL database - stores all application data
   postgres:
     container_name: dialog-postgres
@@ -27,7 +80,7 @@ services:
     image: nginx:alpine
     ports:
       # Main application entry point
-      - "${NGINX_PORT:-80}:80"
+      - "8081:80"
     volumes:
       # Mount nginx configuration
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
@@ -88,3 +141,7 @@ volumes:
   # Named volumes for data persistence
   postgres_data:
   nginx_cache:
+
+networks:
+  default:
+    name: ascents-network

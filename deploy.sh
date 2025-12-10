@@ -15,7 +15,7 @@ set -e  # Exit on any error
 # GCP VM configuration
 VM_INSTANCE="ascents-dialog"
 VM_ZONE="us-central1-a"
-DEPLOY_DIR="/opt/ascents-dialog"
+DEPLOY_DIR="/opt/dialog"
 
 # Colors for output
 RED='\033[0;31m'
@@ -56,13 +56,14 @@ check_prerequisites() {
 }
 
 create_tarball() {
-    log_info "Creating deployment tarball..."
+    log_info "Creating deployment tarball..." >&2
     
     # Create a temporary directory for the tarball
     TEMP_DIR=$(mktemp -d)
     TARBALL="$TEMP_DIR/ascents-dialog-deploy.tar.gz"
     
     # Create tarball excluding unnecessary files
+    # NOTE: .env files are INCLUDED for production deployment
     tar -czf "$TARBALL" \
         --exclude='node_modules' \
         --exclude='backend/backend' \
@@ -87,11 +88,13 @@ create_tarball() {
         backend \
         frontend \
         nginx \
+        livekit \
         docker-compose.yml \
+        .env \
         .env.example \
         README.md
     
-    log_info "Tarball created: $TARBALL ($(du -h $TARBALL | cut -f1))"
+    log_info "Tarball created: $TARBALL ($(du -h $TARBALL | cut -f1))" >&2
     echo "$TARBALL"
 }
 
@@ -99,7 +102,7 @@ transfer_files() {
     local tarball=$1
     log_info "Transferring files to VM: $VM_INSTANCE..."
     
-    # Transfer tarball to VM
+    # Transfer tarball to VM (includes .env and livekit/update_ip.sh)
     gcloud compute scp "$tarball" \
         "${VM_INSTANCE}:/tmp/ascents-dialog-deploy.tar.gz" \
         --zone="$VM_ZONE" \
@@ -124,12 +127,7 @@ deploy_on_vm() {
         tar -xzf /tmp/ascents-dialog-deploy.tar.gz
         rm /tmp/ascents-dialog-deploy.tar.gz
         
-        echo '=== Checking for .env file ==='
-        if [ ! -f .env ]; then
-            echo 'WARNING: .env file not found. Creating from .env.example...'
-            cp .env.example .env
-            echo 'IMPORTANT: Please edit .env with your actual configuration!'
-        fi
+        echo '=== Production .env file extracted from tarball ==='
         
         echo '=== Checking Docker installation ==='
         if ! command -v docker &> /dev/null; then
@@ -148,18 +146,45 @@ deploy_on_vm() {
             sudo chmod +x /usr/local/bin/docker-compose
         fi
         
+        # echo '=== Creating Docker network ==='
+        # sudo docker network create ascents-network 2>/dev/null || echo 'Network already exists or creation failed (may already exist)'
+        
+        echo '=== Creating required directories ==='
+        mkdir -p $DEPLOY_DIR/livekit/caddy_data
+        mkdir -p $DEPLOY_DIR/backend/logs
+        mkdir -p $DEPLOY_DIR/nginx/logs
+        
         echo '=== Stopping existing containers ==='
-        docker compose down || true
+        sudo docker compose down || true
+        
+        echo '=== Substituting environment variables in LiveKit configs ==='
+        if [ -f $DEPLOY_DIR/livekit/substitute_env.sh ]; then
+            cd $DEPLOY_DIR
+            chmod +x livekit/substitute_env.sh
+            ./livekit/substitute_env.sh
+        else
+            echo 'WARNING: substitute_env.sh not found, skipping env substitution'
+        fi
+        
+        echo '=== Updating TURN server IP in caddy.yaml ==='
+        if [ -f $DEPLOY_DIR/livekit/update_ip.sh ]; then
+            cd $DEPLOY_DIR
+            chmod +x livekit/update_ip.sh
+            ./livekit/update_ip.sh
+        else
+            echo 'WARNING: update_ip.sh not found in tarball, skipping IP update'
+        fi
         
         echo '=== Building and starting containers ==='
-        docker compose up -d --build
+        cd $DEPLOY_DIR
+        sudo docker compose up -d --build
         
         echo '=== Checking container status ==='
-        docker compose ps
+        sudo docker compose ps
         
         echo '=== Deployment completed successfully ==='
         echo 'Application is running at: http://\$(curl -s ifconfig.me)'
-        echo 'To view logs: docker compose logs -f'
+        echo 'To view logs: sudo docker compose logs -f'
     "
     
     log_info "Deployment completed!"
