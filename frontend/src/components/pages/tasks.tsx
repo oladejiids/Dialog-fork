@@ -89,7 +89,7 @@ import {
 import type { ApiTask, ProjectMember } from "@/types/tasks"
 
 // Maximum nesting depth for subtasks (configurable)
-const MAX_SUBTASK_DEPTH = 2
+const MAX_SUBTASK_DEPTH = 1
 
 const LABEL_OPTIONS = [
   { value: "feature", label: "Feature" },
@@ -1749,21 +1749,6 @@ function TaskRow({
       <td className="px-3 py-3 align-top">
         <div className="flex min-w-0 max-w-full flex-col gap-1">
           <div className="flex items-center gap-2">
-            {task.hasChildren && (
-              <button
-                type="button"
-                className="flex items-center justify-center rounded p-0.5 hover:bg-muted"
-                onClick={() => onToggleTask(task.raw.id)}
-              >
-                <ChevronDown
-                  className={cn(
-                    "h-4 w-4 transition-transform text-muted-foreground",
-                    isCollapsed ? "-rotate-90" : "rotate-0",
-                  )}
-                />
-              </button>
-            )}
-            {!task.hasChildren && <div className="w-5" />}
             <button
               type="button"
               className="line-clamp-1 break-words text-left text-sm font-medium hover:underline"

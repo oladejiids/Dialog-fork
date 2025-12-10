@@ -319,7 +319,7 @@ func (h *Handler) ListTasks(c *gin.Context) {
 				}
 			}
 		}
-		
+
 		// Collect only root tasks (no parent)
 		rootPayloads := make([]TaskPayload, 0)
 		for _, t := range tasks {
@@ -329,7 +329,7 @@ func (h *Handler) ListTasks(c *gin.Context) {
 				}
 			}
 		}
-		
+
 		c.JSON(http.StatusOK, gin.H{
 			"items":  rootPayloads,
 			"total":  total,
