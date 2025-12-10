@@ -30,4 +30,4 @@ keys:
 webhook:
     urls:
         - https://boss-octopus-normal.ngrok-free.app/api/v1/webhooks/livekit/egress
-    api_key: APIjXfcdVWdD5bx
+    api_key: ${LIVEKIT_API_KEY}

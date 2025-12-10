@@ -21,17 +21,19 @@ if [ -z "$LIVEKIT_API_KEY" ] || [ -z "$LIVEKIT_API_SECRET" ]; then
 fi
 
 echo "Substituting variables in livekit/livekit.yaml..."
-# Replace ${LIVEKIT_API_KEY} and ${LIVEKIT_API_SECRET} in livekit.yaml
+# Replace ALL instances of ${LIVEKIT_API_KEY} and ${LIVEKIT_API_SECRET} in livekit.yaml
+# Using | as delimiter to avoid issues with special characters
 sed -i.bak \
-    -e "s/\${LIVEKIT_API_KEY}/$LIVEKIT_API_KEY/g" \
-    -e "s/\${LIVEKIT_API_SECRET}/$LIVEKIT_API_SECRET/g" \
+    -e "s|\${LIVEKIT_API_KEY}|$LIVEKIT_API_KEY|g" \
+    -e "s|\${LIVEKIT_API_SECRET}|$LIVEKIT_API_SECRET|g" \
     livekit/livekit.yaml
 
 echo "Substituting variables in livekit/egress.yaml..."
-# Replace in egress.yaml
+# Replace ALL instances in egress.yaml
+# Using | as delimiter to avoid issues with special characters
 sed -i.bak \
-    -e "s/\${LIVEKIT_API_KEY}/$LIVEKIT_API_KEY/g" \
-    -e "s/\${LIVEKIT_API_SECRET}/$LIVEKIT_API_SECRET/g" \
+    -e "s|\${LIVEKIT_API_KEY}|$LIVEKIT_API_KEY|g" \
+    -e "s|\${LIVEKIT_API_SECRET}|$LIVEKIT_API_SECRET|g" \
     livekit/egress.yaml
 
 echo "Environment variable substitution completed successfully"
