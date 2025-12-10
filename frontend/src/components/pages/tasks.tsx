@@ -10,6 +10,7 @@ import {
   useSensors,
   useDraggable,
   useDroppable,
+  pointerWithin,
 } from "@dnd-kit/core"
 import {
   AlertTriangle,
@@ -1071,13 +1072,66 @@ export default function TasksPage() {
     async (event: DragEndEvent) => {
       const { active, over } = event
       
-      // Reset drag state immediately
-      setActiveDragId(null)
-      
-      if (!over || active.id === over.id) return
+      // Early return if no drop target (reset state after)
+      if (!over || active.id === over.id) {
+        setActiveDragId(null)
+        return
+      }
 
       const sourceTaskId = active.id as number
-      const targetTaskId = over.id as number
+      const overId = over.id
+
+      // Check if dropping on a project header (to unparent)
+      if (typeof overId === "string" && overId.startsWith("project:")) {
+        const targetProjectSlug = overId.replace("project:", "")
+        const sourceView = flatTaskViews.find((t) => t.raw.id === sourceTaskId)
+        
+        if (!sourceView) {
+          toast.error("Could not find task")
+          setActiveDragId(null)
+          return
+        }
+
+        const sourceTask = sourceView.raw
+
+        // Must be in the same project
+        if (sourceTask.projectSlug !== targetProjectSlug) {
+          toast.error("Cannot move tasks between projects")
+          setActiveDragId(null)
+          return
+        }
+
+        // Must already have a parent to unparent
+        if (!sourceTask.parentTaskId) {
+          setActiveDragId(null)
+          return
+        }
+
+        // Reset drag state before mutation
+        setActiveDragId(null)
+
+        try {
+          setMutatingTasks((prev) => ({ ...prev, [sourceTaskId]: true }))
+          await updateTask(sourceTask.projectSlug, sourceTask.number, {
+            parentTaskNumber: null,
+          })
+          toast.success(`"${sourceTask.title}" moved to project root`)
+          setRefreshNonce((nonce) => nonce + 1)
+        } catch (err) {
+          const message = err instanceof Error ? err.message : "Failed to move task"
+          toast.error(message)
+        } finally {
+          setMutatingTasks((prev) => {
+            const next = { ...prev }
+            delete next[sourceTaskId]
+            return next
+          })
+        }
+        return
+      }
+
+      // Handle dropping on another task (to make subtask)
+      const targetTaskId = overId as number
 
       // Find tasks using flatTaskViews which includes nested children
       const sourceView = flatTaskViews.find((t) => t.raw.id === sourceTaskId)
@@ -1085,6 +1139,7 @@ export default function TasksPage() {
 
       if (!sourceView || !targetView) {
         toast.error("Could not find task")
+        setActiveDragId(null)
         return
       }
 
@@ -1105,25 +1160,32 @@ export default function TasksPage() {
       })
       if (isTargetDescendant) {
         toast.error("Cannot move a task into one of its own subtasks")
+        setActiveDragId(null)
         return
       }
 
       // Check depth limit - target's depth + 1 (for the new child) must be <= MAX_SUBTASK_DEPTH
       if (targetView.depth + 1 > MAX_SUBTASK_DEPTH) {
         toast.error(`Cannot add subtask: maximum depth is ${MAX_SUBTASK_DEPTH}`)
+        setActiveDragId(null)
         return
       }
 
       // Same project check
       if (sourceTask.projectSlug !== targetTask.projectSlug) {
         toast.error("Cannot move tasks between projects")
+        setActiveDragId(null)
         return
       }
 
       // Don't allow dropping if already a child of target
       if (sourceTask.parentTaskId === targetTask.id) {
+        setActiveDragId(null)
         return
       }
+
+      // Reset drag state before mutation
+      setActiveDragId(null)
 
       try {
         setMutatingTasks((prev) => ({ ...prev, [sourceTaskId]: true }))
@@ -1233,7 +1295,7 @@ export default function TasksPage() {
           </div>
         </CardHeader>
         <CardContent className="p-0">
-          <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd} onDragCancel={handleDragCancel}>
+          <DndContext sensors={sensors} collisionDetection={pointerWithin} onDragStart={handleDragStart} onDragEnd={handleDragEnd} onDragCancel={handleDragCancel}>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[860px] text-sm">
               <thead>
@@ -1554,6 +1616,17 @@ function ProjectSection({
   activeDragId: number | null
   isTaskMutating: (task: TaskView) => boolean
 }) {
+  // Allow dropping subtasks on project header to unparent them
+  const canBeDropTarget = activeDragId !== null
+  const {
+    setNodeRef: setDropRef,
+    isOver,
+  } = useDroppable({
+    id: `project:${group.slug}`,
+    // Don't disable - let project headers be potential drop targets
+    // The validation happens in handleDragEnd
+  })
+
   const renderTaskWithChildren = (task: TaskView): React.ReactNode[] => {
     const rows: React.ReactNode[] = [
       <DraggableDroppableTaskRow
@@ -1586,7 +1659,13 @@ function ProjectSection({
 
   return (
     <>
-      <tr className="group bg-muted/40">
+      <tr 
+        ref={setDropRef}
+        className={cn(
+          "group bg-muted/40",
+          isOver && canBeDropTarget && "ring-2 ring-inset ring-white/80 bg-white/5"
+        )}
+      >
         <td colSpan={12} className="px-3 py-2">
           <div className="flex items-center justify-between gap-3">
             <button
@@ -1703,7 +1782,8 @@ function DraggableDroppableTaskRow(props: React.ComponentProps<typeof TaskRow> &
     isOver,
   } = useDroppable({
     id: taskId,
-    disabled: !canBeDropTarget,
+    // Don't disable - let all rows be potential drop targets
+    // The validation happens in handleDragEnd
   })
 
   // Combine refs for the row
