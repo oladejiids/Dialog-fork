@@ -1,4 +1,16 @@
-import { FormEvent, useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
+import { type FormEvent, useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
+import {
+  DndContext,
+  DragOverlay,
+  type DragEndEvent,
+  type DragStartEvent,
+  PointerSensor,
+  KeyboardSensor,
+  useSensor,
+  useSensors,
+  useDraggable,
+  useDroppable,
+} from "@dnd-kit/core"
 import {
   AlertTriangle,
   ArrowDown,
@@ -12,6 +24,7 @@ import {
   Filter,
   Flag,
   FolderKanban,
+  GripVertical,
   Loader2,
   MoreHorizontal,
   Pencil,
@@ -74,6 +87,9 @@ import {
   type TaskSortKey,
 } from "@/lib/tasks-api"
 import type { ApiTask, ProjectMember } from "@/types/tasks"
+
+// Maximum nesting depth for subtasks (configurable)
+const MAX_SUBTASK_DEPTH = 2
 
 const LABEL_OPTIONS = [
   { value: "feature", label: "Feature" },
@@ -140,6 +156,12 @@ type TaskView = {
   assignees: TaskAssigneeView[]
   updatedAt: string
   raw: ApiTask
+  // Hierarchy fields
+  parentTaskId: number | null
+  children: TaskView[]
+  hasChildren: boolean
+  depth: number
+  childCount: number
 }
 
 type TaskFormState = {
@@ -152,6 +174,7 @@ type TaskFormState = {
   progress: number
   assignees: string[]
   otherTags: string[]
+  parentTaskNumber: number | null
 }
 
 type ProjectGroup = {
@@ -457,7 +480,7 @@ function md5(input: string) {
   return hash.toLowerCase()
 }
 
-function buildTaskView(task: ApiTask, projectName: string, membersMap: MembersMap): TaskView {
+function buildTaskView(task: ApiTask, projectName: string, membersMap: MembersMap, depth: number = 0): TaskView {
   const { priority, label, otherTags } = parseTagMetadata(task.tags)
   const projectMembers = membersMap[task.projectSlug] ?? []
   const memberLookup = projectMembers.length
@@ -478,6 +501,26 @@ function buildTaskView(task: ApiTask, projectName: string, membersMap: MembersMa
     }
   })
   const stateSlug = toStateSlug(task.state)
+  
+  // Recursively process children up to MAX_SUBTASK_DEPTH
+  const children: TaskView[] = []
+  if (task.children && task.children.length > 0 && depth < MAX_SUBTASK_DEPTH) {
+    for (const child of task.children) {
+      children.push(buildTaskView(child, projectName, membersMap, depth + 1))
+    }
+  }
+  
+  // Calculate total descendant count
+  const childCount = children.reduce((sum, child) => sum + 1 + child.childCount, 0)
+  
+  // Calculate progress: if has children, use average of children's progress
+  // Otherwise use the task's own progress
+  let effectiveProgress = task.progress
+  if (children.length > 0) {
+    const totalProgress = children.reduce((sum, child) => sum + child.progress, 0)
+    effectiveProgress = Math.round(totalProgress / children.length)
+  }
+  
   return {
     key: String(task.id),
     displayId: formatTaskId(projectName, task.projectSlug, task.number),
@@ -488,7 +531,7 @@ function buildTaskView(task: ApiTask, projectName: string, membersMap: MembersMa
     description: task.description ?? "",
     state: task.state,
     stateSlug,
-    progress: task.progress,
+    progress: effectiveProgress,
     priority,
     label,
     otherTags,
@@ -496,13 +539,20 @@ function buildTaskView(task: ApiTask, projectName: string, membersMap: MembersMa
     assignees,
     updatedAt: task.updatedAt,
     raw: task,
+    parentTaskId: task.parentTaskId ?? null,
+    children,
+    hasChildren: children.length > 0,
+    depth,
+    childCount,
   }
 }
 
 function computeProjectGroups(tasks: TaskView[], projectOptions: ProjectOption[]): ProjectGroup[] {
   const groups = new Map<string, { name: string; tasks: TaskView[] }>()
   const order = new Map(projectOptions.map((project, index) => [project.slug, index]))
+  // Only include root-level tasks (depth 0) - children will be nested
   for (const task of tasks) {
+    if (task.depth !== 0) continue
     if (!groups.has(task.projectSlug)) {
       const projectName =
         projectOptions.find((project) => project.slug === task.projectSlug)?.name ?? task.projectName
@@ -556,6 +606,7 @@ export default function TasksPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(new Set())
+  const [collapsedTasks, setCollapsedTasks] = useState<Set<number>>(new Set())
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [activeTaskId, setActiveTaskId] = useState<number | null>(null)
   const [sheetMode, setSheetMode] = useState<SheetMode>("view")
@@ -605,6 +656,7 @@ export default function TasksPage() {
         sort: sort.key,
         direction: sort.direction,
         limit: 200,
+        includeChildren: true,
       },
       controller.signal,
     )
@@ -663,6 +715,20 @@ export default function TasksPage() {
       return buildTaskView(task, projectName, projectMembers)
     })
   }, [filteredTasks, projectLookup, projectMembers])
+
+  const flatTaskViews = useMemo(() => {
+    const list: TaskView[] = []
+    const walk = (task: TaskView) => {
+      list.push(task)
+      for (const child of task.children) {
+        walk(child)
+      }
+    }
+    for (const root of taskViews) {
+      walk(root)
+    }
+    return list
+  }, [taskViews])
 
   const sortedTaskViews = useMemo(() => {
     if (sort.key !== "state") {
@@ -743,6 +809,18 @@ export default function TasksPage() {
     })
   }, [])
 
+  const handleToggleTask = useCallback((taskId: number) => {
+    setCollapsedTasks((prev) => {
+      const next = new Set(prev)
+      if (next.has(taskId)) {
+        next.delete(taskId)
+      } else {
+        next.add(taskId)
+      }
+      return next
+    })
+  }, [])
+
   const handleSort = useCallback((key: TaskSortKey) => {
     setSort((prev) => {
       if (prev.key === key) {
@@ -772,6 +850,20 @@ export default function TasksPage() {
 
   const handleCloseSheet = useCallback(() => setActiveTaskId(null), [])
 
+  const handleCreateSubtask = useCallback(
+    (parentTask: TaskView) => {
+      // Store parent task info in a way that TaskDialog can access it
+      // We'll use the dialog's internal state management
+      setIsCreateOpen(true)
+      // Store the parent task number in localStorage temporarily
+      sessionStorage.setItem("_pending_parent_task", JSON.stringify({
+        projectSlug: parentTask.raw.projectSlug,
+        parentTaskNumber: parentTask.raw.number,
+      }))
+    },
+    [],
+  )
+
   const handleCreateTask = useCallback(
     async (values: TaskFormState) => {
       try {
@@ -783,6 +875,7 @@ export default function TasksPage() {
           progress: Math.round(values.progress),
           tags: composeTags(values.label, values.priority, values.otherTags),
           assignees: values.assignees,
+          parentTaskNumber: values.parentTaskNumber,
         }
         const created = await createTask(payload)
         toast.success("Task created")
@@ -808,6 +901,7 @@ export default function TasksPage() {
           progress: Math.round(values.progress),
           tags: composeTags(values.label, values.priority, values.otherTags),
           assignees: values.assignees,
+          parentTaskNumber: values.parentTaskNumber,
         }
         const updated = await updateTask(task.projectSlug, task.number, payload)
         setTasks((prev) => prev.map((item) => (item.id === updated.id ? updated : item)))
@@ -923,6 +1017,115 @@ export default function TasksPage() {
     [activeTaskId],
   )
 
+  const [activeDragId, setActiveDragId] = useState<number | null>(null)
+  
+  const sensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: {
+        distance: 8, // Require 8px movement before starting drag
+      },
+    }),
+    useSensor(KeyboardSensor),
+  )
+
+  const handleDragStart = useCallback((event: DragStartEvent) => {
+    setActiveDragId(event.active.id as number)
+  }, [])
+
+  const handleDragCancel = useCallback(() => {
+    setActiveDragId(null)
+  }, [])
+
+  const handleDragEnd = useCallback(
+    async (event: DragEndEvent) => {
+      const { active, over } = event
+      
+      // Reset drag state immediately
+      setActiveDragId(null)
+      
+      if (!over || active.id === over.id) return
+
+      const sourceTaskId = active.id as number
+      const targetTaskId = over.id as number
+
+      // Find tasks using flatTaskViews which includes nested children
+      const sourceView = flatTaskViews.find((t) => t.raw.id === sourceTaskId)
+      const targetView = flatTaskViews.find((t) => t.raw.id === targetTaskId)
+
+      if (!sourceView || !targetView) {
+        toast.error("Could not find task")
+        return
+      }
+
+      const sourceTask = sourceView.raw
+      const targetTask = targetView.raw
+
+      // Prevent dropping onto itself or its descendants
+      const isTargetDescendant = (sourceView.children || []).some((child) => {
+        const stack: TaskView[] = [child]
+        while (stack.length) {
+          const current = stack.pop()!
+          if (current.raw.id === targetTaskId) {
+            return true
+          }
+          stack.push(...current.children)
+        }
+        return false
+      })
+      if (isTargetDescendant) {
+        toast.error("Cannot move a task into one of its own subtasks")
+        return
+      }
+
+      // Check depth limit - target's depth + 1 (for the new child) must be <= MAX_SUBTASK_DEPTH
+      if (targetView.depth + 1 > MAX_SUBTASK_DEPTH) {
+        toast.error(`Cannot add subtask: maximum depth is ${MAX_SUBTASK_DEPTH}`)
+        return
+      }
+
+      // Same project check
+      if (sourceTask.projectSlug !== targetTask.projectSlug) {
+        toast.error("Cannot move tasks between projects")
+        return
+      }
+
+      // Don't allow dropping if already a child of target
+      if (sourceTask.parentTaskId === targetTask.id) {
+        return
+      }
+
+      try {
+        setMutatingTasks((prev) => ({ ...prev, [sourceTaskId]: true }))
+        await updateTask(sourceTask.projectSlug, sourceTask.number, {
+          parentTaskNumber: targetTask.number,
+        })
+        toast.success(`"${sourceTask.title}" is now a subtask of "${targetTask.title}"`)
+        // Auto-expand the target task so the dropped subtask is visible
+        setCollapsedTasks((prev) => {
+          const next = new Set(prev)
+          next.delete(targetTaskId)
+          return next
+        })
+        setRefreshNonce((nonce) => nonce + 1)
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Failed to move task"
+        toast.error(message)
+      } finally {
+        setMutatingTasks((prev) => {
+          const next = { ...prev }
+          delete next[sourceTaskId]
+          return next
+        })
+      }
+    },
+    [flatTaskViews],
+  )
+
+  const activeDragTask = useMemo(() => {
+    if (!activeDragId) return null
+    return flatTaskViews.find((t) => t.raw.id === activeDragId) ?? null
+  }, [activeDragId, flatTaskViews])
+
   return (
     <div className="flex flex-1 flex-col gap-6 p-6 sm:p-8">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -999,10 +1202,12 @@ export default function TasksPage() {
           </div>
         </CardHeader>
         <CardContent className="p-0">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[860px] text-sm">
+          <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd} onDragCancel={handleDragCancel}>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[860px] text-sm">
               <thead>
                 <tr className="border-b bg-muted/40 text-[11px] uppercase tracking-wide text-muted-foreground">
+                  <th className="w-6 px-0 py-2 text-center" />
                   <th className="w-28 px-3 py-2 text-left">
                     <button
                       type="button"
@@ -1014,14 +1219,9 @@ export default function TasksPage() {
                     </button>
                   </th>
                   <th className="w-24 px-3 py-2 text-left">
-                    <button
-                      type="button"
-                      className="flex items-center gap-1"
-                      onClick={() => handleSort("label")}
-                    >
+                    <span className="text-[11px] uppercase tracking-wide text-muted-foreground">
                       Category
-                      <SortIndicator active={sort.key === "label"} direction={sort.direction} />
-                    </button>
+                    </span>
                   </th>
                   <th className="px-3 py-2 text-left">
                     <button
@@ -1054,14 +1254,9 @@ export default function TasksPage() {
                     </button>
                   </th>
                   <th className="w-20 px-3 py-2 text-left">
-                    <button
-                      type="button"
-                      className="flex items-center gap-1"
-                      onClick={() => handleSort("priority")}
-                    >
+                    <span className="text-[11px] uppercase tracking-wide text-muted-foreground">
                       Priority
-                      <SortIndicator active={sort.key === "priority"} direction={sort.direction} />
-                    </button>
+                    </span>
                   </th>
                   <th className="px-3 py-2 text-left">Tags</th>
                   <th className="w-36 px-3 py-2 text-left">Assignees</th>
@@ -1076,6 +1271,7 @@ export default function TasksPage() {
                     </button>
                   </th>
                   <th className="w-12 px-3 py-2" />
+                  <th className="w-10 px-2 py-2" />
                 </tr>
               </thead>
               <tbody>
@@ -1085,6 +1281,8 @@ export default function TasksPage() {
                     group={group}
                     isCollapsed={collapsedProjects.has(group.slug)}
                     onToggleProject={handleToggleProject}
+                    collapsedTasks={collapsedTasks}
+                    onToggleTask={handleToggleTask}
                     onView={(task) => handleOpenView(task.raw)}
                     onEdit={(task) => handleOpenEdit(task.raw)}
                     onDuplicate={(task) => handleDuplicateTask(task.raw)}
@@ -1092,14 +1290,16 @@ export default function TasksPage() {
                     onToggleAssignee={(task, userId, checked) =>
                       handleToggleAssignee(task.raw, userId, checked)
                     }
+                    onCreateSubtask={handleCreateSubtask}
                     members={projectMembers[group.slug] ?? []}
                     membersLoading={Boolean(projectMembersLoading[group.slug])}
                     isTaskMutating={(task) => Boolean(mutatingTasks[task.raw.id])}
+                    activeDragId={activeDragId}
                   />
                 ))}
                 {loading && taskViews.length === 0 ? (
                   <tr>
-                    <td colSpan={10} className="px-3 py-10 text-center text-sm text-muted-foreground">
+                    <td colSpan={12} className="px-3 py-10 text-center text-sm text-muted-foreground">
                       <div className="flex items-center justify-center gap-2">
                         <Loader2 className="h-4 w-4 animate-spin" />
                         Loading tasks…
@@ -1109,14 +1309,14 @@ export default function TasksPage() {
                 ) : null}
                 {!loading && taskViews.length === 0 && !error ? (
                   <tr>
-                    <td colSpan={10} className="px-3 py-10 text-center text-sm text-muted-foreground">
+                    <td colSpan={12} className="px-3 py-10 text-center text-sm text-muted-foreground">
                       No tasks match the current filters.
                     </td>
                   </tr>
                 ) : null}
                 {error ? (
                   <tr>
-                    <td colSpan={10} className="px-3 py-10 text-center text-sm text-rose-600">
+                    <td colSpan={12} className="px-3 py-10 text-center text-sm text-rose-600">
                       <div className="flex items-center justify-center gap-2">
                         <AlertTriangle className="h-4 w-4" />
                         {error}
@@ -1126,7 +1326,15 @@ export default function TasksPage() {
                 ) : null}
               </tbody>
             </table>
-          </div>
+            </div>
+            <DragOverlay>
+              {activeDragTask ? (
+                <div className="rounded border bg-background px-3 py-2 shadow-lg">
+                  <span className="text-sm font-medium">{activeDragTask.title}</span>
+                </div>
+              ) : null}
+            </DragOverlay>
+          </DndContext>
           <div className="flex items-center justify-between border-t border-border/60 px-4 py-3 text-[11px] text-muted-foreground">
             <span>
               {taskViews.length} task{taskViews.length === 1 ? "" : "s"}
@@ -1143,6 +1351,7 @@ export default function TasksPage() {
         onOpenChange={setIsCreateOpen}
         onSubmit={handleCreateTask}
         projectOptions={projects}
+        tasks={tasks}
         membersByProject={projectMembers}
         membersLoading={projectMembersLoading}
         ensureMembers={ensureMembers}
@@ -1282,31 +1491,69 @@ function ProjectSection({
   group,
   isCollapsed,
   onToggleProject,
+  collapsedTasks,
+  onToggleTask,
   onView,
   onEdit,
   onDuplicate,
   onDelete,
   onToggleAssignee,
+  onCreateSubtask,
   members,
   membersLoading,
   isTaskMutating,
+  activeDragId,
 }: {
   group: ProjectGroup
   isCollapsed: boolean
   onToggleProject: (slug: string) => void
+  collapsedTasks: Set<number>
+  onToggleTask: (taskId: number) => void
   onView: (task: TaskView) => void
   onEdit: (task: TaskView) => void
   onDuplicate: (task: TaskView) => void
   onDelete: (task: TaskView) => void
   onToggleAssignee: (task: TaskView, userId: string, checked: boolean) => void
+  onCreateSubtask: (task: TaskView) => void
   members: ProjectMember[]
   membersLoading: boolean
+  activeDragId: number | null
   isTaskMutating: (task: TaskView) => boolean
 }) {
+  const renderTaskWithChildren = (task: TaskView): React.ReactNode[] => {
+    const rows: React.ReactNode[] = [
+      <DraggableDroppableTaskRow
+        key={task.key}
+        task={task}
+        onView={onView}
+        onEdit={onEdit}
+        onDuplicate={onDuplicate}
+        onDelete={onDelete}
+        onToggleAssignee={onToggleAssignee}
+        onCreateSubtask={onCreateSubtask}
+        collapsedTasks={collapsedTasks}
+        onToggleTask={onToggleTask}
+        members={members}
+        membersLoading={membersLoading}
+        isMutating={isTaskMutating(task)}
+        activeDragId={activeDragId}
+      />,
+    ]
+    
+    // Render children if not collapsed
+    if (task.hasChildren && !collapsedTasks.has(task.raw.id)) {
+      for (const child of task.children) {
+        rows.push(...renderTaskWithChildren(child))
+      }
+    }
+    
+    return rows
+  }
+
   return (
     <>
       <tr className="bg-muted/40">
-        <td colSpan={10} className="px-3 py-2">
+        <td colSpan={12} className="px-3 py-2">
           <button
             type="button"
             className="flex w-full items-center justify-between gap-3"
@@ -1335,22 +1582,7 @@ function ProjectSection({
           </button>
         </td>
       </tr>
-      {!isCollapsed
-        ? group.tasks.map((task) => (
-            <TaskRow
-              key={task.key}
-              task={task}
-              onView={onView}
-              onEdit={onEdit}
-              onDuplicate={onDuplicate}
-              onDelete={onDelete}
-              onToggleAssignee={onToggleAssignee}
-              members={members}
-              membersLoading={membersLoading}
-              isMutating={isTaskMutating(task)}
-            />
-          ))
-        : null}
+      {!isCollapsed ? group.tasks.flatMap((task) => renderTaskWithChildren(task)) : null}
     </>
   )
 }
@@ -1405,6 +1637,45 @@ function PriorityIndicator({ priority }: { priority: string }) {
   )
 }
 
+function DraggableDroppableTaskRow(props: React.ComponentProps<typeof TaskRow> & { activeDragId: number | null }) {
+  const taskId = props.task.raw.id
+  const canBeDropTarget = props.activeDragId !== null && props.activeDragId !== taskId && props.task.depth < MAX_SUBTASK_DEPTH
+  
+  const {
+    attributes,
+    listeners,
+    setNodeRef: setDragRef,
+    isDragging,
+  } = useDraggable({
+    id: taskId,
+  })
+
+  const {
+    setNodeRef: setDropRef,
+    isOver,
+  } = useDroppable({
+    id: taskId,
+    disabled: !canBeDropTarget,
+  })
+
+  // Combine refs for the row
+  const setNodeRef = useCallback((node: HTMLTableRowElement | null) => {
+    setDragRef(node)
+    setDropRef(node)
+  }, [setDragRef, setDropRef])
+
+  return (
+    <TaskRow
+      {...props}
+      sortableRef={setNodeRef}
+      isDragging={isDragging}
+      isOver={isOver && canBeDropTarget}
+      dragHandleAttributes={attributes}
+      dragHandleListeners={listeners}
+    />
+  )
+}
+
 function TaskRow({
   task,
   onView,
@@ -1412,9 +1683,17 @@ function TaskRow({
   onDuplicate,
   onDelete,
   onToggleAssignee,
+  collapsedTasks,
+  onToggleTask,
+  onCreateSubtask,
   members,
   membersLoading,
   isMutating,
+  sortableRef,
+  isDragging,
+  isOver,
+  dragHandleAttributes,
+  dragHandleListeners,
 }: {
   task: TaskView
   onView: (task: TaskView) => void
@@ -1422,17 +1701,40 @@ function TaskRow({
   onDuplicate: (task: TaskView) => void
   onDelete: (task: TaskView) => void
   onToggleAssignee: (task: TaskView, userId: string, checked: boolean) => void
+  collapsedTasks: Set<number>
+  onToggleTask: (taskId: number) => void
+  onCreateSubtask?: (task: TaskView) => void
   members: ProjectMember[]
   membersLoading: boolean
   isMutating: boolean
+  sortableRef?: React.Ref<HTMLTableRowElement>
+  isDragging?: boolean
+  isOver?: boolean
+  dragHandleAttributes?: Record<string, unknown>
+  dragHandleListeners?: Record<string, unknown>
 }) {
   const stateTone = STATUS_BADGE_STYLES[task.stateSlug] ?? "bg-muted text-muted-foreground"
   const labelTone = LABEL_BADGE_STYLES[task.label] ?? "bg-muted text-muted-foreground"
+  const isCollapsed = collapsedTasks.has(task.raw.id)
+  const depthPadding = task.depth * 24 // 24px per depth level
 
   return (
-    <tr className="border-b transition-colors hover:bg-muted/30">
+    <tr 
+      ref={sortableRef} 
+      className={cn(
+        "border-b transition-all hover:bg-muted/30", 
+        task.depth > 0 && "bg-muted/10", 
+        isDragging && "opacity-50",
+        isOver && "ring-2 ring-inset ring-white/80 bg-white/5"
+      )}
+    >
+      <td className="w-6 px-0 py-3 align-top">
+        <div className="flex items-center justify-center" {...dragHandleAttributes} {...dragHandleListeners}>
+          <GripVertical className="h-4 w-4 text-muted-foreground/50 cursor-grab active:cursor-grabbing hover:text-muted-foreground/70" />
+        </div>
+      </td>
       <td className="px-3 py-3 align-top">
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5" style={{ marginLeft: `${depthPadding}px` }}>
           <TaskProgressIcon stateSlug={task.stateSlug} progress={task.progress} />
           <Badge variant="secondary" className="rounded-sm bg-muted text-[11px] font-mono">
             {task.displayId}
@@ -1446,13 +1748,35 @@ function TaskRow({
       </td>
       <td className="px-3 py-3 align-top">
         <div className="flex min-w-0 max-w-full flex-col gap-1">
-          <button
-            type="button"
-            className="line-clamp-1 break-words text-left text-sm font-medium hover:underline"
-            onClick={() => onView(task)}
-          >
-            {task.title}
-          </button>
+          <div className="flex items-center gap-2">
+            {task.hasChildren && (
+              <button
+                type="button"
+                className="flex items-center justify-center rounded p-0.5 hover:bg-muted"
+                onClick={() => onToggleTask(task.raw.id)}
+              >
+                <ChevronDown
+                  className={cn(
+                    "h-4 w-4 transition-transform text-muted-foreground",
+                    isCollapsed ? "-rotate-90" : "rotate-0",
+                  )}
+                />
+              </button>
+            )}
+            {!task.hasChildren && <div className="w-5" />}
+            <button
+              type="button"
+              className="line-clamp-1 break-words text-left text-sm font-medium hover:underline"
+              onClick={() => onView(task)}
+            >
+              {task.title}
+            </button>
+            {task.hasChildren && (
+              <Badge variant="outline" className="text-[10px] text-muted-foreground">
+                {task.childCount}
+              </Badge>
+            )}
+          </div>
           {task.description ? (
             <p className="line-clamp-2 break-words text-xs text-muted-foreground" style={{ overflowWrap: 'break-word', wordBreak: 'break-word' }}>{task.description}</p>
           ) : null}
@@ -1502,8 +1826,25 @@ function TaskRow({
           onEdit={onEdit}
           onDuplicate={onDuplicate}
           onDelete={onDelete}
+          onCreateSubtask={onCreateSubtask}
           disabled={isMutating}
         />
+      </td>
+      <td className="px-2 py-3 align-top">
+        {task.hasChildren ? (
+          <button
+            type="button"
+            className="flex h-7 w-7 items-center justify-center rounded hover:bg-muted"
+            onClick={() => onToggleTask(task.raw.id)}
+          >
+            <ChevronDown
+              className={cn(
+                "h-4 w-4 transition-transform text-muted-foreground",
+                isCollapsed ? "-rotate-90" : "rotate-0",
+              )}
+            />
+          </button>
+        ) : null}
       </td>
     </tr>
   )
@@ -1603,6 +1944,7 @@ function TaskActions({
   onEdit,
   onDuplicate,
   onDelete,
+  onCreateSubtask,
   disabled,
 }: {
   task: TaskView
@@ -1610,6 +1952,7 @@ function TaskActions({
   onEdit: (task: TaskView) => void
   onDuplicate: (task: TaskView) => void
   onDelete: (task: TaskView) => void
+  onCreateSubtask?: (task: TaskView) => void
   disabled: boolean
 }) {
   return (
@@ -1636,6 +1979,16 @@ function TaskActions({
         >
           <Pencil className="mr-2 h-3.5 w-3.5" /> Edit
         </DropdownMenuItem>
+        {task.depth < MAX_SUBTASK_DEPTH && (
+          <DropdownMenuItem
+            onSelect={(event) => {
+              event.preventDefault()
+              onCreateSubtask?.(task)
+            }}
+          >
+            <Plus className="mr-2 h-3.5 w-3.5" /> Create subtask
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem
           onSelect={(event) => {
             event.preventDefault()
@@ -1670,6 +2023,7 @@ function defaultTaskForm(projectSlug?: string): TaskFormState {
     progress: 0,
     assignees: [],
     otherTags: [],
+    parentTaskNumber: null,
   }
 }
 function TaskDialog({
@@ -1677,6 +2031,7 @@ function TaskDialog({
   onOpenChange,
   onSubmit,
   projectOptions,
+  tasks,
   membersByProject,
   membersLoading,
   ensureMembers,
@@ -1685,6 +2040,7 @@ function TaskDialog({
   onOpenChange: (open: boolean) => void
   onSubmit: (values: TaskFormState) => Promise<void>
   projectOptions: ProjectOption[]
+  tasks: ApiTask[]
   membersByProject: MembersMap
   membersLoading: MembersLoadingMap
   ensureMembers: (slug: string) => Promise<void> | void
@@ -1694,10 +2050,35 @@ function TaskDialog({
   const activeMembers = form.projectSlug ? membersByProject[form.projectSlug] ?? [] : []
   const activeMembersLoading = form.projectSlug ? Boolean(membersLoading[form.projectSlug]) : false
 
+  // Filter tasks for current project that can be parents (max depth not exceeded)
+  const availableParentTasks = tasks.filter(
+    (task) => task.projectSlug === form.projectSlug && (!task.parentTaskId || task.children?.length === 0)
+  )
+
   useEffect(() => {
     if (open) {
-      const slug = form.projectSlug || initialProjectSlug
-      setForm(defaultTaskForm(slug))
+      // Check if there's a pending parent task from subtask creation
+      const pendingParent = sessionStorage.getItem("_pending_parent_task")
+      let slug = form.projectSlug || initialProjectSlug
+      
+      if (pendingParent) {
+        try {
+          const { projectSlug, parentTaskNumber } = JSON.parse(pendingParent) as {
+            projectSlug: string
+            parentTaskNumber: number
+          }
+          setForm(defaultTaskForm(projectSlug))
+          setForm((prev) => ({ ...prev, parentTaskNumber }))
+          slug = projectSlug
+          sessionStorage.removeItem("_pending_parent_task")
+        } catch (err) {
+          console.error("Failed to parse pending parent task", err)
+          setForm(defaultTaskForm(slug))
+        }
+      } else {
+        setForm(defaultTaskForm(slug))
+      }
+      
       if (slug) {
         void ensureMembers(slug)
       }
@@ -1764,8 +2145,7 @@ function TaskDialog({
               <Select
                 value={form.projectSlug}
                 onValueChange={(value) => {
-                  setForm((prev) => ({ ...prev, projectSlug: value, assignees: [] }))
-                  setTagsInput("")
+                  setForm((prev) => ({ ...prev, projectSlug: value, assignees: [], parentTaskNumber: null }))
                   void ensureMembers(value)
                 }}
               >
@@ -1776,6 +2156,30 @@ function TaskDialog({
                   {projectOptions.map((project) => (
                     <SelectItem key={project.slug} value={project.slug}>
                       {project.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid gap-1">
+              <Label htmlFor="task-parent">Parent Task (Optional)</Label>
+              <Select
+                value={form.parentTaskNumber?.toString() ?? "none"}
+                onValueChange={(value) => {
+                  setForm((prev) => ({
+                    ...prev,
+                    parentTaskNumber: value === "none" ? null : parseInt(value, 10),
+                  }))
+                }}
+              >
+                <SelectTrigger id="task-parent">
+                  <SelectValue placeholder="No parent (root task)" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">No parent (root task)</SelectItem>
+                  {availableParentTasks.map((task) => (
+                    <SelectItem key={task.id} value={task.number.toString()}>
+                      #{task.number} - {task.title}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -1935,6 +2339,7 @@ function taskToForm(task: TaskView): TaskFormState {
     progress: task.progress,
     assignees: [...task.assigneeIds],
     otherTags: [...task.otherTags],
+    parentTaskNumber: task.raw.parentNumber ?? null,
   }
 }
 function AssigneePicker({
@@ -2117,7 +2522,6 @@ function TaskSheet({
       onValueChange={(value) => {
         if (mode !== "edit") return
         setForm((prev) => (prev ? { ...prev, projectSlug: value, assignees: [] } : prev))
-        setTagsInput("")
         void ensureMembers(value)
       }}
       disabled={mode !== "edit"}
@@ -2334,6 +2738,18 @@ function TaskSheet({
                     <span className="text-muted-foreground">Project</span>
                     <span>{projectOptions.find((project) => project.slug === projectSlug)?.name ?? projectName}</span>
                   </div>
+                  {task.parentTaskId && (
+                    <div className="flex flex-col gap-1">
+                      <span className="text-muted-foreground">Parent Task</span>
+                      <span className="font-mono text-xs">#{task.raw.parentNumber}</span>
+                    </div>
+                  )}
+                  {task.hasChildren && (
+                    <div className="flex flex-col gap-1">
+                      <span className="text-muted-foreground">Subtasks</span>
+                      <span>{task.childCount} subtask{task.childCount !== 1 ? "s" : ""}</span>
+                    </div>
+                  )}
                   <div className="flex flex-col gap-1">
                     <span className="text-muted-foreground">Progress</span>
                     <span>{task.progress}%</span>
@@ -2371,6 +2787,32 @@ function TaskSheet({
                         <Badge key={tag} variant="secondary" className="text-[11px]">
                           #{tag}
                         </Badge>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+                {task.hasChildren && task.children.length > 0 ? (
+                  <div className="flex flex-col gap-2">
+                    <span className="text-sm font-medium">Subtasks ({task.childCount})</span>
+                    <div className="flex flex-col gap-1 rounded-md border p-2">
+                      {task.children.map((child) => (
+                        <div
+                          key={child.key}
+                          className="flex items-center gap-2 rounded px-2 py-1.5 hover:bg-muted/50"
+                        >
+                          <TaskProgressIcon stateSlug={child.stateSlug} progress={child.progress} />
+                          <Badge variant="secondary" className="rounded-sm bg-muted text-[10px] font-mono">
+                            {child.displayId}
+                          </Badge>
+                          <span className="flex-1 truncate text-sm">{child.title}</span>
+                          <Badge
+                            variant="secondary"
+                            className={cn("text-[10px] capitalize", STATUS_BADGE_STYLES[child.stateSlug] ?? "bg-muted text-muted-foreground")}
+                          >
+                            {child.state}
+                          </Badge>
+                          <span className="text-xs text-muted-foreground">{child.progress}%</span>
+                        </div>
                       ))}
                     </div>
                   </div>

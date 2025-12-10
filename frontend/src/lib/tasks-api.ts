@@ -12,6 +12,7 @@ export type FetchTasksParams = {
   offset?: number
   sort?: TaskSortKey
   direction?: TaskSortDirection
+  includeChildren?: boolean
 }
 
 function buildQuery(params: FetchTasksParams): string {
@@ -36,6 +37,9 @@ function buildQuery(params: FetchTasksParams): string {
   }
   if (params.direction) {
     query.set('direction', params.direction)
+  }
+  if (params.includeChildren) {
+    query.set('includeChildren', 'true')
   }
   return query.toString()
 }
@@ -108,7 +112,21 @@ export async function updateTask(projectSlug: string, number: number, payload: U
     body: JSON.stringify(payload),
   })
   if (!response.ok) {
-    throw new Error(`Failed to update task (${response.status})`)
+    const text = await response.text()
+    let message = `Failed to update task (${response.status})`
+    if (text) {
+      try {
+        const parsed = JSON.parse(text)
+        if (parsed?.message) {
+          message = parsed.message
+        } else {
+          message = text
+        }
+      } catch {
+        message = text
+      }
+    }
+    throw new Error(message)
   }
   return parseJSON<ApiTask>(response)
 }

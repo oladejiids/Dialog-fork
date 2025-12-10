@@ -244,6 +244,11 @@ func (h *Handler) ListTasks(c *gin.Context) {
 		base = base.Order(clause)
 	}
 
+	// When including children, only count and fetch root-level tasks
+	if includeChildren {
+		base = base.Where("parent_task_id IS NULL")
+	}
+
 	// Count
 	var total int64
 	if err := base.Count(&total).Error; err != nil {
@@ -294,7 +299,6 @@ func (h *Handler) ListTasks(c *gin.Context) {
 	}
 
 	idToPayload := make(map[uint]*TaskPayload, len(tasks))
-	orderedPayloads := make([]TaskPayload, 0, len(tasks))
 	for _, t := range tasks {
 		var pn *int64
 		if t.ParentTaskID != nil {
@@ -304,20 +308,28 @@ func (h *Handler) ListTasks(c *gin.Context) {
 		}
 		payload := h.toTaskPayload(t, pn)
 		idToPayload[t.ID] = &payload
-		orderedPayloads = append(orderedPayloads, payload)
 	}
 
 	if includeChildren {
-		rootPayloads := make([]TaskPayload, 0)
-		for _, p := range orderedPayloads {
-			if p.ParentTaskID != nil {
-				if parentPayload, ok := idToPayload[*p.ParentTaskID]; ok {
-					parentPayload.Children = append(parentPayload.Children, p)
+		// Build parent-child relationships
+		for _, payload := range idToPayload {
+			if payload.ParentTaskID != nil {
+				if parentPayload, ok := idToPayload[*payload.ParentTaskID]; ok {
+					parentPayload.Children = append(parentPayload.Children, *payload)
 				}
-				continue
 			}
-			rootPayloads = append(rootPayloads, p)
 		}
+		
+		// Collect only root tasks (no parent)
+		rootPayloads := make([]TaskPayload, 0)
+		for _, t := range tasks {
+			if t.ParentTaskID == nil {
+				if payload, ok := idToPayload[t.ID]; ok {
+					rootPayloads = append(rootPayloads, *payload)
+				}
+			}
+		}
+		
 		c.JSON(http.StatusOK, gin.H{
 			"items":  rootPayloads,
 			"total":  total,
@@ -325,6 +337,14 @@ func (h *Handler) ListTasks(c *gin.Context) {
 			"offset": offset,
 		})
 		return
+	}
+
+	// Without children, return flat list
+	orderedPayloads := make([]TaskPayload, 0, len(tasks))
+	for _, t := range tasks {
+		if payload, ok := idToPayload[t.ID]; ok {
+			orderedPayloads = append(orderedPayloads, *payload)
+		}
 	}
 
 	c.JSON(http.StatusOK, gin.H{
