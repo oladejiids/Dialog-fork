@@ -53,6 +53,11 @@ func New(db *gorm.DB) *gin.Engine {
 	h := handlers.New(db)
 	h.APIBasePath = apiBase
 
+	// Health check endpoint (no auth required)
+	api.GET("/health", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	})
+
 	// Swagger docs under /api/v1
 	api.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
