@@ -1,69 +1,121 @@
-# React + TypeScript + Vite
+# Ascents Dialog - Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React + TypeScript + Vite frontend for Ascents Dialog video collaboration platform.
 
-Currently, two official plugins are available:
+## 🚀 Quick Start
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+```bash
+# Install dependencies
+npm install
 
-## Expanding the ESLint configuration
+# Start development server
+npm run dev
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+# Build for production
+npm run build
 
-```js
-export default tseslint.config([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      ...tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      ...tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      ...tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+# Preview production build
+npm run preview
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+## 🏗️ Tech Stack
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+- **React 19.1** - UI framework
+- **TypeScript 5.8** - Type safety
+- **Vite** - Build tool and dev server
+- **React Router** - Client-side routing
+- **TailwindCSS** - Utility-first CSS
+- **shadcn/ui** - Component library
+- **Radix UI** - Accessible primitives
+- **dnd-kit** - Drag-and-drop functionality
+- **HLS.js** - Adaptive video streaming
 
-export default tseslint.config([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+## 📁 Project Structure
+
 ```
+src/
+├── components/
+│   ├── pages/          # Page components (routes)
+│   ├── partials/       # Reusable sections
+│   └── ui/             # shadcn/ui components
+├── context/            # React context providers
+├── hooks/              # Custom React hooks
+├── lib/                # Utilities and API client
+├── types/              # TypeScript type definitions
+└── constants/          # App constants
+```
+
+## 🔧 Key Features
+
+- **Video Player**: Custom HLS player with quality selector
+- **Screen Recording**: Browser-based screen capture
+- **Task Management**: Drag-and-drop task organization
+- **Real-Time Analytics**: Watch activity tracking
+- **Share Links**: QR code generation and link management
+- **Dark Mode**: Full theme support
+- **Responsive Design**: Mobile-first approach
+
+## 🐳 Docker Build
+
+Multi-stage Dockerfile for optimized production builds:
+
+```bash
+# Build image
+docker build -t dialog-frontend .
+
+# Run container
+docker run -p 80:80 dialog-frontend
+```
+
+The Docker image uses nginx to serve the static build with proper caching headers.
+
+## 🔗 Backend Integration
+
+Configure backend API URL in development:
+
+```typescript
+// vite.config.ts
+server: {
+  proxy: {
+    '/api': 'http://localhost:8080'
+  }
+}
+```
+
+In production, nginx handles routing to the backend.
+
+## 📦 Available Scripts
+
+- `npm run dev` - Start development server
+- `npm run build` - Build for production
+- `npm run preview` - Preview production build locally
+- `npm run lint` - Lint code with ESLint
+
+## 🎨 Styling
+
+Tailwind CSS with custom configuration:
+- Custom color scheme
+- Dark mode support
+- Component-specific styles in `index.css`
+- shadcn/ui theming via CSS variables
+
+## 🧩 Adding Components
+
+Use shadcn/ui CLI to add new components:
+
+```bash
+npx shadcn@latest add [component-name]
+```
+
+Components are added to `src/components/ui/`.
+
+## 🔐 Authentication
+
+Integrated with Hanko for passkey-based authentication:
+- `AuthContext` provides auth state
+- `<HankoAuth>` component for login/register
+- Protected routes with `useRequireAuth` hook
+
+## 📝 License
+
+MIT License - see root LICENSE file for details.

@@ -18,6 +18,18 @@ package Backend {
     frame "Caching Layer" {
         node "NGINX Cache Proxy"
     }
+    frame "Video Processing" {
+        agent "Transcode Worker\n(FFmpeg/AV1)"
+    }
+}
+
+package "LiveKit Services (Coming Soon)" {
+    frame "Real-Time Communication" {
+        node "Caddy L4 Proxy" as Caddy
+        agent "LiveKit Server" as LiveKit
+        agent "LiveKit Egress" as Egress
+        database "Redis" as Redis
+    }
 }
 
 frame "OpenAI API" {
@@ -30,21 +42,46 @@ frame "Google Cloud Services" {
     cloud "Gemini LLM API"
 }
 
-frame "Productivity Integrations" {
-    cloud "Linear Tasks API"
+frame "External Services" {
+    cloud "Hanko Auth" as Hanko
+    cloud "Gravatar" as Gravatar
 }
 
 User <-> "Web Interface" : "React+ShadCN"
-"Web Interface" <-> "API Server" : "REST API"
+"Web Interface" <-> Caddy : "HTTPS\n(All Traffic)"
+
+Caddy <-> LiveKit : "SNI: livekit.ascents.ai\nWebRTC/TURN"
+Caddy <-> "NGINX Cache Proxy" : "SNI: dialog.ascents.ai\nHTTP/REST API"
+"NGINX Cache Proxy" <-> "API Server" : "Reverse Proxy"
+
+LiveKit <--> Redis : "Coordination"
+LiveKit <--> Egress : "Recording"
+
+"Web Interface" <--> Hanko : "Passkey Auth\n(WebAuthn)"
+"API Server" <--> Hanko : "JWT Validation"
+"API Server" <--> Gravatar : "User Avatars"
 
 "API Server" <--> "Postgres DB (Vector)"
 "API Server" <--> "Whisper API"
-"API Server" <--> "GCP S3 Buckets"
+"API Server" <--> "GCP S3 Buckets" : "Media I/O"
 "API Server" <--> "Gemini LLM API"
-"API Server" <--> "NGINX Cache Proxy"
-"API Server" <--> "GCP Transcoder"
-"API Server" <--> "Linear Tasks API"
-"NGINX Cache Proxy" <--> "GCP S3 Buckets"
+"API Server" <--> "Transcode Worker\n(FFmpeg/AV1)" : "Job Queue"
+"API Server" <--> "GCP Transcoder" : "Cloud Transcode"
+"Transcode Worker\n(FFmpeg/AV1)" <--> "GCP S3 Buckets" : "Video I/O"
 "GCP Transcoder" <--> "GCP S3 Buckets"
 
+note bottom of Caddy
+  Layer 4 SNI-based routing:
+  - turn.ascents.ai → TURN server
+  - livekit.ascents.ai → LiveKit
+  - dialog.ascents.ai → Nginx
+  Automatic TLS via Let's Encrypt
+end note
+
+note bottom of "NGINX Cache Proxy"
+  Path based routing:
+  - /api/v1 → Go Backend Server
+  - */stream, */thumbnail → NGINX byte-rage/static cache
+  - * → NGINX Static HTTP Server from Vite compile
+end note
 @enduml
