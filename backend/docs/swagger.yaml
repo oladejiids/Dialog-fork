@@ -792,6 +792,21 @@ paths:
       summary: Get current user profile
       tags:
       - auth
+  /health:
+    get:
+      description: Returns the health status of the API server
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 'status: ok'
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Health check endpoint
+      tags:
+      - system
   /me/activity-heatmap:
     get:
       description: Returns upload and view counts per user per day for the current
