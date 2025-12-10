@@ -27,8 +27,8 @@ import (
 // @Router /calls [post]
 func (h *Handler) CreateCall(c *gin.Context) {
 	var req struct {
-		ProjectID string `json:"projectId"`
-		Title     string `json:"title" binding:"required"`
+		ProjectSlug string `json:"projectSlug"`
+		Title       string `json:"title" binding:"required"`
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -36,14 +36,18 @@ func (h *Handler) CreateCall(c *gin.Context) {
 		return
 	}
 
-	projectID := uuid.New()
-	if req.ProjectID != "" {
-		parsed, err := uuid.Parse(req.ProjectID)
-		if err != nil {
-			respondError(c, http.StatusBadRequest, "Invalid project ID")
+	// Validate Project Slug existence
+	if req.ProjectSlug != "" {
+		var project models.Project
+		if err := h.DB.Select("slug").Where("slug = ?", req.ProjectSlug).First(&project).Error; err != nil {
+			if err == gorm.ErrRecordNotFound {
+				respondError(c, http.StatusBadRequest, "Invalid project slug")
+			} else {
+				slog.Error("failed to validate project slug", "err", err)
+				respondError(c, http.StatusInternalServerError, "Failed to validate project")
+			}
 			return
 		}
-		projectID = parsed
 	}
 
 	userID := uuid.New()
@@ -54,11 +58,11 @@ func (h *Handler) CreateCall(c *gin.Context) {
 	}
 
 	call := &models.Call{
-		ProjectID: projectID,
-		RoomName:  uuid.New().String(),
-		Title:     req.Title,
-		Status:    "scheduled",
-		CreatedBy: userID,
+		ProjectSlug: req.ProjectSlug,
+		RoomName:    uuid.New().String(),
+		Title:       req.Title,
+		Status:      "scheduled",
+		CreatedBy:   userID,
 	}
 
 	if err := h.DB.Create(call).Error; err != nil {
@@ -68,9 +72,9 @@ func (h *Handler) CreateCall(c *gin.Context) {
 
 	// Ensure UUID is properly serialized as string with hyphens
 	response := gin.H{
-		"id":        call.ID.String(),
-		"projectId": call.ProjectID.String(),
-		"roomName":  call.RoomName,
+		"id":          call.ID.String(),
+		"projectSlug": call.ProjectSlug,
+		"roomName":    call.RoomName,
 		"title":     call.Title,
 		"status":    call.Status,
 		"createdBy": call.CreatedBy.String(),
@@ -167,7 +171,6 @@ func (h *Handler) JoinCallBot(c *gin.Context) {
 
 	participantID := fmt.Sprintf("recording-bot-%s", uuid.New().String())
 
-	// Generate token with read-only permissions (subscribe only, no publish, hidden)
 	token, err := h.LiveKit.GenerateRecordingBotToken(
 		call.RoomName,
 		participantID,
@@ -178,9 +181,6 @@ func (h *Handler) JoinCallBot(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "Failed to generate recording bot token")
 		return
 	}
-
-	// Don't create participant record for recording bot (it's hidden from others)
-	slog.Info("Recording bot joining call", "callID", callID, "roomName", call.RoomName, "participantID", participantID)
 
 	c.JSON(http.StatusOK, gin.H{
 		"token":     token,
@@ -405,14 +405,8 @@ func (h *Handler) StartRecording(c *gin.Context) {
 		return
 	}
 
-	// Recording type is determined by environment variable, not request body
-	// This ensures consistent recording behavior across all recordings
-	egressID, err := h.LiveKit.StartRecording(call.RoomName, "", callID)
-	if err != nil {
-		slog.Error("failed to start recording", "err", err, "call_id", callID, "room_name", call.RoomName)
-		respondError(c, http.StatusInternalServerError, fmt.Sprintf("Failed to start recording: %v", err))
-		return
-	}
+
+	
 
 	teamID := c.GetString("team.id")
 	if teamID == "" {
@@ -420,29 +414,72 @@ func (h *Handler) StartRecording(c *gin.Context) {
 		return
 	}
 
-	recording := &models.CallRecording{
+	videoID := uuid.New().String()
+	
+	// Ensure call has a project slug
+	if call.ProjectSlug == "" {
+		respondError(c, http.StatusBadRequest, "Project required for this call to start recording")
+		return
+	}
+
+	uidStr := userID.String()
+	
+	video := models.Video{
+		ID:           videoID,
+		TeamID:       teamID,
+		Title:        call.Title,
+		ProjectSlug:  call.ProjectSlug,
+		State:        models.VideoStateRecording,
+		Source:       models.VideoSourceRecording,
+		UploadedByID: &uidStr,
+		CreatedAt:    time.Now(),
+		UpdatedAt:    time.Now(),
+	}
+
+	if err := h.DB.Create(&video).Error; err != nil {
+		slog.Error("Failed to pre-create video record", "error", err)
+		respondError(c, http.StatusInternalServerError, "Failed to initialize recording")
+		return
+	}
+
+
+	egressID, err := h.LiveKit.StartRecording(call.RoomName, "", callID, teamID, videoID)
+	if err != nil {
+		slog.Error("Failed to start LiveKit recording", "error", err)
+		// Cleanup video record if recording failed to start
+		h.DB.Delete(&video)
+		respondError(c, http.StatusInternalServerError, "Failed to start recording")
+		return
+	}
+
+
+	recording := models.CallRecording{
 		CallID:   call.ID,
 		EgressID: egressID,
 		Status:   "processing",
 		TeamID:   teamID,
+		VideoID:  &videoID,
 	}
-	if err := h.DB.Create(recording).Error; err != nil {
+	if err := h.DB.Create(&recording).Error; err != nil {
 		slog.Error("failed to create recording record", "err", err, "call_id", callID, "egress_id", egressID)
 		respondError(c, http.StatusInternalServerError, "Failed to create recording record")
 		return
 	}
 
-	// Get actual recording type from environment variable (determined by service)
-	recordingType := strings.TrimSpace(os.Getenv("LIVEKIT_RECORDING_TYPE"))
-	if recordingType == "" {
-		recordingType = "room_composite" // Default
-	}
 
-	slog.Info("Recording started", "call_id", callID, "recording_id", recording.ID, "egress_id", egressID, "room_name", call.RoomName, "team_id", teamID, "recording_type", recordingType)
+
+	// Broadcast recording started event to all participants
+	if h.LiveKit != nil {
+		payload := []byte(`{"type": "recording", "status": "started"}`)
+		if err := h.LiveKit.PublishData(call.RoomName, payload); err != nil {
+			slog.Error("failed to broadcast recording started event", "err", err, "room_name", call.RoomName)
+		}
+	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"egressId":    egressID,
 		"recordingId": recording.ID,
+		"videoId":     videoID,
 	})
 }
 
@@ -525,6 +562,14 @@ func (h *Handler) StopRecording(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "Recording stopped"})
+
+	// Broadcast recording stopped event
+	if h.LiveKit != nil {
+		payload := []byte(`{"type": "recording", "status": "stopped"}`)
+		if err := h.LiveKit.PublishData(call.RoomName, payload); err != nil {
+			slog.Error("failed to broadcast recording stopped event", "err", err, "room_name", call.RoomName)
+		}
+	}
 }
 
 // GetCallParticipants retrieves all participants for a call
@@ -569,7 +614,7 @@ func (h *Handler) ListCalls(c *gin.Context) {
 	}
 
 	var calls []models.Call
-	if err := h.DB.Where("project_id IN (SELECT id FROM projects WHERE team_id = ?)", teamID).
+	if err := h.DB.Where("project_slug IN (SELECT slug FROM projects WHERE team_id = ?)", teamID).
 		Order("created_at DESC").
 		Limit(10).
 		Find(&calls).Error; err != nil {
@@ -646,14 +691,7 @@ func (h *Handler) CreateCallShare(c *gin.Context) {
 		return
 	}
 
-	slog.Info("call share link created",
-		"event", "sharelink.created",
-		"user_id", userID,
-		"team_id", teamID,
-		"sharelink_id", sl.ID,
-		"resource_type", "call",
-		"resource_id", callID,
-	)
+
 
 	c.JSON(http.StatusCreated, sl)
 }
@@ -923,7 +961,7 @@ func (h *Handler) UploadRecordingToProject(c *gin.Context) {
 		return
 	}
 
-	if recording.Status != "completed" || recording.CopyStatus != "completed" {
+	if recording.Status != "completed" {
 		respondError(c, http.StatusBadRequest, "Recording is not ready yet")
 		return
 	}

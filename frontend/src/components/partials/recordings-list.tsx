@@ -24,8 +24,8 @@ export function RecordingsList({ callId }: RecordingsListProps) {
   const { profile } = useAuth();
   const [recordings, setRecordings] = useState<Recording[]>([]);
   const [loading, setLoading] = useState(true);
-  const [uploadingId, setUploadingId] = useState<string | null>(null);
-  const [call, setCall] = useState<{ createdBy: string } | null>(null);
+  const [uploadingId] = useState<string | null>(null);
+  const [, setCall] = useState<{ createdBy: string } | null>(null);
   const [isOrganizer, setIsOrganizer] = useState(false);
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [selectedRecording, setSelectedRecording] = useState<Recording | null>(null);
@@ -102,11 +102,10 @@ export function RecordingsList({ callId }: RecordingsListProps) {
                     </div>
                   </CardDescription>
                 </div>
-                <span className={`px-2 py-1 rounded text-xs ${
-                  recording.status === 'completed' 
-                    ? 'bg-green-500/10 text-green-500' 
+                <span className={`px-2 py-1 rounded text-xs ${recording.status === 'completed'
+                    ? 'bg-green-500/10 text-green-500'
                     : 'bg-yellow-500/10 text-yellow-500'
-                }`}>
+                  }`}>
                   {recording.status}
                 </span>
               </div>

@@ -204,6 +204,8 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.POST("/calls/:id/recordings/:recordingId/upload", h.UploadRecordingToProject)
 	protected.GET("/calls/:id/participants", h.GetCallParticipants)
 	protected.POST("/calls/:id/sharelinks", h.CreateCallShare)
+	protected.GET("/calls/:id/chat", h.GetCallChat)
+	protected.POST("/calls/:id/chat", h.PostCallChatMessage)
 
 	// Public share endpoint for calls
 	api.GET("/share/:id/call", h.GetCallShareInfo)

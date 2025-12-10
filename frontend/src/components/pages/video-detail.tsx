@@ -32,51 +32,51 @@ const summaryMarkdownComponents: Components = {
     />
   ),
 }
-  const parseDurationStringToSeconds = (value: string | undefined | null): number | null => {
-    if (!value) return null
-    const trimmed = value.trim()
-    if (!trimmed) return null
+const parseDurationStringToSeconds = (value: string | undefined | null): number | null => {
+  if (!value) return null
+  const trimmed = value.trim()
+  if (!trimmed) return null
 
-    const segments = trimmed.split(':')
-    if (segments.length === 1) {
-      const numeric = Number(trimmed)
-      return Number.isFinite(numeric) && numeric > 0 ? numeric : null
-    }
-
-    if (segments.length > 3) {
-      return null
-    }
-
-    const numbers = segments.map(part => {
-      const parsed = Number(part)
-      return Number.isFinite(parsed) ? parsed : NaN
-    })
-
-    if (numbers.some(num => Number.isNaN(num))) {
-      return null
-    }
-
-    while (numbers.length < 3) {
-      numbers.unshift(0)
-    }
-
-    const [hours, minutes, seconds] = numbers
-    return hours * 3600 + minutes * 60 + seconds
+  const segments = trimmed.split(':')
+  if (segments.length === 1) {
+    const numeric = Number(trimmed)
+    return Number.isFinite(numeric) && numeric > 0 ? numeric : null
   }
 
-  const formatSecondsToTimestamp = (value: number): string => {
-    if (!Number.isFinite(value) || value < 0) return "0:00"
-    const totalSeconds = Math.floor(value)
-    const hours = Math.floor(totalSeconds / 3600)
-    const minutes = Math.floor((totalSeconds % 3600) / 60)
-    const seconds = totalSeconds % 60
-
-    if (hours > 0) {
-      return `${hours}:${minutes.toString().padStart(2, "0")}:${seconds.toString().padStart(2, "0")}`
-    }
-
-    return `${minutes}:${seconds.toString().padStart(2, "0")}`
+  if (segments.length > 3) {
+    return null
   }
+
+  const numbers = segments.map(part => {
+    const parsed = Number(part)
+    return Number.isFinite(parsed) ? parsed : NaN
+  })
+
+  if (numbers.some(num => Number.isNaN(num))) {
+    return null
+  }
+
+  while (numbers.length < 3) {
+    numbers.unshift(0)
+  }
+
+  const [hours, minutes, seconds] = numbers
+  return hours * 3600 + minutes * 60 + seconds
+}
+
+const formatSecondsToTimestamp = (value: number): string => {
+  if (!Number.isFinite(value) || value < 0) return "0:00"
+  const totalSeconds = Math.floor(value)
+  const hours = Math.floor(totalSeconds / 3600)
+  const minutes = Math.floor((totalSeconds % 3600) / 60)
+  const seconds = totalSeconds % 60
+
+  if (hours > 0) {
+    return `${hours}:${minutes.toString().padStart(2, "0")}:${seconds.toString().padStart(2, "0")}`
+  }
+
+  return `${minutes}:${seconds.toString().padStart(2, "0")}`
+}
 
 
 export default function VideoDetailPage() {
@@ -91,7 +91,7 @@ export default function VideoDetailPage() {
   const { src: streamSource } = useStreamingVideoSource(video?.streamUrl)
   const { profile } = useAuth()
   const currentUserId = profile?.id ?? null
-  
+
   // Handle 404 by checking if user is member of video's team and auto-switching
   const [checkingTeam, setCheckingTeam] = useState(false)
   const [hasAttemptedSwitch, setHasAttemptedSwitch] = useState(false)
@@ -198,7 +198,6 @@ export default function VideoDetailPage() {
   }, [location.pathname, location.state, title, navigate])
 
   const [newComment, setNewComment] = useState("")
-  const myName = (profile?.name as string) || 'You'
   const isOwner = Boolean(video?.uploadedById && profile?.id && video.uploadedById === profile.id)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
@@ -312,7 +311,7 @@ export default function VideoDetailPage() {
   const [transcriptDenseMode, setTranscriptDenseMode] = useState(false)
   const wasPlayingBeforeDenseModeRef = useRef(false)
   const denseModePendingRef = useRef(false)
-  
+
   // Track transcoding completion for seamless transition
   const wasTranscodingRef = useRef(false)
   const savedPlaybackStateRef = useRef<{ currentTime: number; wasPlaying: boolean } | null>(null)
@@ -616,7 +615,7 @@ export default function VideoDetailPage() {
       seekToTime(segment.start)
     }
   }, [seekToTime])
-  
+
   // Parse VTT timestamp (HH:MM:SS.mmm) to seconds
   const parseVTTTimestamp = useCallback((timestamp: string): number => {
     const parts = timestamp.split(':')
@@ -628,11 +627,11 @@ export default function VideoDetailPage() {
     }
     return 0
   }, [])
-  
+
   // Track views using sessionStorage to persist across page reloads
   // This ensures we only track once per session, not on every page reload
   const getViewTrackingKey = useCallback((videoId: string) => `video_view_tracked_${videoId}`, [])
-  
+
   const [hasTrackedPlayback, setHasTrackedPlayback] = useState(() => {
     // Initialize from sessionStorage if available
     if (id && typeof window !== 'undefined') {
@@ -658,10 +657,10 @@ export default function VideoDetailPage() {
   // Detect transcoding completion and perform seamless transition
   useEffect(() => {
     const wasTranscoding = wasTranscodingRef.current
-    
+
     if (isTranscoding) {
       wasTranscodingRef.current = true
-      
+
       // Save playback state periodically while transcoding
       const saveInterval = window.setInterval(() => {
         const el = videoRef.current
@@ -677,40 +676,40 @@ export default function VideoDetailPage() {
           }
         }
       }, 1000)
-      
+
       return () => {
         window.clearInterval(saveInterval)
       }
     }
-    
+
     // Transcoding just completed - perform seamless transition
     if (wasTranscoding && !isTranscoding) {
       wasTranscodingRef.current = false
-      
+
       const el = videoRef.current
       const savedState = savedPlaybackStateRef.current
-      
+
       if (el && savedState) {
         console.log('[Transcoding] Completed - switching to adaptive streaming', savedState)
-        
+
         // Wait for new source to be ready, then restore playback state
         const restorePlayback = () => {
           if (!el) return
-          
+
           // Set quality to auto (adaptive streaming)
           el.currentTime = savedState.currentTime
-          
+
           if (savedState.wasPlaying) {
             // Resume playback
             el.play().catch(err => {
               console.warn('[Transcoding] Could not resume playback after transition:', err)
             })
           }
-          
+
           // Clean up saved state
           savedPlaybackStateRef.current = null
         }
-        
+
         // Wait for the video element to be ready with new source
         if (el.readyState >= 2) {
           // Already loaded enough, restore immediately
@@ -722,7 +721,7 @@ export default function VideoDetailPage() {
             el.removeEventListener('loadeddata', handleLoadedData)
           }
           el.addEventListener('loadeddata', handleLoadedData)
-          
+
           // Timeout fallback
           setTimeout(() => {
             el.removeEventListener('loadeddata', handleLoadedData)
@@ -808,13 +807,13 @@ export default function VideoDetailPage() {
       if (transcript.segments.length > 0) {
         const activeIndex = transcript.segments.findIndex((segment, index) => {
           const start = parseVTTTimestamp(segment.start)
-          const nextStart = index < transcript.segments.length - 1 
-            ? parseVTTTimestamp(transcript.segments[index + 1].start) 
+          const nextStart = index < transcript.segments.length - 1
+            ? parseVTTTimestamp(transcript.segments[index + 1].start)
             : Infinity
-          
+
           return time >= start && time < nextStart
         })
-        
+
         setActiveSegmentIndex(activeIndex >= 0 ? activeIndex : null)
       }
     }
@@ -860,13 +859,13 @@ export default function VideoDetailPage() {
     if (activeSegmentIndex !== null && activeSegmentRef.current && transcriptContainerRef.current) {
       const container = transcriptContainerRef.current
       const element = activeSegmentRef.current
-      
+
       const containerRect = container.getBoundingClientRect()
       const elementRect = element.getBoundingClientRect()
-      
+
       // Calculate the scroll position to center the element in the container
       const scrollOffset = (elementRect.top - containerRect.top) + container.scrollTop - (container.clientHeight / 2) + (element.clientHeight / 2)
-      
+
       container.scrollTo({
         top: scrollOffset,
         behavior: 'smooth'
@@ -887,7 +886,7 @@ export default function VideoDetailPage() {
 
       // Check if scrolled to the top (with small threshold)
       const isAtTop = container.scrollTop <= 10
-      
+
       // If at top, switch back to normal mode
       if (isAtTop) {
         setTranscriptDenseMode(prevMode => {
@@ -895,7 +894,7 @@ export default function VideoDetailPage() {
             // Exiting dense mode
             console.log('[Dense Mode Exit] wasPlayingBeforeDenseMode:', wasPlayingBeforeDenseModeRef.current)
             console.log('[Dense Mode Exit] video paused?:', videoRef.current?.paused)
-            
+
             // Resume video if we paused it
             if (wasPlayingBeforeDenseModeRef.current && videoRef.current?.paused) {
               console.log('[Dense Mode Exit] Attempting to resume playback')
@@ -905,19 +904,19 @@ export default function VideoDetailPage() {
             }
             wasPlayingBeforeDenseModeRef.current = false
             denseModePendingRef.current = false
-            
+
             // Trigger a re-scroll to active segment
             setTimeout(() => {
               if (activeSegmentRef.current && transcriptContainerRef.current) {
                 const container = transcriptContainerRef.current
                 const element = activeSegmentRef.current
-                
+
                 const containerRect = container.getBoundingClientRect()
                 const elementRect = element.getBoundingClientRect()
-                
+
                 // Use the same scroll calculation as the auto-scroll effect
-                const scrollOffset = (elementRect.top - containerRect.top) + container.scrollTop - (container.clientHeight / 2) + (element.clientHeight / 2) + (2.5*element.clientHeight)
-                
+                const scrollOffset = (elementRect.top - containerRect.top) + container.scrollTop - (container.clientHeight / 2) + (element.clientHeight / 2) + (2.5 * element.clientHeight)
+
                 container.scrollTo({
                   top: scrollOffset,
                   behavior: 'smooth'
@@ -929,7 +928,7 @@ export default function VideoDetailPage() {
         })
         return
       }
-      
+
       // Only check if we should enter dense mode if not already in it
       setTranscriptDenseMode(prevMode => {
         if (prevMode) {
@@ -937,37 +936,37 @@ export default function VideoDetailPage() {
           denseModePendingRef.current = false // Clear pending flag now that we're in dense mode
           return true
         }
-        
+
         // Check if we're already in the process of entering dense mode
         if (denseModePendingRef.current) {
           return true // Return true to enter dense mode (state transition in progress)
         }
-        
+
         // Not in dense mode yet, check if we should enter it
         const containerRect = container.getBoundingClientRect()
         const activeRect = activeSegmentRef.current!.getBoundingClientRect()
-        
+
         // Check if active segment is above the visible area (user scrolled past it)
         const isActiveAboveView = activeRect.bottom < containerRect.top + 50 // 50px buffer
-        
+
         if (isActiveAboveView) {
           // Entering dense mode - pause video if it's playing
           // Check BEFORE we change the mode, so video state is still accurate
           const wasPlaying = videoRef.current && !videoRef.current.paused
           console.log('[Dense Mode Enter] Video was playing:', wasPlaying)
-          
+
           // Store state BEFORE pausing
           wasPlayingBeforeDenseModeRef.current = !!wasPlaying
           denseModePendingRef.current = true
-          
+
           if (wasPlaying) {
             console.log('[Dense Mode Enter] Pausing video')
             videoRef.current!.pause()
           }
-          
+
           return true // Enter dense mode
         }
-        
+
         return false // Stay in normal mode
       })
     }
@@ -988,7 +987,7 @@ export default function VideoDetailPage() {
       // Persist to sessionStorage so it survives page reloads
       sessionStorage.setItem(getViewTrackingKey(id), 'true')
     }
-    
+
     // Track detailed watch segment (new analytics)
     if (videoRef.current) {
       watchTracker.handlePlay(videoRef.current)
@@ -1114,7 +1113,7 @@ export default function VideoDetailPage() {
       <div className="flex flex-1 flex-col gap-4 p-4">
         {/* Video Player Skeleton */}
         <Skeleton className="aspect-video w-full rounded-lg" />
-        
+
         {/* Metadata Skeleton */}
         <div className="space-y-3">
           <Skeleton className="h-6 w-3/4" />
@@ -1455,7 +1454,7 @@ export default function VideoDetailPage() {
                 <AvatarImage src={video.uploadedByAvatar} alt={video.uploadedBy} />
                 <AvatarFallback>{(video.uploadedBy[0] || 'U').toUpperCase()}</AvatarFallback>
               </Avatar>
-              <span className="text-muted-foreground">Uploaded by</span> 
+              <span className="text-muted-foreground">Uploaded by</span>
               {video.uploadedById ? (
                 <Link to={`/users/${video.uploadedById}`} className="font-medium hover:underline">
                   {video.uploadedBy}
@@ -1489,18 +1488,17 @@ export default function VideoDetailPage() {
             </CollapsibleTrigger>
           </div>
           <CollapsibleContent>
-            <div 
-              ref={transcriptContainerRef} 
-              className={`rounded-lg border p-3 text-sm text-muted-foreground overflow-auto transition-all duration-300 ease-in-out ${
-                transcriptDenseMode ? 'max-h-96' : 'max-h-40'
-              }`}
+            <div
+              ref={transcriptContainerRef}
+              className={`rounded-lg border p-3 text-sm text-muted-foreground overflow-auto transition-all duration-300 ease-in-out ${transcriptDenseMode ? 'max-h-96' : 'max-h-40'
+                }`}
               tabIndex={0}
               onKeyDown={(e) => {
                 // Handle Ctrl+A / Cmd+A to select all transcript text (not timestamps)
                 if ((e.ctrlKey || e.metaKey) && e.key === 'a') {
                   e.preventDefault()
                   e.stopPropagation()
-                  
+
                   // Select only the text spans (not timestamps)
                   const container = transcriptContainerRef.current
                   if (container) {
@@ -1508,11 +1506,11 @@ export default function VideoDetailPage() {
                     if (textElements.length > 0) {
                       const range = document.createRange()
                       const selection = window.getSelection()
-                      
+
                       // Select from first to last text element
                       range.setStartBefore(textElements[0])
                       range.setEndAfter(textElements[textElements.length - 1])
-                      
+
                       selection?.removeAllRanges()
                       selection?.addRange(range)
                     }
@@ -1524,18 +1522,17 @@ export default function VideoDetailPage() {
                 <div className={`transition-all duration-200 ${transcriptDenseMode ? 'space-y-0' : 'space-y-3'}`}>
                   {transcript.segments.map((segment, index) => {
                     const isActive = activeSegmentIndex === index
-                    
+
                     if (transcriptDenseMode) {
                       // Dense mode: compact layout with non-selectable timestamps
                       return (
-                        <div 
-                          key={index} 
+                        <div
+                          key={index}
                           ref={isActive ? activeSegmentRef : null}
-                          className={`flex gap-2 items-center transition-all duration-200 ${
-                            isActive 
-                              ? 'bg-primary/20 border-l-2 border-primary pl-2 py-0.5' 
+                          className={`flex gap-2 items-center transition-all duration-200 ${isActive
+                              ? 'bg-primary/20 border-l-2 border-primary pl-2 py-0.5'
                               : 'py-0.5'
-                          }`}
+                            }`}
                         >
                           <button
                             onClick={() => {
@@ -1552,12 +1549,11 @@ export default function VideoDetailPage() {
                           >
                             {segment.start.substring(0, 8)}
                           </button>
-                          <span 
-                            className={`select-text ${
-                              isActive 
-                                ? 'text-foreground font-medium' 
+                          <span
+                            className={`select-text ${isActive
+                                ? 'text-foreground font-medium'
                                 : 'text-foreground/90'
-                            }`}
+                              }`}
                             style={{ userSelect: 'text', WebkitUserSelect: 'text' }}
                           >
                             {segment.text}
@@ -1565,30 +1561,27 @@ export default function VideoDetailPage() {
                         </div>
                       )
                     }
-                    
+
                     // Normal mode: spacious layout with timestamps
                     return (
-                      <div 
-                        key={index} 
+                      <div
+                        key={index}
                         ref={isActive ? activeSegmentRef : null}
-                        className={`flex gap-3 p-2 rounded transition-colors ${
-                          isActive 
-                            ? 'bg-primary/20 border border-primary/40' 
+                        className={`flex gap-3 p-2 rounded transition-colors ${isActive
+                            ? 'bg-primary/20 border border-primary/40'
                             : 'hover:bg-muted/50'
-                        }`}
+                          }`}
                       >
-                        <div className={`flex-shrink-0 font-mono text-xs min-w-[5rem] ${
-                          isActive 
-                            ? 'text-primary font-semibold' 
+                        <div className={`flex-shrink-0 font-mono text-xs min-w-[5rem] ${isActive
+                            ? 'text-primary font-semibold'
                             : 'text-muted-foreground/70'
-                        }`}>
+                          }`}>
                           {segment.start.substring(0, 8)}
                         </div>
-                        <div className={`flex-1 select-text ${
-                          isActive 
-                            ? 'text-foreground font-medium' 
+                        <div className={`flex-1 select-text ${isActive
+                            ? 'text-foreground font-medium'
                             : 'text-foreground/90'
-                        }`}>
+                          }`}>
                           {segment.text}
                         </div>
                       </div>
@@ -1638,7 +1631,7 @@ export default function VideoDetailPage() {
                   />
                 </div>
                 <div className="mt-2 flex justify-end">
-            <Button size="sm" disabled={!newComment.trim()} onClick={() => {
+                  <Button size="sm" disabled={!newComment.trim()} onClick={() => {
                     const txt = newComment.trim()
                     if (!txt) return
                     addComment(txt).then(success => {
@@ -1843,13 +1836,13 @@ export default function VideoDetailPage() {
                         const lastWatchedLabel = watcherItem.lastWatchedAt ? new Date(watcherItem.lastWatchedAt).toLocaleString() : null
                         const isCurrentUser = watcherItem.user.id === profile?.id
                         const isAnonymous = !watcherItem.user.id || watcherItem.user.name.startsWith('Anonymous')
-                        
+
                         // For anonymous users, extract initials from "Anonymous (IP)" -> "A"
                         // For regular users, use first letter of name
-                        const initials = isAnonymous 
-                          ? '?' 
+                        const initials = isAnonymous
+                          ? '?'
                           : (watcherItem.user.name ? watcherItem.user.name.charAt(0).toUpperCase() : 'U')
-                        
+
                         const sessionCount = new Set(watcherItem.segments.map(segment => segment.sessionId)).size
                         const sessionLabel = `${sessionCount.toLocaleString()} view${sessionCount === 1 ? '' : 's'}`
 

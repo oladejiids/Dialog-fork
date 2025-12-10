@@ -4,7 +4,7 @@ import { useAuth } from '@/context/AuthContext';
 import { apiUrl } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Video, Loader2, AlertCircle, Calendar, Clock, Users } from 'lucide-react';
+import { Video, Loader2, AlertCircle, Calendar, Clock } from 'lucide-react';
 
 // Simple date formatting helper
 const formatDate = (date: Date): string => {
@@ -41,10 +41,10 @@ export default function SharedCall() {
 
   // Check if this is a recording bot (headless browser from LiveKit Web Egress)
   const isRecordingBot = searchParams.get('recordingBot') === 'true';
-  
+
   // Check if recording bot bypass is enabled via environment variable
   const recordingBotBypassEnabled = import.meta.env.VITE_DISABLE_LIVE_CALL_AUTH === 'true';
-  
+
   // Allow bypass only if: (1) recordingBot param is present AND (2) bypass is enabled
   const allowBypass = isRecordingBot && recordingBotBypassEnabled;
 

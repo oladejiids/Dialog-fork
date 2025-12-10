@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react';
 import { apiRequest } from '@/lib/api';
 import { RecordingsList } from '@/components/partials/recordings-list';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Video, Calendar, Clock, Users } from 'lucide-react';
+import { Calendar, Clock } from 'lucide-react';
 import { Loader2 } from 'lucide-react';
 
 interface Call {

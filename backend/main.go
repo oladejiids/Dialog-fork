@@ -63,6 +63,7 @@ func main() {
 	if logFormat == "" {
 		logFormat = "pretty"
 	}
+	// Force rebuild for recovery service restore - attempt 2
 
 	// Configure log level
 	lvl := slog.LevelInfo
@@ -117,6 +118,8 @@ func main() {
 		&models.Call{},
 		&models.CallParticipant{},
 		&models.CallRecording{},
+		&models.ChatMessage{},
+
 	); err != nil {
 		slog.Error("auto migrate", "err", err)
 		os.Exit(1)

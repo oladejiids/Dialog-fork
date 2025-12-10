@@ -14,7 +14,7 @@ import {
     Smile,
     Hand
 } from 'lucide-react';
-import { Room, Participant, RoomEvent, ParticipantEvent } from 'livekit-client';
+import { Room, ParticipantEvent } from 'livekit-client';
 import { useState, useEffect } from 'react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';

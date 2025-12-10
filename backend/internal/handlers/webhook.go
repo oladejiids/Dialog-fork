@@ -1,32 +1,48 @@
 package handlers
 
 import (
+	"bytes"
+	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
+	"github.com/livekit/protocol/auth"
+	"github.com/livekit/protocol/webhook"
 	"gorm.io/gorm"
 )
 
 type LiveKitEgressWebhook struct {
-	Event     string                 `json:"event"`
-	EgressID  string                 `json:"egress_id"`
-	RoomID    string                 `json:"room_id"`
+	Event      string             `json:"event"`
+	EgressInfo *LiveKitEgressInfo `json:"egressInfo"`
+	Room       *LiveKitRoom       `json:"room,omitempty"`
+}
+
+type LiveKitEgressInfo struct {
+	EgressID  string                 `json:"egressId"`
+	RoomID    string                 `json:"roomId"`
 	Status    string                 `json:"status"`
 	File      *LiveKitEgressFile     `json:"file,omitempty"`
 	Stream    *LiveKitEgressStream   `json:"stream,omitempty"`
 	Segments  []LiveKitEgressSegment `json:"segments,omitempty"`
 	Error     string                 `json:"error,omitempty"`
-	StartedAt int64                  `json:"started_at"`
-	EndedAt   int64                  `json:"ended_at"`
+	StartedAt int64                  `json:"startedAt,string"`
+	EndedAt   int64                  `json:"endedAt,string"`
+}
+
+type LiveKitRoom struct {
+	Name string `json:"name"`
+	SID  string `json:"sid"`
 }
 
 type LiveKitEgressFile struct {
 	Location string `json:"location"`
-	Size     int64  `json:"size"`
+	Size     int64  `json:"size,string"`
 }
 
 type LiveKitEgressStream struct {
@@ -35,53 +51,103 @@ type LiveKitEgressStream struct {
 
 type LiveKitEgressSegment struct {
 	Location string `json:"location"`
-	Size     int64  `json:"size"`
+	Size     int64  `json:"size,string"`
 }
 
 func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
-	slog.Info("Webhook endpoint hit", "method", c.Request.Method, "path", c.Request.URL.Path, "content_type", c.ContentType())
 	
-	var webhook LiveKitEgressWebhook
-	if err := c.ShouldBindJSON(&webhook); err != nil {
+
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		slog.Error("Failed to read webhook body", "error", err)
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Failed to read request body"})
+		return
+	}
+	c.Request.Body = io.NopCloser(bytes.NewBuffer(body))
+	
+	authHeader := c.GetHeader("Authorization")
+	
+
+	apiKey := os.Getenv("LIVEKIT_API_KEY")
+	apiSecret := os.Getenv("LIVEKIT_API_SECRET")
+	
+	if apiKey == "" || apiSecret == "" {
+		slog.Error("LIVEKIT_API_KEY or LIVEKIT_API_SECRET not configured")
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Server configuration error"})
+		return
+	}
+	
+
+	authProvider := auth.NewSimpleKeyProvider(apiKey, apiSecret)
+	event, err := webhook.ReceiveWebhookEvent(c.Request, authProvider)
+	if err != nil {
+		slog.Warn("Webhook authentication failed",
+			"error", err,
+			"ip", c.ClientIP(),
+			"auth_header_prefix", authHeader[:min(30, len(authHeader))])
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		return
+	}
+	
+
+	
+
+	var webhookData LiveKitEgressWebhook
+	if err := json.Unmarshal(body, &webhookData); err != nil {
 		slog.Error("Failed to parse webhook payload", "error", err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid webhook payload"})
 		return
 	}
 
-	slog.Info("Received LiveKit webhook", "event", webhook.Event, "egress_id", webhook.EgressID, "status", webhook.Status, "room_id", webhook.RoomID)
+	egressID := ""
+	status := ""
 
-	if webhook.Event != "egress_ended" {
-		slog.Info("Ignoring webhook event", "event", webhook.Event, "egress_id", webhook.EgressID)
+	if webhookData.EgressInfo != nil {
+		egressID = webhookData.EgressInfo.EgressID
+		status = webhookData.EgressInfo.Status
+	}
+
+
+
+	if webhookData.Event != "egress_ended" {
+		slog.Info("Ignoring webhook event (not egress_ended)", "event", webhookData.Event)
 		c.JSON(http.StatusOK, gin.H{"message": "Event ignored"})
 		return
 	}
 
-	var recording models.CallRecording
-	if err := h.DB.Where("egress_id = ?", webhook.EgressID).First(&recording).Error; err != nil {
-		if err == gorm.ErrRecordNotFound {
-			slog.Warn("Recording not found for egress", "egress_id", webhook.EgressID)
-			c.JSON(http.StatusOK, gin.H{"message": "Recording not found"})
-			return
-		}
-		slog.Error("Failed to fetch recording", "error", err, "egress_id", webhook.EgressID)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch recording"})
+	if webhookData.EgressInfo == nil {
+		slog.Error("Received egress_ended but EgressInfo is nil")
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Missing egressInfo"})
 		return
 	}
 
-	if webhook.Status == "EGRESS_COMPLETE" {
+	var recording models.CallRecording
+	if err := h.DB.Where("egress_id = ?", egressID).First(&recording).Error; err != nil {
+		if err == gorm.ErrRecordNotFound {
+		slog.Warn("Recording not found in DB", "egress_id", egressID)
+			c.JSON(http.StatusOK, gin.H{"message": "Recording not found"})
+			return
+		}
+		slog.Error("DB error fetching recording", "error", err, "egress_id", egressID)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch recording"})
+		return
+	}
+	slog.Info("Recording found", "recording_id", recording.ID, "video_id", recording.VideoID)
+
+	if status == "EGRESS_COMPLETE" {
 		storagePath := ""
-		if webhook.File != nil && webhook.File.Location != "" {
-			storagePath = extractPathFromGCSURI(webhook.File.Location)
-			slog.Info("Extracted storage path from file", "egress_id", webhook.EgressID, "file_location", webhook.File.Location, "storage_path", storagePath, "file_size", webhook.File.Size)
-		} else if len(webhook.Segments) > 0 && webhook.Segments[0].Location != "" {
-			storagePath = extractPathFromGCSURI(webhook.Segments[0].Location)
-			slog.Info("Extracted storage path from segment", "egress_id", webhook.EgressID, "segment_location", webhook.Segments[0].Location, "storage_path", storagePath, "segment_size", webhook.Segments[0].Size)
+		info := webhookData.EgressInfo
+		
+		if info.File != nil && info.File.Location != "" {
+			storagePath = extractPathFromGCSURI(info.File.Location)
+		} else if len(info.Segments) > 0 && info.Segments[0].Location != "" {
+			storagePath = extractPathFromGCSURI(info.Segments[0].Location)
 		} else {
-			slog.Warn("No file or segments in webhook", "egress_id", webhook.EgressID, "file", webhook.File, "segments_count", len(webhook.Segments))
+			slog.Warn("No file/segment location found in webhook")
 		}
 
 		if storagePath == "" {
-			slog.Error("No storage path in webhook", "egress_id", webhook.EgressID, "file", webhook.File, "segments", webhook.Segments)
+			slog.Error("Create failed: No storage path derived")
 			recording.Status = "failed"
 			h.DB.Save(&recording)
 			c.JSON(http.StatusOK, gin.H{"message": "No storage path found"})
@@ -94,37 +160,46 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 		recording.CompletedAt = &now
 
 		if err := h.DB.Save(&recording).Error; err != nil {
-			slog.Error("Failed to update recording", "error", err, "recording_id", recording.ID)
+			slog.Error("Failed to update recording status", "error", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update recording"})
 			return
 		}
 
-		slog.Info("Recording completed, triggering copy worker", "recording_id", recording.ID, "storage_path", storagePath)
-
-		if h.RecordingCopyWorker != nil {
-			h.RecordingCopyWorker.CopyRecording(recording.ID)
-		} else {
-			slog.Warn("Recording copy worker not initialized")
+		// Zero-copy flow: process video if VideoID is linked
+		if recording.VideoID != nil && *recording.VideoID != "" {
+			var video models.Video
+			if err := h.DB.First(&video, "id = ?", *recording.VideoID).Error; err != nil {
+				slog.Error("Failed to find video record", "error", err, "video_id", *recording.VideoID)
+			} else {
+				video.State = models.VideoStateProcessing
+				
+				if info.File != nil {
+					size := info.File.Size
+					video.FileSizeBytes = &size
+				}
+				
+				if info.EndedAt > info.StartedAt {
+					durationNs := info.EndedAt - info.StartedAt
+					duration := float64(durationNs) / 1e9
+					video.DurationSec = &duration
+				}
+				
+				if err := h.DB.Save(&video).Error; err != nil {
+					slog.Error("Failed to update video state", "error", err)
+				} else {
+					h.VideoWorker.ProcessVideo(video.ID, recording.TeamID)
+				}
+			}
 		}
 
 		c.JSON(http.StatusOK, gin.H{"message": "Webhook processed"})
-	} else if webhook.Status == "EGRESS_FAILED" || webhook.Status == "EGRESS_ABORTED" {
-		slog.Error("Recording failed",
-			"egress_id", webhook.EgressID,
-			"status", webhook.Status,
-			"error", webhook.Error,
-			"recording_id", recording.ID,
-			"room_id", webhook.RoomID,
-			"started_at", webhook.StartedAt,
-			"ended_at", webhook.EndedAt)
-
+	} else if status == "EGRESS_FAILED" || status == "EGRESS_ABORTED" {
+		slog.Error("Webhook reported FAILURE", "status", status, "error", webhookData.EgressInfo.Error)
 		recording.Status = "failed"
-		if err := h.DB.Save(&recording).Error; err != nil {
-			slog.Error("Failed to update recording status", "error", err, "recording_id", recording.ID)
-		}
+		h.DB.Save(&recording)
 		c.JSON(http.StatusOK, gin.H{"message": "Recording failed"})
 	} else {
-		slog.Info("Unknown egress status", "status", webhook.Status, "egress_id", webhook.EgressID)
+		slog.Info("Unhandled status", "status", status)
 		c.JSON(http.StatusOK, gin.H{"message": "Unknown status"})
 	}
 }

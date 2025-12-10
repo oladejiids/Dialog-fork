@@ -1,11 +1,7 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import {
   Room,
   RoomEvent,
-  RemoteParticipant,
-  LocalParticipant,
-  Track,
-  TrackPublication,
   Participant
 } from 'livekit-client';
 
@@ -29,8 +25,7 @@ export function useCustomRoom({
   const [room, setRoom] = useState<Room | null>(null);
   const [isConnecting, setIsConnecting] = useState(false);
   const [participants, setParticipants] = useState<Participant[]>([]);
-  const [audioTracks, setAudioTracks] = useState<TrackPublication[]>([]);
-  const [videoTracks, setVideoTracks] = useState<TrackPublication[]>([]);
+
   const [error, setError] = useState<Error | null>(null);
 
   // Initialize room
@@ -99,7 +94,7 @@ export function useCustomRoom({
             }
             return true;
           });
-          
+
           // If this is a recording bot, don't include the local participant (itself) in the list
           // Recording bot should only see other participants, not itself
           if (isRecordingBot) {

@@ -75,7 +75,7 @@ export function UploadRecordingModal({
 
     setLoading(true);
     try {
-      const video = await apiRequest<{ videoId: string; state: string }>(
+      await apiRequest<{ videoId: string; state: string }>(
         `/calls/${callId}/recordings/${recordingId}/upload`,
         {
           method: 'POST',
@@ -90,7 +90,7 @@ export function UploadRecordingModal({
       toast.success('Recording uploaded to project!');
       onSuccess?.();
       onOpenChange(false);
-      
+
       // Navigate to video or project
       // navigate(`/projects/${projectSlug}/${video.videoId}`);
     } catch (err) {

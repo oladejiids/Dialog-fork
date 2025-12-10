@@ -64,13 +64,15 @@ func (s *LiveKitService) GenerateToken(roomName, participantID, displayName stri
 	canPublish := true
 	canSubscribe := true
 	canPublishData := true
+	canUpdateOwnMetadata := true
 
 	grant := &auth.VideoGrant{
-		RoomJoin:       true,
-		Room:           roomName,
-		CanPublish:     &canPublish,
-		CanSubscribe:   &canSubscribe,
-		CanPublishData: &canPublishData,
+		RoomJoin:             true,
+		Room:                 roomName,
+		CanPublish:           &canPublish,
+		CanSubscribe:         &canSubscribe,
+		CanPublishData:       &canPublishData,
+		CanUpdateOwnMetadata: &canUpdateOwnMetadata,
 	}
 
 	at.AddGrant(grant).
@@ -81,9 +83,6 @@ func (s *LiveKitService) GenerateToken(roomName, participantID, displayName stri
 	return at.ToJWT()
 }
 
-// GenerateRecordingBotToken generates a LiveKit token for recording bot (headless browser)
-// Recording bot has read-only permissions: can subscribe but cannot publish
-// Recording bot is hidden from participant list
 func (s *LiveKitService) GenerateRecordingBotToken(roomName, participantID, displayName string) (string, error) {
 	if roomName == "" {
 		return "", errors.New("room name is required")
@@ -97,11 +96,10 @@ func (s *LiveKitService) GenerateRecordingBotToken(roomName, participantID, disp
 
 	at := auth.NewAccessToken(s.apiKey, s.apiSecret)
 
-	// Recording bot: subscribe only, no publish, no data publish
 	canPublish := false
 	canSubscribe := true
 	canPublishData := false
-	hidden := true // Hide from participant list
+	hidden := true
 
 	grant := &auth.VideoGrant{
 		RoomJoin:       true,
@@ -120,7 +118,8 @@ func (s *LiveKitService) GenerateRecordingBotToken(roomName, participantID, disp
 	return at.ToJWT()
 }
 
-func (s *LiveKitService) StartRecording(roomName string, recordingType string, callID string) (string, error) {
+// StartRecording starts a recording for the specified room
+func (s *LiveKitService) StartRecording(roomName string, recordingType string, callID string, teamID string, videoID string) (string, error) {
 	if roomName == "" {
 		return "", errors.New("room name is required")
 	}
@@ -138,35 +137,58 @@ func (s *LiveKitService) StartRecording(roomName string, recordingType string, c
 
 	switch recordingType {
 	case RecordingTypeWeb:
-		return s.startWebRecording(roomName, callID)
+		return s.startWebRecording(roomName, callID, teamID, videoID)
 	case RecordingTypeRoomComposite:
 		fallthrough
 	default:
-		return s.startRoomCompositeRecording(roomName)
+		return s.startRoomCompositeRecording(roomName, teamID, videoID)
 	}
 }
 
-func (s *LiveKitService) startRoomCompositeRecording(roomName string) (string, error) {
-	bucketName := strings.TrimSpace(os.Getenv("LIVEKIT_RECORDING_BUCKET"))
-	if bucketName == "" {
-		return "", errors.New("LIVEKIT_RECORDING_BUCKET environment variable is required for recording")
+func (s *LiveKitService) startRoomCompositeRecording(roomName string, teamID string, videoID string) (string, error) {
+	layout := "grid-light"
+	return s.startRoomCompositeEgress(roomName, layout, teamID, videoID)
+}
+
+func (s *LiveKitService) startWebRecording(roomName string, callID string, teamID string, videoID string) (string, error) {
+	if callID == "" {
+		return "", errors.New("call ID is required for web recording")
 	}
 
-	egressClient := lksdk.NewEgressClient(s.url, s.apiKey, s.apiSecret)
+	frontendUrl := strings.TrimSpace(os.Getenv("LIVEKIT_BOT_URL"))
+	if frontendUrl == "" {
+		// Fallback for local development
+		frontendUrl = "http://localhost:5173"
+		slog.Warn("LIVEKIT_BOT_URL not set, using default", "default", frontendUrl)
+	} else {
+		// Ensure no trailing slash
+		frontendUrl = strings.TrimSuffix(frontendUrl, "/")
+	}
 
-	outputPath := fmt.Sprintf("recordings/calls/%s/%s.mp4",
-		roomName,
-		time.Now().Format("2006-01-02_15-04-05"),
-	)
+	webURL := fmt.Sprintf("%s/live-call/%s?recordingBot=true", frontendUrl, callID)
+
+
+
+	return s.startWebEgress(webURL, roomName, teamID, videoID)
+}
+
+func (s *LiveKitService) startRoomCompositeEgress(roomName string, layout string, teamID string, videoID string) (string, error) {
+	bucketName := strings.TrimSpace(os.Getenv("GCP_BUCKET"))
+	if bucketName == "" {
+		return "", errors.New("GCP_BUCKET env var is not set")
+	}
 
 	credentialsJSON, err := s.loadGCSCredentials()
 	if err != nil {
-		return "", fmt.Errorf("failed to load GCS credentials: %w", err)
+		slog.Warn("Could not load GCP credentials file for Egress request, assuming Egress service has implicit permissions", "err", err)
 	}
+
+	outputPath := fmt.Sprintf("videos/%s/%s.mp4", teamID, videoID)
 
 	request := &livekit.RoomCompositeEgressRequest{
 		RoomName: roomName,
-		Layout:   "grid",
+		Layout:   layout,
+		AudioOnly: false,
 		Output: &livekit.RoomCompositeEgressRequest_File{
 			File: &livekit.EncodedFileOutput{
 				FileType: livekit.EncodedFileType_MP4,
@@ -181,7 +203,7 @@ func (s *LiveKitService) startRoomCompositeRecording(roomName string) (string, e
 		},
 	}
 
-	slog.Info("Starting LiveKit Room Composite recording", "room", roomName, "bucket", bucketName, "output_path", outputPath, "livekit_url", s.url)
+	egressClient := lksdk.NewEgressClient(s.url, s.apiKey, s.apiSecret)
 
 	info, err := egressClient.StartRoomCompositeEgress(context.Background(), request)
 	if err != nil {
@@ -189,45 +211,25 @@ func (s *LiveKitService) startRoomCompositeRecording(roomName string) (string, e
 		return "", fmt.Errorf("failed to start recording: %w", err)
 	}
 
-	slog.Info("LiveKit Room Composite recording started successfully", "egress_id", info.EgressId, "room", roomName, "bucket", bucketName, "output_path", outputPath)
-
 	return info.EgressId, nil
 }
 
-func (s *LiveKitService) startWebRecording(roomName string, callID string) (string, error) {
-	if callID == "" {
-		return "", errors.New("call ID is required for web recording")
-	}
-
-	bucketName := strings.TrimSpace(os.Getenv("LIVEKIT_RECORDING_BUCKET"))
+func (s *LiveKitService) startWebEgress(url string, roomName string, teamID string, videoID string) (string, error) {
+	bucketName := strings.TrimSpace(os.Getenv("GCP_BUCKET"))
 	if bucketName == "" {
-		return "", errors.New("LIVEKIT_RECORDING_BUCKET environment variable is required for recording")
+		return "", errors.New("GCP_BUCKET env var is not set")
 	}
-
-	frontendBaseURL := strings.TrimSpace(os.Getenv("FRONTEND_BASE_URL"))
-	if frontendBaseURL == "" {
-		frontendBaseURL = "http://localhost:5173"
-		slog.Warn("FRONTEND_BASE_URL not set, using default", "default", frontendBaseURL)
-	}
-
-	egressClient := lksdk.NewEgressClient(s.url, s.apiKey, s.apiSecret)
-
-	outputPath := fmt.Sprintf("recordings/calls/%s/%s.mp4",
-		roomName,
-		time.Now().Format("2006-01-02_15-04-05"),
-	)
 
 	credentialsJSON, err := s.loadGCSCredentials()
 	if err != nil {
-		return "", fmt.Errorf("failed to load GCS credentials: %w", err)
+		slog.Warn("Could not load GCP credentials file for Egress request", "err", err)
 	}
 
-	// Add recordingBot parameter to identify headless browser
-	// This allows frontend to bypass auth and use special recording bot identity
-	webURL := fmt.Sprintf("%s/live-call/%s?recordingBot=true", strings.TrimSuffix(frontendBaseURL, "/"), callID)
+	outputPath := fmt.Sprintf("videos/%s/%s.mp4", teamID, videoID)
 
 	request := &livekit.WebEgressRequest{
-		Url: webURL,
+		Url:         url,
+		AudioOnly:   false,
 		Output: &livekit.WebEgressRequest_File{
 			File: &livekit.EncodedFileOutput{
 				FileType: livekit.EncodedFileType_MP4,
@@ -242,18 +244,18 @@ func (s *LiveKitService) startWebRecording(roomName string, callID string) (stri
 		},
 	}
 
-	slog.Info("Starting LiveKit Web recording", "room", roomName, "call_id", callID, "web_url", webURL, "bucket", bucketName, "output_path", outputPath, "livekit_url", s.url)
+	egressClient := lksdk.NewEgressClient(s.url, s.apiKey, s.apiSecret)
 
 	info, err := egressClient.StartWebEgress(context.Background(), request)
 	if err != nil {
-		slog.Error("Failed to start LiveKit Web recording", "error", err, "room", roomName, "call_id", callID, "web_url", webURL, "bucket", bucketName, "output_path", outputPath)
-		return "", fmt.Errorf("failed to start web recording: %w", err)
+		slog.Error("Failed to start LiveKit Web recording", "error", err, "url", url)
+		return "", err
 	}
-
-	slog.Info("LiveKit Web recording started successfully", "egress_id", info.EgressId, "room", roomName, "call_id", callID, "web_url", webURL, "bucket", bucketName, "output_path", outputPath)
 
 	return info.EgressId, nil
 }
+
+
 
 func (s *LiveKitService) StopRecording(egressID string) error {
 	if egressID == "" {
@@ -262,9 +264,27 @@ func (s *LiveKitService) StopRecording(egressID string) error {
 
 	egressClient := lksdk.NewEgressClient(s.url, s.apiKey, s.apiSecret)
 
-	_, err := egressClient.StopEgress(context.Background(), &livekit.StopEgressRequest{
-		EgressId: egressID,
-	})
+	var err error
+	for i := 0; i < 3; i++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		
+		_, err = egressClient.StopEgress(ctx, &livekit.StopEgressRequest{
+			EgressId: egressID,
+		})
+		cancel()
+
+		if err == nil {
+			return nil
+		}
+		
+		errStr := strings.ToLower(err.Error())
+		if !strings.Contains(errStr, "deadline") && !strings.Contains(errStr, "timeout") && !strings.Contains(errStr, "unavailable") {
+			break
+		}
+		
+		slog.Warn("StopRecording failed, retrying...", "attempt", i+1, "error", err)
+		time.Sleep(1 * time.Second)
+	}
 
 	if err != nil {
 		return fmt.Errorf("failed to stop recording: %w", err)
@@ -299,10 +319,8 @@ func (s *LiveKitService) GetServerURL() string {
 }
 
 func (s *LiveKitService) loadGCSCredentials() (string, error) {
-	// Check for LiveKit-specific credentials file first
 	credsFile := strings.TrimSpace(os.Getenv("LIVEKIT_GCS_CREDENTIALS_FILE"))
 	if credsFile == "" {
-		// Fall back to standard GCP credentials
 		credsFile = strings.TrimSpace(os.Getenv("GCP_CREDENTIALS_FILE"))
 	}
 	if credsFile == "" {
@@ -312,18 +330,25 @@ func (s *LiveKitService) loadGCSCredentials() (string, error) {
 		return "", errors.New("LIVEKIT_GCS_CREDENTIALS_FILE or GCP_CREDENTIALS_FILE environment variable is required")
 	}
 
-	// Read credentials file
 	data, err := os.ReadFile(credsFile)
 	if err != nil {
 		return "", fmt.Errorf("failed to read credentials file: %w", err)
 	}
 
-	// Validate it's valid JSON
 	var creds map[string]interface{}
 	if err := json.Unmarshal(data, &creds); err != nil {
 		return "", fmt.Errorf("credentials file is not valid JSON: %w", err)
 	}
 
-	// Return as JSON string (LiveKit expects the full JSON as a string)
 	return string(data), nil
+}
+
+func (s *LiveKitService) PublishData(room string, data []byte) error {
+	client := lksdk.NewRoomServiceClient(s.url, s.apiKey, s.apiSecret)
+	_, err := client.SendData(context.Background(), &livekit.SendDataRequest{
+		Room: room,
+		Data: data,
+		Kind: livekit.DataPacket_RELIABLE,
+	})
+	return err
 }
