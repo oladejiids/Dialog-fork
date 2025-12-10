@@ -1798,7 +1798,7 @@ function DraggableDroppableTaskRow(props: React.ComponentProps<typeof TaskRow> &
       sortableRef={setNodeRef}
       isDragging={isDragging}
       isOver={isOver && canBeDropTarget}
-      dragHandleAttributes={attributes}
+      dragHandleAttributes={attributes as unknown as Record<string, unknown>}
       dragHandleListeners={listeners}
     />
   )

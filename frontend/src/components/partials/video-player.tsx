@@ -311,7 +311,7 @@ export function VideoPlayer({
 
         console.log('[DASH] Using dash.js polyfill')
         dashPlayer.on(dashjs.MediaPlayer.events.ERROR, handleDashError)
-        dashPlayer.on(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, handleQualityChange)
+        dashPlayer.on(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, handleQualityChange as any)
         dashPlayer.initialize(video, dashManifestUrl, false)
       }).catch(err => {
         console.error('[DASH] Failed to load dash.js:', err)
@@ -367,13 +367,13 @@ export function VideoPlayer({
           const handleLevelSwitched = (_event: string, data: HlsLevelSwitchedEvent) => {
             const level = hls?.levels?.[data.level]
             if (level) {
-              console.log(`[HLS] Quality switched: ${level.width}x${level.height} @ ${Math.round(level.bitrate / 1000)}kbps`)
+              console.log(`[HLS] Quality switched: ${level.width}x${level.height} @ ${Math.round((level.bitrate ?? 0) / 1000)}kbps`)
             }
           }
 
-          hls.on(Hls.Events.ERROR, handleHlsError)
+          hls.on(Hls.Events.ERROR, handleHlsError as any)
           hls.on(Hls.Events.MEDIA_ATTACHED, handleMediaAttached)
-          hls.on(Hls.Events.LEVEL_SWITCHED, handleLevelSwitched)
+          hls.on(Hls.Events.LEVEL_SWITCHED, handleLevelSwitched as any)
           hls.attachMedia(video)
         } else {
           disableAdaptive('hls.js not supported')
@@ -442,7 +442,7 @@ export function VideoPlayer({
         }
 
         dashPlayer.on(dashjs.MediaPlayer.events.ERROR, handleDashError)
-        dashPlayer.on(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, handleQualityChange)
+        dashPlayer.on(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, handleQualityChange as any)
         dashPlayer.initialize(video, dashManifestUrl, false)
       }).catch(err => {
         console.error('[DASH] Failed to load dash.js:', err)

@@ -23,6 +23,7 @@ type PrettyHandler struct {
 	level      slog.Level
 	useColors  bool
 	timeFormat string
+	compact    bool
 	attrs      []slog.Attr
 	groups     []string
 }
@@ -30,6 +31,7 @@ type PrettyHandler struct {
 type Options struct {
 	Level      slog.Level
 	TimeFormat string
+	Compact    bool // If true, use single-line format
 }
 
 func New(w io.Writer, opts *Options) *slog.Logger {
@@ -41,6 +43,7 @@ func New(w io.Writer, opts *Options) *slog.Logger {
 		level:      opts.Level,
 		useColors:  isTerminal(w),
 		timeFormat: opts.TimeFormat,
+		compact:    opts.Compact,
 	}
 
 	// Create log file
@@ -75,6 +78,7 @@ func (h *PrettyHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 		level:      h.level,
 		useColors:  h.useColors,
 		timeFormat: h.timeFormat,
+		compact:    h.compact,
 	}
 	nh.attrs = append(append([]slog.Attr{}, h.attrs...), attrs...)
 	nh.groups = append([]string{}, h.groups...)
@@ -88,6 +92,7 @@ func (h *PrettyHandler) WithGroup(name string) slog.Handler {
 		level:      h.level,
 		useColors:  h.useColors,
 		timeFormat: h.timeFormat,
+		compact:    h.compact,
 	}
 	nh.attrs = append([]slog.Attr{}, h.attrs...)
 	nh.groups = append(append([]string{}, h.groups...), name)
@@ -139,6 +144,35 @@ func (h *PrettyHandler) formatRecord(r slog.Record, useColors bool) []byte {
 	// Message
 	msg := r.Message
 
+	// Compact format: single line
+	if h.compact {
+		// Build attributes inline
+		var attrs []string
+		collectAttrs := func(as []slog.Attr) {
+			for _, a := range as {
+				attrs = append(attrs, fmt.Sprintf("%s=%v", a.Key, a.Value.Any()))
+			}
+		}
+		if len(h.attrs) > 0 {
+			collectAttrs(h.attrs)
+		}
+		if r.NumAttrs() > 0 {
+			r.Attrs(func(a slog.Attr) bool {
+				collectAttrs([]slog.Attr{a})
+				return true
+			})
+		}
+
+		// Single line: timestamp level module message [attrs]
+		if len(attrs) > 0 {
+			fmt.Fprintf(&buf, "%s %s %-12s %s [%s]\n", tsStr, lvlFmt, modFmt, msg, strings.Join(attrs, " "))
+		} else {
+			fmt.Fprintf(&buf, "%s %s %-12s %s\n", tsStr, lvlFmt, modFmt, msg)
+		}
+		return buf.Bytes()
+	}
+
+	// Multi-line format (original pretty format)
 	// Header line
 	fmt.Fprintf(&buf, "%s %s %-12s %s\n", tsStr, lvlFmt, modFmt, msg)
 

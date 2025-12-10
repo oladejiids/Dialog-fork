@@ -8,7 +8,6 @@ import (
 
 	"log/slog"
 
-	"github.com/IDS-Company/Ascents-Dialog/backend/internal/plogger"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
@@ -27,9 +26,7 @@ func Connect() (*gorm.DB, error) {
 		dsn = "sqlite://data/app.db"
 	}
 
-	// Set pretty slog as default
-	slog.SetDefault(plogger.NewDefault())
-
+	// Use the already configured slog default logger
 	gormLogger := logger.New(slog.NewLogLogger(slog.Default().Handler(), slog.LevelInfo), logger.Config{
 		SlowThreshold:             200 * time.Millisecond,
 		LogLevel:                  logger.Warn,

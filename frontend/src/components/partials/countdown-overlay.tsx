@@ -108,7 +108,7 @@ export function CountdownOverlay({ show, countdownStartTime, onComplete }: Count
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm countdown-overlay-backdrop" />
       <div className="relative z-10 flex flex-col items-center justify-center gap-6">
         <Countdown
-          ref={countdownRef}
+          ref={countdownRef as any}
           date={countdownStartTime}
           renderer={countdownRenderer}
           onComplete={handleCountdownComplete}

@@ -2,6 +2,14 @@ backend/backend
 backend/*.upx
 gcp.env
 
+# Environment files
+.env
+.env.local
+
+# Logs
+nginx/logs/*.log
+backend/logs/
+
 # Deployment
 release.tar.gz
 changelog.txt

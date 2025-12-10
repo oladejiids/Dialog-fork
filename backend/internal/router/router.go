@@ -39,6 +39,12 @@ func New(db *gorm.DB) *gin.Engine {
 		start := time.Now()
 		c.Next()
 		dur := time.Since(start)
+
+		// Skip logging health check requests (Docker healthcheck hits this frequently)
+		if c.Request.URL.Path == config.APIBasePath()+"/health" {
+			return
+		}
+
 		slog.Info("http",
 			"method", c.Request.Method,
 			"path", c.Request.URL.Path,
@@ -52,6 +58,9 @@ func New(db *gorm.DB) *gin.Engine {
 	api := r.Group(apiBase)
 	h := handlers.New(db)
 	h.APIBasePath = apiBase
+
+	// Health check endpoint (no auth required)
+	api.GET("/health", HealthCheck)
 
 	// Swagger docs under /api/v1
 	api.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
@@ -201,6 +210,17 @@ func New(db *gorm.DB) *gin.Engine {
 	api.POST("/share/:id/watch-session", h.ShareTrackSession)
 
 	return r
+}
+
+// HealthCheck godoc
+// @Summary Health check endpoint
+// @Description Returns the health status of the API server
+// @Tags system
+// @Produce json
+// @Success 200 {object} map[string]string "status: ok"
+// @Router /health [get]
+func HealthCheck(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
 
 func notImplemented(c *gin.Context) {
