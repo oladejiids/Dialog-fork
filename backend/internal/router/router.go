@@ -39,6 +39,12 @@ func New(db *gorm.DB) *gin.Engine {
 		start := time.Now()
 		c.Next()
 		dur := time.Since(start)
+
+		// Skip logging health check requests (Docker healthcheck hits this frequently)
+		if c.Request.URL.Path == config.APIBasePath()+"/health" {
+			return
+		}
+
 		slog.Info("http",
 			"method", c.Request.Method,
 			"path", c.Request.URL.Path,

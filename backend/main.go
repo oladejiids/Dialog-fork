@@ -58,7 +58,7 @@ func main() {
 	_ = godotenv.Load()
 
 	// Configure logging format based on LOG_FORMAT env variable
-	// LOG_FORMAT can be: pretty (default) | json
+	// LOG_FORMAT can be: pretty (default) | json | compact
 	logFormat := strings.ToLower(os.Getenv("LOG_FORMAT"))
 	if logFormat == "" {
 		logFormat = "pretty"
@@ -81,6 +81,8 @@ func main() {
 	if logFormat == "json" {
 		handler := slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl})
 		slog.SetDefault(slog.New(handler))
+	} else if logFormat == "compact" {
+		slog.SetDefault(plogger.New(os.Stdout, &plogger.Options{Level: lvl, TimeFormat: "15:04:05", Compact: true}))
 	} else {
 		slog.SetDefault(plogger.New(os.Stdout, &plogger.Options{Level: lvl, TimeFormat: "15:04:05"}))
 	}
