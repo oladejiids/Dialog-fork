@@ -125,6 +125,28 @@ const DEFAULT_STATUS = "Todo"
 const PRIORITY_FALLBACK = "medium"
 const LABEL_FALLBACK = "feature"
 
+/**
+ * Compute smart state based on progress change.
+ * Returns the new state value (display name) based on progress.
+ */
+function getSmartStateFromProgress(currentState: string, newProgress: number): string {
+  const stateSlug = toStateSlug(currentState)
+  if (newProgress === 100) {
+    return "Done"
+  }
+  if (newProgress > 0 && (stateSlug === "backlog" || stateSlug === "todo")) {
+    return "In Progress"
+  }
+  return currentState
+}
+
+/** States that should disable the progress slider */
+const PROGRESS_DISABLED_STATES = new Set(["done", "blocked", "canceled"])
+
+function isProgressDisabled(state: string): boolean {
+  return PROGRESS_DISABLED_STATES.has(toStateSlug(state))
+}
+
 type ProjectOption = {
   slug: string
   name: string
@@ -864,6 +886,15 @@ export default function TasksPage() {
     [],
   )
 
+  const handleCreateTaskInProject = useCallback(
+    (projectSlug: string) => {
+      // Store the project slug so TaskDialog opens with this project pre-selected
+      sessionStorage.setItem("_pending_project", projectSlug)
+      setIsCreateOpen(true)
+    },
+    [],
+  )
+
   const handleCreateTask = useCallback(
     async (values: TaskFormState) => {
       try {
@@ -1291,6 +1322,7 @@ export default function TasksPage() {
                       handleToggleAssignee(task.raw, userId, checked)
                     }
                     onCreateSubtask={handleCreateSubtask}
+                    onCreateTaskInProject={handleCreateTaskInProject}
                     members={projectMembers[group.slug] ?? []}
                     membersLoading={Boolean(projectMembersLoading[group.slug])}
                     isTaskMutating={(task) => Boolean(mutatingTasks[task.raw.id])}
@@ -1499,6 +1531,7 @@ function ProjectSection({
   onDelete,
   onToggleAssignee,
   onCreateSubtask,
+  onCreateTaskInProject,
   members,
   membersLoading,
   isTaskMutating,
@@ -1515,6 +1548,7 @@ function ProjectSection({
   onDelete: (task: TaskView) => void
   onToggleAssignee: (task: TaskView, userId: string, checked: boolean) => void
   onCreateSubtask: (task: TaskView) => void
+  onCreateTaskInProject: (projectSlug: string) => void
   members: ProjectMember[]
   membersLoading: boolean
   activeDragId: number | null
@@ -1552,14 +1586,14 @@ function ProjectSection({
 
   return (
     <>
-      <tr className="bg-muted/40">
+      <tr className="group bg-muted/40">
         <td colSpan={12} className="px-3 py-2">
-          <button
-            type="button"
-            className="flex w-full items-center justify-between gap-3"
-            onClick={() => onToggleProject(group.slug)}
-          >
-            <div className="flex items-center gap-3 text-left">
+          <div className="flex items-center justify-between gap-3">
+            <button
+              type="button"
+              className="flex flex-1 items-center gap-3 text-left"
+              onClick={() => onToggleProject(group.slug)}
+            >
               <div className="flex h-8 w-8 items-center justify-center rounded-full bg-muted">
                 <FolderKanban className="h-4 w-4 text-muted-foreground" />
               </div>
@@ -1569,17 +1603,31 @@ function ProjectSection({
                   {group.total} total · {group.active} active · {group.completed} done · {group.blocked} blocked
                 </span>
               </div>
-            </div>
-            <div className="flex items-center gap-4 text-xs text-muted-foreground">
+            </button>
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <div className="hidden items-center gap-2 md:flex">
                 <Progress value={group.averageProgress} className="h-2 w-28" />
                 <span>{Math.round(group.averageProgress)}%</span>
               </div>
-              <ChevronDown
-                className={cn("h-4 w-4 transition-transform", isCollapsed ? "rotate-180" : "rotate-0")}
-              />
+              <button
+                type="button"
+                className="flex h-7 w-7 items-center justify-center rounded hover:bg-muted"
+                onClick={() => onCreateTaskInProject(group.slug)}
+                title="Add task to project"
+              >
+                <Plus className="h-4 w-4 text-muted-foreground" />
+              </button>
+              <button
+                type="button"
+                className="flex h-7 w-7 items-center justify-center rounded hover:bg-muted"
+                onClick={() => onToggleProject(group.slug)}
+              >
+                <ChevronDown
+                  className={cn("h-4 w-4 transition-transform", isCollapsed ? "rotate-180" : "rotate-0")}
+                />
+              </button>
             </div>
-          </button>
+          </div>
         </td>
       </tr>
       {!isCollapsed ? group.tasks.flatMap((task) => renderTaskWithChildren(task)) : null}
@@ -1722,7 +1770,7 @@ function TaskRow({
     <tr 
       ref={sortableRef} 
       className={cn(
-        "border-b transition-all hover:bg-muted/30", 
+        "group border-b transition-all hover:bg-muted/30", 
         task.depth > 0 && "bg-muted/10", 
         isDragging && "opacity-50",
         isOver && "ring-2 ring-inset ring-white/80 bg-white/5"
@@ -1816,20 +1864,32 @@ function TaskRow({
         />
       </td>
       <td className="px-2 py-3 align-top">
-        {task.hasChildren ? (
-          <button
-            type="button"
-            className="flex h-7 w-7 items-center justify-center rounded hover:bg-muted"
-            onClick={() => onToggleTask(task.raw.id)}
-          >
-            <ChevronDown
-              className={cn(
-                "h-4 w-4 transition-transform text-muted-foreground",
-                isCollapsed ? "-rotate-90" : "rotate-0",
-              )}
-            />
-          </button>
-        ) : null}
+        <div className="flex items-center gap-1">
+          {task.depth < MAX_SUBTASK_DEPTH && (
+            <button
+              type="button"
+              className="flex h-7 w-7 items-center justify-center rounded hover:bg-muted opacity-0 group-hover:opacity-100 transition-opacity"
+              onClick={() => onCreateSubtask?.(task)}
+              title="Create subtask"
+            >
+              <Plus className="h-4 w-4 text-muted-foreground" />
+            </button>
+          )}
+          {task.hasChildren ? (
+            <button
+              type="button"
+              className="flex h-7 w-7 items-center justify-center rounded hover:bg-muted"
+              onClick={() => onToggleTask(task.raw.id)}
+            >
+              <ChevronDown
+                className={cn(
+                  "h-4 w-4 transition-transform text-muted-foreground",
+                  isCollapsed ? "-rotate-90" : "rotate-0",
+                )}
+              />
+            </button>
+          ) : null}
+        </div>
       </td>
     </tr>
   )
@@ -2044,6 +2104,8 @@ function TaskDialog({
     if (open) {
       // Check if there's a pending parent task from subtask creation
       const pendingParent = sessionStorage.getItem("_pending_parent_task")
+      // Check if there's a pending project from "add task to project" button
+      const pendingProject = sessionStorage.getItem("_pending_project")
       let slug = form.projectSlug || initialProjectSlug
       
       if (pendingParent) {
@@ -2060,6 +2122,10 @@ function TaskDialog({
           console.error("Failed to parse pending parent task", err)
           setForm(defaultTaskForm(slug))
         }
+      } else if (pendingProject) {
+        setForm(defaultTaskForm(pendingProject))
+        slug = pendingProject
+        sessionStorage.removeItem("_pending_project")
       } else {
         setForm(defaultTaskForm(slug))
       }
@@ -2198,7 +2264,7 @@ function TaskDialog({
                   onValueChange={(value) => {
                     setForm((prev) => {
                       const newState = { ...prev, state: value }
-                      if (value === "done") {
+                      if (value === "Done") {
                         newState.progress = 100
                       }
                       return newState
@@ -2266,17 +2332,12 @@ function TaskDialog({
                 onChange={(event) => {
                   const newProgress = Number(event.target.value) || 0
                   setForm((prev) => {
-                    let newState = prev.state
-                    if (newProgress === 100) {
-                      newState = "done"
-                    } else if (newProgress > 0 && (prev.state === "backlog" || prev.state === "todo")) {
-                      newState = "in-progress"
-                    }
+                    const newState = getSmartStateFromProgress(prev.state, newProgress)
                     return { ...prev, progress: newProgress, state: newState }
                   })
                 }}
-                disabled={form.state === "done"}
-                className={cn("h-2 w-full cursor-pointer accent-primary", form.state === "done" && "cursor-not-allowed opacity-50")}
+                disabled={isProgressDisabled(form.state)}
+                className={cn("h-2 w-full cursor-pointer accent-primary", isProgressDisabled(form.state) && "cursor-not-allowed opacity-50")}
               />
               <div className="flex items-center justify-between text-xs text-muted-foreground">
                 <span>0%</span>
@@ -2607,7 +2668,7 @@ function TaskSheet({
                           setForm((prev) => {
                             if (!prev) return prev
                             const newForm = { ...prev, state: value }
-                            if (value === "done") {
+                            if (value === "Done") {
                               newForm.progress = 100
                             }
                             return newForm
@@ -2678,17 +2739,12 @@ function TaskSheet({
                         const newProgress = Number(event.target.value) || 0
                         setForm((prev) => {
                           if (!prev) return prev
-                          let newState = prev.state
-                          if (newProgress === 100) {
-                            newState = "done"
-                          } else if (newProgress > 0 && (prev.state === "backlog" || prev.state === "todo")) {
-                            newState = "in-progress"
-                          }
+                          const newState = getSmartStateFromProgress(prev.state, newProgress)
                           return { ...prev, progress: newProgress, state: newState }
                         })
                       }}
-                      disabled={form.state === "done"}
-                      className={cn("h-2 w-full cursor-pointer accent-primary", form.state === "done" && "cursor-not-allowed opacity-50")}
+                      disabled={isProgressDisabled(form.state)}
+                      className={cn("h-2 w-full cursor-pointer accent-primary", isProgressDisabled(form.state) && "cursor-not-allowed opacity-50")}
                     />
                     <div className="flex items-center justify-between text-xs text-muted-foreground">
                       <span>0%</span>
