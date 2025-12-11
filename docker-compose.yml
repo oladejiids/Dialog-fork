@@ -13,6 +13,11 @@ services:
     volumes:
       - ./livekit/caddy.yaml:/etc/caddy.yaml
       - ./livekit/caddy_data:/data
+    depends_on:
+      livekit:
+        condition: service_started
+      backend:
+        condition: service_healthy
 
   redis:
     container_name: livekit-redis
