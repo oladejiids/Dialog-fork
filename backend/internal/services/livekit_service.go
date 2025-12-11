@@ -29,7 +29,7 @@ type LiveKitService struct {
 func NewLiveKitService() (*LiveKitService, error) {
 	apiKey := os.Getenv("LIVEKIT_API_KEY")
 	apiSecret := os.Getenv("LIVEKIT_API_SECRET")
-	url := os.Getenv("LIVEKIT_URL")
+	url := os.Getenv("LIVEKIT_API_URL")
 
 	if apiKey == "" {
 		return nil, errors.New("LIVEKIT_API_KEY environment variable is required")
@@ -38,7 +38,7 @@ func NewLiveKitService() (*LiveKitService, error) {
 		return nil, errors.New("LIVEKIT_API_SECRET environment variable is required")
 	}
 	if url == "" {
-		return nil, errors.New("LIVEKIT_URL environment variable is required")
+		return nil, errors.New("LIVEKIT_API_URL environment variable is required")
 	}
 
 	return &LiveKitService{
@@ -167,8 +167,6 @@ func (s *LiveKitService) startWebRecording(roomName string, callID string, teamI
 
 	webURL := fmt.Sprintf("%s/live-call/%s?recordingBot=true", frontendUrl, callID)
 
-
-
 	return s.startWebEgress(webURL, roomName, teamID, videoID)
 }
 
@@ -186,8 +184,8 @@ func (s *LiveKitService) startRoomCompositeEgress(roomName string, layout string
 	outputPath := fmt.Sprintf("videos/%s/%s.mp4", teamID, videoID)
 
 	request := &livekit.RoomCompositeEgressRequest{
-		RoomName: roomName,
-		Layout:   layout,
+		RoomName:  roomName,
+		Layout:    layout,
 		AudioOnly: false,
 		Output: &livekit.RoomCompositeEgressRequest_File{
 			File: &livekit.EncodedFileOutput{
@@ -228,8 +226,8 @@ func (s *LiveKitService) startWebEgress(url string, roomName string, teamID stri
 	outputPath := fmt.Sprintf("videos/%s/%s.mp4", teamID, videoID)
 
 	request := &livekit.WebEgressRequest{
-		Url:         url,
-		AudioOnly:   false,
+		Url:       url,
+		AudioOnly: false,
 		Output: &livekit.WebEgressRequest_File{
 			File: &livekit.EncodedFileOutput{
 				FileType: livekit.EncodedFileType_MP4,
@@ -255,8 +253,6 @@ func (s *LiveKitService) startWebEgress(url string, roomName string, teamID stri
 	return info.EgressId, nil
 }
 
-
-
 func (s *LiveKitService) StopRecording(egressID string) error {
 	if egressID == "" {
 		return errors.New("egress ID is required")
@@ -267,7 +263,7 @@ func (s *LiveKitService) StopRecording(egressID string) error {
 	var err error
 	for i := 0; i < 3; i++ {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		
+
 		_, err = egressClient.StopEgress(ctx, &livekit.StopEgressRequest{
 			EgressId: egressID,
 		})
@@ -276,12 +272,12 @@ func (s *LiveKitService) StopRecording(egressID string) error {
 		if err == nil {
 			return nil
 		}
-		
+
 		errStr := strings.ToLower(err.Error())
 		if !strings.Contains(errStr, "deadline") && !strings.Contains(errStr, "timeout") && !strings.Contains(errStr, "unavailable") {
 			break
 		}
-		
+
 		slog.Warn("StopRecording failed, retrying...", "attempt", i+1, "error", err)
 		time.Sleep(1 * time.Second)
 	}

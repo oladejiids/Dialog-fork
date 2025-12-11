@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"strconv"
@@ -19,15 +20,15 @@ import (
 )
 
 type Handler struct {
-	DB                  *gorm.DB
-	ThumbCache          *tcache.Cache
-	Store               buckets.ObjectStore
-	ThumbMaxAge         string
-	StorageLimit        int64
-	VideosLimit         int64
-	VideoWorker *workers.VideoWorker
-	APIBasePath string
-	LiveKit     *services.LiveKitService
+	DB           *gorm.DB
+	ThumbCache   *tcache.Cache
+	Store        buckets.ObjectStore
+	ThumbMaxAge  string
+	StorageLimit int64
+	VideosLimit  int64
+	VideoWorker  *workers.VideoWorker
+	APIBasePath  string
+	LiveKit      *services.LiveKitService
 }
 
 func New(db *gorm.DB) *Handler {
@@ -70,8 +71,7 @@ func New(db *gorm.DB) *Handler {
 
 	lkService, err := services.NewLiveKitService()
 	if err != nil {
-		// Log error but don't fail - LiveKit is optional for some features
-		// The service will be nil and handlers should check for it
+		panic(fmt.Sprintf("Failed to initialize LiveKit service: %v", err))
 	}
 	h.LiveKit = lkService
 
