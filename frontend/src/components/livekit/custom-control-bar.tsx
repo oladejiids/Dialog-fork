@@ -12,7 +12,8 @@ import {
     Loader2,
     MonitorUp,
     Smile,
-    Hand
+    Hand,
+    Minimize2
 } from 'lucide-react';
 import { Room, ParticipantEvent } from 'livekit-client';
 import { useState, useEffect } from 'react';
@@ -23,6 +24,7 @@ import { ReactionBar } from './reaction-bar';
 interface CustomControlBarProps {
     room: Room | null;
     onLeave: () => void;
+    onMinimize?: () => void;
     onToggleChat: () => void;
     isChatOpen: boolean;
     onShare?: () => void;
@@ -35,6 +37,7 @@ interface CustomControlBarProps {
 export function CustomControlBar({
     room,
     onLeave,
+    onMinimize,
     onToggleChat,
     isChatOpen,
     onShare,
@@ -313,6 +316,18 @@ export function CustomControlBar({
             </Button>
 
             <div className="w-px h-8 bg-border mx-1" />
+
+            {onMinimize && (
+                <Button
+                    onClick={onMinimize}
+                    variant="ghost"
+                    size="icon"
+                    className="rounded-full size-10 hover:bg-muted"
+                    title="Minimize call"
+                >
+                    <Minimize2 className="size-5" />
+                </Button>
+            )}
 
             <Button
                 onClick={onLeave}

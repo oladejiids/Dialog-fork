@@ -8,6 +8,7 @@ import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import AppHeader from '@/components/partials/app-header';
 import type { VideoItem } from '@/components/partials/video-gallery';
 import { Toaster } from '@/components/ui/sonner';
+import { PiPCallOverlay } from '@/components/call/pip-call-overlay';
 
 // Lazy load all page components for code splitting
 const LoginPage = lazy(() => import('./components/pages/login'));
@@ -196,6 +197,7 @@ function App() {
           </Routes>
         </Suspense>
       </SidebarInset>
+      <PiPCallOverlay />
     </SidebarProvider>
   );
 }
