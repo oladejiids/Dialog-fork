@@ -23,6 +23,13 @@ function isAuthEndpoint(url: string): boolean {
     return authEndpoints.some(endpoint => url.includes(endpoint));
 }
 
+// Helper to check if the current user is a recording bot
+function isRecordingBot(): boolean {
+    if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    return params.get('recordingBot') === 'true';
+}
+
 // Override the global fetch
 window.fetch = async function interceptedFetch(
     input: RequestInfo | URL,
@@ -34,6 +41,12 @@ window.fetch = async function interceptedFetch(
     if (response.status === 401) {
         // Get the URL from the request
         const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+
+        // Skip if it's the recording bot
+        if (isRecordingBot()) {
+            console.warn('[FetchInterceptor] Suppressing 401 redirect for Recording Bot');
+            return response;
+        }
 
         // Only dispatch the event if it's not an auth endpoint
         // Auth endpoints are expected to return 401 in certain scenarios

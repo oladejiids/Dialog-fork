@@ -12,7 +12,7 @@ set -e  # Exit on any error
 # CONFIGURATION
 # ============================================
 
-# GCP VM configuration
+# Default configuration (can be overridden by args)
 VM_INSTANCE="ascents-dialog"
 VM_ZONE="us-central1-a"
 DEPLOY_DIR="/opt/dialog"
@@ -64,6 +64,7 @@ create_tarball() {
     
     # Create tarball excluding unnecessary files
     # NOTE: .env files are INCLUDED for production deployment
+    # Added .coso exclusion as requested
     tar -czf "$TARBALL" \
         --exclude='node_modules' \
         --exclude='backend/backend' \
@@ -83,7 +84,9 @@ create_tarball() {
         --exclude='__pycache__' \
         --exclude='.pytest_cache' \
         --exclude='.env.local' \
+        --exclude='.env.prod' \
         --exclude='gcp.env' \
+        --exclude='.coso' \
         -C . \
         backend \
         frontend \
@@ -145,9 +148,6 @@ deploy_on_vm() {
             sudo curl -L \"https://github.com/docker/compose/releases/latest/download/docker-compose-\$(uname -s)-\$(uname -m)\" -o /usr/local/bin/docker-compose
             sudo chmod +x /usr/local/bin/docker-compose
         fi
-        
-        # echo '=== Creating Docker network ==='
-        # sudo docker network create ascents-network 2>/dev/null || echo 'Network already exists or creation failed (may already exist)'
         
         echo '=== Creating required directories ==='
         mkdir -p $DEPLOY_DIR/livekit/caddy_data

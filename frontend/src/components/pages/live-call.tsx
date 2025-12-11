@@ -518,21 +518,23 @@ export default function LiveCall() {
       <div className="relative w-full h-full flex flex-col">
         <CustomVideoConference participants={participants} room={room} />
 
-        {/* Controls Overlay */}
-        <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-40 w-full max-w-fit px-4">
-          <CustomControlBar
-            room={room}
-            onLeave={handleLeave}
-            onMinimize={handleMinimize}
-            onToggleChat={() => setIsChatOpen(!isChatOpen)}
-            isChatOpen={isChatOpen}
-            onShare={handleShare}
-            isRecording={isRecording}
-            onToggleRecording={handleToggleRecording}
-            isRecordingLoading={false}
-            isOrganizer={isOrganizer}
-          />
-        </div>
+        {/* Controls Overlay - Hidden for recording bot */}
+        {!isRecordingBot && (
+          <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-40 w-full max-w-fit px-4">
+            <CustomControlBar
+              room={room}
+              onLeave={handleLeave}
+              onMinimize={handleMinimize}
+              onToggleChat={() => setIsChatOpen(!isChatOpen)}
+              isChatOpen={isChatOpen}
+              onShare={handleShare}
+              isRecording={isRecording}
+              onToggleRecording={handleToggleRecording}
+              isRecordingLoading={false}
+              isOrganizer={isOrganizer}
+            />
+          </div>
+        )}
       </div>
     </LiveCallLayout>
   );
