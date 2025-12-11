@@ -43,7 +43,8 @@ export function NavMain({
     i.title === 'Projects' || i.url === '/projects' ||
     i.title === 'Calendar' || i.url === '/calendar' ||
     i.title === 'Tasks' || i.url === '/tasks' ||
-    i.title === 'Users' || i.url === '/users'
+    i.title === 'Users' || i.url === '/users' ||
+    i.title === 'Video Calls' || i.url === '/calls'
   )
   const insightItems = items.filter((i) => !(
     i.title === 'Home' || i.url === '/' ||
@@ -51,7 +52,7 @@ export function NavMain({
     i.title === 'Projects' || i.url === '/projects' ||
     i.title === 'Calendar' || i.url === '/calendar' ||
     i.title === 'Tasks' || i.url === '/tasks' ||
-    i.title === 'Users' || i.url === '/users'
+    i.title === 'Users' || i.url === '/users' || i.title === 'Video Calls' || i.url === '/calls'
   ))
 
   const renderItems = (list: typeof items) => (

@@ -5,10 +5,18 @@ import "time"
 type VideoState string
 
 const (
+	VideoStateRecording   VideoState = "recording"
 	VideoStateProcessing  VideoState = "processing"
 	VideoStateTranscoding VideoState = "transcoding"
 	VideoStateReady       VideoState = "ready"
 	VideoStateFailed      VideoState = "failed"
+)
+
+type VideoSource string
+
+const (
+	VideoSourceUpload    VideoSource = "upload"
+	VideoSourceRecording VideoSource = "recording"
 )
 
 // TranscodedVersion represents a single transcoded video quality
@@ -34,12 +42,13 @@ type ManifestReference struct {
 }
 
 type Video struct {
-	TeamID      string  `gorm:"type:char(36);index:idx_videos_team_created,priority:1;index:idx_videos_team_project,priority:1;index:idx_videos_team_state,priority:1;index:idx_videos_team_uploader,priority:1;not null" json:"teamId"`
-	Team        Team    `gorm:"foreignKey:TeamID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
-	ID          string  `gorm:"type:char(36);primaryKey" json:"id"`
-	Title       string  `gorm:"size:255;not null" json:"title"`
-	Description *string `gorm:"type:text" json:"description,omitempty"`
-	ProjectSlug string  `gorm:"size:255;index:idx_videos_team_project,priority:2;not null" json:"projectSlug"`
+	TeamID      string      `gorm:"type:char(36);index:idx_videos_team_created,priority:1;index:idx_videos_team_project,priority:1;index:idx_videos_team_state,priority:1;index:idx_videos_team_uploader,priority:1;not null" json:"teamId"`
+	Team        Team        `gorm:"foreignKey:TeamID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
+	ID          string      `gorm:"type:char(36);primaryKey" json:"id"`
+	Title       string      `gorm:"size:255;not null" json:"title"`
+	Description *string     `gorm:"type:text" json:"description,omitempty"`
+	Source      VideoSource `gorm:"size:16;default:'upload';not null" json:"source"`
+	ProjectSlug string      `gorm:"size:255;index:idx_videos_team_project,priority:2;not null" json:"projectSlug"`
 	// Project relation to enable FK and cascade when a project is deleted
 	Project       Project    `gorm:"foreignKey:ProjectSlug;references:Slug;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
 	UploadedByID  *string    `gorm:"type:char(36);index:idx_videos_team_uploader,priority:2" json:"uploadedById,omitempty"`

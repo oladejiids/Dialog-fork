@@ -76,7 +76,7 @@ func (h *Handler) ListVideos(c *gin.Context) {
 	}
 
 	// Build base query for counting
-	countTx := h.DB.Model(&models.Video{}).Where("team_id = ?", teamID)
+	countTx := h.DB.Model(&models.Video{}).Where("team_id = ?", teamID).Where("state != ?", models.VideoStateRecording)
 	if ps := strings.TrimSpace(c.Query("projectSlug")); ps != "" {
 		countTx = countTx.Where("project_slug = ?", ps)
 	}
@@ -111,7 +111,7 @@ func (h *Handler) ListVideos(c *gin.Context) {
 	}
 
 	// Build query with pagination
-	tx := h.DB.Where("team_id = ?", teamID).Order("created_at DESC")
+	tx := h.DB.Where("team_id = ?", teamID).Where("state != ?", models.VideoStateRecording).Order("created_at DESC")
 	if limit > 0 {
 		tx = tx.Limit(limit).Offset(offset)
 	}
@@ -305,7 +305,7 @@ func (h *Handler) CreateVideo(c *gin.Context) {
 		uploaderID = strings.TrimSpace(uploaderID)
 		uploadedByPtr = &uploaderID
 	}
-	v := models.Video{ID: uuid.NewString(), Title: strings.TrimSpace(req.Title), ProjectSlug: req.ProjectSlug, Description: req.Description, State: models.VideoStateProcessing, TeamID: proj.TeamID, UploadedByID: uploadedByPtr, DurationSec: req.Duration}
+	v := models.Video{ID: uuid.NewString(), Title: strings.TrimSpace(req.Title), ProjectSlug: req.ProjectSlug, Description: req.Description, State: models.VideoStateProcessing, Source: models.VideoSourceUpload, TeamID: proj.TeamID, UploadedByID: uploadedByPtr, DurationSec: req.Duration}
 	if err := h.DB.Create(&v).Error; err != nil {
 		respondError(c, http.StatusBadRequest, "could not create video")
 		return
@@ -759,6 +759,19 @@ func (h *Handler) DeleteVideo(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "delete share links failed")
 		return
 	}
+	// Delete associated Call if this video is a recording (Cascade Delete Parent Call)
+	if v.Source == models.VideoSourceRecording {
+		var recording models.CallRecording
+		if err := h.DB.Where("video_id = ?", v.ID).First(&recording).Error; err == nil {
+			// Found a recording linked to this video, delete the Call Log
+			if err := h.DB.Delete(&models.Call{}, "id = ?", recording.CallID).Error; err != nil {
+				slog.Warn("Failed to delete associated call log", "error", err, "call_id", recording.CallID)
+			} else {
+				slog.Info("Deleted associated call log", "call_id", recording.CallID)
+			}
+		}
+	}
+
 	// Delete thumbnail from storage
 	thumbnailKey := fmt.Sprintf("thumbnails/%s.jpg", v.ID)
 	if err := h.Store.Delete(c.Request.Context(), thumbnailKey); err != nil {
@@ -2129,6 +2142,16 @@ func (h *Handler) StreamVideo(c *gin.Context) {
 		}
 	}
 
+	// FALLBACK: Check if file exists at extracted key. If not, try appending .mp4 (LiveKit format).
+	// This handles the discrepancy between legacy manual uploads (no extension) and LiveKit egress (.mp4)
+	if _, err := h.Store.GetObjectSize(c.Request.Context(), key); err != nil {
+		mp4Key := key + ".mp4"
+		// If the .mp4 version exists, use that key instead
+		if _, err := h.Store.GetObjectSize(c.Request.Context(), mp4Key); err == nil {
+			key = mp4Key
+		}
+	}
+
 	filename := video.ID + ".mp4"
 	if t := strings.TrimSpace(video.Title); t != "" {
 		base := slugify(t)
@@ -2204,6 +2227,14 @@ func (h *Handler) DownloadVideo(c *gin.Context) {
 			// No transcoded versions available, return 404
 			respondError(c, http.StatusNotFound, fmt.Sprintf("quality '%s' not available", quality))
 			return
+		}
+	}
+
+	// FALLBACK: Check if file exists at extracted key. If not, try appending .mp4 (LiveKit format).
+	if _, err := h.Store.GetObjectSize(c.Request.Context(), key); err != nil {
+		mp4Key := key + ".mp4"
+		if _, err := h.Store.GetObjectSize(c.Request.Context(), mp4Key); err == nil {
+			key = mp4Key
 		}
 	}
 

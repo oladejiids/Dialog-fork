@@ -11,7 +11,7 @@ services:
     restart: unless-stopped
     network_mode: "host"
     volumes:
-      - ./livekit/caddy.yaml:/etc/caddy.yaml
+      - ./livekit/caddy.local.yaml:/etc/caddy.yaml
       - ./livekit/caddy_data:/data
     depends_on:
       livekit:

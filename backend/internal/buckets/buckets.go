@@ -30,6 +30,7 @@ type ObjectStore interface {
 	Put(ctx context.Context, key string, reader io.Reader, size int64, contentType string) error
 	Delete(ctx context.Context, key string) error
 	GetObjectSize(ctx context.Context, key string) (int64, error)
+	Copy(ctx context.Context, sourceKey, destKey string) error
 	InitiateMultipartUpload(ctx context.Context, key string) (string, error)
 	GetMultipartUploadParts(ctx context.Context, key, uploadID string, parts []int) ([]PartURL, error)
 	CompleteMultipartUpload(ctx context.Context, key, uploadID string, parts []PartInfo) error
@@ -213,6 +214,31 @@ func (l *LocalStore) Delete(ctx context.Context, key string) error {
 	return os.Remove(path.Join(l.Root, key))
 }
 
+func (l *LocalStore) Copy(ctx context.Context, sourceKey, destKey string) error {
+	sourcePath := path.Join(l.Root, sourceKey)
+	destPath := path.Join(l.Root, destKey)
+
+	sourceFile, err := os.Open(sourcePath)
+	if err != nil {
+		return err
+	}
+	defer sourceFile.Close()
+
+	destDir := path.Dir(destPath)
+	if err := os.MkdirAll(destDir, 0755); err != nil {
+		return err
+	}
+
+	destFile, err := os.Create(destPath)
+	if err != nil {
+		return err
+	}
+	defer destFile.Close()
+
+	_, err = io.Copy(destFile, sourceFile)
+	return err
+}
+
 // s3Store implements ObjectStore using an S3-compatible API via minio-go.
 type s3Store struct {
 	client    *minio.Client
@@ -300,6 +326,19 @@ func (s *s3Store) Delete(ctx context.Context, key string) error {
 	return s.client.RemoveObject(ctx, s.bucket, key, minio.RemoveObjectOptions{})
 }
 
+func (s *s3Store) Copy(ctx context.Context, sourceKey, destKey string) error {
+	src := minio.CopySrcOptions{
+		Bucket: s.bucket,
+		Object: sourceKey,
+	}
+	dst := minio.CopyDestOptions{
+		Bucket: s.bucket,
+		Object: destKey,
+	}
+	_, err := s.client.CopyObject(ctx, dst, src)
+	return err
+}
+
 // gcsStore implements ObjectStore using Google Cloud Storage.
 type gcsStore struct {
 	client *storage.Client
@@ -374,6 +413,14 @@ func (g *gcsStore) Delete(ctx context.Context, key string) error {
 	if errors.Is(err, storage.ErrObjectNotExist) {
 		return nil
 	}
+	return err
+}
+
+func (g *gcsStore) Copy(ctx context.Context, sourceKey, destKey string) error {
+	srcObj := g.client.Bucket(g.bucket).Object(sourceKey)
+	dstObj := g.client.Bucket(g.bucket).Object(destKey)
+
+	_, err := dstObj.CopierFrom(srcObj).Run(ctx)
 	return err
 }
 
