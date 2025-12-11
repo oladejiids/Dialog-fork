@@ -21,11 +21,12 @@ RUN CGO_ENABLED=0 GOOS=linux go build -a -installsuffix cgo -o main .
 # Final stage - use Debian base for full ffmpeg support
 FROM debian:bookworm-slim
 
-# Install ca-certificates and ffmpeg with full codec support
+# Install ca-certificates, ffmpeg, and curl for health checks
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
     ca-certificates \
     ffmpeg \
+    curl \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /root/
