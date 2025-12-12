@@ -1,0 +1,402 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
+import { Room, RoomEvent, Participant } from 'livekit-client';
+import { apiRequest, apiUrl } from '@/lib/api';
+import { useAuth } from './AuthContext';
+
+interface JoinCallResponse {
+  token: string;
+  serverUrl: string;
+  roomName: string;
+  callId: string;
+}
+
+interface CallMetadata {
+  id: string;
+  createdBy: string;
+}
+
+interface CallState {
+  callId: string | null;
+  actualCallId: string | null;
+  displayName: string;
+  room: Room | null;
+  participants: Participant[];
+  isMinimized: boolean;
+  hasJoined: boolean;
+  isConnecting: boolean;
+  isRecording: boolean;
+  egressId: string | null;
+  isOrganizer: boolean;
+  error: string | null;
+  isMuted: boolean;
+  isVideoOff: boolean;
+}
+
+interface CallContextValue extends CallState {
+  joinCall: (callId: string, displayName: string) => Promise<void>;
+  leaveCall: () => Promise<void>;
+  minimizeCall: () => void;
+  expandCall: () => void;
+  toggleMute: () => Promise<void>;
+  toggleVideo: () => Promise<void>;
+  toggleRecording: () => Promise<void>;
+  setDisplayName: (name: string) => void;
+}
+
+const CallContext = createContext<CallContextValue | undefined>(undefined);
+
+export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { profile } = useAuth();
+
+  // Core state
+  const [callId, setCallId] = useState<string | null>(null);
+  const [actualCallId, setActualCallId] = useState<string | null>(null);
+  const [displayName, setDisplayName] = useState<string>('');
+  const [room, setRoom] = useState<Room | null>(null);
+  const [participants, setParticipants] = useState<Participant[]>([]);
+  const [isMinimized, setIsMinimized] = useState(false);
+  const [hasJoined, setHasJoined] = useState(false);
+  const [isConnecting, setIsConnecting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Recording state
+  const [isRecording, setIsRecording] = useState(false);
+  const [egressId, setEgressId] = useState<string | null>(null);
+  const [isOrganizer, setIsOrganizer] = useState(false);
+
+  // Media state
+  const [isMuted, setIsMuted] = useState(false);
+  const [isVideoOff, setIsVideoOff] = useState(false);
+
+  // Refs to avoid stale closures
+  const roomRef = useRef<Room | null>(null);
+
+  // Update participants list
+  const updateParticipants = useCallback((currentRoom: Room) => {
+    const remotes = Array.from(currentRoom.remoteParticipants.values());
+    // Filter out recording bots
+    const visibleRemotes = remotes.filter(p => {
+      if (p.identity && p.identity.startsWith('recording-bot-')) {
+        return false;
+      }
+      // @ts-ignore - isHidden might not be in types
+      if (p.isHidden === true) {
+        return false;
+      }
+      return true;
+    });
+    setParticipants([currentRoom.localParticipant, ...visibleRemotes]);
+  }, []);
+
+  // Join a call
+  const joinCall = useCallback(async (newCallId: string, name: string) => {
+    if (room) {
+      // Already in a call - disconnect first
+      await room.disconnect();
+      setRoom(null);
+      roomRef.current = null;
+    }
+
+    setIsConnecting(true);
+    setError(null);
+    setCallId(newCallId);
+    setDisplayName(name);
+
+    try {
+      // Fetch token
+      const response = await apiRequest<JoinCallResponse>(
+        `/calls/${newCallId}/join`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ displayName: name }),
+        }
+      );
+
+      // Fetch call metadata
+      const callData = await fetch(apiUrl(`calls/${newCallId}`), { credentials: 'include' })
+        .then(res => res.json()) as CallMetadata;
+
+      setActualCallId(callData.id);
+      setIsOrganizer(callData.createdBy === profile?.id);
+
+      // Request media permissions
+      let hasAudioPermission = false;
+      let hasVideoPermission = false;
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+        hasAudioPermission = stream.getAudioTracks().length > 0;
+        hasVideoPermission = stream.getVideoTracks().length > 0;
+        stream.getTracks().forEach(track => track.stop());
+      } catch (permErr) {
+        console.warn('Camera/microphone permission denied:', permErr);
+      }
+
+      // Create and connect room
+      const newRoom = new Room({
+        adaptiveStream: true,
+        dynacast: true,
+        publishDefaults: {
+          videoCodec: 'vp9',
+          red: true,
+          dtx: true,
+        },
+      });
+
+      // Set up event listeners
+      newRoom.on(RoomEvent.ParticipantConnected, () => updateParticipants(newRoom));
+      newRoom.on(RoomEvent.ParticipantDisconnected, () => updateParticipants(newRoom));
+      newRoom.on(RoomEvent.Connected, () => updateParticipants(newRoom));
+      newRoom.on(RoomEvent.Disconnected, () => {
+        setParticipants([]);
+        setRoom(null);
+        roomRef.current = null;
+        setHasJoined(false);
+        setCallId(null);
+        setIsMinimized(false);
+      });
+
+      // Listen for track mute/unmute
+      newRoom.on(RoomEvent.TrackMuted, () => {
+        const localParticipant = newRoom.localParticipant;
+        setIsMuted(!localParticipant.isMicrophoneEnabled);
+        setIsVideoOff(!localParticipant.isCameraEnabled);
+      });
+      newRoom.on(RoomEvent.TrackUnmuted, () => {
+        const localParticipant = newRoom.localParticipant;
+        setIsMuted(!localParticipant.isMicrophoneEnabled);
+        setIsVideoOff(!localParticipant.isCameraEnabled);
+      });
+
+      // Connect
+      await newRoom.connect(response.serverUrl, response.token);
+
+      roomRef.current = newRoom;
+      setRoom(newRoom);
+      setHasJoined(true);
+      setIsMinimized(false);
+
+      // Enable media if permitted
+      if (hasAudioPermission) {
+        try {
+          await newRoom.localParticipant.setMicrophoneEnabled(true);
+          setIsMuted(false);
+        } catch (err) {
+          console.warn('Failed to enable microphone:', err);
+          setIsMuted(true);
+        }
+      } else {
+        setIsMuted(true);
+      }
+
+      if (hasVideoPermission) {
+        try {
+          await newRoom.localParticipant.setCameraEnabled(true);
+          setIsVideoOff(false);
+        } catch (err) {
+          console.warn('Failed to enable camera:', err);
+          setIsVideoOff(true);
+        }
+      } else {
+        setIsVideoOff(true);
+      }
+
+    } catch (err) {
+      console.error('Failed to join call:', err);
+      setError(err instanceof Error ? err.message : 'Failed to join call');
+      setCallId(null);
+    } finally {
+      setIsConnecting(false);
+    }
+  }, [room, profile?.id, updateParticipants]);
+
+  // Leave call completely
+  const leaveCall = useCallback(async () => {
+    if (roomRef.current) {
+      await roomRef.current.disconnect();
+    }
+    setRoom(null);
+    roomRef.current = null;
+    setParticipants([]);
+    setCallId(null);
+    setActualCallId(null);
+    setHasJoined(false);
+    setIsMinimized(false);
+    setIsRecording(false);
+    setEgressId(null);
+    setError(null);
+  }, []);
+
+  // Minimize to PiP
+  const minimizeCall = useCallback(() => {
+    if (room && hasJoined) {
+      setIsMinimized(true);
+    }
+  }, [room, hasJoined]);
+
+  // Expand from PiP
+  const expandCall = useCallback(() => {
+    if (room && hasJoined && callId) {
+      setIsMinimized(false);
+      navigate(`/live-call/${encodeURIComponent(callId)}`);
+    }
+  }, [room, hasJoined, callId, navigate]);
+
+  // Toggle mute
+  const toggleMute = useCallback(async () => {
+    if (!room) return;
+    try {
+      const newMuteState = !isMuted;
+      await room.localParticipant.setMicrophoneEnabled(!newMuteState);
+      setIsMuted(newMuteState);
+    } catch (err) {
+      console.error('Failed to toggle mute:', err);
+    }
+  }, [room, isMuted]);
+
+  // Toggle video
+  const toggleVideo = useCallback(async () => {
+    if (!room) return;
+    try {
+      const newVideoOffState = !isVideoOff;
+      await room.localParticipant.setCameraEnabled(!newVideoOffState);
+      setIsVideoOff(newVideoOffState);
+    } catch (err) {
+      console.error('Failed to toggle video:', err);
+    }
+  }, [room, isVideoOff]);
+
+  // Toggle recording
+  const toggleRecording = useCallback(async () => {
+    const recordingCallId = actualCallId || callId;
+    if (!recordingCallId || !room) return;
+
+    try {
+      if (isRecording && egressId) {
+        // Stop recording
+        const url = `/calls/${recordingCallId}/recording/stop?egressId=${encodeURIComponent(egressId)}`;
+        await apiRequest(url, { method: 'POST' });
+
+        // Broadcast to other participants
+        const encoder = new TextEncoder();
+        const payload = encoder.encode(JSON.stringify({ type: 'recording', status: 'stopped' }));
+        await room.localParticipant.publishData(payload, { reliable: true });
+
+        setIsRecording(false);
+        setEgressId(null);
+      } else {
+        // Start recording
+        const response = await apiRequest<{ egressId: string }>(
+          `/calls/${recordingCallId}/recording/start`,
+          { method: 'POST' }
+        );
+
+        // Broadcast to other participants
+        const encoder = new TextEncoder();
+        const payload = encoder.encode(JSON.stringify({ type: 'recording', status: 'started' }));
+        await room.localParticipant.publishData(payload, { reliable: true });
+
+        setEgressId(response.egressId);
+        setIsRecording(true);
+      }
+    } catch (err) {
+      console.error('Failed to toggle recording:', err);
+      throw err;
+    }
+  }, [room, callId, actualCallId, isRecording, egressId]);
+
+  // Auto-minimize when navigating away from call page
+  useEffect(() => {
+    const isOnCallPage = location.pathname.startsWith('/live-call/');
+
+    // If in a call, not minimized, and navigated away from call page -> auto-minimize
+    if (room && hasJoined && !isMinimized && !isOnCallPage) {
+      setIsMinimized(true);
+    }
+
+    // If navigated back to the call page while minimized -> auto-expand
+    if (room && hasJoined && isMinimized && isOnCallPage) {
+      setIsMinimized(false);
+    }
+  }, [location.pathname, room, hasJoined, isMinimized]);
+
+  // Listen for recording status from other participants
+  useEffect(() => {
+    if (!room) return;
+
+    const handleDataReceived = (payload: Uint8Array) => {
+      try {
+        const decoder = new TextDecoder();
+        const message = JSON.parse(decoder.decode(payload));
+        if (message.type === 'recording' && message.status) {
+          setIsRecording(message.status === 'started');
+        }
+      } catch (err) {
+        console.error('Failed to parse data message:', err);
+      }
+    };
+
+    room.on('dataReceived', handleDataReceived);
+    return () => {
+      room.off('dataReceived', handleDataReceived);
+    };
+  }, [room]);
+
+  const value = useMemo<CallContextValue>(() => ({
+    callId,
+    actualCallId,
+    displayName,
+    room,
+    participants,
+    isMinimized,
+    hasJoined,
+    isConnecting,
+    isRecording,
+    egressId,
+    isOrganizer,
+    error,
+    isMuted,
+    isVideoOff,
+    joinCall,
+    leaveCall,
+    minimizeCall,
+    expandCall,
+    toggleMute,
+    toggleVideo,
+    toggleRecording,
+    setDisplayName,
+  }), [
+    callId,
+    actualCallId,
+    displayName,
+    room,
+    participants,
+    isMinimized,
+    hasJoined,
+    isConnecting,
+    isRecording,
+    egressId,
+    isOrganizer,
+    error,
+    isMuted,
+    isVideoOff,
+    joinCall,
+    leaveCall,
+    minimizeCall,
+    expandCall,
+    toggleMute,
+    toggleVideo,
+    toggleRecording,
+  ]);
+
+  return <CallContext.Provider value={value}>{children}</CallContext.Provider>;
+};
+
+export const useCall = () => {
+  const ctx = useContext(CallContext);
+  if (!ctx) throw new Error('useCall must be used within a CallProvider');
+  return ctx;
+};
