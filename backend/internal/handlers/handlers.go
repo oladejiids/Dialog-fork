@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"strconv"
@@ -11,6 +12,7 @@ import (
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/buckets"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/config"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/services"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/tcache"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/workers"
 	"github.com/gin-gonic/gin"
@@ -26,6 +28,7 @@ type Handler struct {
 	VideosLimit  int64
 	VideoWorker  *workers.VideoWorker
 	APIBasePath  string
+	LiveKit      *services.LiveKitService
 }
 
 func New(db *gorm.DB) *Handler {
@@ -65,6 +68,13 @@ func New(db *gorm.DB) *Handler {
 
 	h.Store = buckets.NewFromEnv()
 	h.VideoWorker = workers.NewVideoWorker(db, h.Store)
+
+	lkService, err := services.NewLiveKitService()
+	if err != nil {
+		panic(fmt.Sprintf("Failed to initialize LiveKit service: %v", err))
+	}
+	h.LiveKit = lkService
+
 	return h
 }
 

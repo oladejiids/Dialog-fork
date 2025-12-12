@@ -152,13 +152,20 @@ export function NavProjects() {
         const response = await fetch(apiUrl('me/projects'), { credentials: 'include' })
         if (response.ok) {
           const data = await response.json()
-          
+
+          // Handle null/undefined response
+          if (!data || !Array.isArray(data)) {
+            console.warn('Projects API returned invalid data:', data)
+            setProjects([])
+            return
+          }
+
           const memberProjects = data.map((project: ProjectListResponse) => ({
             name: project.name,
             url: `/projects/${project.slug}`,
             icon: iconMap[(project.icon || '').toLowerCase()] || Folder,
           }))
-          
+
           setProjects(memberProjects)
         }
       } catch (error) {
@@ -179,18 +186,25 @@ export function NavProjects() {
   useEffect(() => {
     const handleProjectsChanged = async () => {
       if (!profile?.team || !profile?.id) return
-      
+
       try {
         const response = await fetch(apiUrl('me/projects'), { credentials: 'include' })
         if (response.ok) {
           const data = await response.json()
-          
+
+          // Handle null/undefined response
+          if (!data || !Array.isArray(data)) {
+            console.warn('Projects API returned invalid data:', data)
+            setProjects([])
+            return
+          }
+
           const memberProjects = data.map((project: ProjectListResponse) => ({
             name: project.name,
             url: `/projects/${project.slug}`,
             icon: iconMap[(project.icon || '').toLowerCase()] || Folder,
           }))
-          
+
           setProjects(memberProjects)
         }
       } catch (error) {
@@ -223,34 +237,35 @@ export function NavProjects() {
           {projects.map((item) => {
             const active = pathname === item.url || pathname.startsWith(item.url + '/')
             return (
-            <SidebarMenuItem key={item.name}>
-              <SidebarMenuButton asChild isActive={active}>
-                <Link to={item.url}>
-                  <item.icon />
-                  <span>{item.name}</span>
-                </Link>
-              </SidebarMenuButton>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <SidebarMenuAction showOnHover>
-                    <MoreHorizontal />
-                    <span className="sr-only">More</span>
-                  </SidebarMenuAction>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                  className="w-48"
-                  side={isMobile ? "bottom" : "right"}
-                  align={isMobile ? "end" : "start"}
-                >
-                  <DropdownMenuItem onClick={() => navigate(item.url + '/members')}>
-                    <Users className="text-muted-foreground" />
-                    <span>Members</span>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </SidebarMenuItem>
-          )})}
-  {/* Removed 'More' item by request */}
+              <SidebarMenuItem key={item.name}>
+                <SidebarMenuButton asChild isActive={active}>
+                  <Link to={item.url}>
+                    <item.icon />
+                    <span>{item.name}</span>
+                  </Link>
+                </SidebarMenuButton>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <SidebarMenuAction showOnHover>
+                      <MoreHorizontal />
+                      <span className="sr-only">More</span>
+                    </SidebarMenuAction>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    className="w-48"
+                    side={isMobile ? "bottom" : "right"}
+                    align={isMobile ? "end" : "start"}
+                  >
+                    <DropdownMenuItem onClick={() => navigate(item.url + '/members')}>
+                      <Users className="text-muted-foreground" />
+                      <span>Members</span>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </SidebarMenuItem>
+            )
+          })}
+          {/* Removed 'More' item by request */}
         </SidebarMenu>
       </div>
     </SidebarGroup>

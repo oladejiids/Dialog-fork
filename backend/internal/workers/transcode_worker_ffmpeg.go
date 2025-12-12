@@ -147,7 +147,6 @@ func defaultFFmpegTranscode(ctx context.Context, job ffmpegJob) error {
 		"-vf", fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(%d-iw)/2:(%d-ih)/2,setsar=1,setdar=16/9,fps=30", job.Width, job.Height, job.Width, job.Height, job.Width, job.Height),
 		"-c:v", "libsvtav1",
 		"-preset", "6", // SVT-AV1 preset (0-13, higher = faster but lower quality)
-		"-rc", "1", // VBR rate control to enable bitrate settings
 		"-b:v", fmt.Sprintf("%dk", job.VideoBitrateKbps),
 		"-pix_fmt", "yuv420p10le", // 10-bit for better AV1 quality
 		"-g", "120", // GOP size (4 seconds at 30fps)

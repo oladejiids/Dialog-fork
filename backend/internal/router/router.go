@@ -209,6 +209,31 @@ func New(db *gorm.DB) *gin.Engine {
 	api.POST("/share/:id/watch-segments", h.ShareTrackWatchSegments)
 	api.POST("/share/:id/watch-session", h.ShareTrackSession)
 
+	// LiveKit Calls
+	protected.GET("/calls", h.ListCalls)
+	protected.POST("/calls", h.CreateCall)
+	protected.GET("/calls/:id", h.GetCall)
+	// Public endpoint for recording bot (no auth required)
+	api.POST("/calls/:id/join-bot", h.JoinCallBot)
+	protected.POST("/calls/:id/join", h.JoinCall)
+	protected.POST("/calls/:id/end", h.EndCall)
+	protected.POST("/calls/:id/recording/start", h.StartRecording)
+	protected.POST("/calls/:id/recording/stop", h.StopRecording)
+	protected.GET("/calls/recordings/status", h.GetRecordingStatus)
+	protected.GET("/calls/:id/recordings", h.GetCallRecordings)
+	protected.GET("/calls/:id/recordings/:recordingId/stream", h.GetRecordingStream)
+	protected.POST("/calls/:id/recordings/:recordingId/upload", h.UploadRecordingToProject)
+	protected.GET("/calls/:id/participants", h.GetCallParticipants)
+	protected.POST("/calls/:id/sharelinks", h.CreateCallShare)
+	protected.GET("/calls/:id/chat", h.GetCallChat)
+	protected.POST("/calls/:id/chat", h.PostCallChatMessage)
+
+	// Public share endpoint for calls
+	api.GET("/share/:id/call", h.GetCallShareInfo)
+
+	// LiveKit webhook (no auth required - LiveKit will call this)
+	api.POST("/webhooks/livekit/egress", h.HandleLiveKitWebhook)
+
 	return r
 }
 
