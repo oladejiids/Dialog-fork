@@ -2,10 +2,21 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { useCall } from '@/context/CallContext';
+import { apiRequest } from '@/lib/api';
 import { Loader2, Video, VideoOff, Mic, MicOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 import { LiveCallLayout } from '@/components/livekit/live-call-layout';
 import { CustomVideoConference } from '@/components/livekit/custom-video-conference';
@@ -365,6 +376,11 @@ export default function LiveCall() {
 
   const [isChatOpen, setIsChatOpen] = useState(false);
 
+  // Inactivity State
+  const [showInactivityWarning, setShowInactivityWarning] = useState(false);
+  const [showEndCallDialog, setShowEndCallDialog] = useState(false);
+  const inactivityTimerRef = useRef<NodeJS.Timeout>(null);
+
   // Recording bot handling
   const isRecordingBot = searchParams.get('recordingBot') === 'true';
   const recordingBotBypassEnabled = import.meta.env.VITE_DISABLE_LIVE_CALL_AUTH === 'true';
@@ -405,12 +421,52 @@ export default function LiveCall() {
     return () => { room.off('dataReceived', handleDataReceived); };
   }, [room]);
 
+  // Handle Organizer Transfer Notification
+  useEffect(() => {
+    if (!room) return;
+    const handleDataReceived = (payload: Uint8Array) => {
+      try {
+        const decoder = new TextDecoder();
+        const message = JSON.parse(decoder.decode(payload));
+
+        if (message.type === 'organizer_transferred') {
+          if (message.userId === profile?.id) {
+            toast.success("You are now the meeting organizer");
+          }
+        }
+      } catch (err) { console.error(err); }
+    };
+    room.on('dataReceived', handleDataReceived);
+    return () => { room.off('dataReceived', handleDataReceived); };
+  }, [room, profile?.id]);
+
+  // Inactivity Timer
+  useEffect(() => {
+    if (inactivityTimerRef.current) {
+      clearTimeout(inactivityTimerRef.current);
+    }
+
+    // Only start timer if joined, active room, and exactly 1 participant (self)
+    // and not a recording bot
+    if (room && room.state === 'connected' && participants.length === 1 && !isRecordingBot) {
+      inactivityTimerRef.current = setTimeout(() => {
+        setShowInactivityWarning(true);
+      }, 10 * 60 * 1000); // 10 minutes
+    }
+
+    return () => {
+      if (inactivityTimerRef.current) {
+        clearTimeout(inactivityTimerRef.current);
+      }
+    };
+  }, [room?.state, participants.length, isRecordingBot]);
+
   // -- Handlers --
 
   const handleJoin = async (micEnabled: boolean, camEnabled: boolean) => {
     if (!callId) return;
     try {
-      await joinCall(callId, profile?.name || 'Guest');
+      await joinCall(callId, profile?.name || 'Guest', { audio: micEnabled, video: camEnabled });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to join call');
     }
@@ -442,8 +498,24 @@ export default function LiveCall() {
   };
 
   const handleLeave = async () => {
+    setShowInactivityWarning(false);
+    setShowEndCallDialog(false);
     await leaveCall();
     navigate('/');
+  };
+
+  const handleEndMeeting = async () => {
+    if (!callId) return;
+    try {
+      await apiRequest(`/calls/${callId}/end`, { method: 'POST' });
+      toast.success('Meeting ended for everyone');
+    } catch (err) {
+      console.error('Failed to end meeting:', err);
+      // Even if it fails (e.g. already ended), we leave locally
+      toast.error('Failed to end meeting for everyone, leaving locally');
+    } finally {
+      handleLeave();
+    }
   };
 
   const handleMinimize = () => {
@@ -490,8 +562,11 @@ export default function LiveCall() {
         <div className="text-center space-y-4">
           <Video className="mx-auto size-12 text-destructive" />
           <h2 className="text-xl font-bold text-destructive">Connection Error</h2>
-          <p className="text-muted-foreground">{callError}</p>
-          <Button onClick={() => navigate('/')}>Go Home</Button>
+          <p className="text-muted-foreground max-w-md mx-auto break-words">{callError}</p>
+          <div className="flex gap-2 justify-center">
+            <Button onClick={() => window.location.reload()} variant="outline">Retry</Button>
+            <Button onClick={() => navigate('/')}>Go Home</Button>
+          </div>
         </div>
       </div>
     );
@@ -519,20 +594,61 @@ export default function LiveCall() {
         <CustomVideoConference participants={participants} room={room} />
 
         {/* Controls Overlay */}
-        <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-40 w-full max-w-fit px-4">
-          <CustomControlBar
-            room={room}
-            onLeave={handleLeave}
-            onMinimize={handleMinimize}
-            onToggleChat={() => setIsChatOpen(!isChatOpen)}
-            isChatOpen={isChatOpen}
-            onShare={handleShare}
-            isRecording={isRecording}
-            onToggleRecording={handleToggleRecording}
-            isRecordingLoading={false}
-            isOrganizer={isOrganizer}
-          />
-        </div>
+        {!isRecordingBot && (
+          <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-40 w-full max-w-fit px-4">
+            <CustomControlBar
+              room={room}
+              onLeave={() => isOrganizer ? setShowEndCallDialog(true) : handleLeave()}
+              onMinimize={handleMinimize}
+              onToggleChat={() => setIsChatOpen(!isChatOpen)}
+              isChatOpen={isChatOpen}
+              onShare={handleShare}
+              isRecording={isRecording}
+              onToggleRecording={handleToggleRecording}
+              isRecordingLoading={false}
+              isOrganizer={isOrganizer}
+            />
+          </div>
+        )}
+
+        <AlertDialog open={showInactivityWarning} onOpenChange={setShowInactivityWarning}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Are you still there?</AlertDialogTitle>
+              <AlertDialogDescription>
+                You have been the only person in this meeting for 10 minutes.
+                Would you like to end the call?
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel onClick={() => setShowInactivityWarning(false)}>
+                Stay in Call
+              </AlertDialogCancel>
+              <AlertDialogAction onClick={handleLeave}>
+                End Call
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        <AlertDialog open={showEndCallDialog} onOpenChange={setShowEndCallDialog}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>End the call or just leave?</AlertDialogTitle>
+              <AlertDialogDescription>
+                You can just leave the call if you don't want to end it for everyone else
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter className="flex-col sm:justify-between sm:flex-row gap-2">
+              <Button variant="ghost" onClick={() => handleLeave()}>
+                Just leave the call
+              </Button>
+              <Button variant="destructive" onClick={handleEndMeeting}>
+                End the call for everyone
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
     </LiveCallLayout>
   );

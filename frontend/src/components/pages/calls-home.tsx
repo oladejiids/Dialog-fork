@@ -11,6 +11,7 @@ interface Call {
   id: string;
   title: string;
   roomName: string;
+  meetingCode: string;
   status: string;
   createdAt: string;
 }
@@ -19,7 +20,7 @@ export default function CallsHome() {
   const navigate = useNavigate();
   const [title, setTitle] = useState('');
   const [projectSlug, setProjectSlug] = useState('');
-  const [callId, setCallId] = useState('');
+  const [meetingCode, setMeetingCode] = useState('');
   const [isCreating, setIsCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -34,13 +35,13 @@ export default function CallsHome() {
         method: 'POST',
         body: JSON.stringify({
           title: title.trim(),
-          projectSlug: projectSlug || undefined,
+          projectSlug: projectSlug,
         }),
       });
 
-      // Normalize UUID - ensure it has hyphens, not spaces
-      const normalizedId = call.id.replace(/\s+/g, '-');
-      navigate(`/live-call/${normalizedId}`);
+      // Use meeting code if available, otherwise fallback to ID
+      const targetId = call.meetingCode || call.id.replace(/\s+/g, '-');
+      navigate(`/live-call/${targetId}`);
     } catch (err) {
       console.error('Failed to create call:', err);
       setError(
@@ -52,12 +53,12 @@ export default function CallsHome() {
   };
 
   const joinCall = () => {
-    if (!callId.trim()) return;
-    navigate(`/live-call/${callId.trim()}`);
+    if (!meetingCode.trim()) return;
+    navigate(`/live-call/${meetingCode.trim()}`);
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-background">
+    <div className="flex min-h-[calc(100vh-4rem)] flex-col bg-background">
       <main className="container mx-auto flex-1 py-12">
         <div className="mx-auto max-w-4xl space-y-8">
           <div className="text-center space-y-2">
@@ -100,7 +101,7 @@ export default function CallsHome() {
 
                 <div className="space-y-2">
                   <label htmlFor="project" className="text-sm font-medium">
-                    Project (Optional)
+                    Project
                   </label>
                   <ProjectSelector
                     value={projectSlug}
@@ -118,7 +119,7 @@ export default function CallsHome() {
 
                 <Button
                   onClick={createCall}
-                  disabled={!title.trim() || isCreating}
+                  disabled={!title.trim() || !projectSlug || isCreating}
                   className="w-full"
                   size="lg"
                 >
@@ -156,11 +157,12 @@ export default function CallsHome() {
                   <Input
                     id="callId"
                     type="text"
-                    value={callId}
-                    onChange={(e) => setCallId(e.target.value)}
-                    placeholder="Paste call ID here"
+                    value={meetingCode}
+                    onChange={(e) => setMeetingCode(e.target.value)}
+                    placeholder="Enter meeting ID"
+                    className="font-mono"
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter' && callId.trim()) {
+                      if (e.key === 'Enter' && meetingCode.trim()) {
                         joinCall();
                       }
                     }}
@@ -169,7 +171,7 @@ export default function CallsHome() {
 
                 <Button
                   onClick={joinCall}
-                  disabled={!callId.trim()}
+                  disabled={!meetingCode.trim()}
                   className="w-full"
                   variant="secondary"
                   size="lg"
@@ -200,7 +202,7 @@ export default function CallsHome() {
                   2
                 </div>
                 <p>
-                  <strong className="text-foreground">Share the link:</strong> Copy the call ID from your browser URL and share it with others
+                  <strong className="text-foreground">Share the meeting ID:</strong> Copy the URL from your browser and share it with others
                 </p>
               </div>
               <div className="flex gap-3">
@@ -208,7 +210,7 @@ export default function CallsHome() {
                   3
                 </div>
                 <p>
-                  <strong className="text-foreground">Join together:</strong> Others can join using the call ID you shared
+                  <strong className="text-foreground">Join together:</strong> Others can join using the meeting ID you shared
                 </p>
               </div>
             </CardContent>
@@ -218,4 +220,3 @@ export default function CallsHome() {
     </div>
   );
 }
-

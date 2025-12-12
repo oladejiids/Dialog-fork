@@ -1,8 +1,13 @@
 "use client"
 
-import { ChevronRight, type LucideIcon } from "lucide-react"
+import { ChevronRight, MoreHorizontal, Video as VideoIcon, Activity, type LucideIcon } from "lucide-react"
 import { Link, useLocation } from 'react-router-dom'
-
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import {
   Collapsible,
   CollapsibleContent,
@@ -65,6 +70,43 @@ export function NavMain({
         : (pathname === item.url || pathname.startsWith(item.url + '/'))
       const isOpen = item.isActive || childMatch || (selfMatch && hasChildren)
       const isActiveTop = selfMatch && !hasChildren // highlight only non-group self exact/section
+
+      // Special handling for Video Calls to add context menu
+      if (item.title === "Video Calls") {
+        return (
+          <SidebarMenuItem key={item.title}>
+            <SidebarMenuButton asChild tooltip={item.title} isActive={isActiveTop}>
+              <Link to={item.url}>
+                <item.icon />
+                <span>{item.title}</span>
+              </Link>
+            </SidebarMenuButton>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <SidebarMenuAction showOnHover>
+                  <MoreHorizontal />
+                  <span className="sr-only">More</span>
+                </SidebarMenuAction>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent className="w-48" side="right" align="start">
+                <DropdownMenuItem asChild>
+                  <Link to={item.url}>
+                    <VideoIcon className="mr-2 h-4 w-4" />
+                    <span>Create & Join</span>
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link to="/calls/active">
+                    <Activity className="mr-2 h-4 w-4" />
+                    <span>Active Meetings</span>
+                  </Link>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </SidebarMenuItem>
+        )
+      }
+
       return (
         <Collapsible key={item.title} asChild defaultOpen={isOpen}>
           <SidebarMenuItem>
