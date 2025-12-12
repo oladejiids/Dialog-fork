@@ -13,13 +13,15 @@ import {
     MonitorUp,
     Smile,
     Hand,
-    Minimize2
+    Minimize2,
+    SwitchCamera
 } from 'lucide-react';
-import { Room, ParticipantEvent } from 'livekit-client';
+import { Room, ParticipantEvent, Track, RemoteParticipant } from 'livekit-client';
 import { useState, useEffect } from 'react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { ReactionBar } from './reaction-bar';
+import { useIsMobile } from '@/hooks/use-mobile';
 
 interface CustomControlBarProps {
     room: Room | null;
@@ -51,6 +53,7 @@ export function CustomControlBar({
     const [isScreenSharing, setIsScreenSharing] = useState(false);
     const [isReactionOpen, setIsReactionOpen] = useState(false);
     const [isHandRaised, setIsHandRaised] = useState(false);
+    const isMobile = useIsMobile();
     const localParticipant = room?.localParticipant;
 
     useEffect(() => {
@@ -144,6 +147,33 @@ export function CustomControlBar({
         }
     };
 
+    const toggleCameraFacingMode = async () => {
+        if (!localParticipant) return;
+
+        const videoTrack = localParticipant.getTrackPublication(
+            Track.Source.Camera
+        )?.videoTrack;
+
+        if (!videoTrack) return;
+
+        try {
+            // Get current settings to determine current facing mode
+            const currentSettings = videoTrack.mediaStreamTrack.getSettings();
+            // Default to 'user' if not known, toggle to 'environment'
+            const newMode = currentSettings.facingMode === 'environment' ? 'user' : 'environment';
+
+            // Cast to any to access restart if protected/missing in types
+            await (videoTrack as any).restart({
+                facingMode: newMode
+            });
+            toast.success(`Switched to ${newMode === 'user' ? 'front' : 'back'} camera`);
+        } catch (err) {
+            console.error('Failed to switch camera:', err);
+            toast.error('Failed to switch camera');
+        }
+    };
+
+
     const toggleScreenShare = async () => {
         if (!localParticipant) return;
 
@@ -194,6 +224,11 @@ export function CustomControlBar({
             const encoder = new TextEncoder();
             const payload = encoder.encode(JSON.stringify({ type: 'reaction', emoji }));
             await localParticipant.publishData(payload, { reliable: true });
+
+            // Emit local event for self-view
+            if (room) {
+                room.emit('dataReceived', payload, localParticipant as unknown as RemoteParticipant, undefined, undefined);
+            }
         } catch (err) {
             console.error('Failed to send reaction:', err);
         }
@@ -226,6 +261,18 @@ export function CustomControlBar({
             >
                 {isVideoEnabled ? <Video className="size-5" /> : <VideoOff className="size-5" />}
             </Button>
+
+            {isMobile && (
+                <Button
+                    onClick={toggleCameraFacingMode}
+                    variant="ghost"
+                    size="icon"
+                    className="rounded-full size-10 hover:bg-muted"
+                    title="Switch Camera"
+                >
+                    <SwitchCamera className="size-5" />
+                </Button>
+            )}
 
             <Button
                 onClick={toggleScreenShare}
@@ -273,17 +320,17 @@ export function CustomControlBar({
                     variant={isRecording ? "destructive" : "secondary"}
                     size="icon"
                     className={cn(
-                        "rounded-full size-10 transition-all duration-300",
+                        "rounded-full size-12 transition-all duration-300", // Increased size from size-10 to size-12 used padding/margin trick if strictly size-10 needed but user asked for larger area
                         isRecording && "ring-2 ring-red-500/50 ring-offset-2 ring-offset-background",
                         !isRecording && "hover:bg-destructive/10 hover:text-destructive"
                     )}
                     title={isRecording ? "Stop Recording" : "Start Recording"}
                 >
                     {isRecordingLoading ? (
-                        <Loader2 className="size-5 animate-spin" />
+                        <Loader2 className="size-6 animate-spin" />
                     ) : (
                         <Disc className={cn(
-                            "size-5 transition-all",
+                            "size-6 transition-all",
                             isRecording && "fill-current animate-pulse bg-red-800 rounded-full"
                         )} />
                     )}

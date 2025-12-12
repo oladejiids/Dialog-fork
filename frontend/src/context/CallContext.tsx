@@ -13,6 +13,7 @@ interface JoinCallResponse {
 
 interface CallMetadata {
   id: string;
+  meetingCode: string;
   createdBy: string;
   isRecordingActive?: boolean;
   activeRecordingEgressId?: string;
@@ -36,7 +37,7 @@ interface CallState {
 }
 
 interface CallContextValue extends CallState {
-  joinCall: (callId: string, displayName: string) => Promise<void>;
+  joinCall: (callId: string, displayName: string, mediaOptions?: { audio: boolean; video: boolean }) => Promise<void>;
   leaveCall: () => Promise<void>;
   minimizeCall: () => void;
   expandCall: () => void;
@@ -90,11 +91,15 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       return true;
     });
-    setParticipants([currentRoom.localParticipant, ...visibleRemotes]);
+
+    const localP = currentRoom.localParticipant;
+    const isLocalBot = localP.identity && localP.identity.startsWith('recording-bot-');
+
+    setParticipants(isLocalBot ? [...visibleRemotes] : [localP, ...visibleRemotes]);
   }, []);
 
   // Join a call
-  const joinCall = useCallback(async (newCallId: string, name: string) => {
+  const joinCall = useCallback(async (newCallId: string, name: string, mediaOptions?: { audio: boolean; video: boolean }) => {
     if (room) {
       // Already in a call - disconnect first
       await room.disconnect();
@@ -108,26 +113,62 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setDisplayName(name);
 
     try {
-      // Fetch token
-      const response = await apiRequest<JoinCallResponse>(
-        `/calls/${newCallId}/join`,
-        {
+      // Fetch token: Use special endpoint for bots, regular for users
+      const isBot = name === 'Recording Bot' || displayName === 'Recording Bot';
+      const endpoint = isBot ? `/calls/${newCallId}/join-bot` : `/calls/${newCallId}/join`;
+
+      let response: JoinCallResponse & { meetingCode?: string };
+
+      if (isBot) {
+        // Use fetch directly to force omit credentials
+        const res = await fetch(apiUrl(endpoint), {
           method: 'POST',
-          body: JSON.stringify({ displayName: name }),
+          credentials: 'omit',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ displayName: name })
+        });
+
+        if (!res.ok) {
+          const errorText = await res.text().catch(() => 'Unknown error');
+          throw new Error(errorText || `Request failed with status ${res.status}`);
         }
-      );
+        response = await res.json();
+      } else {
+        response = await apiRequest<JoinCallResponse>(
+          endpoint,
+          {
+            method: 'POST',
+            body: JSON.stringify({ displayName: name }),
+          }
+        );
+      }
 
-      // Fetch call metadata
-      const callData = await fetch(apiUrl(`calls/${newCallId}`), { credentials: 'include' })
-        .then(res => res.json()) as CallMetadata;
+      if (isBot) {
+        // Bot flow: Use data from join response, skip protected metadata fetch
+        setActualCallId(response.callId);
+        setIsOrganizer(false);
+        // Bot doesn't need to know if recording is active, it IS the recording agent usually
+      } else {
+        // Regular user flow: Fetch full call metadata (protected)
+        const callData = await fetch(apiUrl(`calls/${newCallId}`), { credentials: 'include' })
+          .then(res => res.json()) as CallMetadata;
 
-      setActualCallId(callData.id);
-      setIsOrganizer(callData.createdBy === profile?.id);
+        setActualCallId(callData.id);
+        setIsOrganizer(callData.createdBy === profile?.id);
 
-      if (callData.isRecordingActive) {
-        setIsRecording(true);
-        if (callData.activeRecordingEgressId) {
-          setEgressId(callData.activeRecordingEgressId);
+        // Canonicalize URL: If we joined via UUID but have a meeting code, redirect to meeting code
+        if (callData.meetingCode && newCallId !== callData.meetingCode) {
+          // Prevent double-join by aborting this attempt and redirecting
+          navigate(`/live-call/${callData.meetingCode}`, { replace: true });
+          setIsConnecting(false);
+          return;
+        }
+
+        if (callData.isRecordingActive) {
+          setIsRecording(true);
+          if (callData.activeRecordingEgressId) {
+            setEgressId(callData.activeRecordingEgressId);
+          }
         }
       }
 
@@ -188,8 +229,11 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setHasJoined(true);
       setIsMinimized(false);
 
-      // Enable media if permitted
-      if (hasAudioPermission) {
+      // Enable media if permitted AND requested
+      const shouldEnableMic = hasAudioPermission && (mediaOptions?.audio ?? true);
+      const shouldEnableCam = hasVideoPermission && (mediaOptions?.video ?? true);
+
+      if (shouldEnableMic) {
         try {
           await newRoom.localParticipant.setMicrophoneEnabled(true);
           setIsMuted(false);
@@ -201,7 +245,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setIsMuted(true);
       }
 
-      if (hasVideoPermission) {
+      if (shouldEnableCam) {
         try {
           await newRoom.localParticipant.setCameraEnabled(true);
           setIsVideoOff(false);

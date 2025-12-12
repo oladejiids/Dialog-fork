@@ -28,12 +28,21 @@ func (h *Handler) GetCallChat(c *gin.Context) {
 		return
 	}
 
-	// Verify call exists
+	// Verify call exists and resolve ID
 	var call models.Call
-	if err := h.DB.First(&call, "id = ?", callID).Error; err != nil {
-		respondError(c, http.StatusNotFound, "call not found")
-		return
+	if callUUID, parseErr := uuid.Parse(callID); parseErr == nil {
+		if err := h.DB.First(&call, "id = ?", callUUID).Error; err != nil {
+			respondError(c, http.StatusNotFound, "call not found")
+			return
+		}
+	} else {
+		if err := h.DB.First(&call, "meeting_code = ?", callID).Error; err != nil {
+			respondError(c, http.StatusNotFound, "call not found")
+			return
+		}
 	}
+	// Use resolved UUID for message query
+	callID = call.ID.String()
 
 	// Fetch messages with preloaded ReplyTo
 	var messages []models.ChatMessage
@@ -103,10 +112,24 @@ func (h *Handler) PostCallChatMessage(c *gin.Context) {
 		senderIdentity = "guest_" + uuid.New().String()
 	}
 
-	parsedCallID, err := uuid.Parse(callID)
-	if err != nil {
-		respondError(c, http.StatusBadRequest, "invalid call uuid")
-		return
+	var parsedCallID uuid.UUID
+	
+	// Resolve call ID
+	var call models.Call
+	if callUUID, parseErr := uuid.Parse(callID); parseErr == nil {
+		// Verify existence if UUID
+		if err := h.DB.Select("id").First(&call, "id = ?", callUUID).Error; err != nil {
+			respondError(c, http.StatusNotFound, "call not found")
+			return
+		}
+		parsedCallID = call.ID
+	} else {
+		// Look up by meeting code
+		if err := h.DB.Select("id").First(&call, "meeting_code = ?", callID).Error; err != nil {
+			respondError(c, http.StatusNotFound, "call not found")
+			return
+		}
+		parsedCallID = call.ID
 	}
 
 	var messageID uuid.UUID

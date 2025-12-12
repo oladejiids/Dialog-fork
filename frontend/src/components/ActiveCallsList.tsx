@@ -41,12 +41,42 @@ export function ActiveCallsList() {
         return () => clearInterval(interval);
     }, []);
 
-    if (loading) return null;
-    if (!calls || calls.length === 0) return null;
+    if (loading) {
+        return (
+            <div className="flex h-[200px] w-full items-center justify-center rounded-lg border border-dashed bg-card/50">
+                <div className="flex flex-col items-center gap-2 text-muted-foreground">
+                    <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+                    <p className="text-sm">Loading active meetings...</p>
+                </div>
+            </div>
+        );
+    }
+
+    if (!calls || calls.length === 0) {
+        return (
+            <div className="flex h-[300px] w-full flex-col items-center justify-center gap-4 rounded-lg border border-dashed bg-card/50 p-8 text-center animate-in fade-in-50">
+                <div className="flex h-16 w-16 items-center justify-center rounded-full bg-muted/50">
+                    <Play className="h-8 w-8 text-muted-foreground/50 ml-1" />
+                </div>
+                <div className="max-w-[300px] space-y-1">
+                    <h3 className="font-semibold text-lg">No active meetings</h3>
+                    <p className="text-sm text-muted-foreground">
+                        There are no ongoing calls at the moment. Start a new meeting to collaborate with your team.
+                    </p>
+                </div>
+                <Button
+                    onClick={() => navigate('/calls')}
+                    variant="default"
+                    className="mt-2"
+                >
+                    Start a Meeting
+                </Button>
+            </div>
+        );
+    }
 
     return (
         <div className="space-y-6">
-            <h2 className="text-xl font-semibold tracking-tight">Active Meetings</h2>
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                 {calls.map((call) => (
                     <Card key={call.id} className="group relative overflow-hidden border-border/50 bg-card/50 transition-all hover:bg-card hover:border-border hover:shadow-md">

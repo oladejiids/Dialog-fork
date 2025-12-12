@@ -11,6 +11,7 @@ interface Call {
   id: string;
   title: string;
   roomName: string;
+  meetingCode: string;
   status: string;
   createdAt: string;
 }
@@ -38,9 +39,9 @@ export default function CallsHome() {
         }),
       });
 
-      // Normalize UUID - ensure it has hyphens, not spaces
-      const normalizedId = call.id.replace(/\s+/g, '-');
-      navigate(`/live-call/${normalizedId}`);
+      // Use meeting code if available, otherwise fallback to ID
+      const targetId = call.meetingCode || call.id.replace(/\s+/g, '-');
+      navigate(`/live-call/${targetId}`);
     } catch (err) {
       console.error('Failed to create call:', err);
       setError(

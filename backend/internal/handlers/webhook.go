@@ -172,6 +172,23 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 
 		h.DB.Model(&call).Updates(updates)
 
+		// Handle specific Join/Leave events for CallParticipants table
+		if webhookData.Participant != nil {
+			identity := webhookData.Participant.Identity
+			if webhookData.Event == "participant_left" {
+				now := time.Now()
+				// Update all active sessions for this identity in this call (should be one)
+				if err := h.DB.Model(&models.CallParticipant{}).
+					Where("call_id = ? AND participant_identity = ? AND left_at IS NULL", call.ID, identity).
+					Update("left_at", now).Error; err != nil {
+					slog.Error("failed to update participant left_at", "err", err, "identity", identity)
+				}
+			}
+			// Note: participant_joined is handled by JoinCall API creating the record.
+			// If we wanted to be robust against rejoins skipping API, we could upsert here, 
+			// but JoinCall API is the gatekeeper.
+		}
+
 		c.JSON(http.StatusOK, gin.H{"message": "Participant event processed"})
 		return
 	}

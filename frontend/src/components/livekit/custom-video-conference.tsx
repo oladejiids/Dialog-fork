@@ -6,7 +6,7 @@ import {
     ParticipantEvent,
     Room
 } from 'livekit-client';
-import { Video, Hand, Mic, MicOff } from 'lucide-react';
+import { Video, Hand, Mic, MicOff, MonitorUp } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 
 interface CustomVideoConferenceProps {
@@ -404,6 +404,19 @@ function ParticipantVideo({ participant, source, room, compact = false, fitConta
                     )}
                 </div>
             </div>
+
+            {/* Screen Share Self-View Overlay */}
+            {isLocal && isScreenShare && (
+                <div className="absolute inset-0 bg-background/80 backdrop-blur-sm flex flex-col items-center justify-center p-4 text-center z-20">
+                    <div className="bg-primary/10 p-4 rounded-full mb-4">
+                        <MonitorUp className="size-12 text-primary animate-pulse" />
+                    </div>
+                    <h3 className="text-xl font-semibold mb-2">You are sharing your screen</h3>
+                    <p className="text-muted-foreground text-sm max-w-xs">
+                        Your screen is being visible to other participants.
+                    </p>
+                </div>
+            )}
         </div>
     );
 }
