@@ -16,6 +16,8 @@ import (
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/plogger"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/router"
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/services"
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/jobs"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/workers"
 	"github.com/joho/godotenv"
 	"gorm.io/gorm"
@@ -139,6 +141,18 @@ func main() {
 
 	// Start video recovery service (runs on startup and every 30 minutes)
 	workers.StartRecoveryService(ctx, dbase)
+
+	// Initialize Services & Jobs
+	lkService, err := services.NewLiveKitService()
+	if err != nil {
+		slog.Error("Failed to initialize LiveKit service", "error", err)
+		// We don't exit here to allow other parts of the app to run, but functionality will be degraded
+	} else {
+		orgService := services.NewOrganizerTransferService(dbase, lkService)
+		monitorJob := jobs.NewMeetingMonitorJob(dbase, lkService, orgService)
+		monitorJob.Start()
+		slog.Info("Meeting monitor job started")
+	}
 
 	// Start server in a goroutine
 	r := router.New(dbase)

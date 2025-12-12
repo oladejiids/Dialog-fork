@@ -310,6 +310,22 @@ func (s *LiveKitService) GetEgressStatus(egressID string) (*livekit.EgressInfo, 
 	return listResp.Items[0], nil
 }
 
+func (s *LiveKitService) DeleteRoom(roomName string) error {
+	if roomName == "" {
+		return errors.New("room name is required")
+	}
+
+	roomClient := lksdk.NewRoomServiceClient(s.url, s.apiKey, s.apiSecret)
+	_, err := roomClient.DeleteRoom(context.Background(), &livekit.DeleteRoomRequest{
+		Room: roomName,
+	})
+	if err != nil {
+		return fmt.Errorf("failed to delete room: %w", err)
+	}
+
+	return nil
+}
+
 func (s *LiveKitService) GetServerURL() string {
 	return s.url
 }
@@ -337,6 +353,22 @@ func (s *LiveKitService) loadGCSCredentials() (string, error) {
 	}
 
 	return string(data), nil
+}
+
+func (s *LiveKitService) ListParticipants(roomName string) ([]*livekit.ParticipantInfo, error) {
+	if roomName == "" {
+		return nil, errors.New("room name is required")
+	}
+
+	client := lksdk.NewRoomServiceClient(s.url, s.apiKey, s.apiSecret)
+	resp, err := client.ListParticipants(context.Background(), &livekit.ListParticipantsRequest{
+		Room: roomName,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list participants: %w", err)
+	}
+
+	return resp.Participants, nil
 }
 
 func (s *LiveKitService) PublishData(room string, data []byte) error {

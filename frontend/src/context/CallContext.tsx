@@ -14,6 +14,8 @@ interface JoinCallResponse {
 interface CallMetadata {
   id: string;
   createdBy: string;
+  isRecordingActive?: boolean;
+  activeRecordingEgressId?: string;
 }
 
 interface CallState {
@@ -121,6 +123,13 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       setActualCallId(callData.id);
       setIsOrganizer(callData.createdBy === profile?.id);
+
+      if (callData.isRecordingActive) {
+        setIsRecording(true);
+        if (callData.activeRecordingEgressId) {
+          setEgressId(callData.activeRecordingEgressId);
+        }
+      }
 
       // Request media permissions
       let hasAudioPermission = false;
@@ -344,6 +353,33 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       room.off('dataReceived', handleDataReceived);
     };
   }, [room]);
+
+  // Handle Organizer Transfer events
+  useEffect(() => {
+    if (!room) return;
+
+    const handleDataReceived = (payload: Uint8Array) => {
+      try {
+        const decoder = new TextDecoder();
+        const message = JSON.parse(decoder.decode(payload));
+
+        if (message.type === 'organizer_transferred') {
+          if (message.userId === profile?.id) {
+            setIsOrganizer(true);
+          } else {
+            // If we were the organizer, we lost it (though usually only organizer can transfer)
+            // But valid to ensure we are not if someone else is
+            setIsOrganizer(false);
+          }
+        }
+      } catch (err) {
+        console.error('Failed to parse data message for organizer transfer:', err);
+      }
+    };
+
+    room.on('dataReceived', handleDataReceived);
+    return () => { room.off('dataReceived', handleDataReceived); };
+  }, [room, profile?.id]);
 
   const value = useMemo<CallContextValue>(() => ({
     callId,
