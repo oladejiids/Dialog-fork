@@ -3,12 +3,14 @@ package workers
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"image/jpeg"
 	"image/png"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -163,7 +165,19 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 	var openAIClient *openai.Client
 	apiKey := os.Getenv("OPENAI_API_KEY")
 	if apiKey != "" {
-		openAIClient = openai.NewClient(apiKey)
+		// Create HTTP client with explicit TLS 1.2+ configuration
+		// This fixes "tls: protocol version not supported" errors
+		httpClient := &http.Client{
+			Transport: &http.Transport{
+				TLSClientConfig: &tls.Config{
+					MinVersion: tls.VersionTLS12,
+				},
+			},
+		}
+		
+		config := openai.DefaultConfig(apiKey)
+		config.HTTPClient = httpClient
+		openAIClient = openai.NewClientWithConfig(config)
 	}
 
 	slog.Info("video worker initialized",
@@ -484,11 +498,30 @@ func (w *VideoWorker) updateInfo(ctx context.Context, videoID, teamID, videoPath
 }
 
 func (w *VideoWorker) downloadVideo(ctx context.Context, teamID, videoID, destPath string) error {
+	// First, fetch the video record to check its source
+	var video models.Video
+	if err := w.db.First(&video, "id = ? AND team_id = ?", videoID, teamID).Error; err != nil {
+		return fmt.Errorf("failed to fetch video record: %w", err)
+	}
+
 	videoKey := fmt.Sprintf("videos/%s/%s", teamID, videoID)
 
 	rc, _, _, err := w.store.Get(ctx, videoKey)
 	if err != nil {
-		return fmt.Errorf("failed to get video: %w", err)
+		// Only try .mp4 extension for recordings (LiveKit stores with .mp4)
+		// Manual uploads are stored without extension
+		if video.Source == models.VideoSourceRecording {
+			videoKeyWithExt := videoKey + ".mp4"
+			var err2 error
+			rc, _, _, err2 = w.store.Get(ctx, videoKeyWithExt)
+			if err2 != nil {
+				return fmt.Errorf("failed to get recording video (tried %s and %s): %w / %v", videoKey, videoKeyWithExt, err, err2)
+			}
+			slog.Info("Found recording video with .mp4 extension", "video_id", videoID, "key", videoKeyWithExt)
+		} else {
+			// For manual uploads, don't try .mp4 extension
+			return fmt.Errorf("failed to get uploaded video at %s: %w", videoKey, err)
+		}
 	}
 	defer rc.Close()
 

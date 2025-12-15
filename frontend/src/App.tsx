@@ -8,6 +8,7 @@ import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import AppHeader from '@/components/partials/app-header';
 import type { VideoItem } from '@/components/partials/video-gallery';
 import { Toaster } from '@/components/ui/sonner';
+import { PiPCallOverlay } from '@/components/call/pip-call-overlay';
 
 // Lazy load all page components for code splitting
 const LoginPage = lazy(() => import('./components/pages/login'));
@@ -32,6 +33,10 @@ const TasksPage = lazy(() => import('@/components/pages/tasks'));
 const UsersPage = lazy(() => import('@/components/pages/users'));
 const UserVideosPage = lazy(() => import('@/components/pages/user-videos'));
 const ActivityPage = lazy(() => import('@/components/pages/activity'));
+const CallsHome = lazy(() => import('@/components/pages/calls-home'));
+const LiveCall = lazy(() => import('@/components/pages/live-call'));
+const SharedCall = lazy(() => import('@/components/pages/shared-call'));
+const CallDetail = lazy(() => import('@/components/pages/call-detail'));
 
 // Loading fallback component
 const PageLoader = () => (
@@ -95,6 +100,7 @@ function App() {
   }, [isAuthenticated, profile?.team, navigate]);
 
   // Render a simple layout when signed out (no sidebar)
+  // Include live-call route for recording bot access (when auth bypass is enabled)
   if (!isAuthenticated) {
     return (
       <main className="min-h-svh">
@@ -105,6 +111,9 @@ function App() {
             <Route path="/share/:id" element={<ShareResolver />} />
             <Route path="/shared/video/:shareId" element={<SharedVideoPlayer />} />
             <Route path="/shared/project/:shareId" element={<SharedProjectPage />} />
+            <Route path="/shared/call/:shareId" element={<SharedCall />} />
+            {/* Allow live-call route for recording bot (when VITE_DISABLE_LIVE_CALL_AUTH=true) */}
+            <Route path="/live-call/:callId" element={<LiveCall />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/auth/callback" element={<AuthCallbackPage />} />
             <Route path="/invite/:invitecode" element={<InvitePage />} />
@@ -177,11 +186,18 @@ function App() {
             <Route path="/share/:id" element={<ShareResolver />} />
             <Route path="/shared/video/:shareId" element={<SharedVideoPlayer />} />
             <Route path="/shared/project/:shareId" element={<SharedProjectPage />} />
+            {/* Call routes */}
+            <Route path="/calls" element={<CallsHome />} />
+            <Route path="/live-call/:callId" element={<LiveCall />} />
+            {/* Call routes end */}
+            <Route path="/shared/call/:shareId" element={<SharedCall />} />
+            <Route path="/calls/:callId" element={<CallDetail />} />
             {/* Catch-all for signed-in */}
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>
       </SidebarInset>
+      <PiPCallOverlay />
     </SidebarProvider>
   );
 }

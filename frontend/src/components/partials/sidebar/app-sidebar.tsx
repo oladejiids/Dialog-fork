@@ -18,6 +18,7 @@ import {
   Users,
   Calendar,
   ListTree,
+  Phone,
 } from "lucide-react"
 
 import { NavMain } from "@/components/partials/sidebar/nav-main"
@@ -81,6 +82,11 @@ const data = {
       title: "Users",
       url: "/users",
       icon: Users,
+    },
+    {
+      title: "Video Calls",
+      url: "/calls",
+      icon: Phone,
     },
     // COMMENTED OUT FOR NOW - TO BE ADDED LATER
     // TODO: Re-enable when features are ready

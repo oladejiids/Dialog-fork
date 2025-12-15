@@ -65,4 +65,27 @@ export function coerceArrayResponse<T = unknown>(payload: unknown): T[] {
   return [];
 }
 
+export async function apiRequest<T = any>(
+  path: string,
+  options?: RequestInit
+): Promise<T> {
+  const url = apiUrl(path);
+  
+  const response = await fetch(url, {
+    ...options,
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...options?.headers,
+    },
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text().catch(() => 'Unknown error');
+    throw new Error(errorText || `Request failed with status ${response.status}`);
+  }
+
+  return response.json();
+}
+
 export { DEFAULT_API_BASE };

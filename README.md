@@ -58,6 +58,12 @@ Ascents Dialog is a comprehensive video management and collaboration platform de
 - 🔄 **Real-Time Processing**: Background workers for video processing and recovery
 - 🎯 **Smart Filtering**: "My Videos" page for personal uploads, separate from team-wide video views
 - 👤 **User Attribution**: Video uploader information displayed on all video cards with avatar and name
+- ✅ **Task Management**: Full-featured task system with drag-and-drop organization
+  - Project-based task organization with CRUD operations
+  - Parent-child task relationships (max 1 level subtasks)
+  - Drag-and-drop reordering and task hierarchy management
+  - Progress states: todo, in-progress, done
+  - Enhanced drop target detection for intuitive UX
 
 ---
 
@@ -81,7 +87,13 @@ Ascents Dialog is a comprehensive video management and collaboration platform de
 ├─────────────────────────────────────────────────────────┤
 │  AI Services: OpenAI / Google Cloud Speech              │
 ├─────────────────────────────────────────────────────────┤
+│  Real-Time: LiveKit (WebRTC, TURN, Egress)             │
+├─────────────────────────────────────────────────────────┤
 │  Database: PostgreSQL / SQLite                          │
+├─────────────────────────────────────────────────────────┤
+│  Reverse Proxy: Nginx + Caddy (Layer 4 SNI routing)    │
+├─────────────────────────────────────────────────────────┤
+│  Deployment: Docker Compose with health checks          │
 └─────────────────────────────────────────────────────────┘
 ```
 
@@ -477,10 +489,65 @@ TRANSCODE_PROVIDER=skip
 
 ### Docker Deployment (Recommended)
 
+The entire application stack is containerized with Docker Compose, including:
+- **Application Services**: PostgreSQL, Go Backend, Vite Frontend, Nginx reverse proxy
+- **LiveKit Services**: Caddy (Layer 4 SNI proxy), Redis, LiveKit Server, LiveKit Egress
+- **Health Checks**: Automated dependency management with health checks
+- **External Network**: Uses `ascents-network` for service communication
+
 ```bash
-# Build and run with docker-compose
-cd backend
-docker-compose up -d
+# Build and start all services
+docker-compose up -d --build
+
+# View logs
+docker-compose logs -f
+
+# Stop all services
+docker-compose down
+```
+
+#### GCP Deployment
+
+Automated deployment script for Google Cloud Platform:
+
+```bash
+# Deploy to GCP VM (requires gcloud CLI)
+./deploy.sh
+
+# The script will:
+# - Create tarball with all required files
+# - Transfer to GCP VM via gcloud compute scp
+# - Install Docker if needed
+# - Substitute environment variables in configs
+# - Update TURN server IP for WebRTC
+# - Build and start all containers
+```
+
+#### Configuration Files
+
+- `docker-compose.yml`: Multi-service orchestration with health checks
+- `.env`: Root-level environment variables (POSTGRES credentials, LiveKit keys)
+- `backend/.env`: Backend configuration (API keys, storage, transcoding)
+- `nginx/nginx.conf`: Reverse proxy configuration
+- `livekit/*.yaml`: LiveKit server, egress, and Caddy configurations
+
+#### Environment Variable Substitution
+
+LiveKit configurations use placeholders that are automatically substituted:
+
+```bash
+# Run manually if needed
+cd livekit
+./substitute_env.sh
+```
+
+#### Dynamic IP Updates
+
+Update TURN server IP for WebRTC NAT traversal:
+
+```bash
+cd livekit
+./update_ip.sh
 ```
 
 ### Manual Deployment
@@ -594,6 +661,74 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 ---
 
 ## 📝 Changelog
+
+### v0.41b - December 10, 2025
+
+#### 🐳 Docker Deployment & Infrastructure
+- **Complete Docker Containerization**: Multi-service Docker Compose setup
+  - Services: PostgreSQL, Go Backend, Vite Frontend, Nginx reverse proxy
+  - Health checks for service orchestration (postgres, backend health endpoint)
+  - Named volumes for data persistence and caching
+  - Custom container naming with `dialog-` prefix
+- **Production Logging**: Compact single-line log format for Docker environments
+  - Configurable via `LOG_FORMAT` environment variable (json, compact, pretty)
+  - Health check logging filter to reduce noise
+  - Dual logging: file output + Docker stdout/stderr
+- **Health Check Endpoint**: `/api/v1/health` with Swagger documentation
+- **External Network**: `ascents-network` for cross-stack communication
+
+#### 📡 LiveKit Real-Time Communication
+- **Full LiveKit Integration**: WebRTC infrastructure for real-time features
+  - LiveKit Server (port 7880) for WebRTC signaling
+  - LiveKit Egress for recording and streaming
+  - Redis for LiveKit coordination
+  - TURN server (port 5349 TLS, 3478 UDP) for NAT traversal
+- **Caddy Layer 4 Proxy**: SNI-based routing for multiple domains
+  - `turn.ascents.ai` → TURN server
+  - `livekit.ascents.ai` → LiveKit server
+  - `dialog.ascents.ai` → Nginx (application)
+  - Automatic Let's Encrypt TLS certificates
+- **Dynamic IP Detection**: Automatic external IP updates for TURN server
+  - Uses GCP metadata service with fallbacks
+  - Updates Caddy configuration on deployment
+
+#### 🚀 Deployment Automation
+- **GCP Deployment Script**: Automated deployment to Google Cloud VMs
+  - Tarball creation with all required files
+  - Transfer via `gcloud compute scp/ssh`
+  - Automatic Docker installation if missing
+  - Environment variable substitution in LiveKit configs
+  - Automated container building and startup
+- **Configuration Management**: Production-ready environment handling
+  - `.env` files included in deployment
+  - Automatic substitution of LiveKit API keys
+  - Network configuration with external Docker network
+
+#### ✅ Task Management System
+- **Complete Task CRUD**: Full task management with backend and frontend
+  - Task handlers and models with database integration
+  - Project-based task organization
+  - API client and TypeScript types
+- **Drag-and-Drop Interface**: Intuitive task organization
+  - Reorder tasks within projects
+  - Create parent-child relationships
+  - Unparent subtasks via drag-and-drop
+  - Enhanced drop target detection
+- **Task Features**:
+  - Maximum subtask depth of 1 level
+  - Progress state management (todo, in-progress, done)
+  - New UI components: Badge, Checkbox, TagInput, Textarea
+  - Updated Radix UI packages
+
+#### 🛠️ Technical Improvements
+- Multi-stage Dockerfile builds for optimized images
+- Backend and nginx log directories mounted to host
+- Proper dependency chains with health check conditions
+- Configurable nginx port via `NGINX_PORT` environment variable
+- Fixed database connection logger initialization
+- TypeScript compilation error fixes (dnd-kit, react-countdown, hls.js)
+
+---
 
 ### v0.4.0 - November 28, 2025
 

@@ -1,0 +1,343 @@
+
+import { Button } from '@/components/ui/button';
+import {
+    Mic,
+    MicOff,
+    Video,
+    VideoOff,
+    PhoneOff,
+    MessageSquare,
+    Share2,
+    Disc,
+    Loader2,
+    MonitorUp,
+    Smile,
+    Hand,
+    Minimize2
+} from 'lucide-react';
+import { Room, ParticipantEvent } from 'livekit-client';
+import { useState, useEffect } from 'react';
+import { toast } from 'sonner';
+import { cn } from '@/lib/utils';
+import { ReactionBar } from './reaction-bar';
+
+interface CustomControlBarProps {
+    room: Room | null;
+    onLeave: () => void;
+    onMinimize?: () => void;
+    onToggleChat: () => void;
+    isChatOpen: boolean;
+    onShare?: () => void;
+    isRecording?: boolean;
+    onToggleRecording?: () => void;
+    isRecordingLoading?: boolean;
+    isOrganizer?: boolean;
+}
+
+export function CustomControlBar({
+    room,
+    onLeave,
+    onMinimize,
+    onToggleChat,
+    isChatOpen,
+    onShare,
+    isRecording,
+    onToggleRecording,
+    isRecordingLoading,
+    isOrganizer
+}: CustomControlBarProps) {
+    const [isMuted, setIsMuted] = useState(false);
+    const [isVideoEnabled, setIsVideoEnabled] = useState(true);
+    const [isScreenSharing, setIsScreenSharing] = useState(false);
+    const [isReactionOpen, setIsReactionOpen] = useState(false);
+    const [isHandRaised, setIsHandRaised] = useState(false);
+    const localParticipant = room?.localParticipant;
+
+    useEffect(() => {
+        if (!localParticipant) return;
+
+        const updateState = () => {
+            setIsMuted(!localParticipant.isMicrophoneEnabled);
+            setIsVideoEnabled(localParticipant.isCameraEnabled);
+            setIsScreenSharing(localParticipant.isScreenShareEnabled);
+
+            try {
+                const metadata = localParticipant.metadata ? JSON.parse(localParticipant.metadata) : {};
+                setIsHandRaised(!!metadata.handRaised);
+            } catch (e) {
+                setIsHandRaised(false);
+            }
+        };
+
+        updateState();
+
+        localParticipant.on(ParticipantEvent.TrackMuted, updateState);
+        localParticipant.on(ParticipantEvent.TrackUnmuted, updateState);
+        localParticipant.on(ParticipantEvent.LocalTrackPublished, updateState);
+        localParticipant.on(ParticipantEvent.LocalTrackUnpublished, updateState);
+        localParticipant.on('participantMetadataChanged', updateState);
+
+        return () => {
+            localParticipant.off(ParticipantEvent.TrackMuted, updateState);
+            localParticipant.off(ParticipantEvent.TrackUnmuted, updateState);
+            localParticipant.off(ParticipantEvent.LocalTrackPublished, updateState);
+            localParticipant.off(ParticipantEvent.LocalTrackUnpublished, updateState);
+            localParticipant.off('participantMetadataChanged', updateState);
+        };
+    }, [localParticipant]);
+
+    const toggleMute = async () => {
+        if (!localParticipant) return;
+        const newMutedState = !isMuted;
+
+        try {
+            await localParticipant.setMicrophoneEnabled(!newMutedState);
+            setIsMuted(newMutedState);
+        } catch (err) {
+            // Handle permission errors
+            if (!newMutedState && err instanceof Error &&
+                (err.name === 'NotAllowedError' || err.message.includes('permission'))) {
+                try {
+                    toast.info('Please allow microphone access to unmute');
+                    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                    stream.getTracks().forEach(track => track.stop());
+                    await localParticipant.setMicrophoneEnabled(true);
+                    setIsMuted(false);
+                    toast.success('Microphone enabled');
+                } catch (permErr) {
+                    console.error('Microphone permission denied:', permErr);
+                    toast.error('Microphone access denied. Please enable it in your browser settings.');
+                }
+            } else {
+                console.error('Failed to toggle microphone:', err);
+                toast.error('Failed to toggle microphone');
+            }
+        }
+    };
+
+    const toggleVideo = async () => {
+        if (!localParticipant) return;
+        const newVideoState = !isVideoEnabled;
+
+        try {
+            await localParticipant.setCameraEnabled(newVideoState);
+            setIsVideoEnabled(newVideoState);
+        } catch (err) {
+            // Handle permission errors
+            if (newVideoState && err instanceof Error &&
+                (err.name === 'NotAllowedError' || err.message.includes('permission'))) {
+                try {
+                    toast.info('Please allow camera access to enable video');
+                    const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+                    stream.getTracks().forEach(track => track.stop());
+                    await localParticipant.setCameraEnabled(true);
+                    setIsVideoEnabled(true);
+                    toast.success('Camera enabled');
+                } catch (permErr) {
+                    console.error('Camera permission denied:', permErr);
+                    toast.error('Camera access denied. Please enable it in your browser settings.');
+                }
+            } else {
+                console.error('Failed to toggle camera:', err);
+                toast.error('Failed to toggle camera');
+            }
+        }
+    };
+
+    const toggleScreenShare = async () => {
+        if (!localParticipant) return;
+
+        try {
+            const newState = !isScreenSharing;
+            await localParticipant.setScreenShareEnabled(newState);
+            setIsScreenSharing(newState);
+        } catch (err) {
+            console.error('Failed to toggle screen share:', err);
+            toast.error('Failed to toggle screen share');
+        }
+    };
+
+    const toggleHandRaise = async () => {
+        if (!localParticipant) return;
+
+        try {
+            const currentMetadata = localParticipant.metadata ? JSON.parse(localParticipant.metadata) : {};
+            const newHandState = !isHandRaised;
+
+            const newMetadata = {
+                ...currentMetadata,
+                handRaised: newHandState
+            };
+
+            await localParticipant.setMetadata(JSON.stringify(newMetadata));
+
+            // Broadcast for immediate UI update
+            const encoder = new TextEncoder();
+            const payload = encoder.encode(JSON.stringify({
+                type: 'hand_update',
+                handRaised: newHandState,
+                participantId: localParticipant.identity
+            }));
+            await localParticipant.publishData(payload, { reliable: true });
+
+            setIsHandRaised(newHandState);
+            toast.success(newHandState ? 'Hand raised' : 'Hand lowered');
+        } catch (err) {
+            console.error('Failed to toggle hand raise:', err);
+            toast.error('Failed to toggle hand raise');
+        }
+    };
+
+    const handleReaction = async (emoji: string) => {
+        if (!localParticipant) return;
+        try {
+            const encoder = new TextEncoder();
+            const payload = encoder.encode(JSON.stringify({ type: 'reaction', emoji }));
+            await localParticipant.publishData(payload, { reliable: true });
+        } catch (err) {
+            console.error('Failed to send reaction:', err);
+        }
+    };
+
+    return (
+        <div className="relative flex items-center justify-center gap-2 p-2 bg-background/90 backdrop-blur-md border border-border/50 rounded-full shadow-lg transition-all hover:bg-background/95">
+            <ReactionBar
+                isOpen={isReactionOpen}
+                onClose={() => setIsReactionOpen(false)}
+                onReact={handleReaction}
+            />
+
+            <Button
+                onClick={toggleMute}
+                variant={isMuted ? "destructive" : "ghost"}
+                size="icon"
+                className="rounded-full size-10 hover:bg-muted"
+                title={isMuted ? "Unmute" : "Mute"}
+            >
+                {isMuted ? <MicOff className="size-5" /> : <Mic className="size-5" />}
+            </Button>
+
+            <Button
+                onClick={toggleVideo}
+                variant={!isVideoEnabled ? "destructive" : "ghost"}
+                size="icon"
+                className="rounded-full size-10 hover:bg-muted"
+                title={isVideoEnabled ? "Turn off camera" : "Turn on camera"}
+            >
+                {isVideoEnabled ? <Video className="size-5" /> : <VideoOff className="size-5" />}
+            </Button>
+
+            <Button
+                onClick={toggleScreenShare}
+                variant={isScreenSharing ? "secondary" : "ghost"}
+                size="icon"
+                className={cn(
+                    "rounded-full size-10 hover:bg-muted",
+                    isScreenSharing && "bg-green-500/10 text-green-500 hover:bg-green-500/20"
+                )}
+                title={isScreenSharing ? "Stop sharing" : "Share screen"}
+            >
+                <MonitorUp className="size-5" />
+            </Button>
+
+            <Button
+                onClick={toggleHandRaise}
+                variant={isHandRaised ? "secondary" : "ghost"}
+                size="icon"
+                className={cn(
+                    "rounded-full size-10 hover:bg-muted",
+                    isHandRaised && "bg-yellow-500/10 text-yellow-500 hover:bg-yellow-500/20"
+                )}
+                title={isHandRaised ? "Lower hand" : "Raise hand"}
+            >
+                <Hand className="size-5" />
+            </Button>
+
+            <Button
+                onClick={() => setIsReactionOpen(!isReactionOpen)}
+                variant={isReactionOpen ? "secondary" : "ghost"}
+                size="icon"
+                className={cn(
+                    "rounded-full size-10 hover:bg-muted",
+                    isReactionOpen && "bg-primary/10 text-primary"
+                )}
+                title="Reactions"
+            >
+                <Smile className="size-5" />
+            </Button>
+
+            {isOrganizer && onToggleRecording && (
+                <Button
+                    onClick={onToggleRecording}
+                    disabled={isRecordingLoading}
+                    variant={isRecording ? "destructive" : "secondary"}
+                    size="icon"
+                    className={cn(
+                        "rounded-full size-10 transition-all duration-300",
+                        isRecording && "ring-2 ring-red-500/50 ring-offset-2 ring-offset-background",
+                        !isRecording && "hover:bg-destructive/10 hover:text-destructive"
+                    )}
+                    title={isRecording ? "Stop Recording" : "Start Recording"}
+                >
+                    {isRecordingLoading ? (
+                        <Loader2 className="size-5 animate-spin" />
+                    ) : (
+                        <Disc className={cn(
+                            "size-5 transition-all",
+                            isRecording && "fill-current animate-pulse bg-red-800 rounded-full"
+                        )} />
+                    )}
+                </Button>
+            )}
+
+            {onShare && (
+                <Button
+                    onClick={onShare}
+                    variant="ghost"
+                    size="icon"
+                    className="rounded-full size-10 hover:bg-muted"
+                    title="Share"
+                >
+                    <Share2 className="size-5" />
+                </Button>
+            )}
+
+            <Button
+                onClick={onToggleChat}
+                variant="ghost"
+                size="icon"
+                className={cn(
+                    "rounded-full size-10 hover:bg-muted transition-colors",
+                    isChatOpen && "bg-primary text-primary-foreground hover:bg-primary/90"
+                )}
+                title="Chat"
+            >
+                <MessageSquare className="size-5" />
+            </Button>
+
+            <div className="w-px h-8 bg-border mx-1" />
+
+            {onMinimize && (
+                <Button
+                    onClick={onMinimize}
+                    variant="ghost"
+                    size="icon"
+                    className="rounded-full size-10 hover:bg-muted"
+                    title="Minimize call"
+                >
+                    <Minimize2 className="size-5" />
+                </Button>
+            )}
+
+            <Button
+                onClick={onLeave}
+                variant="destructive"
+                size="icon"
+                className="rounded-full size-10"
+                title="Leave call"
+            >
+                <PhoneOff className="size-5" />
+            </Button>
+        </div>
+    );
+}
