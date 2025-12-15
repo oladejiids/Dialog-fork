@@ -5,7 +5,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { summaryMarkdownComponents } from '@/lib/markdown-components'
 import { apiUrl } from '@/lib/api'
-import { Loader2, Calendar, ChevronDown, MessageSquare } from 'lucide-react'
+import { Loader2, Calendar, ChevronDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { useVideoWatchTracker } from '@/hooks/use-video-watch-tracker'
@@ -375,7 +375,7 @@ export default function SharedVideoPlayer() {
       {/* Video Player */}
       <main className="flex-1 container mx-auto px-4 py-6 max-w-5xl">
         <div className="space-y-6">
-          {/* Video */}
+          {/* Video - full width */}
           <VideoPlayer
             videoRef={videoRef}
             streamUrl={video.sources.streamUrl}
@@ -396,6 +396,11 @@ export default function SharedVideoPlayer() {
             processingSubMessage="Please check back later"
             showTranscodingBanner={true}
           />
+
+          {/* Content below video - flex layout with sidebar */}
+          <div className="flex gap-6">
+            {/* Left content */}
+            <div className="flex-1 min-w-0 space-y-6">
 
           {/* Video Info */}
           <div className="space-y-4">
@@ -470,23 +475,35 @@ export default function SharedVideoPlayer() {
             </div>
           </Collapsible>
 
-          {/* Comments (read-only for shared videos) */}
+          {/* Comments - mobile only (collapsible) */}
           {comments.length > 0 && (
-            <div className="rounded-lg border">
-              <TimestampedCommentsPanel
-                comments={comments}
-                currentTime={currentTime}
-                currentUserId={null}
-                onSeek={(time) => {
-                  if (videoRef.current) {
-                    videoRef.current.currentTime = time
-                  }
-                }}
-                onAddComment={async () => false}
-                onDeleteComment={() => {}}
-                readOnly={true}
-              />
-            </div>
+            <Collapsible defaultOpen={false} className="lg:hidden">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <div className="text-sm font-medium">Comments ({comments.length})</div>
+                  <CollapsibleTrigger asChild>
+                    <Button variant="ghost" size="icon" className="h-8 w-8 transition-transform data-[state=open]:rotate-180">
+                      <ChevronDown className="size-4" />
+                    </Button>
+                  </CollapsibleTrigger>
+                </div>
+                <CollapsibleContent>
+                  <TimestampedCommentsPanel
+                    comments={comments}
+                    currentTime={currentTime}
+                    currentUserId={null}
+                    onSeek={(time) => {
+                      if (videoRef.current) {
+                        videoRef.current.currentTime = time
+                      }
+                    }}
+                    onAddComment={async () => false}
+                    onDeleteComment={() => {}}
+                    readOnly={true}
+                  />
+                </CollapsibleContent>
+              </div>
+            </Collapsible>
           )}
 
           {hasSummary && (
@@ -520,6 +537,30 @@ export default function SharedVideoPlayer() {
               Get Started
             </Link>
           </div>
+          </div>
+
+          {/* Comments sidebar - right side (desktop only) */}
+          {comments.length > 0 && (
+            <div className="hidden lg:block w-80 xl:w-96 flex-shrink-0 self-start">
+              <div className="sticky top-4 max-h-[min(500px,calc(100vh-8rem))] overflow-hidden rounded-lg border bg-card">
+                <TimestampedCommentsPanel
+                  comments={comments}
+                  currentTime={currentTime}
+                  currentUserId={null}
+                  onSeek={(time) => {
+                    if (videoRef.current) {
+                      videoRef.current.currentTime = time
+                    }
+                  }}
+                  onAddComment={async () => false}
+                  onDeleteComment={() => {}}
+                  readOnly={true}
+                  className="h-full max-h-[min(500px,calc(100vh-8rem))]"
+                />
+              </div>
+            </div>
+          )}
+        </div>
         </div>
       </main>
 
