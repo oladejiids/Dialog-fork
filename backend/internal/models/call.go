@@ -28,6 +28,7 @@ type Call struct {
 	OrganizerUserID         *uuid.UUID                               `gorm:"type:char(36)" json:"organizerUserId"`
 	OrganizerHistory        datatypes.JSONSlice[OrganizerAssignment] `gorm:"type:text" json:"organizerHistory"`
 	ActiveParticipantCount  int                                      `gorm:"default:0" json:"activeParticipantCount"`
+	LastEmptyAt             *time.Time                               `gorm:"index" json:"lastEmptyAt,omitempty"`
 	IsRecordingActive       bool                                     `json:"isRecordingActive" gorm:"-"`
 	ActiveRecordingEgressID string                                   `json:"activeRecordingEgressId" gorm:"-"`
 }
