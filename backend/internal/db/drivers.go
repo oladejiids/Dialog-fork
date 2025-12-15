@@ -8,6 +8,13 @@ import (
 	"gorm.io/gorm"
 )
 
+// IsSQLite returns true if the DSN is for SQLite
+func IsSQLite(dsn string) bool {
+	lower := strings.ToLower(dsn)
+	return strings.HasPrefix(lower, "sqlite://") || dsn == ":memory:" ||
+		(!strings.HasPrefix(lower, "postgres://") && !strings.HasPrefix(lower, "postgresql://"))
+}
+
 // openDB selects a GORM driver based on the DSN scheme.
 // Supported:
 // - postgres://...
