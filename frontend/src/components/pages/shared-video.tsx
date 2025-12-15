@@ -5,7 +5,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { summaryMarkdownComponents } from '@/lib/markdown-components'
 import { apiUrl } from '@/lib/api'
-import { Loader2, Calendar, ChevronDown } from 'lucide-react'
+import { Loader2, Calendar, ChevronDown, MessageSquare } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { useVideoWatchTracker } from '@/hooks/use-video-watch-tracker'
@@ -472,33 +472,21 @@ export default function SharedVideoPlayer() {
 
           {/* Comments (read-only for shared videos) */}
           {comments.length > 0 && (
-            <Collapsible defaultOpen={false}>
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="text-sm font-medium">Comments ({comments.length})</div>
-                  <CollapsibleTrigger asChild>
-                    <Button variant="ghost" size="icon" className="h-8 w-8 transition-transform data-[state=open]:rotate-180">
-                      <ChevronDown className="size-4" />
-                    </Button>
-                  </CollapsibleTrigger>
-                </div>
-                <CollapsibleContent>
-                  <TimestampedCommentsPanel
-                    comments={comments}
-                    currentTime={currentTime}
-                    currentUserId={null}
-                    onSeek={(time) => {
-                      if (videoRef.current) {
-                        videoRef.current.currentTime = time
-                      }
-                    }}
-                    onAddComment={async () => false}
-                    onDeleteComment={() => {}}
-                    readOnly={true}
-                  />
-                </CollapsibleContent>
-              </div>
-            </Collapsible>
+            <div className="rounded-lg border">
+              <TimestampedCommentsPanel
+                comments={comments}
+                currentTime={currentTime}
+                currentUserId={null}
+                onSeek={(time) => {
+                  if (videoRef.current) {
+                    videoRef.current.currentTime = time
+                  }
+                }}
+                onAddComment={async () => false}
+                onDeleteComment={() => {}}
+                readOnly={true}
+              />
+            </div>
           )}
 
           {hasSummary && (
