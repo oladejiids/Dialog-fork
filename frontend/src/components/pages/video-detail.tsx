@@ -21,6 +21,7 @@ import { useVideoWatchTracker } from "@/hooks/use-video-watch-tracker"
 import { VideoPlayer } from "@/components/partials/video-player"
 import { MoveVideoModal } from "@/components/partials/move-video-modal"
 import { TranscriptViewer } from "@/components/partials/transcript-viewer"
+import { TimestampedCommentsPanel } from "@/components/partials/timestamped-comments"
 import { apiUrl } from "@/lib/api"
 
   const parseDurationStringToSeconds = (value: string | undefined | null): number | null => {
@@ -188,11 +189,11 @@ export default function VideoDetailPage() {
     // Only run when the path or title changes, not on state updates to avoid loops
   }, [location.pathname, location.state, title, navigate])
 
-  const [newComment, setNewComment] = useState("")
   const isOwner = Boolean(video?.uploadedById && profile?.id && video.uploadedById === profile.id)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
   const [moveVideoOpen, setMoveVideoOpen] = useState(false)
+  const [highlightedCommentId, setHighlightedCommentId] = useState<string | null>(null)
 
   // Collapsible section states with localStorage persistence
   const [transcriptOpen, setTranscriptOpen] = useState(() => {
@@ -287,11 +288,6 @@ export default function VideoDetailPage() {
       refreshWatchers({ silent: true })
     }
   }, [metricsOpen, refreshWatchers])
-
-  const handleCommentsToggle = useCallback((open: boolean) => {
-    setCommentsOpen(open)
-    saveCollapsibleStates({ transcript: transcriptOpen, summary: summaryOpen, metrics: metricsOpen, comments: open })
-  }, [transcriptOpen, summaryOpen, metricsOpen, saveCollapsibleStates])
 
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const hasCustomDurationRef = useRef(false)
@@ -1022,7 +1018,9 @@ export default function VideoDetailPage() {
   }
 
   return (
-    <div className="flex flex-1 flex-col gap-4 p-4">
+    <div className="flex flex-1 gap-4 p-4">
+      {/* Main content - left side */}
+      <div className="flex flex-1 flex-col gap-4 min-w-0">
       {/* Video Player */}
       <VideoPlayer
         videoRef={videoRef}
@@ -1034,11 +1032,17 @@ export default function VideoDetailPage() {
         captions={captions}
         downloadUrl={downloadUrl}
         availableQualities={video?.availableQualities}
+        comments={comments}
         onPlay={handlePlay}
         onPause={handlePause}
         onSeeking={handleSeeking}
         onSeeked={handleSeeked}
         onRateChange={handleRateChange}
+        onTimeUpdate={setCurrentTime}
+        onCommentClick={(commentId) => {
+          setHighlightedCommentId(commentId)
+          setTimeout(() => setHighlightedCommentId(null), 2000)
+        }}
         processingMessage="Processing video…"
         processingSubMessage="We'll refresh every 5 seconds."
         noStreamMessage="Streaming isn't available yet."
@@ -1262,86 +1266,6 @@ export default function VideoDetailPage() {
         </div>
       </Collapsible>
 
-      {/* Comments (collapsed by default) */}
-      <Collapsible open={commentsOpen} onOpenChange={handleCommentsToggle}>
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <div className="text-sm font-medium">Comments ({comments.length})</div>
-            <CollapsibleTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-8 w-8 transition-transform data-[state=open]:rotate-180">
-                <ChevronDown className="size-4" />
-              </Button>
-            </CollapsibleTrigger>
-          </div>
-          <CollapsibleContent>
-            <div className="rounded-lg border">
-              <div className="p-3">
-                <div className="flex items-start gap-2">
-                  <textarea
-                    value={newComment}
-                    onChange={(e) => setNewComment(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.shiftKey) {
-                        e.preventDefault()
-                        const txt = newComment.trim()
-                        if (!txt) return
-                        addComment(txt).then(success => {
-                          if (success) setNewComment("")
-                        })
-                      }
-                    }}
-                    placeholder="Add a comment"
-                    className="min-h-16 w-full rounded-md border bg-background px-2 py-1.5 text-sm"
-                  />
-                </div>
-                <div className="mt-2 flex justify-end">
-            <Button size="sm" disabled={!newComment.trim()} onClick={() => {
-                    const txt = newComment.trim()
-                    if (!txt) return
-                    addComment(txt).then(success => {
-                      if (success) setNewComment("")
-                    })
-                  }}>Post</Button>
-                </div>
-              </div>
-              <div className="divide-y">
-                {comments.map(c => {
-                  const isMine = c.authorId === profile?.id
-                  return (
-                    <div key={c.id} className="flex items-start justify-between gap-2 p-3">
-                      <div className="flex items-start gap-2">
-                        <Avatar className="h-6 w-6 mt-0.5">
-                          <AvatarImage src={c.avatar} alt={c.author} />
-                          <AvatarFallback>{((c.author?.[0]) || 'U').toUpperCase()}</AvatarFallback>
-                        </Avatar>
-                        <div>
-                          <div className="text-xs text-muted-foreground"><span className="font-medium text-foreground">{c.author}</span> — {new Date(c.createdAt).toLocaleString(undefined, { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</div>
-                          <div className="text-sm">{c.text}</div>
-                        </div>
-                      </div>
-                      {isMine ? (
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button size="icon" variant="ghost" className="h-8 w-8">
-                              <MoreHorizontal className="size-4" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-40">
-                            <DropdownMenuItem className="text-destructive" onClick={() => deleteComment(c.id)}>
-                              <Trash2 className="size-4" />
-                              <span>Delete</span>
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      ) : null}
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          </CollapsibleContent>
-        </div>
-      </Collapsible>
 
       {/* Confirm Delete Modal */}
       {confirmOpen && (
@@ -1591,6 +1515,52 @@ export default function VideoDetailPage() {
           </div>
         </Collapsible>
       )}
+      </div>
+
+      {/* Comments sidebar - right side */}
+      <div className="hidden lg:flex w-80 xl:w-96 flex-shrink-0 flex-col">
+        <div className="sticky top-4 max-h-[calc(100vh-2rem)] overflow-hidden rounded-lg border bg-card">
+          <TimestampedCommentsPanel
+            comments={comments}
+            currentTime={currentTime}
+            currentUserId={currentUserId}
+            onSeek={seekToTime}
+            onAddComment={addComment}
+            onDeleteComment={deleteComment}
+            highlightedCommentId={highlightedCommentId}
+            className="h-full max-h-[calc(100vh-2rem)]"
+          />
+        </div>
+      </div>
+
+      {/* Mobile comments - shown below video on small screens */}
+      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40">
+        <div className="bg-background border-t shadow-lg">
+          <button
+            onClick={() => setCommentsOpen(!commentsOpen)}
+            className="w-full px-4 py-3 flex items-center justify-between text-sm font-medium"
+          >
+            <span className="flex items-center gap-2">
+              <MessageSquare className="size-4" />
+              Comments ({comments.length})
+            </span>
+            <ChevronDown className={`size-4 transition-transform ${commentsOpen ? 'rotate-180' : ''}`} />
+          </button>
+          {commentsOpen && (
+            <div className="max-h-[50vh] overflow-y-auto border-t">
+              <TimestampedCommentsPanel
+                comments={comments}
+                currentTime={currentTime}
+                currentUserId={currentUserId}
+                onSeek={seekToTime}
+                onAddComment={addComment}
+                onDeleteComment={deleteComment}
+                highlightedCommentId={highlightedCommentId}
+              />
+            </div>
+          )}
+        </div>
+      </div>
 
     </div>
   )

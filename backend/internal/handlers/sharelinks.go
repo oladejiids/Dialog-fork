@@ -548,6 +548,55 @@ func (h *Handler) ShareGetTranscript(c *gin.Context) {
 	})
 }
 
+// ShareGetComments godoc
+//
+//	@Summary	Get video comments via share link (public, read-only)
+//	@Tags		public
+//	@Produce	json
+//	@Param		id	path	string	true	"Share link ID"
+//	@Success	200	{array}		CommentItem
+//	@Failure	404	{object}	ErrorEnvelope
+//	@Failure	410	{object}	ErrorEnvelope
+//	@Router		/share/{id}/video/comments [get]
+func (h *Handler) ShareGetComments(c *gin.Context) {
+	id := c.Param("id")
+	sl, err := sharelinks.Resolve(c, h.DB, id)
+	if err != nil || sl.ResourceType != "video" {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusGone, "share link expired or revoked")
+		} else {
+			respondError(c, http.StatusNotFound, "not found")
+		}
+		return
+	}
+
+	var cs []models.Comment
+	if err := h.DB.Preload("Author").Where("video_id = ?", sl.ResourceID).Order("created_at ASC").Find(&cs).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	out := make([]CommentItem, 0, len(cs))
+	for _, cm := range cs {
+		avatarURL := cm.Author.AvatarURL
+		if avatarURL == nil || *avatarURL == "" {
+			avatarURL = generateGravatarURL(cm.Author.Email)
+		}
+		out = append(out, CommentItem{
+			ID:           cm.ID,
+			Text:         cm.Text,
+			CreatedAt:    cm.CreatedAt.Format(time.RFC3339),
+			TimestampSec: cm.TimestampSec,
+			Author: CommentAuthor{
+				ID:        cm.AuthorID,
+				Name:      cm.Author.Name,
+				AvatarURL: avatarURL,
+			},
+		})
+	}
+	c.JSON(http.StatusOK, out)
+}
+
 // ShareVideoThumbnail godoc
 //
 //	@Summary	Get video thumbnail via share link (public)

@@ -1513,9 +1513,10 @@ func (h *Handler) ListComments(c *gin.Context) {
 			avatarURL = generateGravatarURL(cm.Author.Email)
 		}
 		out = append(out, CommentItem{
-			ID:        cm.ID,
-			Text:      cm.Text,
-			CreatedAt: cm.CreatedAt.Format(time.RFC3339),
+			ID:           cm.ID,
+			Text:         cm.Text,
+			CreatedAt:    cm.CreatedAt.Format(time.RFC3339),
+			TimestampSec: cm.TimestampSec,
 			Author: CommentAuthor{
 				ID:        cm.AuthorID,
 				Name:      cm.Author.Name,
@@ -1545,7 +1546,8 @@ func (h *Handler) AddComment(c *gin.Context) {
 		return
 	}
 	var req struct {
-		Text string `json:"text"`
+		Text         string   `json:"text"`
+		TimestampSec *float64 `json:"timestampSec,omitempty"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Text) == "" {
 		respondError(c, http.StatusBadRequest, "invalid request")
@@ -1559,11 +1561,12 @@ func (h *Handler) AddComment(c *gin.Context) {
 	uid := userID.(string)
 
 	cm := models.Comment{
-		ID:        uuid.NewString(),
-		VideoID:   c.Param("id"),
-		AuthorID:  uid,
-		Text:      strings.TrimSpace(req.Text),
-		CreatedAt: time.Now().UTC(),
+		ID:           uuid.NewString(),
+		VideoID:      c.Param("id"),
+		AuthorID:     uid,
+		Text:         strings.TrimSpace(req.Text),
+		TimestampSec: req.TimestampSec,
+		CreatedAt:    time.Now().UTC(),
 	}
 	if err := h.DB.Create(&cm).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
@@ -1612,9 +1615,10 @@ func (h *Handler) AddComment(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusCreated, CommentItem{
-		ID:        cm.ID,
-		Text:      cm.Text,
-		CreatedAt: cm.CreatedAt.Format(time.RFC3339),
+		ID:           cm.ID,
+		Text:         cm.Text,
+		CreatedAt:    cm.CreatedAt.Format(time.RFC3339),
+		TimestampSec: cm.TimestampSec,
 		Author: CommentAuthor{
 			ID:        cm.AuthorID,
 			Name:      cm.Author.Name,

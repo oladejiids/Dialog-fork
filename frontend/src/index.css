@@ -1,6 +1,11 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+/* Vidstack video player styles */
+@import "@vidstack/react/player/styles/base.css";
+@import "@vidstack/react/player/styles/default/theme.css";
+@import "@vidstack/react/player/styles/default/layouts/video.css";
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
@@ -213,4 +218,63 @@ hanko-profile {
 
 .countdown-number {
   animation: countdown-pulse 1s ease-out;
+}
+
+/* Vidstack player customizations */
+:root {
+  --media-brand: var(--primary);
+  --media-focus-ring-color: var(--ring);
+  --media-focus-ring: 0 0 0 3px var(--ring);
+}
+
+/* Comment markers on video timeline */
+.video-comment-marker {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 10;
+  pointer-events: auto;
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+
+.video-comment-marker:hover {
+  transform: translate(-50%, -50%) scale(1.3);
+}
+
+.video-comment-marker-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background-color: oklch(0.6 0.2 250); /* blue-500 equivalent */
+  border: 2px solid var(--background);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+
+.video-comment-marker-tooltip {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  border-radius: 8px;
+  font-size: 12px;
+  white-space: nowrap;
+  max-width: 200px;
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1);
+  pointer-events: none;
+  z-index: 50;
+}
+
+.video-comment-marker-tooltip::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 5px solid transparent;
+  border-top-color: var(--popover);
 }

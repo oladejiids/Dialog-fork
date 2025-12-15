@@ -37,6 +37,7 @@ export interface Comment {
   avatar?: string
   text: string
   createdAt: string
+  timestampSec?: number
 }
 
 export interface Caption {
@@ -299,6 +300,7 @@ const normalizeCommentRecord = (input: unknown): Comment | null => {
 
   const text = getString(input.text) ?? ''
   const createdAt = getString(input.createdAt) ?? new Date().toISOString()
+  const timestampSec = typeof input.timestampSec === 'number' ? input.timestampSec : undefined
 
   return {
     id,
@@ -307,6 +309,7 @@ const normalizeCommentRecord = (input: unknown): Comment | null => {
     avatar,
     text,
     createdAt,
+    timestampSec,
   }
 }
 
@@ -818,15 +821,19 @@ export function useVideoDetail(videoId: string) {
     }
   }, [computedProcessing, computedTranscoding, fetchVideoDetail])
 
-  const addComment = async (text: string): Promise<boolean> => {
+  const addComment = async (text: string, timestampSec?: number): Promise<boolean> => {
     if (!videoId) return false
 
     try {
-  const response = await fetch(apiUrl(`videos/${videoId}/comments`), {
+      const payload: { text: string; timestampSec?: number } = { text }
+      if (timestampSec !== undefined) {
+        payload.timestampSec = timestampSec
+      }
+      const response = await fetch(apiUrl(`videos/${videoId}/comments`), {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text })
+        body: JSON.stringify(payload)
       })
 
       if (!response.ok) {
