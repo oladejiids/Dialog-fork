@@ -14,6 +14,7 @@ interface TimestampedCommentsPanelProps {
   onAddComment: (text: string, timestampSec?: number) => Promise<boolean>
   onDeleteComment: (id: string) => void
   readOnly?: boolean
+  hideHeader?: boolean
   className?: string
   highlightedCommentId?: string | null
 }

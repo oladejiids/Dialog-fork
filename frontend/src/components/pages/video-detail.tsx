@@ -1556,6 +1556,7 @@ export default function VideoDetailPage() {
                 onAddComment={addComment}
                 onDeleteComment={deleteComment}
                 highlightedCommentId={highlightedCommentId}
+                hideHeader={true}
               />
             </div>
           )}
