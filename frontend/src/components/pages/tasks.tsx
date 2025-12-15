@@ -779,10 +779,21 @@ export default function TasksPage() {
     [sortedTaskViews, projects],
   )
 
-  const activeTask = useMemo(
-    () => (activeTaskId ? tasks.find((task) => task.id === activeTaskId) ?? null : null),
-    [activeTaskId, tasks],
-  )
+  const activeTask = useMemo(() => {
+    if (!activeTaskId) return null
+    // Recursively search for task including in children
+    const findTask = (taskList: ApiTask[]): ApiTask | null => {
+      for (const task of taskList) {
+        if (task.id === activeTaskId) return task
+        if (task.children && task.children.length > 0) {
+          const found = findTask(task.children)
+          if (found) return found
+        }
+      }
+      return null
+    }
+    return findTask(tasks)
+  }, [activeTaskId, tasks])
 
   const activeTaskView = useMemo(() => {
     if (!activeTask) return null
@@ -1870,9 +1881,15 @@ function TaskRow({
         </div>
       </td>
       <td className="px-3 py-3 align-top">
-        <Badge variant="secondary" className={cn("text-[10px] capitalize", labelTone)}>
-          {task.label}
-        </Badge>
+        <button
+          type="button"
+          onClick={() => onEdit(task)}
+          className="transition-opacity hover:opacity-80"
+        >
+          <Badge variant="secondary" className={cn("text-[10px] capitalize cursor-pointer", labelTone)}>
+            {task.label}
+          </Badge>
+        </button>
       </td>
       <td className="px-3 py-3 align-top">
         <div className="flex min-w-0 max-w-full flex-col gap-1">
@@ -1897,16 +1914,26 @@ function TaskRow({
       </td>
       <td className="px-3 py-3 align-top">
         <div className="flex items-center gap-2">
-          <Badge variant="secondary" className={cn("text-[11px] font-medium capitalize", stateTone)}>
-            {task.state}
-          </Badge>
+          <button
+            type="button"
+            onClick={() => onEdit(task)}
+            className="transition-opacity hover:opacity-80"
+          >
+            <Badge variant="secondary" className={cn("text-[11px] font-medium capitalize cursor-pointer", stateTone)}>
+              {task.state}
+            </Badge>
+          </button>
         </div>
       </td>
       <td className="px-3 py-3 align-top">
-        <div className="flex flex-col gap-1">
-          <Progress value={task.progress} className="h-2" />
+        <button
+          type="button"
+          onClick={() => onEdit(task)}
+          className="flex flex-col gap-1 w-full transition-opacity hover:opacity-80"
+        >
+          <Progress value={task.progress} className="h-2 cursor-pointer" />
           <span className="text-xs text-muted-foreground">{task.progress}%</span>
-        </div>
+        </button>
       </td>
       <td className="px-3 py-3 align-top">
         <PriorityIndicator priority={task.priority} />
@@ -2172,6 +2199,12 @@ function TaskDialog({
 }) {
   const initialProjectSlug = projectOptions[0]?.slug ?? ""
   const [form, setForm] = useState<TaskFormState>(() => defaultTaskForm(initialProjectSlug))
+  const titleInputRef = useCallback((node: HTMLInputElement | null) => {
+    if (node) {
+      // Small delay to ensure dialog animation completes
+      setTimeout(() => node.focus(), 100)
+    }
+  }, [])
   const activeMembers = form.projectSlug ? membersByProject[form.projectSlug] ?? [] : []
   const activeMembersLoading = form.projectSlug ? Boolean(membersLoading[form.projectSlug]) : false
 
@@ -2320,6 +2353,7 @@ function TaskDialog({
               <Label htmlFor="task-title">Title</Label>
               <Input
                 id="task-title"
+                ref={titleInputRef}
                 value={form.title}
                 onChange={(event) => setForm((prev) => ({ ...prev, title: event.target.value }))}
                 placeholder="Summarise the task"
