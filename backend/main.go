@@ -13,11 +13,11 @@ import (
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/config"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/db"
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/jobs"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/plogger"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/router"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/services"
-	"github.com/IDS-Company/Ascents-Dialog/backend/internal/jobs"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/workers"
 	"github.com/joho/godotenv"
 	"gorm.io/gorm"
@@ -56,8 +56,17 @@ func cleanupExpiredInvites(ctx context.Context, db *gorm.DB) {
 }
 
 func main() {
-	// Load .env if present
-	_ = godotenv.Load()
+	// Load .env or .env.local based on LOCAL_TESTING environment variable
+	if strings.ToLower(strings.TrimSpace(os.Getenv("LOCAL_TESTING"))) == "true" {
+		if err := godotenv.Load(".env.local"); err != nil {
+			slog.Warn("failed to load .env.local, falling back to .env", "err", err)
+			_ = godotenv.Load()
+		} else {
+			slog.Info("loaded .env.local for local testing")
+		}
+	} else {
+		_ = godotenv.Load()
+	}
 
 	// Configure logging format based on LOG_FORMAT env variable
 	// LOG_FORMAT can be: pretty (default) | json | compact
