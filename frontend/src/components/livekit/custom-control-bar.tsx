@@ -14,8 +14,20 @@ import {
     Smile,
     Hand,
     Minimize2,
-    SwitchCamera
+    SwitchCamera,
+    ChevronLeft,
+    ChevronRight,
 } from 'lucide-react';
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Room, ParticipantEvent, Track, RemoteParticipant } from 'livekit-client';
 import { useState, useEffect } from 'react';
 import { toast } from 'sonner';
@@ -31,9 +43,10 @@ interface CustomControlBarProps {
     isChatOpen: boolean;
     onShare?: () => void;
     isRecording?: boolean;
-    onToggleRecording?: () => void;
+    onToggleRecording?: () => Promise<void> | void;
     isRecordingLoading?: boolean;
     isOrganizer?: boolean;
+    onDisconnect?: () => void;
 }
 
 export function CustomControlBar({
@@ -46,15 +59,18 @@ export function CustomControlBar({
     isRecording,
     onToggleRecording,
     isRecordingLoading,
-    isOrganizer
+    isOrganizer,
+    onDisconnect
 }: CustomControlBarProps) {
     const [isMuted, setIsMuted] = useState(false);
     const [isVideoEnabled, setIsVideoEnabled] = useState(true);
     const [isScreenSharing, setIsScreenSharing] = useState(false);
     const [isReactionOpen, setIsReactionOpen] = useState(false);
     const [isHandRaised, setIsHandRaised] = useState(false);
+    const [isCollapsed, setIsCollapsed] = useState(false);
     const isMobile = useIsMobile();
     const localParticipant = room?.localParticipant;
+    const [showStopRecordingDialog, setShowStopRecordingDialog] = useState(false);
 
     useEffect(() => {
         if (!localParticipant) return;
@@ -211,7 +227,6 @@ export function CustomControlBar({
             await localParticipant.publishData(payload, { reliable: true });
 
             setIsHandRaised(newHandState);
-            toast.success(newHandState ? 'Hand raised' : 'Hand lowered');
         } catch (err) {
             console.error('Failed to toggle hand raise:', err);
             toast.error('Failed to toggle hand raise');
@@ -234,157 +249,220 @@ export function CustomControlBar({
         }
     };
 
+    const handleRecordingClick = () => {
+        if (!onToggleRecording) return;
+
+        if (isRecording) {
+            setShowStopRecordingDialog(true);
+        } else {
+            onToggleRecording();
+        }
+    };
+
+    const handleConfirmStopRecording = async () => {
+        setShowStopRecordingDialog(false);
+        if (onToggleRecording) {
+            await onToggleRecording();
+            // Since stopping recording ends the meeting, we bypass the "End Call?" dialog
+            // by using onDisconnect if available, otherwise fallback (which might show dialog)
+            if (onDisconnect) {
+                onDisconnect();
+            } else {
+                onLeave();
+            }
+        }
+    };
+
     return (
-        <div className="relative flex items-center justify-center gap-2 p-2 bg-background/90 backdrop-blur-md border border-border/50 rounded-full shadow-lg transition-all hover:bg-background/95">
-            <ReactionBar
-                isOpen={isReactionOpen}
-                onClose={() => setIsReactionOpen(false)}
-                onReact={handleReaction}
-            />
-
-            <Button
-                onClick={toggleMute}
-                variant={isMuted ? "destructive" : "ghost"}
-                size="icon"
-                className="rounded-full size-10 hover:bg-muted"
-                title={isMuted ? "Unmute" : "Mute"}
-            >
-                {isMuted ? <MicOff className="size-5" /> : <Mic className="size-5" />}
-            </Button>
-
-            <Button
-                onClick={toggleVideo}
-                variant={!isVideoEnabled ? "destructive" : "ghost"}
-                size="icon"
-                className="rounded-full size-10 hover:bg-muted"
-                title={isVideoEnabled ? "Turn off camera" : "Turn on camera"}
-            >
-                {isVideoEnabled ? <Video className="size-5" /> : <VideoOff className="size-5" />}
-            </Button>
-
-            {isMobile && (
+        <>
+            <div className={cn(
+                "relative flex items-center justify-center gap-2 p-2 bg-background/90 backdrop-blur-md border border-border/50 rounded-full shadow-lg transition-all hover:bg-background/95",
+                isCollapsed ? "w-auto" : "w-auto"
+            )}>
                 <Button
-                    onClick={toggleCameraFacingMode}
+                    onClick={() => setIsCollapsed(!isCollapsed)}
                     variant="ghost"
                     size="icon"
                     className="rounded-full size-10 hover:bg-muted"
-                    title="Switch Camera"
+                    title={isCollapsed ? "Expand controls" : "Collapse controls"}
                 >
-                    <SwitchCamera className="size-5" />
+                    {isCollapsed ? <ChevronRight className="size-5" /> : <ChevronLeft className="size-5" />}
                 </Button>
-            )}
 
-            <Button
-                onClick={toggleScreenShare}
-                variant={isScreenSharing ? "secondary" : "ghost"}
-                size="icon"
-                className={cn(
-                    "rounded-full size-10 hover:bg-muted",
-                    isScreenSharing && "bg-green-500/10 text-green-500 hover:bg-green-500/20"
+                {!isCollapsed && (
+                    <>
+                        <ReactionBar
+                            isOpen={isReactionOpen}
+                            onClose={() => setIsReactionOpen(false)}
+                            onReact={handleReaction}
+                        />
+
+                        <div className="w-px h-8 bg-border mx-1" />
+
+                        <Button
+                            onClick={toggleMute}
+                            variant={isMuted ? "destructive" : "ghost"}
+                            size="icon"
+                            className="rounded-full size-10 hover:bg-muted"
+                            title={isMuted ? "Unmute" : "Mute"}
+                        >
+                            {isMuted ? <MicOff className="size-5" /> : <Mic className="size-5" />}
+                        </Button>
+
+                        <Button
+                            onClick={toggleVideo}
+                            variant={!isVideoEnabled ? "destructive" : "ghost"}
+                            size="icon"
+                            className="rounded-full size-10 hover:bg-muted"
+                            title={isVideoEnabled ? "Turn off camera" : "Turn on camera"}
+                        >
+                            {isVideoEnabled ? <Video className="size-5" /> : <VideoOff className="size-5" />}
+                        </Button>
+
+                        {isMobile && (
+                            <Button
+                                onClick={toggleCameraFacingMode}
+                                variant="ghost"
+                                size="icon"
+                                className="rounded-full size-10 hover:bg-muted"
+                                title="Switch Camera"
+                            >
+                                <SwitchCamera className="size-5" />
+                            </Button>
+                        )}
+
+                        <Button
+                            onClick={toggleScreenShare}
+                            variant={isScreenSharing ? "secondary" : "ghost"}
+                            size="icon"
+                            className={cn(
+                                "rounded-full size-10 hover:bg-muted",
+                                isScreenSharing && "bg-green-500/10 text-green-500 hover:bg-green-500/20"
+                            )}
+                            title={isScreenSharing ? "Stop sharing" : "Share screen"}
+                        >
+                            <MonitorUp className="size-5" />
+                        </Button>
+
+                        <Button
+                            onClick={toggleHandRaise}
+                            variant={isHandRaised ? "secondary" : "ghost"}
+                            size="icon"
+                            className={cn(
+                                "rounded-full size-10 hover:bg-muted",
+                                isHandRaised && "bg-yellow-500/10 text-yellow-500 hover:bg-yellow-500/20"
+                            )}
+                            title={isHandRaised ? "Lower hand" : "Raise hand"}
+                        >
+                            <Hand className="size-5" />
+                        </Button>
+
+                        <Button
+                            onClick={() => setIsReactionOpen(!isReactionOpen)}
+                            variant={isReactionOpen ? "secondary" : "ghost"}
+                            size="icon"
+                            className={cn(
+                                "rounded-full size-10 hover:bg-muted",
+                                isReactionOpen && "bg-primary/10 text-primary"
+                            )}
+                            title="Reactions"
+                        >
+                            <Smile className="size-5" />
+                        </Button>
+
+                        {isOrganizer && onToggleRecording && (
+                            <Button
+                                onClick={handleRecordingClick}
+                                disabled={isRecordingLoading}
+                                variant={isRecording ? "destructive" : "secondary"}
+                                size="icon"
+                                className={cn(
+                                    "rounded-full size-12 transition-all duration-300",
+                                    isRecording && "ring-2 ring-red-500/50 ring-offset-2 ring-offset-background",
+                                    !isRecording && "hover:bg-destructive/10 hover:text-destructive"
+                                )}
+                                title={isRecording ? "Stop Recording & End Meeting" : "Start Recording"}
+                            >
+                                {isRecordingLoading ? (
+                                    <Loader2 className="size-6 animate-spin" />
+                                ) : (
+                                    <Disc className={cn(
+                                        "size-6 transition-all",
+                                        isRecording && "fill-current animate-pulse bg-red-800 rounded-full"
+                                    )} />
+                                )}
+                            </Button>
+                        )}
+
+                        {onShare && (
+                            <Button
+                                onClick={onShare}
+                                variant="ghost"
+                                size="icon"
+                                className="rounded-full size-10 hover:bg-muted"
+                                title="Share"
+                            >
+                                <Share2 className="size-5" />
+                            </Button>
+                        )}
+
+                        <Button
+                            onClick={onToggleChat}
+                            variant="ghost"
+                            size="icon"
+                            className={cn(
+                                "rounded-full size-10 hover:bg-muted transition-colors",
+                                isChatOpen && "bg-primary text-primary-foreground hover:bg-primary/90"
+                            )}
+                            title="Chat"
+                        >
+                            <MessageSquare className="size-5" />
+                        </Button>
+
+                        <div className="w-px h-8 bg-border mx-1" />
+
+                        {onMinimize && (
+                            <Button
+                                onClick={onMinimize}
+                                variant="ghost"
+                                size="icon"
+                                className="rounded-full size-10 hover:bg-muted"
+                                title="Minimize call"
+                            >
+                                <Minimize2 className="size-5" />
+                            </Button>
+                        )}
+
+                        <Button
+                            onClick={onLeave}
+                            variant="destructive"
+                            size="icon"
+                            className="rounded-full size-10"
+                            title="Leave call"
+                        >
+                            <PhoneOff className="size-5" />
+                        </Button>
+                    </>
                 )}
-                title={isScreenSharing ? "Stop sharing" : "Share screen"}
-            >
-                <MonitorUp className="size-5" />
-            </Button>
+            </div>
 
-            <Button
-                onClick={toggleHandRaise}
-                variant={isHandRaised ? "secondary" : "ghost"}
-                size="icon"
-                className={cn(
-                    "rounded-full size-10 hover:bg-muted",
-                    isHandRaised && "bg-yellow-500/10 text-yellow-500 hover:bg-yellow-500/20"
-                )}
-                title={isHandRaised ? "Lower hand" : "Raise hand"}
-            >
-                <Hand className="size-5" />
-            </Button>
-
-            <Button
-                onClick={() => setIsReactionOpen(!isReactionOpen)}
-                variant={isReactionOpen ? "secondary" : "ghost"}
-                size="icon"
-                className={cn(
-                    "rounded-full size-10 hover:bg-muted",
-                    isReactionOpen && "bg-primary/10 text-primary"
-                )}
-                title="Reactions"
-            >
-                <Smile className="size-5" />
-            </Button>
-
-            {isOrganizer && onToggleRecording && (
-                <Button
-                    onClick={onToggleRecording}
-                    disabled={isRecordingLoading}
-                    variant={isRecording ? "destructive" : "secondary"}
-                    size="icon"
-                    className={cn(
-                        "rounded-full size-12 transition-all duration-300", // Increased size from size-10 to size-12 used padding/margin trick if strictly size-10 needed but user asked for larger area
-                        isRecording && "ring-2 ring-red-500/50 ring-offset-2 ring-offset-background",
-                        !isRecording && "hover:bg-destructive/10 hover:text-destructive"
-                    )}
-                    title={isRecording ? "Stop Recording" : "Start Recording"}
-                >
-                    {isRecordingLoading ? (
-                        <Loader2 className="size-6 animate-spin" />
-                    ) : (
-                        <Disc className={cn(
-                            "size-6 transition-all",
-                            isRecording && "fill-current animate-pulse bg-red-800 rounded-full"
-                        )} />
-                    )}
-                </Button>
-            )}
-
-            {onShare && (
-                <Button
-                    onClick={onShare}
-                    variant="ghost"
-                    size="icon"
-                    className="rounded-full size-10 hover:bg-muted"
-                    title="Share"
-                >
-                    <Share2 className="size-5" />
-                </Button>
-            )}
-
-            <Button
-                onClick={onToggleChat}
-                variant="ghost"
-                size="icon"
-                className={cn(
-                    "rounded-full size-10 hover:bg-muted transition-colors",
-                    isChatOpen && "bg-primary text-primary-foreground hover:bg-primary/90"
-                )}
-                title="Chat"
-            >
-                <MessageSquare className="size-5" />
-            </Button>
-
-            <div className="w-px h-8 bg-border mx-1" />
-
-            {onMinimize && (
-                <Button
-                    onClick={onMinimize}
-                    variant="ghost"
-                    size="icon"
-                    className="rounded-full size-10 hover:bg-muted"
-                    title="Minimize call"
-                >
-                    <Minimize2 className="size-5" />
-                </Button>
-            )}
-
-            <Button
-                onClick={onLeave}
-                variant="destructive"
-                size="icon"
-                className="rounded-full size-10"
-                title="Leave call"
-            >
-                <PhoneOff className="size-5" />
-            </Button>
-        </div>
+            <AlertDialog open={showStopRecordingDialog} onOpenChange={setShowStopRecordingDialog}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>Stop Recording & End Meeting?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                            This will stop the recording and <strong>end the meeting for everyone</strong>.
+                            Are you sure you want to proceed?
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction onClick={handleConfirmStopRecording} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
+                            Stop & End Meeting
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+        </>
     );
 }

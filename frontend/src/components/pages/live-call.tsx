@@ -17,10 +17,34 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { useSidebar } from '@/components/ui/sidebar';
 
 import { LiveCallLayout } from '@/components/livekit/live-call-layout';
 import { CustomVideoConference } from '@/components/livekit/custom-video-conference';
 import { CustomControlBar } from '@/components/livekit/custom-control-bar';
+
+// Helper component to handle sidebar collapse on join
+function SidebarHandler({ hasJoined, isMinimized }: { hasJoined: boolean; isMinimized: boolean }) {
+  const { setOpen } = useSidebar();
+  const sidebarCollapsedRef = useRef(false);
+
+  useEffect(() => {
+    if (hasJoined && !isMinimized && !sidebarCollapsedRef.current) {
+      setOpen(false);
+      sidebarCollapsedRef.current = true;
+    }
+  }, [hasJoined, isMinimized, setOpen]);
+
+  return null;
+}
 
 // Pre-join lobby component with camera/mic preview
 function PreJoinLobby({
@@ -590,15 +614,22 @@ export default function LiveCall() {
       callId={callId}
       isRecording={isRecording}
     >
-      <div className="relative w-full h-full flex flex-col">
-        <CustomVideoConference participants={participants} room={room} />
+      <div className="w-full h-full flex flex-col bg-background">
+        <div className="flex-1 w-full min-h-0 relative">
+          <CustomVideoConference participants={participants} room={room} />
+        </div>
 
-        {/* Controls Overlay */}
+        {/* Auto-collapse sidebar on join (only for authenticated users who have sidebar) */}
+        {isAuthenticated && (
+          <SidebarHandler hasJoined={hasJoined} isMinimized={isMinimized} />
+        )}
+
+        {/* Controls Bar - Static Footer */}
         {!isRecordingBot && (
-          <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-40 w-full max-w-fit px-4">
+          <div className="w-full flex justify-center py-4 px-4 bg-background z-40 shrink-0">
             <CustomControlBar
               room={room}
-              onLeave={() => isOrganizer ? setShowEndCallDialog(true) : handleLeave()}
+              onLeave={() => setShowEndCallDialog(true)}
               onMinimize={handleMinimize}
               onToggleChat={() => setIsChatOpen(!isChatOpen)}
               isChatOpen={isChatOpen}
@@ -607,6 +638,7 @@ export default function LiveCall() {
               onToggleRecording={handleToggleRecording}
               isRecordingLoading={false}
               isOrganizer={isOrganizer}
+              onDisconnect={handleLeave}
             />
           </div>
         )}
@@ -631,24 +663,37 @@ export default function LiveCall() {
           </AlertDialogContent>
         </AlertDialog>
 
-        <AlertDialog open={showEndCallDialog} onOpenChange={setShowEndCallDialog}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>End the call or just leave?</AlertDialogTitle>
-              <AlertDialogDescription>
-                You can just leave the call if you don't want to end it for everyone else
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter className="flex-col sm:justify-between sm:flex-row gap-2">
-              <Button variant="ghost" onClick={() => handleLeave()}>
-                Just leave the call
+        <Dialog open={showEndCallDialog} onOpenChange={setShowEndCallDialog}>
+          <DialogContent className="sm:max-w-lg border-border bg-background/95 backdrop-blur-xl">
+            <DialogHeader>
+              <DialogTitle>{isOrganizer ? "End the call or just leave?" : "Leave the call?"}</DialogTitle>
+              <DialogDescription className="text-muted-foreground">
+                {isOrganizer
+                  ? "You can just leave the call if you don't want to end it for everyone else."
+                  : "Are you sure you want to leave the meeting?"}
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
+              <Button variant="ghost" onClick={() => setShowEndCallDialog(false)} className="mt-2 sm:mt-0">
+                Cancel
               </Button>
-              <Button variant="destructive" onClick={handleEndMeeting}>
-                End the call for everyone
-              </Button>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+              {isOrganizer ? (
+                <>
+                  <Button variant="outline" onClick={handleLeave}>
+                    Just leave the call
+                  </Button>
+                  <Button variant="destructive" onClick={handleEndMeeting}>
+                    End call for everyone
+                  </Button>
+                </>
+              ) : (
+                <Button variant="destructive" onClick={handleLeave}>
+                  Leave Call
+                </Button>
+              )}
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </div>
     </LiveCallLayout>
   );

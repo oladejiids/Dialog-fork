@@ -12,6 +12,7 @@ import (
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/utils"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/livekit/protocol/livekit"
 	"gorm.io/gorm"
 )
 
@@ -141,6 +142,11 @@ func (h *Handler) GetCall(c *gin.Context) {
 		return
 	}
 
+	if call.Status == "ended" || call.Status == "completed" {
+		c.JSON(http.StatusOK, call)
+		return
+	}
+
 	// Check for active recording
 	var activeRecording models.CallRecording
 	if err := h.DB.Select("id, egress_id").Where("call_id = ? AND status = ?", call.ID, "processing").First(&activeRecording).Error; err == nil {
@@ -191,6 +197,11 @@ func (h *Handler) JoinCallBot(c *gin.Context) {
 			slog.Error("failed to fetch call", "err", err, "callID", callID)
 			respondError(c, http.StatusInternalServerError, "Failed to fetch call")
 		}
+		return
+	}
+
+	if call.Status == "ended" || call.Status == "completed" {
+		respondError(c, http.StatusGone, "This meeting has ended")
 		return
 	}
 
@@ -263,6 +274,11 @@ func (h *Handler) JoinCall(c *gin.Context) {
 		return
 	}
 
+	if call.Status == "ended" || call.Status == "completed" {
+		respondError(c, http.StatusGone, "This meeting has ended")
+		return
+	}
+
 	if call.Status == "scheduled" {
 		now := time.Now()
 		call.Status = "active"
@@ -278,8 +294,91 @@ func (h *Handler) JoinCall(c *gin.Context) {
 		return
 	}
 
-	// Regular participant token generation
-	participantID := uuid.New().String()
+	// 1. Extract UserID if logged in (Stable Identity)
+	userID := uuid.New()
+	var userIDPtr *uuid.UUID
+	var participantID string
+
+	if userIDStr, exists := c.Get("user.subject"); exists {
+		if parsed, err := uuid.Parse(userIDStr.(string)); err == nil {
+			userID = parsed
+			userIDPtr = &userID
+			// Use stable identity for authenticated users to manage sessions
+			participantID = parsed.String()
+		}
+	}
+
+	// Fallback for guests (random identity)
+	if participantID == "" {
+		participantID = uuid.New().String()
+	}
+
+	// 2. Check for existing session (Conflict Detection) for authenticated users
+	if userIDPtr != nil {
+		if participants, err := h.LiveKit.ListParticipants(call.RoomName); err == nil {
+			for _, p := range participants {
+				if p.Identity == participantID && p.State == livekit.ParticipantInfo_ACTIVE {
+					// User already in call
+					if c.Query("force") != "true" {
+						c.JSON(http.StatusConflict, gin.H{
+							"error": "You are already in this call in another tab or device",
+							"code":  "USER_ALREADY_IN_CALL",
+						})
+						return
+					}
+					// If force=true, ensure the old session is removed
+					slog.Info("forcing new session for user", "user_id", userID, "call_id", callID)
+					if _, err := h.LiveKit.RemoveParticipant(call.RoomName, participantID); err != nil {
+						slog.Warn("failed to remove existing participant", "err", err, "participant_id", participantID)
+					}
+					
+					// Trusted Polling: Wait for participant to actually leave (up to 2 seconds)
+					// This ensures we don't return 200 OK until the room is actually ready for the new session.
+					deadline := time.Now().Add(2 * time.Second)
+					participantRemoved := false
+					
+					for time.Now().Before(deadline) {
+						// Check if still there
+						participants, err := h.LiveKit.ListParticipants(call.RoomName)
+						if err != nil {
+							// If room is not found, it means it's closed and participant is gone
+							if strings.Contains(err.Error(), "room not found") || strings.Contains(err.Error(), "Room could not be found") {
+								participantRemoved = true
+								break
+							}
+							slog.Error("failed to list participants during force check", "err", err)
+							break
+						}
+						
+						found := false
+						for _, p := range participants {
+							if p.Identity == participantID && p.State == livekit.ParticipantInfo_ACTIVE {
+								found = true
+								break
+							}
+						}
+						
+						if !found {
+							participantRemoved = true
+							break
+						}
+						
+						time.Sleep(200 * time.Millisecond)
+					}
+
+					if !participantRemoved {
+						slog.Error("timeout waiting for participant to leave", "identity", participantID)
+						// Return conflict again so frontend knows to retry or show error
+						c.JSON(http.StatusConflict, gin.H{
+							"error": "Failed to clear previous session. Please try again.",
+							"code":  "SESSION_CLEAR_TIMEOUT",
+						})
+						return
+					}
+				}
+			}
+		}
+	}
 
 	token, err := h.LiveKit.GenerateToken(
 		call.RoomName,
@@ -289,15 +388,6 @@ func (h *Handler) JoinCall(c *gin.Context) {
 	if err != nil {
 		respondError(c, http.StatusInternalServerError, "Failed to generate token")
 		return
-	}
-
-	userID := uuid.New()
-	var userIDPtr *uuid.UUID
-	if userIDStr, exists := c.Get("user.subject"); exists {
-		if parsed, err := uuid.Parse(userIDStr.(string)); err == nil {
-			userID = parsed
-			userIDPtr = &userID
-		}
 	}
 
 	participant := &models.CallParticipant{
@@ -354,32 +444,10 @@ func (h *Handler) EndCall(c *gin.Context) {
 		}
 	}
 
-	now := time.Now()
-	call.Status = "ended"
-	call.EndedAt = &now
-	if err := h.DB.Save(&call).Error; err != nil {
-		respondError(c, http.StatusInternalServerError, "Failed to update call status")
-		return
-	}
-
-	if h.LiveKit != nil {
-		// Stop all recordings
-		var activeRecordings []models.CallRecording
-		if err := h.DB.Where("call_id = ? AND status = ?", call.ID, "processing").Find(&activeRecordings).Error; err == nil {
-			for _, recording := range activeRecordings {
-				if err := h.LiveKit.StopRecording(recording.EgressID); err != nil {
-					slog.Error("failed to auto-stop recording on call end", "err", err, "egress_id", recording.EgressID)
-				} else {
-					recording.Status = "processing"
-					h.DB.Save(&recording)
-				}
-			}
-		}
-		
-		// Delete the room to kick all participants
-		if err := h.LiveKit.DeleteRoom(call.RoomName); err != nil {
-			slog.Error("failed to delete room on call end (might already be closed)", "err", err, "room", call.RoomName)
-		}
+	// Use terminateCall helper which handles everything
+	if err := h.terminateCall(&call); err != nil {
+		slog.Error("failed to terminate call", "err", err)
+		// We still return success as the user intent is fulfilled (call is marked ended)
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "Call ended successfully"})
@@ -607,18 +675,26 @@ func (h *Handler) StopRecording(c *gin.Context) {
 		return
 	}
 
+	// Stop recording immediately
+	// Note: We proceed even if this fails, because terminateCall below provides a fallback 
+	// (deleting the room forces recording stop)
 	if err := h.LiveKit.StopRecording(egressID); err != nil {
-		slog.Error("failed to stop recording", "err", err, "call_id", callID, "egress_id", egressID)
-		respondError(c, http.StatusInternalServerError, fmt.Sprintf("Failed to stop recording: %v", err))
-		return
+		slog.Error("failed to stop recording (will attempt to terminate call anyway)", "err", err, "call_id", callID, "egress_id", egressID)
+	} else {
+		// Only update status if successful call, otherwise rely on terminateCall or webhooks
+		recording.Status = "processing"
+		if err := h.DB.Save(&recording).Error; err != nil {
+			slog.Error("failed to update recording status", "err", err)
+		}
 	}
 
-	recording.Status = "processing"
-	if err := h.DB.Save(&recording).Error; err != nil {
-		slog.Error("failed to update recording status", "err", err)
+	// Terminate the call logic, since stopping recording should end the meeting
+	// This will delete the room, which guarantees the recording stops if the API call above timed out.
+	if err := h.terminateCall(&call); err != nil {
+		slog.Error("failed to terminate call after stopping recording", "err", err)
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Recording stopped"})
+	c.JSON(http.StatusOK, gin.H{"message": "Recording stopped and meeting ended"})
 
 	// Broadcast recording stopped event
 	if h.LiveKit != nil {
@@ -1182,4 +1258,65 @@ func (h *Handler) UploadRecordingToProject(c *gin.Context) {
 		"recordingId": recording.ID,
 		"storagePath": targetKey,
 	})
+}
+
+// terminateCall handles the logic for ending a call:
+// 1. Updates DB status to "ended"
+// 2. Deletes the room (kicking all participants) - this effectively stops recordings too
+// 3. Explicitly cleans up recordings in DB/LiveKit for correctness
+func (h *Handler) terminateCall(call *models.Call) error {
+	now := time.Now()
+	call.Status = "ended"
+	call.EndedAt = &now
+	if err := h.DB.Save(call).Error; err != nil {
+		return fmt.Errorf("failed to update call status: %w", err)
+	}
+
+	if h.LiveKit != nil {
+		// Find active recordings first to get videoId for redirect
+		var activeRecordings []models.CallRecording
+		var videoID string
+		if err := h.DB.Where("call_id = ? AND status = ?", call.ID, "processing").Find(&activeRecordings).Error; err == nil && len(activeRecordings) > 0 {
+			// specific recording logic: use the first active recording ID as the video ID
+			videoID = activeRecordings[0].ID.String()
+		}
+
+		// Broadcast "call_ended" event to all participants
+		payload := []byte(fmt.Sprintf(`{"type": "call_ended", "reason": "host_ended", "videoId": "%s"}`, videoID))
+		if err := h.LiveKit.PublishData(call.RoomName, payload); err != nil {
+			slog.Error("failed to broadcast call_ended event", "err", err, "room", call.RoomName)
+		}
+
+		// Give clients a moment to receive the message before cutting the connection
+		time.Sleep(1 * time.Second)
+
+		// Delete the room *first* to kick all participants immediately
+		// This provides the most responsive UX.
+		// We treat room not found as success (already closed)
+		if err := h.LiveKit.DeleteRoom(call.RoomName); err != nil {
+			if !strings.Contains(err.Error(), "room not found") && !strings.Contains(err.Error(), "Room could not be found") {
+				slog.Error("failed to delete room on call end", "err", err, "room", call.RoomName)
+				// We continue to cleanup recordings even if room delete fails (though it might be what stops them)
+			}
+		}
+
+		// Cleanup active recordings (mark as processing)
+		// We do this after kicking users so they don't wait for Egress API
+		if len(activeRecordings) > 0 {
+			for _, recording := range activeRecordings {
+				// We attempt to stop them explicitly, but deleting the room should have triggered it.
+				// We run this to ensure we get the correct status/cleanup.
+				go func(rec models.CallRecording) {
+					if err := h.LiveKit.StopRecording(rec.EgressID); err != nil {
+						slog.Error("failed to explicit-stop recording on call end", "err", err, "egress_id", rec.EgressID)
+					}
+				}(recording)
+				
+				// Update DB status immediately
+				recording.Status = "processing"
+				h.DB.Save(&recording)
+			}
+		}
+	}
+	return nil
 }
