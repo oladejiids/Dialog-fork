@@ -18,7 +18,7 @@ RUN npm ci
 COPY . .
 
 # Copy the appropriate .env file based on build argument
-RUN if [ -f "$ENV_FILE" ]; then cp "$ENV_FILE" .env; fi
+RUN if [ -f "$ENV_FILE" ] && [ "$ENV_FILE" != ".env" ]; then cp "$ENV_FILE" .env; fi
 
 # Build the application
 RUN npm run build
