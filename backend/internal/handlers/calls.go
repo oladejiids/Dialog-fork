@@ -328,7 +328,7 @@ func (h *Handler) JoinCall(c *gin.Context) {
 					}
 					// If force=true, ensure the old session is removed
 					slog.Info("forcing new session for user", "user_id", userID, "call_id", callID)
-					if _, err := h.LiveKit.RemoveParticipant(call.RoomName, participantID); err != nil {
+					if err := h.LiveKit.RemoveParticipant(call.RoomName, participantID); err != nil {
 						slog.Warn("failed to remove existing participant", "err", err, "participant_id", participantID)
 					}
 					
