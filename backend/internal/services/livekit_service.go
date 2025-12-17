@@ -380,3 +380,16 @@ func (s *LiveKitService) PublishData(room string, data []byte) error {
 	})
 	return err
 }
+
+func (s *LiveKitService) RemoveParticipant(roomName, identity string) error {
+	client := lksdk.NewRoomServiceClient(s.url, s.apiKey, s.apiSecret)
+	_, err := client.RemoveParticipant(context.Background(), &livekit.RoomParticipantIdentity{
+		Room:     roomName,
+		Identity: identity,
+	})
+	if err != nil {
+		return fmt.Errorf("failed to remove participant: %w", err)
+	}
+	return nil
+}
+

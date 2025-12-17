@@ -3,6 +3,9 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { Room, RoomEvent, Participant } from 'livekit-client';
 import { apiRequest, apiUrl } from '@/lib/api';
 import { useAuth } from './AuthContext';
+import { SessionConflictDialog } from '@/components/partials/session-conflict-dialog';
+import { toast } from 'sonner';
+
 
 interface JoinCallResponse {
   token: string;
@@ -36,8 +39,15 @@ interface CallState {
   isVideoOff: boolean;
 }
 
+interface ConflictState {
+  callId: string;
+  name: string;
+  mediaOptions?: { audio: boolean; video: boolean };
+  isLoading?: boolean;
+}
+
 interface CallContextValue extends CallState {
-  joinCall: (callId: string, displayName: string, mediaOptions?: { audio: boolean; video: boolean }) => Promise<void>;
+  joinCall: (callId: string, displayName: string, mediaOptions?: { audio: boolean; video: boolean }) => Promise<boolean>;
   leaveCall: () => Promise<void>;
   minimizeCall: () => void;
   expandCall: () => void;
@@ -74,6 +84,9 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isMuted, setIsMuted] = useState(false);
   const [isVideoOff, setIsVideoOff] = useState(false);
 
+  // Conflict state
+  const [conflictState, setConflictState] = useState<ConflictState | null>(null);
+
   // Refs to avoid stale closures
   const roomRef = useRef<Room | null>(null);
 
@@ -99,7 +112,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   // Join a call
-  const joinCall = useCallback(async (newCallId: string, name: string, mediaOptions?: { audio: boolean; video: boolean }) => {
+  const joinCall = useCallback(async (newCallId: string, name: string, mediaOptions?: { audio: boolean; video: boolean }, force: boolean = false): Promise<boolean> => {
     if (room) {
       // Already in a call - disconnect first
       await room.disconnect();
@@ -116,6 +129,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // Fetch token: Use special endpoint for bots, regular for users
       const isBot = name === 'Recording Bot' || displayName === 'Recording Bot';
       const endpoint = isBot ? `/calls/${newCallId}/join-bot` : `/calls/${newCallId}/join`;
+      const query = force ? '?force=true' : '';
 
       let response: JoinCallResponse & { meetingCode?: string };
 
@@ -135,7 +149,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         response = await res.json();
       } else {
         response = await apiRequest<JoinCallResponse>(
-          endpoint,
+          endpoint + query,
           {
             method: 'POST',
             body: JSON.stringify({ displayName: name }),
@@ -161,7 +175,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           // Prevent double-join by aborting this attempt and redirecting
           navigate(`/live-call/${callData.meetingCode}`, { replace: true });
           setIsConnecting(false);
-          return;
+          return false;
         }
 
         if (callData.isRecordingActive) {
@@ -257,14 +271,65 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setIsVideoOff(true);
       }
 
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to join call:', err);
-      setError(err instanceof Error ? err.message : 'Failed to join call');
+
+      // Check for meeting ended (410)
+      if (err.message && (err.message.includes("meeting has ended") || err.status === 410)) {
+        toast.error("This meeting has already ended");
+        setCallId(null);
+        return false;
+      }
+
+      // Check for session conflict
+      if (err.message && err.message.includes("You are already in this call")) {
+        // Show conflict dialog
+        setConflictState({ callId: newCallId, name, mediaOptions });
+        return false;
+      }
+      let errorMessage = err instanceof Error ? err.message : 'Failed to join call';
+      // Sanitize: If message looks like HTML (starts with <), show generic error
+      if (errorMessage.trim().startsWith('<')) {
+        errorMessage = 'Connection failed. The server returned an invalid response.';
+      }
+
+      setError(errorMessage);
       setCallId(null);
+      return false;
     } finally {
       setIsConnecting(false);
     }
-  }, [room, profile?.id, updateParticipants]);
+    // Success path if no error thrown
+    return true;
+  }, [room, profile?.id, updateParticipants, displayName]);
+
+  const handleConflictConfirm = useCallback(async () => {
+    if (conflictState) {
+      setConflictState(prev => prev ? ({ ...prev, isLoading: true }) : null);
+      const { callId, name, mediaOptions } = conflictState;
+
+      try {
+        // Retry with force=true
+        const success = await joinCall(callId, name, mediaOptions, true);
+        if (success) {
+          // On success, close dialog
+          setConflictState(null);
+        } else {
+          // On failure (e.g. timeout), stop loading so user can retry
+          setConflictState(prev => prev ? ({ ...prev, isLoading: false }) : null);
+        }
+      } catch (err) {
+        console.error("Force join failed", err);
+        // On error, stop loading but keep dialog open so user can retry
+        setConflictState(prev => prev ? ({ ...prev, isLoading: false }) : null);
+      }
+    }
+  }, [conflictState, joinCall]);
+
+  const handleConflictCancel = useCallback(() => {
+    setConflictState(null);
+    setIsConnecting(false);
+  }, []);
 
   // Leave call completely
   const leaveCall = useCallback(async () => {
@@ -384,8 +449,22 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         const decoder = new TextDecoder();
         const message = JSON.parse(decoder.decode(payload));
+
         if (message.type === 'recording' && message.status) {
           setIsRecording(message.status === 'started');
+        } else if (message.type === 'call_ended') {
+          // Host ended the meeting
+          toast.info('Meeting ended by host', { duration: 3000 });
+
+          // Force leave logic locally
+          leaveCall();
+
+          // Redirect
+          if (message.videoId && message.videoId.length > 0) {
+            navigate(`/videos/${message.videoId}`);
+          } else {
+            navigate('/');
+          }
         }
       } catch (err) {
         console.error('Failed to parse data message:', err);
@@ -472,7 +551,17 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     toggleRecording,
   ]);
 
-  return <CallContext.Provider value={value}>{children}</CallContext.Provider>;
+  return (
+    <CallContext.Provider value={value}>
+      {children}
+      <SessionConflictDialog
+        open={!!conflictState}
+        onConfirm={handleConflictConfirm}
+        onCancel={handleConflictCancel}
+        isLoading={conflictState?.isLoading}
+      />
+    </CallContext.Provider>
+  );
 };
 
 export const useCall = () => {
