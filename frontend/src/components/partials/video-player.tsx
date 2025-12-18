@@ -18,6 +18,16 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 
+// Import HLS and DASH libraries so they're available globally
+import Hls from 'hls.js'
+import dashjs from 'dashjs'
+
+// Make them available on window for vidstack
+if (typeof window !== 'undefined') {
+  (window as any).Hls = Hls;
+  (window as any).dashjs = dashjs
+}
+
 type Caption = {
   id: string
   url: string
@@ -363,6 +373,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   const [playback, setPlayback] = useState(1)
   const [selectedQuality, setSelectedQuality] = useState('auto')
   const [playbackError, setPlaybackError] = useState<string | null>(null)
+  const pendingSeekRef = useRef<{ time: number; shouldPlay: boolean } | null>(null)
 
   // Track player state for controls (since controls are outside MediaPlayer)
   const [isPaused, setIsPaused] = useState(true)
@@ -446,6 +457,24 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     return undefined
   }, [isProcessing, selectedQuality, hlsManifestUrl, dashManifestUrl, effectiveQuality, availableQualities, streamUrl])
 
+  // Log video source for debugging
+  useEffect(() => {
+    console.log('[VideoPlayer] Props:', {
+      streamUrl,
+      hlsManifestUrl,
+      dashManifestUrl,
+      videoState,
+      hasAdaptiveStreams,
+      isProcessing,
+      isTranscoding
+    })
+    if (videoSource) {
+      console.log('[VideoPlayer] Computed video source:', videoSource)
+      console.log('[VideoPlayer] Available qualities:', availableQualities)
+      console.log('[VideoPlayer] Selected quality:', selectedQuality)
+    }
+  }, [videoSource, availableQualities, selectedQuality, streamUrl, hlsManifestUrl, dashManifestUrl, videoState, hasAdaptiveStreams, isProcessing, isTranscoding])
+
   // Enable captions by default if available
   useEffect(() => {
     if (captions.length > 0) {
@@ -495,19 +524,14 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
 
     const currentTimeVal = playerRef.current.currentTime
     const wasPaused = playerRef.current.paused
+    
+    console.log('[VideoPlayer] Quality change:', { from: selectedQuality, to: newQuality, currentTime: currentTimeVal, wasPaused })
 
+    // Store the pending seek to apply when video is ready
+    pendingSeekRef.current = { time: currentTimeVal, shouldPlay: !wasPaused }
+    
     setSelectedQuality(newQuality)
-
-    // Wait for source to update, then restore position
-    setTimeout(() => {
-      if (playerRef.current && !isNaN(currentTimeVal)) {
-        playerRef.current.currentTime = currentTimeVal
-        if (!wasPaused) {
-          playerRef.current.play().catch(() => {})
-        }
-      }
-    }, 100)
-  }, [availableQualities])
+  }, [availableQualities, selectedQuality])
 
   // Handle comment marker click
   const handleCommentMarkerClick = useCallback((commentId: string, timestampSec: number) => {
@@ -529,6 +553,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
               crossOrigin="use-credentials"
               playsInline
               playbackRate={playback}
+              load="eager"
+              streamType="on-demand"
               className="h-full w-full"
               onPlay={() => {
                 setIsPaused(false)
@@ -551,12 +577,50 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
                   setDuration(playerRef.current.state.duration)
                 }
               }}
-              onError={() => {
+              onError={(event) => {
+                console.error('[VideoPlayer] Playback error:', event)
+                console.error('[VideoPlayer] Player state:', playerRef.current?.state)
                 setPlaybackError("We couldn't play this video. Try downloading the file instead.")
                 onError?.()
               }}
-              onLoadedData={() => onLoadedData?.()}
-              onCanPlay={() => onCanPlay?.()}
+              onLoadedData={() => {
+                console.log('[VideoPlayer] Video data loaded')
+                onLoadedData?.()
+              }}
+              onCanPlay={() => {
+                console.log('[VideoPlayer] Video can play')
+                
+                // Apply pending seek from quality change
+                if (pendingSeekRef.current && playerRef.current) {
+                  const { time, shouldPlay } = pendingSeekRef.current
+                  console.log('[VideoPlayer] Restoring position after quality change:', { time, shouldPlay })
+                  
+                  playerRef.current.currentTime = time
+                  if (shouldPlay) {
+                    playerRef.current.play().catch((err) => {
+                      console.error('[VideoPlayer] Failed to resume playback:', err)
+                    })
+                  }
+                  
+                  pendingSeekRef.current = null
+                }
+                
+                onCanPlay?.()
+              }}
+              onLoadedMetadata={() => {
+                console.log('[VideoPlayer] Metadata loaded')
+                if (playerRef.current) {
+                  const provider = playerRef.current.provider
+                  if (provider && 'video' in provider) {
+                    const video = provider.video as HTMLVideoElement
+                    console.log('[VideoPlayer] Video dimensions:', {
+                      videoWidth: video.videoWidth,
+                      videoHeight: video.videoHeight,
+                      readyState: video.readyState
+                    })
+                  }
+                }
+              }}
               onTimeUpdate={(detail) => {
                 setCurrentTime(detail.currentTime)
                 onTimeUpdate?.(detail.currentTime)
@@ -576,8 +640,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
                 ))}
               </MediaProvider>
 
-              {/* Poster */}
-              {posterUrl && <Poster className="absolute inset-0 block h-full w-full object-cover" src={posterUrl} />}
+              {/* Poster - will auto-hide when playing via data-started attribute */}
+              {posterUrl && <Poster className="absolute inset-0 block h-full w-full object-cover opacity-0 data-[visible]:opacity-100 transition-opacity" src={posterUrl} />}
 
               {/* Custom controls overlay */}
               <div className="absolute inset-0 flex flex-col">
