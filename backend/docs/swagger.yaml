@@ -1,5 +1,22 @@
 basePath: /api/v1
 definitions:
+  handlers.ActiveCallResponse:
+    properties:
+      id:
+        type: string
+      meetingCode:
+        type: string
+      participants:
+        type: integer
+      projectSlug:
+        type: string
+      roomName:
+        type: string
+      startedAt:
+        type: string
+      title:
+        type: string
+    type: object
   handlers.ActivityHeatmapDayData:
     properties:
       uploads:
@@ -126,6 +143,35 @@ definitions:
       url:
         type: string
     type: object
+  handlers.CommentAuthor:
+    properties:
+      avatarUrl:
+        example: https://gravatar.com/avatar/...
+        type: string
+      id:
+        example: user-uuid
+        type: string
+      name:
+        example: John Doe
+        type: string
+    type: object
+  handlers.CommentItem:
+    properties:
+      author:
+        $ref: '#/definitions/handlers.CommentAuthor'
+      createdAt:
+        example: "2025-01-01T00:00:00Z"
+        type: string
+      id:
+        example: comment-uuid
+        type: string
+      text:
+        example: Great video!
+        type: string
+      timestampSec:
+        example: 42.5
+        type: number
+    type: object
   handlers.CommentRequest:
     properties:
       text:
@@ -157,6 +203,17 @@ definitions:
       state:
         example: processing
         type: string
+    type: object
+  handlers.CreateCallRequest:
+    properties:
+      projectSlug:
+        example: project-alpha
+        type: string
+      title:
+        example: Team Standup
+        type: string
+    required:
+    - title
     type: object
   handlers.CreateProjectRequest:
     properties:
@@ -260,6 +317,27 @@ definitions:
         items:
           type: string
         type: array
+    type: object
+  handlers.JoinCallRequest:
+    properties:
+      displayName:
+        example: John Doe
+        type: string
+    type: object
+  handlers.JoinCallResponse:
+    properties:
+      callId:
+        example: call-uuid
+        type: string
+      roomName:
+        example: room-uuid
+        type: string
+      serverUrl:
+        example: ws://livekit.example.com
+        type: string
+      token:
+        example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+        type: string
     type: object
   handlers.JoinTeamResponse:
     properties:
@@ -434,6 +512,8 @@ definitions:
         example: user-uuid
         type: string
     type: object
+  handlers.StartRecordingRequest:
+    type: object
   handlers.SwitchTeamRequest:
     properties:
       teamId:
@@ -569,6 +649,21 @@ definitions:
         type: string
       type:
         type: string
+    type: object
+  handlers.UploadRecordingRequest:
+    properties:
+      description:
+        example: Recording of our team standup meeting
+        type: string
+      projectSlug:
+        example: project-alpha
+        type: string
+      title:
+        example: Team Standup Recording
+        type: string
+    required:
+    - projectSlug
+    - title
     type: object
   handlers.VideoDetail:
     properties:
@@ -713,6 +808,109 @@ definitions:
           $ref: '#/definitions/handlers.VideoWatchEntry'
         type: array
     type: object
+  models.Call:
+    properties:
+      activeParticipantCount:
+        type: integer
+      activeRecordingEgressId:
+        type: string
+      createdAt:
+        type: string
+      createdBy:
+        type: string
+      endedAt:
+        type: string
+      id:
+        type: string
+      isRecordingActive:
+        type: boolean
+      lastEmptyAt:
+        type: string
+      meetingCode:
+        type: string
+      organizerUserId:
+        type: string
+      projectSlug:
+        type: string
+      roomName:
+        type: string
+      startedAt:
+        type: string
+      status:
+        type: string
+      title:
+        type: string
+    type: object
+  models.CallParticipant:
+    properties:
+      callId:
+        type: string
+      displayName:
+        type: string
+      id:
+        type: string
+      joinedAt:
+        type: string
+      leftAt:
+        type: string
+      participantIdentity:
+        type: string
+      userId:
+        type: string
+    type: object
+  models.CallRecording:
+    properties:
+      callId:
+        type: string
+      completedAt:
+        type: string
+      createdAt:
+        type: string
+      egressId:
+        type: string
+      id:
+        type: string
+      status:
+        type: string
+      storagePath:
+        type: string
+      teamId:
+        type: string
+      videoId:
+        type: string
+    type: object
+  models.ChatMessage:
+    properties:
+      callId:
+        type: string
+      createdAt:
+        type: string
+      id:
+        type: string
+      isBot:
+        type: boolean
+      replyTo:
+        allOf:
+        - $ref: '#/definitions/models.ChatMessage'
+        description: Associations
+      replyToId:
+        type: string
+      senderIdentity:
+        type: string
+      senderName:
+        type: string
+      text:
+        type: string
+      userId:
+        type: string
+    type: object
+  models.ManifestReference:
+    properties:
+      createdAt:
+        type: string
+      key:
+        type: string
+    type: object
   models.Notification:
     properties:
       actor:
@@ -750,6 +948,62 @@ definitions:
     type: string
     x-enum-varnames:
     - NotificationTypeComment
+  models.ShareLink:
+    properties:
+      createdAt:
+        type: string
+      createdBy:
+        type: string
+      id:
+        type: string
+      lastViewedAt:
+        type: string
+      resourceId:
+        description: project slug or video id
+        type: string
+      resourceType:
+        description: '"project" | "video"'
+        type: string
+      revokedAt:
+        type: string
+      teamId:
+        type: string
+      viewCount:
+        type: integer
+    type: object
+  models.StreamManifests:
+    properties:
+      baseKey:
+        type: string
+      dash:
+        $ref: '#/definitions/models.ManifestReference'
+      hls:
+        $ref: '#/definitions/models.ManifestReference'
+    type: object
+  models.TranscodedVersion:
+    properties:
+      bitrate:
+        description: Video bitrate in kbps
+        type: integer
+      createdAt:
+        description: ISO timestamp when transcode completed
+        type: string
+      fileSizeBytes:
+        description: File size in bytes
+        type: integer
+      height:
+        description: Video height in pixels
+        type: integer
+      key:
+        description: Storage key/path for this version (progressive MP4 download)
+        type: string
+      resolution:
+        description: e.g., "1080p", "720p", "480p"
+        type: string
+      width:
+        description: Video width in pixels
+        type: integer
+    type: object
   models.User:
     properties:
       avatarUrl:
@@ -767,6 +1021,80 @@ definitions:
       updatedAt:
         type: string
     type: object
+  models.Video:
+    properties:
+      comments:
+        type: integer
+      createdAt:
+        type: string
+      description:
+        type: string
+      durationSeconds:
+        type: number
+      fileSizeBytes:
+        type: integer
+      id:
+        type: string
+      projectSlug:
+        type: string
+      shares:
+        type: integer
+      source:
+        $ref: '#/definitions/models.VideoSource'
+      state:
+        $ref: '#/definitions/models.VideoState'
+      streamManifests:
+        $ref: '#/definitions/models.StreamManifests'
+      summary:
+        type: string
+      summaryGeneratedAt:
+        type: string
+      summaryProvider:
+        type: string
+      teamId:
+        type: string
+      thumbnailUrl:
+        type: string
+      title:
+        type: string
+      transcodedBytes:
+        type: integer
+      transcodedVersions:
+        additionalProperties:
+          $ref: '#/definitions/models.TranscodedVersion'
+        description: |-
+          Map of transcoded versions: resolution -> version details (e.g., "1080p", "720p", "480p")
+          Original upload is stored at videos/{teamID}/{videoID}, transcoded versions at the keys specified in this map
+        type: object
+      updatedAt:
+        type: string
+      uploadedById:
+        type: string
+      views:
+        type: integer
+    type: object
+  models.VideoSource:
+    enum:
+    - upload
+    - recording
+    type: string
+    x-enum-varnames:
+    - VideoSourceUpload
+    - VideoSourceRecording
+  models.VideoState:
+    enum:
+    - recording
+    - processing
+    - transcoding
+    - ready
+    - failed
+    type: string
+    x-enum-varnames:
+    - VideoStateRecording
+    - VideoStateProcessing
+    - VideoStateTranscoding
+    - VideoStateReady
+    - VideoStateFailed
 host: dialog.ascents.ai
 info:
   contact:
@@ -792,6 +1120,590 @@ paths:
       summary: Get current user profile
       tags:
       - auth
+  /calls:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/models.Call'
+            type: array
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: List calls
+      tags:
+      - calls
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Call details
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.CreateCallRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/models.Call'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Create a new video call
+      tags:
+      - calls
+  /calls/{id}:
+    get:
+      parameters:
+      - description: Call ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/models.Call'
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Get call details
+      tags:
+      - calls
+  /calls/{id}/chat:
+    get:
+      consumes:
+      - application/json
+      description: Retrieves all chat messages for a call
+      parameters:
+      - description: Call ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/models.ChatMessage'
+            type: array
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Get Chat History
+      tags:
+      - Chat
+    post:
+      consumes:
+      - application/json
+      description: Saves a chat message to the database
+      parameters:
+      - description: Call ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Message Content
+        in: body
+        name: body
+        required: true
+        schema:
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/models.ChatMessage'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Send Chat Message
+      tags:
+      - Chat
+  /calls/{id}/end:
+    post:
+      parameters:
+      - description: Call ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: End a video call
+      tags:
+      - calls
+  /calls/{id}/join:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Call ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Participant details
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.JoinCallRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.JoinCallResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Join a video call
+      tags:
+      - calls
+  /calls/{id}/join-bot:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Call ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Join request
+        in: body
+        name: body
+        required: true
+        schema:
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Join a call as recording bot
+      tags:
+      - calls
+  /calls/{id}/participants:
+    get:
+      parameters:
+      - description: Call ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/models.CallParticipant'
+            type: array
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Get call participants
+      tags:
+      - calls
+  /calls/{id}/recording/start:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Call ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Recording options (optional)
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/handlers.StartRecordingRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Only organizer can start recording
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Recording already exists
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Start recording a call (organizer only)
+      tags:
+      - calls
+  /calls/{id}/recording/stop:
+    post:
+      parameters:
+      - description: Call ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Egress ID
+        in: query
+        name: egressId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Only organizer can stop recording
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Stop recording a call (organizer only)
+      tags:
+      - calls
+  /calls/{id}/recordings:
+    get:
+      parameters:
+      - description: Call ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/models.CallRecording'
+            type: array
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Get call recordings
+      tags:
+      - calls
+  /calls/{id}/recordings/{recordingId}/stream:
+    get:
+      parameters:
+      - description: Call ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Recording ID
+        in: path
+        name: recordingId
+        required: true
+        type: string
+      produces:
+      - application/octet-stream
+      responses:
+        "200":
+          description: Recording bytes
+          schema:
+            type: string
+        "206":
+          description: Recording bytes (partial)
+          schema:
+            type: string
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Stream a recording
+      tags:
+      - calls
+  /calls/{id}/recordings/{recordingId}/upload:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Call ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Recording ID
+        in: path
+        name: recordingId
+        required: true
+        type: string
+      - description: Upload details
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.UploadRecordingRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/models.Video'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Only organizer can upload recording
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Upload recording to project (organizer only)
+      tags:
+      - calls
+  /calls/{id}/sharelinks:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Call ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/models.ShareLink'
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Create share link for a call
+      tags:
+      - calls
+  /calls/active:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/handlers.ActiveCallResponse'
+            type: array
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Get active calls
+      tags:
+      - calls
+  /calls/recordings/status:
+    get:
+      parameters:
+      - description: Egress ID
+        in: query
+        name: egressId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Get recording egress status
+      tags:
+      - calls
   /health:
     get:
       description: Returns the health status of the API server
@@ -1473,6 +2385,31 @@ paths:
       summary: List videos for a project
       tags:
       - videos
+  /share/{id}/call:
+    get:
+      parameters:
+      - description: Share link ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Get call info from share link
+      tags:
+      - calls
   /share/{id}/info:
     get:
       parameters:
@@ -1586,6 +2523,34 @@ paths:
           schema:
             $ref: '#/definitions/handlers.ErrorEnvelope'
       summary: Get caption file content via share link (public)
+      tags:
+      - public
+  /share/{id}/video/comments:
+    get:
+      parameters:
+      - description: Share link ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/handlers.CommentItem'
+            type: array
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "410":
+          description: Gone
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Get video comments via share link (public, read-only)
       tags:
       - public
   /share/{id}/video/download:
