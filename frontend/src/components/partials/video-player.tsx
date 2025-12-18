@@ -915,6 +915,21 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
                 ))}
               </MediaProvider>
 
+              {/* Click to play/pause overlay */}
+              <div 
+                className="absolute inset-0 z-10 cursor-pointer"
+                onClick={(e) => {
+                  e.preventDefault()
+                  if (playerRef.current) {
+                    if (isPaused) {
+                      playerRef.current.play()
+                    } else {
+                      playerRef.current.pause()
+                    }
+                  }
+                }}
+              />
+
               {/* Poster - will auto-hide when playing via data-started attribute */}
               {posterUrl && <Poster className="absolute inset-0 block h-full w-full object-cover opacity-0 data-[visible]:opacity-100 transition-opacity" src={posterUrl} />}
 
