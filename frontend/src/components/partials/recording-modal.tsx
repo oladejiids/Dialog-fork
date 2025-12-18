@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect, useCallback, useRef } from "react"
+import { toast } from "sonner"
 import { createPortal } from "react-dom"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -175,8 +176,14 @@ export function RecordingModal({
       try {
         const response = await fetch(apiUrl('/me/projects'), { credentials: 'include' })
         if (response.ok) {
-          const data: ProjectListResponse[] = await response.json()
-          setProjects(data)
+          const data = await response.json()
+          const list: ProjectListResponse[] = Array.isArray(data)
+            ? data
+            : (Array.isArray(data?.projects) ? data.projects : [])
+          setProjects(list)
+          if ((!list || list.length === 0) && !defaultProjectSlug) {
+            toast.info('You are not a member of any project yet. Create or join a project to upload recordings.')
+          }
         }
       } catch (error) {
         console.error('Failed to fetch projects:', error)
@@ -186,7 +193,7 @@ export function RecordingModal({
     }
 
     fetchProjects()
-  }, [open, isRecording])
+  }, [open, isRecording, defaultProjectSlug])
 
   const checkQuota = useCallback(async (blobSize: number): Promise<{ canUpload: boolean; error?: string }> => {
     try {
@@ -545,6 +552,15 @@ export function RecordingModal({
                   Retry ({retryCount}/{MAX_UPLOAD_RETRIES})
                 </Button>
               )}
+            </div>
+          )}
+
+          {!loadingProjects && projects.length === 0 && !defaultProjectSlug && (
+            <div className="mb-3 rounded-md border border-yellow-500/50 bg-yellow-500/10 px-3 py-2 text-sm text-yellow-900 dark:text-yellow-200">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="size-4" />
+                You’re not a member of any projects yet. Create or join a project to upload your recording.
+              </div>
             </div>
           )}
 

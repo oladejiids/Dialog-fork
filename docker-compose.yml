@@ -112,8 +112,8 @@ services:
       - LOCAL_TESTING=${LOCAL_TESTING:-false}
     volumes:
       # Mount .env file as read-only - changes take effect on container restart
-      # Uses .env.local if LOCAL_TESTING=true, otherwise uses .env
-      - ./backend/${LOCAL_TESTING:+.env.local}${LOCAL_TESTING:-.env}:/root/.env:ro
+      # Uses ENV_FILE if set, otherwise uses .env
+      - ./backend/${ENV_FILE:-.env}:/root/.env:ro
       # Mount logs directory for easy host access
       - ./backend/logs:/root/logs
     depends_on:
@@ -136,7 +136,7 @@ services:
       dockerfile: Dockerfile
       args:
         # Pass LOCAL_TESTING flag to use .env.local during build if set to true
-        - ENV_FILE=${LOCAL_TESTING:+.env.local}${LOCAL_TESTING:-.env}
+        - ENV_FILE=${ENV_FILE:-.env}
         - LOCAL_TESTING=${LOCAL_TESTING:-false}
     environment:
       - LOCAL_TESTING=${LOCAL_TESTING:-false}

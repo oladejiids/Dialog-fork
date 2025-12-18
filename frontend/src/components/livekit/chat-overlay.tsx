@@ -72,7 +72,7 @@ export function ChatOverlay({ room, show, onClose, callId }: ChatOverlayProps) {
     useEffect(() => {
         if (!room) return;
 
-        const handleDataReceived = (payload: Uint8Array, participant: any, _kind: any, _topic: any) => {
+        const handleDataReceived = (payload: Uint8Array, participant: any) => {
             try {
                 const decoder = new TextDecoder();
                 const strData = decoder.decode(payload);

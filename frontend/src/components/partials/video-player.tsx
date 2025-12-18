@@ -4,6 +4,7 @@ import {
   MediaProvider,
   Poster,
   Track,
+  Captions as VidstackCaptions,
   useMediaState,
   useMediaRemote,
   TimeSlider,
@@ -17,6 +18,16 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+
+// Import HLS and DASH libraries so they're available globally
+import Hls from 'hls.js'
+import dashjs from 'dashjs'
+
+// Make them available on window for vidstack
+if (typeof window !== 'undefined') {
+  (window as any).Hls = Hls;
+  (window as any).dashjs = dashjs
+}
 
 type Caption = {
   id: string
@@ -201,19 +212,54 @@ function CustomControls({
         >
           {isPaused ? <Play className="size-4" /> : <Pause className="size-4" />}
         </Button>
-        <Button
-          size="icon"
-          variant="outline"
-          onClick={() => {
-            if (playerRef.current) {
-              playerRef.current.muted = !playerRef.current.muted
-            }
-          }}
-          title={isMuted ? 'Unmute' : 'Mute'}
-          aria-label={isMuted ? 'Unmute' : 'Mute'}
-        >
-          {isMuted ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
-        </Button>
+        {/* Volume control with slider */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              size="icon"
+              variant="outline"
+              title={isMuted ? 'Unmute' : 'Mute'}
+              aria-label={isMuted ? 'Unmute' : 'Mute'}
+            >
+              {isMuted ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-32 p-3">
+            <div className="flex flex-col gap-2">
+              <label className="text-xs text-muted-foreground">Volume</label>
+              <input
+                type="range"
+                min="0"
+                max="100"
+                value={isMuted ? 0 : (playerRef.current?.volume ?? 1) * 100}
+                onChange={(e) => {
+                  if (playerRef.current) {
+                    const volume = parseInt(e.target.value) / 100
+                    playerRef.current.volume = volume
+                    if (volume > 0 && playerRef.current.muted) {
+                      playerRef.current.muted = false
+                    }
+                  }
+                }}
+                className="w-full"
+              />
+              <div className="flex items-center justify-between text-xs">
+                <span>{isMuted ? 0 : Math.round((playerRef.current?.volume ?? 1) * 100)}%</span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    if (playerRef.current) {
+                      playerRef.current.muted = !playerRef.current.muted
+                    }
+                  }}
+                >
+                  {isMuted ? 'Unmute' : 'Mute'}
+                </Button>
+              </div>
+            </div>
+          </DropdownMenuContent>
+        </DropdownMenu>
         <Button
           size="icon"
           variant={ccOn ? 'default' : 'outline'}
@@ -224,19 +270,36 @@ function CustomControls({
         >
           <Captions className="size-4" />
         </Button>
+        {/* Speed control with slider */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button size="icon" variant="outline" title="Playback speed" aria-label="Playback speed">
               <Gauge className="size-4" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-32">
-            {[0.5, 1, 1.5, 2, 3, 4, 8].map((s) => (
-              <DropdownMenuItem key={s} onClick={() => setPlayback(s)}>
-                {playback === s ? <Check className="mr-2 size-4" /> : <span className="mr-6" />}
-                <span>{s}x</span>
-              </DropdownMenuItem>
-            ))}
+          <DropdownMenuContent align="start" className="w-40 p-3">
+            <div className="flex flex-col gap-2">
+              <label className="text-xs text-muted-foreground">Playback Speed</label>
+              <input
+                type="range"
+                min="25"
+                max="800"
+                step="25"
+                value={playback * 100}
+                onChange={(e) => setPlayback(parseInt(e.target.value) / 100)}
+                className="w-full"
+              />
+              <div className="flex items-center justify-between text-xs">
+                <span>{playback}x</span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setPlayback(1)}
+                >
+                  Reset
+                </Button>
+              </div>
+            </div>
           </DropdownMenuContent>
         </DropdownMenu>
         {filteredQualities.length > 1 && (
@@ -360,9 +423,14 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
 }, ref) {
   const playerRef = useRef<MediaPlayerInstance>(null)
   const [ccOn, setCcOn] = useState(true)
-  const [playback, setPlayback] = useState(1)
+  const [playback, setPlayback] = useState(() => {
+    const saved = localStorage.getItem('videoPlayer.playbackSpeed')
+    return saved ? parseFloat(saved) : 1
+  })
   const [selectedQuality, setSelectedQuality] = useState('auto')
   const [playbackError, setPlaybackError] = useState<string | null>(null)
+  const [captionSize, setCaptionSize] = useState(1) // 0.8, 1, 1.2, 1.5, 2
+  const pendingSeekRef = useRef<{ time: number; shouldPlay: boolean } | null>(null)
 
   // Track player state for controls (since controls are outside MediaPlayer)
   const [isPaused, setIsPaused] = useState(true)
@@ -446,6 +514,24 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     return undefined
   }, [isProcessing, selectedQuality, hlsManifestUrl, dashManifestUrl, effectiveQuality, availableQualities, streamUrl])
 
+  // Log video source for debugging
+  useEffect(() => {
+    console.log('[VideoPlayer] Props:', {
+      streamUrl,
+      hlsManifestUrl,
+      dashManifestUrl,
+      videoState,
+      hasAdaptiveStreams,
+      isProcessing,
+      isTranscoding
+    })
+    if (videoSource) {
+      console.log('[VideoPlayer] Computed video source:', videoSource)
+      console.log('[VideoPlayer] Available qualities:', availableQualities)
+      console.log('[VideoPlayer] Selected quality:', selectedQuality)
+    }
+  }, [videoSource, availableQualities, selectedQuality, streamUrl, hlsManifestUrl, dashManifestUrl, videoState, hasAdaptiveStreams, isProcessing, isTranscoding])
+
   // Enable captions by default if available
   useEffect(() => {
     if (captions.length > 0) {
@@ -454,6 +540,224 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       setCcOn(false)
     }
   }, [captions.length])
+
+  // Save playback speed to localStorage
+  useEffect(() => {
+    localStorage.setItem('videoPlayer.playbackSpeed', playback.toString())
+    console.log('[VideoPlayer] Saved playback speed to localStorage:', playback)
+  }, [playback])
+
+  // Load and save volume from localStorage
+  useEffect(() => {
+    if (!playerRef.current) return
+
+    // Load saved volume and muted state
+    const savedVolume = localStorage.getItem('videoPlayer.volume')
+    const savedMuted = localStorage.getItem('videoPlayer.muted')
+    
+    if (savedVolume !== null) {
+      playerRef.current.volume = parseFloat(savedVolume)
+      console.log('[VideoPlayer] Loaded volume from localStorage:', savedVolume)
+    }
+    
+    if (savedMuted !== null) {
+      playerRef.current.muted = savedMuted === 'true'
+      console.log('[VideoPlayer] Loaded muted state from localStorage:', savedMuted)
+    }
+
+    // Listen for volume changes to save
+    const player = playerRef.current
+    const handleVolumeChange = () => {
+      if (player) {
+        localStorage.setItem('videoPlayer.volume', player.volume.toString())
+        localStorage.setItem('videoPlayer.muted', player.muted.toString())
+        console.log('[VideoPlayer] Saved volume/muted to localStorage:', { volume: player.volume, muted: player.muted })
+      }
+    }
+
+    player.addEventListener('volumechange', handleVolumeChange)
+    return () => player.removeEventListener('volumechange', handleVolumeChange)
+  }, [videoSource])
+
+  // Control caption track visibility when ccOn toggles
+  useEffect(() => {
+    const player = playerRef.current
+    if (!player) return
+    
+    // Wait a bit for tracks to be loaded
+    const timer = setTimeout(() => {
+      const tracks = player.textTracks
+      console.log('[VideoPlayer] Toggling captions:', { ccOn, trackCount: tracks.length })
+      
+      for (let i = 0; i < tracks.length; i++) {
+        const track = tracks[i]
+        if (track && (track.kind === 'captions' || track.kind === 'subtitles')) {
+          track.mode = ccOn ? 'showing' : 'disabled'
+          console.log('[VideoPlayer] Set track mode:', { index: i, label: track.label, mode: track.mode })
+        }
+      }
+    }, 100)
+    
+    return () => clearTimeout(timer)
+  }, [ccOn, videoSource])
+
+  // Keyboard shortcuts for video player controls
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Log all keypresses for debugging
+      console.log('[VideoPlayer] Keypress:', {
+        key: e.key,
+        code: e.code,
+        shiftKey: e.shiftKey,
+        ctrlKey: e.ctrlKey,
+        altKey: e.altKey,
+        target: e.target?.constructor?.name,
+        playerReady: !!playerRef.current
+      })
+
+      // Don't handle shortcuts if typing in an input/textarea or if player not ready
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+        console.log('[VideoPlayer] Ignoring keypress - typing in input/textarea')
+        return
+      }
+      
+      if (!playerRef.current) {
+        console.log('[VideoPlayer] Ignoring keypress - player not ready')
+        return
+      }
+
+      const player = playerRef.current
+
+      switch (e.key.toLowerCase()) {
+        case ' ':
+        case 'k':
+          // Space or K: Play/Pause
+          e.preventDefault()
+          if (player.paused) {
+            player.play()
+          } else {
+            player.pause()
+          }
+          break
+
+        case 'c':
+          // C: Toggle captions
+          if (captions.length > 0) {
+            e.preventDefault()
+            setCcOn(prev => !prev)
+          }
+          break
+
+        case 'arrowleft':
+          // Left arrow: Seek backward 5 seconds
+          e.preventDefault()
+          player.currentTime = Math.max(0, player.currentTime - 5)
+          break
+
+        case 'arrowright':
+          // Right arrow: Seek forward 5 seconds
+          e.preventDefault()
+          player.currentTime = Math.min(player.duration, player.currentTime + 5)
+          break
+
+        case 'j':
+          // J: Seek backward 10 seconds
+          e.preventDefault()
+          player.currentTime = Math.max(0, player.currentTime - 10)
+          break
+
+        case 'l':
+          // L: Seek forward 10 seconds
+          e.preventDefault()
+          player.currentTime = Math.min(player.duration, player.currentTime + 10)
+          break
+
+        case 'arrowup':
+          // Up arrow: Volume up 5%
+          e.preventDefault()
+          player.volume = Math.min(1, player.volume + 0.05)
+          break
+
+        case 'arrowdown':
+          // Down arrow: Volume down 5%
+          e.preventDefault()
+          player.volume = Math.max(0, player.volume - 0.05)
+          break
+
+        case 'm':
+          // M: Toggle mute
+          e.preventDefault()
+          player.muted = !player.muted
+          break
+
+        case 'f':
+          // F: Toggle fullscreen
+          e.preventDefault()
+          if ((player as any).fullscreen) {
+            player.exitFullscreen()
+          } else {
+            player.enterFullscreen()
+          }
+          break
+
+        case '0':
+        case 'home':
+          // 0 or Home: Jump to start
+          e.preventDefault()
+          player.currentTime = 0
+          break
+
+        case 'end':
+          // End: Jump to end
+          e.preventDefault()
+          player.currentTime = player.duration
+          break
+
+        case '+':
+        case '=':
+          // + or =: Increase caption size
+          if (ccOn) {
+            e.preventDefault()
+            setCaptionSize(prev => {
+              const newSize = Math.min(prev + 0.2, 2)
+              console.log('[VideoPlayer] Caption size increased:', newSize)
+              return newSize
+            })
+          }
+          break
+
+        case '-':
+        case '_':
+          // - or _: Decrease caption size
+          if (ccOn) {
+            e.preventDefault()
+            setCaptionSize(prev => {
+              const newSize = Math.max(prev - 0.2, 0.6)
+              console.log('[VideoPlayer] Caption size decreased:', newSize)
+              return newSize
+            })
+          }
+          break
+
+        case ',':
+          // , : Decrease playback speed
+          e.preventDefault()
+          setPlayback(prev => Math.max(0.25, prev - 0.25))
+          console.log('[VideoPlayer] Speed decreased to:', Math.max(0.25, playback - 0.25))
+          break
+
+        case '.':
+          // . : Increase playback speed
+          e.preventDefault()
+          setPlayback(prev => Math.min(8, prev + 0.25))
+          console.log('[VideoPlayer] Speed increased to:', Math.min(8, playback + 0.25))
+          break
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [ccOn, captions.length, playback])
 
   // Expose imperative handle for videoRef compatibility
   useImperativeHandle(ref, () => ({
@@ -495,19 +799,14 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
 
     const currentTimeVal = playerRef.current.currentTime
     const wasPaused = playerRef.current.paused
+    
+    console.log('[VideoPlayer] Quality change:', { from: selectedQuality, to: newQuality, currentTime: currentTimeVal, wasPaused })
 
+    // Store the pending seek to apply when video is ready
+    pendingSeekRef.current = { time: currentTimeVal, shouldPlay: !wasPaused }
+    
     setSelectedQuality(newQuality)
-
-    // Wait for source to update, then restore position
-    setTimeout(() => {
-      if (playerRef.current && !isNaN(currentTimeVal)) {
-        playerRef.current.currentTime = currentTimeVal
-        if (!wasPaused) {
-          playerRef.current.play().catch(() => {})
-        }
-      }
-    }, 100)
-  }, [availableQualities])
+  }, [availableQualities, selectedQuality])
 
   // Handle comment marker click
   const handleCommentMarkerClick = useCallback((commentId: string, timestampSec: number) => {
@@ -529,6 +828,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
               crossOrigin="use-credentials"
               playsInline
               playbackRate={playback}
+              load="eager"
+              streamType="on-demand"
               className="h-full w-full"
               onPlay={() => {
                 setIsPaused(false)
@@ -551,12 +852,50 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
                   setDuration(playerRef.current.state.duration)
                 }
               }}
-              onError={() => {
+              onError={(event) => {
+                console.error('[VideoPlayer] Playback error:', event)
+                console.error('[VideoPlayer] Player state:', playerRef.current?.state)
                 setPlaybackError("We couldn't play this video. Try downloading the file instead.")
                 onError?.()
               }}
-              onLoadedData={() => onLoadedData?.()}
-              onCanPlay={() => onCanPlay?.()}
+              onLoadedData={() => {
+                console.log('[VideoPlayer] Video data loaded')
+                onLoadedData?.()
+              }}
+              onCanPlay={() => {
+                console.log('[VideoPlayer] Video can play')
+                
+                // Apply pending seek from quality change
+                if (pendingSeekRef.current && playerRef.current) {
+                  const { time, shouldPlay } = pendingSeekRef.current
+                  console.log('[VideoPlayer] Restoring position after quality change:', { time, shouldPlay })
+                  
+                  playerRef.current.currentTime = time
+                  if (shouldPlay) {
+                    playerRef.current.play().catch((err) => {
+                      console.error('[VideoPlayer] Failed to resume playback:', err)
+                    })
+                  }
+                  
+                  pendingSeekRef.current = null
+                }
+                
+                onCanPlay?.()
+              }}
+              onLoadedMetadata={() => {
+                console.log('[VideoPlayer] Metadata loaded')
+                if (playerRef.current) {
+                  const provider = playerRef.current.provider
+                  if (provider && 'video' in provider) {
+                    const video = provider.video as HTMLVideoElement
+                    console.log('[VideoPlayer] Video dimensions:', {
+                      videoWidth: video.videoWidth,
+                      videoHeight: video.videoHeight,
+                      readyState: video.readyState
+                    })
+                  }
+                }
+              }}
               onTimeUpdate={(detail) => {
                 setCurrentTime(detail.currentTime)
                 onTimeUpdate?.(detail.currentTime)
@@ -576,16 +915,42 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
                 ))}
               </MediaProvider>
 
-              {/* Poster */}
-              {posterUrl && <Poster className="absolute inset-0 block h-full w-full object-cover" src={posterUrl} />}
+              {/* Click to play/pause overlay */}
+              <div 
+                className="absolute inset-0 z-10 cursor-pointer"
+                onClick={(e) => {
+                  e.preventDefault()
+                  if (playerRef.current) {
+                    if (isPaused) {
+                      playerRef.current.play()
+                    } else {
+                      playerRef.current.pause()
+                    }
+                  }
+                }}
+              />
+
+              {/* Poster - will auto-hide when playing via data-started attribute */}
+              {posterUrl && <Poster className="absolute inset-0 block h-full w-full object-cover opacity-0 data-[visible]:opacity-100 transition-opacity" src={posterUrl} />}
+
+              {/* Caption overlay - only render when captions are enabled */}
+              {ccOn && captions.length > 0 && (
+                <VidstackCaptions 
+                  className="absolute bottom-16 left-0 right-0 z-10 flex justify-center px-4 select-none [&>div]:bg-black/80 [&>div]:px-3 [&>div]:py-1.5 [&>div]:rounded [&>div]:text-white [&>div]:font-medium [&>div]:max-w-[80%] [&>div]:text-center [&>div]:transition-all"
+                  style={{ 
+                    '--caption-size': `${captionSize}rem`,
+                    fontSize: `${captionSize}rem`
+                  } as any}
+                />
+              )}
 
               {/* Custom controls overlay */}
-              <div className="absolute inset-0 flex flex-col">
+              <div className="absolute inset-0 flex flex-col pointer-events-none">
                 {/* Spacer to push controls to bottom */}
                 <div className="flex-1" />
 
                 {/* Bottom controls gradient */}
-                <div className="bg-gradient-to-t from-black/80 to-transparent pt-20 pb-2 px-3">
+                <div className="bg-gradient-to-t from-black/80 to-transparent pt-20 pb-2 px-3 pointer-events-auto">
                   {/* Time slider with comment markers */}
                   <CustomTimeSlider
                     comments={comments}

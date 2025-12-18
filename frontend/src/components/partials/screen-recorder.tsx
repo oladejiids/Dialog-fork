@@ -1,11 +1,12 @@
 import { useState, useCallback, useEffect } from 'react'
 import { createPortal } from 'react-dom'
-import { Play, AlertCircle, X, Mic, Speaker } from 'lucide-react'
+import { Play, AlertCircle, X, Mic, Speaker, Plus, ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
+
 import { useScreenRecorder } from '@/hooks/use-screen-recorder'
 import {
   MAX_RECORDING_DURATION_MS,
@@ -13,8 +14,10 @@ import {
 } from '@/constants/recording'
 import { RecordingModal } from '@/components/partials/recording-modal'
 import { CountdownOverlay } from '@/components/partials/countdown-overlay'
+import { ProjectQuickJoinModal } from '@/components/partials/project-quick-join-modal'
 import { supportsSystemAudio } from '@/lib/audio-stream-utils'
 import { useAuth } from '@/context/AuthContext'
+import { apiUrl } from '@/lib/api'
 import { loadAudioPreferences, saveAudioPreferences } from '@/lib/audio-preferences-storage'
 
 interface ScreenRecorderProps {
@@ -30,6 +33,10 @@ export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderPro
   const [countdownStartTime, setCountdownStartTime] = useState<number | null>(null)
   const [showCountdownOverlay, setShowCountdownOverlay] = useState(false)
   const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null)
+  const [loadingProjects, setLoadingProjects] = useState(false)
+  const [hasNoProjects, setHasNoProjects] = useState(false)
+  const [teamProjectsExist, setTeamProjectsExist] = useState(false)
+  const [showQuickJoinModal, setShowQuickJoinModal] = useState(false)
   
   const systemAudioSupported = supportsSystemAudio()
 
@@ -50,6 +57,49 @@ export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderPro
       }
     }
   }, [open, profile?.id, systemAudioSupported])
+
+  // On open, check if user has any projects and notify early in setup modal
+  useEffect(() => {
+    if (!open) return
+    if (projectSlug) {
+      setHasNoProjects(false)
+      return
+    }
+    let cancelled = false
+    const fetchProjects = async () => {
+      setLoadingProjects(true)
+      try {
+        // Fetch user's projects
+        const myRes = await fetch(apiUrl('/me/projects'), { credentials: 'include' })
+        if (myRes.ok) {
+          const myData = await myRes.json()
+          const myList = Array.isArray(myData) ? myData : (Array.isArray(myData?.projects) ? myData.projects : [])
+          if (!cancelled) {
+            setHasNoProjects(!myList || myList.length === 0)
+          }
+        }
+        // Fetch all team projects to check if any exist
+        const teamRes = await fetch(apiUrl('/projects'), { credentials: 'include' })
+        if (teamRes.ok) {
+          const teamData = await teamRes.json()
+          const teamList = Array.isArray(teamData?.items) ? teamData.items : (Array.isArray(teamData) ? teamData : [])
+          if (!cancelled) {
+            setTeamProjectsExist(teamList && teamList.length > 0)
+          }
+        }
+      } catch {
+        // Silent fail: setup modal remains usable; upload flow will also guard
+        if (!cancelled) {
+          setHasNoProjects(false)
+          setTeamProjectsExist(false)
+        }
+      } finally {
+        if (!cancelled) setLoadingProjects(false)
+      }
+    }
+    fetchProjects()
+    return () => { cancelled = true }
+  }, [open, projectSlug])
 
   useEffect(() => {
     if (!systemAudioSupported && systemAudioEnabled) {
@@ -163,6 +213,42 @@ export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderPro
         </CardHeader>
 
         <CardContent className="space-y-6">
+          {!loadingProjects && hasNoProjects && !projectSlug && (
+            <div className="rounded-lg border border-yellow-500/50 bg-yellow-500/10 p-4">
+              <div className="flex items-start gap-3">
+                <AlertCircle className="h-5 w-5 text-yellow-600 dark:text-yellow-400 shrink-0 mt-0.5" />
+                <div className="flex-1 space-y-2">
+                  <div className="font-medium text-yellow-700 dark:text-yellow-300">No Project Membership</div>
+                  <p className="text-sm text-yellow-700/90 dark:text-yellow-300/90">
+                    You're not a member of any projects yet. {teamProjectsExist ? 'Join a project' : 'Create a project'} to upload your recording.
+                  </p>
+                  <div className="pt-1">
+                    {teamProjectsExist ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="bg-yellow-500/20 hover:bg-yellow-500/30 border-yellow-600/50 text-yellow-800 dark:text-yellow-200"
+                        onClick={() => setShowQuickJoinModal(true)}
+                      >
+                        <ChevronRight className="mr-1 h-4 w-4" />
+                        Join a Project
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="bg-yellow-500/20 hover:bg-yellow-500/30 border-yellow-600/50 text-yellow-800 dark:text-yellow-200"
+                        onClick={() => window.location.href = '/projects?create=1'}
+                      >
+                        <Plus className="mr-1 h-4 w-4" />
+                        Create a Project
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
           {!isSupported && supportInfo.message && (
             <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-4">
               <div className="flex items-start gap-3">
@@ -315,7 +401,7 @@ export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderPro
             </Button>
             <Button
               onClick={handleStart}
-              disabled={status !== 'idle' || !isSupported}
+              disabled={status !== 'idle' || !isSupported || hasNoProjects}
               className="flex-1"
             >
               <Play className="mr-2 h-4 w-4" />
@@ -377,6 +463,16 @@ export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderPro
           defaultProjectSlug={projectSlug}
           onUploadComplete={handleUploadComplete}
           blockNavigation={isRecording || isPaused}
+        />
+      )}
+      {showQuickJoinModal && (
+        <ProjectQuickJoinModal
+          open={showQuickJoinModal}
+          onNext={() => {
+            setShowQuickJoinModal(false)
+            setHasNoProjects(false)
+          }}
+          onClose={() => setShowQuickJoinModal(false)}
         />
       )}
     </>

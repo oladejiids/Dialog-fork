@@ -282,6 +282,11 @@ export default function VideoDetailPage() {
     saveCollapsibleStates({ transcript: transcriptOpen, summary: summaryOpen, metrics: open, comments: commentsOpen })
   }, [transcriptOpen, summaryOpen, commentsOpen, saveCollapsibleStates])
 
+  const handleCommentsToggle = useCallback((open: boolean) => {
+    setCommentsOpen(open)
+    saveCollapsibleStates({ transcript: transcriptOpen, summary: summaryOpen, metrics: metricsOpen, comments: open })
+  }, [transcriptOpen, summaryOpen, metricsOpen, saveCollapsibleStates])
+
   useEffect(() => {
     if (metricsOpen) {
       refreshWatchers({ silent: true })
@@ -809,7 +814,7 @@ export default function VideoDetailPage() {
     return () => {
       el.removeEventListener('timeupdate', handleTimeUpdate)
     }
-  }, [watchTracker])
+  }, [watchTracker, parseVTTTimestamp, transcript.segments])
 
   // Exit dense mode when video starts playing
   useEffect(() => {
@@ -1205,9 +1210,9 @@ export default function VideoDetailPage() {
   }
 
   return (
-    <div className="flex flex-1 gap-4 p-4">
-      {/* Main content - left side */}
-      <div className="flex flex-1 flex-col gap-4 min-w-0">
+    <div className="flex flex-1 flex-col lg:flex-row gap-4 p-4">
+      {/* Main content */}
+      <div className="flex flex-1 flex-col gap-4 min-w-0 lg:mr-0">
       {/* Video Player */}
       <VideoPlayer
         videoRef={videoRef}
@@ -1546,6 +1551,34 @@ export default function VideoDetailPage() {
         </div>
       </Collapsible>
 
+      {/* Comments (collapsed by default on small screens) */}
+      <div className="lg:hidden">
+        <Collapsible open={commentsOpen} onOpenChange={handleCommentsToggle}>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <div className="text-sm font-medium">Comments</div>
+              <CollapsibleTrigger asChild>
+                <Button variant="ghost" size="icon" className="h-8 w-8 transition-transform data-[state=open]:rotate-180">
+                  <ChevronDown className="size-4" />
+                </Button>
+              </CollapsibleTrigger>
+            </div>
+            <CollapsibleContent>
+              <TimestampedCommentsPanel
+                comments={comments}
+                currentTime={currentTime}
+                currentUserId={currentUserId}
+                onSeek={seekToTime}
+                onAddComment={addComment}
+                onDeleteComment={deleteComment}
+                highlightedCommentId={highlightedCommentId}
+                hideHeader={true}
+                className="max-h-[600px]"
+              />
+            </CollapsibleContent>
+          </div>
+        </Collapsible>
+      </div>
 
       {/* Confirm Delete Modal */}
       {confirmOpen && (
@@ -1796,10 +1829,17 @@ export default function VideoDetailPage() {
         </Collapsible>
       )}
       </div>
-
-      {/* Comments sidebar - right side */}
+      
+      {/* Comments sidebar - shown on large screens */}
       <div className="hidden lg:flex w-80 xl:w-96 flex-shrink-0 flex-col">
-        <div className="sticky top-4 max-h-[calc(100vh-2rem)] overflow-hidden rounded-lg border bg-card">
+        <div className="sticky top-4 rounded-lg border bg-background shadow-sm overflow-hidden">
+          <div className="px-6 py-4 border-b bg-background">
+            <div className="flex items-center gap-2 font-semibold">
+              <MessageSquare className="size-5" />
+              <span>Comments</span>
+              <span className="text-sm font-normal text-muted-foreground">({comments.length})</span>
+            </div>
+          </div>
           <TimestampedCommentsPanel
             comments={comments}
             currentTime={currentTime}
@@ -1808,38 +1848,8 @@ export default function VideoDetailPage() {
             onAddComment={addComment}
             onDeleteComment={deleteComment}
             highlightedCommentId={highlightedCommentId}
-            className="h-full max-h-[calc(100vh-2rem)]"
+            className="h-[calc(100vh-12rem)] max-h-[calc(100vh-12rem)]"
           />
-        </div>
-      </div>
-
-      {/* Mobile comments - shown below video on small screens */}
-      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40">
-        <div className="bg-background border-t shadow-lg">
-          <button
-            onClick={() => setCommentsOpen(!commentsOpen)}
-            className="w-full px-4 py-3 flex items-center justify-between text-sm font-medium"
-          >
-            <span className="flex items-center gap-2">
-              <MessageSquare className="size-4" />
-              Comments ({comments.length})
-            </span>
-            <ChevronDown className={`size-4 transition-transform ${commentsOpen ? 'rotate-180' : ''}`} />
-          </button>
-          {commentsOpen && (
-            <div className="max-h-[50vh] overflow-y-auto border-t">
-              <TimestampedCommentsPanel
-                comments={comments}
-                currentTime={currentTime}
-                currentUserId={currentUserId}
-                onSeek={seekToTime}
-                onAddComment={addComment}
-                onDeleteComment={deleteComment}
-                highlightedCommentId={highlightedCommentId}
-                hideHeader={true}
-              />
-            </div>
-          )}
         </div>
       </div>
 

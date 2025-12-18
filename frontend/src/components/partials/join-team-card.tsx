@@ -5,10 +5,12 @@ import { Label } from '@/components/ui/label'
 import { ChevronRight, Users } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { apiUrl } from '@/lib/api'
+import { ProjectQuickJoinModal } from '@/components/partials/project-quick-join-modal'
 
 export function JoinTeamCard() {
   const navigate = useNavigate()
   const [busy, setBusy] = useState(false)
+  const [showProjectModal, setShowProjectModal] = useState(false)
 
   // 4-digit OTP-style invite code inputs
   const [inviteDigits, setInviteDigits] = useState<[string, string, string, string]>(['', '', '', ''])
@@ -121,7 +123,8 @@ export function JoinTeamCard() {
           credentials: 'include',
           body: JSON.stringify({ teamId: team.id }),
         })
-        navigate('/')
+        // Show quick project join modal before leaving onboarding
+        setShowProjectModal(true)
       }
     } finally {
       setBusy(false)
@@ -183,6 +186,14 @@ export function JoinTeamCard() {
         </div>
       )}
       <Button onClick={joinTeam} disabled={!teamPreview || busy}>Join team</Button>
+      <ProjectQuickJoinModal
+        open={showProjectModal}
+        onNext={() => {
+          setShowProjectModal(false)
+          navigate('/')
+        }}
+        onClose={() => setShowProjectModal(false)}
+      />
     </Card>
   )
 }

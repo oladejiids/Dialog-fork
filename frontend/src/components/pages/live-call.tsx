@@ -199,14 +199,14 @@ function PreJoinLobby({
         cancelAnimationFrame(animationFrameRef.current);
       }
     };
-  }, []);
+  }, [startCamera, startMic]);
 
   // Attach video stream to video element when both are ready
   useEffect(() => {
     if (videoRef.current && videoStreamRef.current && hasCameraPermission && isCameraOn) {
       videoRef.current.srcObject = videoStreamRef.current;
     }
-  }, [hasCameraPermission, isCameraOn, isLoading]);
+  }, [hasCameraPermission, isCameraOn]);  
 
   // Toggle camera
   const toggleCamera = useCallback(async () => {
@@ -483,7 +483,7 @@ export default function LiveCall() {
         clearTimeout(inactivityTimerRef.current);
       }
     };
-  }, [room?.state, participants.length, isRecordingBot]);
+  }, [room, room?.state, participants.length, isRecordingBot]);
 
   // -- Handlers --
 
@@ -516,7 +516,7 @@ export default function LiveCall() {
       const shareUrl = `${window.location.origin}/shared/call/${shareLink.id}`;
       await navigator.clipboard.writeText(shareUrl);
       toast.success('Share link copied!');
-    } catch (err) {
+    } catch {
       toast.error('Failed to share');
     }
   };

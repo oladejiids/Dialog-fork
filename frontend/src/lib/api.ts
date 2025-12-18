@@ -65,7 +65,7 @@ export function coerceArrayResponse<T = unknown>(payload: unknown): T[] {
   return [];
 }
 
-export async function apiRequest<T = any>(
+export async function apiRequest<T = unknown>(
   path: string,
   options?: RequestInit
 ): Promise<T> {

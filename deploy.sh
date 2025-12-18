@@ -12,6 +12,11 @@ set -e  # Exit on any error
 # CONFIGURATION
 # ============================================
 
+# IAP Tunneling Configuration
+# Set to "true" to use IAP tunneling for gcloud commands (--tunnel-through-iap)
+# Set to "false" to connect directly without IAP tunneling
+USE_IAP_TUNNEL="true"
+
 # Default configuration (can be overridden by args)
 VM_INSTANCE="ascents-dialog"
 VM_ZONE="us-central1-a"
@@ -105,11 +110,19 @@ transfer_files() {
     local tarball=$1
     log_info "Transferring files to VM: $VM_INSTANCE..."
     
+    # Build IAP tunnel flag if enabled
+    local iap_flag=""
+    if [ "$USE_IAP_TUNNEL" = "true" ]; then
+        iap_flag="--tunnel-through-iap"
+        log_info "Using IAP tunneling for file transfer"
+    fi
+    
     # Transfer tarball to VM (includes .env and livekit/update_ip.sh)
     gcloud compute scp "$tarball" \
         "${VM_INSTANCE}:/tmp/ascents-dialog-deploy.tar.gz" \
         --zone="$VM_ZONE" \
-        --compress
+        --compress \
+        $iap_flag
     
     log_info "Files transferred successfully."
 }
@@ -117,8 +130,15 @@ transfer_files() {
 deploy_on_vm() {
     log_info "Deploying on VM..."
     
+    # Build IAP tunnel flag if enabled
+    local iap_flag=""
+    if [ "$USE_IAP_TUNNEL" = "true" ]; then
+        iap_flag="--tunnel-through-iap"
+        log_info "Using IAP tunneling for SSH connection"
+    fi
+    
     # Execute deployment commands on VM
-    gcloud compute ssh "$VM_INSTANCE" --zone="$VM_ZONE" --command="
+    gcloud compute ssh "$VM_INSTANCE" --zone="$VM_ZONE" $iap_flag --command="
         set -e
         
         echo '=== Creating deployment directory ==='
@@ -127,7 +147,7 @@ deploy_on_vm() {
         
         echo '=== Extracting files ==='
         cd $DEPLOY_DIR
-        tar -xzf /tmp/ascents-dialog-deploy.tar.gz
+        tar -xzf /tmp/ascents-dialog-deploy.tar.gz --overwrite
         rm /tmp/ascents-dialog-deploy.tar.gz
         
         echo '=== Production .env file extracted from tarball ==='

@@ -547,3 +547,31 @@ type ListMyProjectsItem struct {
 
 // ListMyProjectsResponse represents the list of projects
 type ListMyProjectsResponse []ListMyProjectsItem
+
+// Calls
+type CreateCallRequest struct {
+	ProjectSlug string `json:"projectSlug" example:"project-alpha"`
+	Title       string `json:"title" binding:"required" example:"Team Standup"`
+}
+
+type JoinCallRequest struct {
+	DisplayName string `json:"displayName" example:"John Doe"`
+}
+
+type JoinCallResponse struct {
+	Token     string `json:"token" example:"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."`
+	ServerUrl string `json:"serverUrl" example:"ws://livekit.example.com"`
+	RoomName  string `json:"roomName" example:"room-uuid"`
+	CallId    string `json:"callId" example:"call-uuid"`
+}
+
+// StartRecordingRequest holds optional parameters for starting a recording
+// Currently, there are no configurable options; this is a placeholder
+// to allow future extension without breaking the API.
+type StartRecordingRequest struct{}
+
+type UploadRecordingRequest struct {
+	ProjectSlug string  `json:"projectSlug" binding:"required" example:"project-alpha"`
+	Title       string  `json:"title" binding:"required" example:"Team Standup Recording"`
+	Description *string `json:"description" example:"Recording of our team standup meeting"`
+}
