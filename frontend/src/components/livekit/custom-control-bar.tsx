@@ -83,7 +83,7 @@ export function CustomControlBar({
             try {
                 const metadata = localParticipant.metadata ? JSON.parse(localParticipant.metadata) : {};
                 setIsHandRaised(!!metadata.handRaised);
-            } catch (e) {
+            } catch {
                 setIsHandRaised(false);
             }
         };
@@ -178,8 +178,8 @@ export function CustomControlBar({
             // Default to 'user' if not known, toggle to 'environment'
             const newMode = currentSettings.facingMode === 'environment' ? 'user' : 'environment';
 
-            // Cast to any to access restart if protected/missing in types
-            await (videoTrack as any).restart({
+            // Cast to access restart if protected/missing in types
+            await (videoTrack as { restart: (options: { facingMode: string }) => Promise<void> }).restart({
                 facingMode: newMode
             });
             toast.success(`Switched to ${newMode === 'user' ? 'front' : 'back'} camera`);

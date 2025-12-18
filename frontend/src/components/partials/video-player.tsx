@@ -25,8 +25,8 @@ import dashjs from 'dashjs'
 
 // Make them available on window for vidstack
 if (typeof window !== 'undefined') {
-  (window as any).Hls = Hls;
-  (window as any).dashjs = dashjs
+  (window as { Hls: typeof Hls; dashjs: typeof dashjs }).Hls = Hls;
+  (window as { Hls: typeof Hls; dashjs: typeof dashjs }).dashjs = dashjs
 }
 
 type Caption = {
@@ -757,7 +757,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [ccOn, captions.length])
+  }, [ccOn, captions.length, playback])
 
   // Expose imperative handle for videoRef compatibility
   useImperativeHandle(ref, () => ({

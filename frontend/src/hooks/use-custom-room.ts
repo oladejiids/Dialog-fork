@@ -88,7 +88,7 @@ export function useCustomRoom({
               return false;
             }
             // Also check if participant is marked as hidden (if LiveKit exposes this)
-            // @ts-ignore - isHidden might not be in types but exists in runtime
+            // @ts-expect-error - isHidden might not be in types but exists in runtime
             if (p.isHidden === true) {
               return false;
             }
@@ -161,7 +161,7 @@ export function useCustomRoom({
         currentRoom.disconnect();
       }
     };
-  }, [token, serverUrl, connect, audio, video]);
+  }, [token, serverUrl, connect, audio, video, isRecordingBot]);
 
   return {
     room,

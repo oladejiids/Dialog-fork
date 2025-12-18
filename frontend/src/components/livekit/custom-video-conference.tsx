@@ -22,7 +22,7 @@ interface VideoItem {
 
 export function CustomVideoConference({ participants, room }: CustomVideoConferenceProps) {
     // Track screen share changes to trigger re-renders
-    const [screenShareUpdates, setScreenShareUpdates] = useState(0);
+    const [, setScreenShareUpdates] = useState(0);
 
     useEffect(() => {
         const update = () => setScreenShareUpdates(prev => prev + 1);
@@ -66,7 +66,7 @@ export function CustomVideoConference({ participants, room }: CustomVideoConfere
         });
 
         return items;
-    }, [participants, screenShareUpdates]);
+    }, [participants]);
 
     // Calculate grid columns based on total items
     const getGridCols = () => {
@@ -204,7 +204,7 @@ function ParticipantVideo({ participant, source, room, compact = false, fitConta
             try {
                 const metadata = participant.metadata ? JSON.parse(participant.metadata) : {};
                 setIsHandRaised(!!metadata.handRaised);
-            } catch (e) {
+            } catch {
                 setIsHandRaised(false);
             }
         };
@@ -232,7 +232,7 @@ function ParticipantVideo({ participant, source, room, compact = false, fitConta
                 if (msg.type === 'hand_update' && msg.participantId === participant.identity) {
                     setIsHandRaised(!!msg.handRaised);
                 }
-            } catch (e) { /* ignore */ }
+            } catch { /* ignore */ }
         };
 
         room.on('dataReceived', handleData);

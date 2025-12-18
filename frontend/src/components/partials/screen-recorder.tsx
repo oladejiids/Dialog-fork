@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Switch } from '@/components/ui/switch'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
-import { toast } from 'sonner'
+
 import { useScreenRecorder } from '@/hooks/use-screen-recorder'
 import {
   MAX_RECORDING_DURATION_MS,
@@ -87,7 +87,7 @@ export function ScreenRecorder({ open, onClose, projectSlug }: ScreenRecorderPro
             setTeamProjectsExist(teamList && teamList.length > 0)
           }
         }
-      } catch (err) {
+      } catch {
         // Silent fail: setup modal remains usable; upload flow will also guard
         if (!cancelled) {
           setHasNoProjects(false)

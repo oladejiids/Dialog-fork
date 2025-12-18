@@ -161,7 +161,7 @@ export default function AppHeader() {
           if (myResponse.ok) {
             const myPayload = await myResponse.json()
             const myList = Array.isArray(myPayload) ? myPayload : (Array.isArray(myPayload?.projects) ? myPayload.projects : [])
-            const mappedList = myList.map((p: any) => ({ slug: p.slug, name: p.name }))
+            const mappedList = myList.map((p: { slug: string; name: string }) => ({ slug: p.slug, name: p.name }))
             setProjects(mappedList)
             setHasNoProjects(mappedList.length === 0)
           }

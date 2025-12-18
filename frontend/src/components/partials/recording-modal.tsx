@@ -193,7 +193,7 @@ export function RecordingModal({
     }
 
     fetchProjects()
-  }, [open, isRecording])
+  }, [open, isRecording, defaultProjectSlug])
 
   const checkQuota = useCallback(async (blobSize: number): Promise<{ canUpload: boolean; error?: string }> => {
     try {

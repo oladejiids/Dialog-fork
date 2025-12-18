@@ -12,7 +12,7 @@ import { useAuth } from "@/context/AuthContext"
 import { useMultipartUpload, type UploadProgress } from "@/hooks/use-multipart-upload"
 import { apiUrl, coerceArrayResponse } from "@/lib/api"
 import { NewVideoButton } from "@/components/partials/new-video-button"
-import { ProjectQuickJoinModal } from "@/components/partials/project-quick-join-modal"
+
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 
 type SortKey = "date" | "views" | "comments" | "shares" | "title"
@@ -61,7 +61,7 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
   const [loadingProjects, setLoadingProjects] = useState(false)
   const [hasNoProjects, setHasNoProjects] = useState(false)
   const [teamProjectsExist, setTeamProjectsExist] = useState(false)
-  const [showQuickJoinModal, setShowQuickJoinModal] = useState(false)
+
   const [isProjectMember, setIsProjectMember] = useState<boolean>(true) // Default to true for non-project pages
   const [checkingMembership, setCheckingMembership] = useState(false)
   const [joiningProject, setJoiningProject] = useState(false)
@@ -148,7 +148,7 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
           if (myResponse.ok) {
             const myPayload = await myResponse.json()
             const myList = Array.isArray(myPayload) ? myPayload : (Array.isArray(myPayload?.projects) ? myPayload.projects : [])
-            const mappedList = myList.map((p: any) => ({ slug: p.slug, name: p.name }))
+            const mappedList = myList.map((p: { slug: string; name: string }) => ({ slug: p.slug, name: p.name }))
             setProjects(mappedList)
             setHasNoProjects(mappedList.length === 0)
           }

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { apiRequest } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -33,9 +33,9 @@ export function RecordingsList({ callId }: RecordingsListProps) {
   useEffect(() => {
     fetchRecordings();
     fetchCallInfo();
-  }, [callId]);
+  }, [callId, fetchRecordings, fetchCallInfo]);
 
-  const fetchCallInfo = async () => {
+  const fetchCallInfo = useCallback(async () => {
     try {
       const data = await apiRequest<{ createdBy: string }>(`/calls/${callId}`);
       setCall(data);
@@ -43,9 +43,9 @@ export function RecordingsList({ callId }: RecordingsListProps) {
     } catch (err) {
       console.error('Failed to fetch call info:', err);
     }
-  };
+  }, [callId, profile?.id]);
 
-  const fetchRecordings = async () => {
+  const fetchRecordings = useCallback(async () => {
     try {
       const data = await apiRequest<Recording[]>(`/calls/${callId}/recordings`);
       setRecordings(data);
@@ -55,7 +55,7 @@ export function RecordingsList({ callId }: RecordingsListProps) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [callId]);
 
   const handleDownload = (recording: Recording) => {
     // Stream/download recording

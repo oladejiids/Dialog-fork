@@ -38,7 +38,9 @@ const InvitePage = () => {
               credentials: 'include',
               body: JSON.stringify({ teamId: team.id }),
             })
-          } catch {}
+          } catch {
+        // Team join silently fails if already joined
+      }
           setStatus('success');
           setShowProjectModal(true)
         } else if (response.status === 409) {

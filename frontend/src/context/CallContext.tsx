@@ -98,7 +98,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (p.identity && p.identity.startsWith('recording-bot-')) {
         return false;
       }
-      // @ts-ignore - isHidden might not be in types
+      // @ts-expect-error - isHidden might not be in types
       if (p.isHidden === true) {
         return false;
       }
@@ -271,11 +271,12 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setIsVideoOff(true);
       }
 
-    } catch (err: any) {
+    } catch (err) {
+      const error = err as { message?: string; status?: number };
       console.error('Failed to join call:', err);
 
       // Check for meeting ended (410)
-      if (err.message && (err.message.includes("meeting has ended") || err.status === 410)) {
+      if (error.message && (error.message.includes("meeting has ended") || error.status === 410)) {
         toast.error("This meeting has already ended");
         setCallId(null);
         return false;
@@ -301,7 +302,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     // Success path if no error thrown
     return true;
-  }, [room, profile?.id, updateParticipants, displayName]);
+  }, [room, profile?.id, updateParticipants, displayName, navigate]);
 
   const handleConflictConfirm = useCallback(async () => {
     if (conflictState) {
@@ -475,7 +476,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       room.off('dataReceived', handleDataReceived);
     };
-  }, [room]);
+  }, [room, leaveCall, navigate]);
 
   // Handle Organizer Transfer events
   useEffect(() => {

@@ -32,7 +32,7 @@ export function ProjectQuickJoinModal({ open, onNext, onClose }: Props) {
       if (projRes.ok) {
         const data = await projRes.json()
         const items = Array.isArray(data?.items) ? data.items : Array.isArray(data) ? data : []
-        setProjects(items.map((p: any) => ({ slug: p.slug, name: p.name, description: p.description ?? null })))
+        setProjects(items.map((p: { slug: string; name: string; description?: string | null }) => ({ slug: p.slug, name: p.name, description: p.description ?? null })))
       } else {
         setProjects([])
       }
@@ -40,12 +40,12 @@ export function ProjectQuickJoinModal({ open, onNext, onClose }: Props) {
       const mineRes = await fetch(apiUrl('/me/projects'), { credentials: 'include' })
       if (mineRes.ok) {
         const list = await mineRes.json()
-        const set = new Set<string>(Array.isArray(list) ? list.map((p: any) => p.slug) : [])
+        const set = new Set<string>(Array.isArray(list) ? list.map((p: { slug: string }) => p.slug) : [])
         setMyProjects(set)
       } else {
         setMyProjects(new Set())
       }
-    } catch (e) {
+    } catch {
       setError('Failed to load projects')
     } finally {
       setLoading(false)
@@ -71,10 +71,12 @@ export function ProjectQuickJoinModal({ open, onNext, onClose }: Props) {
         try {
           const data = await res.json()
           msg = data?.error?.message || msg
-        } catch {}
+        } catch {
+          // Ignore JSON parse errors
+        }
         setError(msg)
       }
-    } catch (e) {
+    } catch {
       setError('Network error while joining')
     } finally {
       setJoining(null)

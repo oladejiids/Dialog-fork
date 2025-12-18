@@ -21,21 +21,21 @@ export default function CallDetail() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    const fetchCall = async () => {
+      try {
+        const data = await apiRequest<Call>(`/calls/${callId}`);
+        setCall(data);
+      } catch (err) {
+        console.error('Failed to fetch call:', err);
+      } finally {
+        setLoading(false);
+      }
+    };
+
     if (callId) {
       fetchCall();
     }
   }, [callId]);
-
-  const fetchCall = async () => {
-    try {
-      const data = await apiRequest<Call>(`/calls/${callId}`);
-      setCall(data);
-    } catch (err) {
-      console.error('Failed to fetch call:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
 
   if (loading) {
     return (

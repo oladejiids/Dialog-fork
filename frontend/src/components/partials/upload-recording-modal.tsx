@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { apiRequest } from '@/lib/api';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -41,9 +41,9 @@ export function UploadRecordingModal({
       // Set default title from call
       fetchCallInfo();
     }
-  }, [open, callId]);
+  }, [open, callId, fetchProjects, fetchCallInfo]);
 
-  const fetchProjects = async () => {
+  const fetchProjects = useCallback(async () => {
     setLoadingProjects(true);
     try {
       const data = await apiRequest<Project[]>('/projects');
@@ -56,16 +56,16 @@ export function UploadRecordingModal({
     } finally {
       setLoadingProjects(false);
     }
-  };
+  }, [projectSlug]);
 
-  const fetchCallInfo = async () => {
+  const fetchCallInfo = useCallback(async () => {
     try {
       const call = await apiRequest<{ title: string }>(`/calls/${callId}`);
       setTitle(`${call.title} - Recording`);
     } catch (err) {
       console.error('Failed to fetch call info:', err);
     }
-  };
+  }, [callId]);
 
   const handleUpload = async () => {
     if (!title.trim() || !projectSlug) {
