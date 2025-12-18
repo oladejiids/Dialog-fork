@@ -283,7 +283,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       // Check for session conflict
-      if (err.message && err.message.includes("You are already in this call")) {
+      if (err instanceof Error && err.message && err.message.includes("You are already in this call")) {
         // Show conflict dialog
         setConflictState({ callId: newCallId, name, mediaOptions });
         return false;

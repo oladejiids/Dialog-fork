@@ -179,7 +179,7 @@ export function CustomControlBar({
             const newMode = currentSettings.facingMode === 'environment' ? 'user' : 'environment';
 
             // Cast to access restart if protected/missing in types
-            await (videoTrack as { restart: (options: { facingMode: string }) => Promise<void> }).restart({
+            await (videoTrack as unknown as { restart: (options: { facingMode: string }) => Promise<void> }).restart({
                 facingMode: newMode
             });
             toast.success(`Switched to ${newMode === 'user' ? 'front' : 'back'} camera`);

@@ -1,5 +1,6 @@
 "use client"
 import { useEffect, useMemo, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import { VideoGrid } from "@/components/partials/video-grid"
 import type { VideoItem } from "@/components/partials/video-gallery"
 import { Button } from "@/components/ui/button"
@@ -12,6 +13,7 @@ import { useAuth } from "@/context/AuthContext"
 import { useMultipartUpload, type UploadProgress } from "@/hooks/use-multipart-upload"
 import { apiUrl, coerceArrayResponse } from "@/lib/api"
 import { NewVideoButton } from "@/components/partials/new-video-button"
+import { ProjectQuickJoinModal } from "@/components/partials/project-quick-join-modal"
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 
@@ -65,6 +67,7 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
   const [isProjectMember, setIsProjectMember] = useState<boolean>(true) // Default to true for non-project pages
   const [checkingMembership, setCheckingMembership] = useState(false)
   const [joiningProject, setJoiningProject] = useState(false)
+  const [showQuickJoinModal, setShowQuickJoinModal] = useState(false)
   const canUpload = Boolean(uploadTitle.trim() && uploadProject && uploadFile)
 
   const startUpload = async () => {
@@ -632,6 +635,17 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
             </div>
           </div>
         </div>
+      )}
+      {showQuickJoinModal && createPortal(
+        <ProjectQuickJoinModal
+          open={showQuickJoinModal}
+          onNext={() => {
+            setShowQuickJoinModal(false)
+            setHasNoProjects(false)
+          }}
+          onClose={() => setShowQuickJoinModal(false)}
+        />,
+        document.body
       )}
     </div>
   )

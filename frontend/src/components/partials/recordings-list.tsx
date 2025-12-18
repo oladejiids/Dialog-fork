@@ -30,11 +30,6 @@ export function RecordingsList({ callId }: RecordingsListProps) {
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [selectedRecording, setSelectedRecording] = useState<Recording | null>(null);
 
-  useEffect(() => {
-    fetchRecordings();
-    fetchCallInfo();
-  }, [callId, fetchRecordings, fetchCallInfo]);
-
   const fetchCallInfo = useCallback(async () => {
     try {
       const data = await apiRequest<{ createdBy: string }>(`/calls/${callId}`);
@@ -56,6 +51,11 @@ export function RecordingsList({ callId }: RecordingsListProps) {
       setLoading(false);
     }
   }, [callId]);
+
+  useEffect(() => {
+    fetchRecordings();
+    fetchCallInfo();
+  }, [fetchRecordings, fetchCallInfo]);
 
   const handleDownload = (recording: Recording) => {
     // Stream/download recording

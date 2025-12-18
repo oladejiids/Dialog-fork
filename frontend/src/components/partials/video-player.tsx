@@ -25,8 +25,8 @@ import dashjs from 'dashjs'
 
 // Make them available on window for vidstack
 if (typeof window !== 'undefined') {
-  (window as { Hls: typeof Hls; dashjs: typeof dashjs }).Hls = Hls;
-  (window as { Hls: typeof Hls; dashjs: typeof dashjs }).dashjs = dashjs
+  (window as any).Hls = Hls;
+  (window as any).dashjs = dashjs
 }
 
 type Caption = {
@@ -591,7 +591,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       
       for (let i = 0; i < tracks.length; i++) {
         const track = tracks[i]
-        if (track.kind === 'captions' || track.kind === 'subtitles') {
+        if (track && (track.kind === 'captions' || track.kind === 'subtitles')) {
           track.mode = ccOn ? 'showing' : 'disabled'
           console.log('[VideoPlayer] Set track mode:', { index: i, label: track.label, mode: track.mode })
         }
@@ -693,7 +693,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         case 'f':
           // F: Toggle fullscreen
           e.preventDefault()
-          if (player.fullscreen) {
+          if ((player as any).fullscreen) {
             player.exitFullscreen()
           } else {
             player.enterFullscreen()
@@ -940,7 +940,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
                   style={{ 
                     '--caption-size': `${captionSize}rem`,
                     fontSize: `${captionSize}rem`
-                  } as React.CSSProperties}
+                  } as any}
                 />
               )}
 
