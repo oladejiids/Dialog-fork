@@ -1,11 +1,22 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Loader2, Download, Captions, Gauge, Check, Settings } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState, forwardRef, useImperativeHandle } from 'react'
+import {
+  MediaPlayer,
+  MediaProvider,
+  Poster,
+  Track,
+  useMediaState,
+  useMediaRemote,
+  TimeSlider,
+  type MediaPlayerInstance,
+} from '@vidstack/react'
+import { Loader2, Download, Captions, Gauge, Settings, Check, Play, Pause, Volume2, VolumeX, Maximize, MessageCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-
-// Dynamic imports for media libraries (reduces initial bundle size)
-type Hls = typeof import('hls.js').default
-type MediaPlayerClass = import('dashjs').MediaPlayerClass
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 
 type Caption = {
   id: string
@@ -14,26 +25,36 @@ type Caption = {
   label: string
 }
 
+type Comment = {
+  id: string
+  timestampSec?: number
+  author: string
+  text: string
+}
+
 interface VideoPlayerProps {
   // Video source and metadata
-  videoRef: React.RefObject<HTMLVideoElement | null>
+  videoRef?: React.RefObject<HTMLVideoElement | null>
   streamUrl?: string
   hlsManifestUrl?: string
   dashManifestUrl?: string
   posterUrl?: string
-  
+
   // Video state (raw from backend)
   videoState?: string // 'processing', 'transcoding', 'ready', etc.
-  
+
   // Captions
   captions?: Caption[]
-  
+
   // Download URL
   downloadUrl?: string
-  
-  // Available video qualities (e.g., { "auto": {...}, "1080p": {...}, "720p": {...}, "original": {...} })
+
+  // Available video qualities
   availableQualities?: Record<string, { streamUrl: string; downloadUrl: string; resolution?: string }>
-  
+
+  // Comments for timeline markers
+  comments?: Comment[]
+
   // Event handlers
   onPlay?: () => void
   onPause?: () => void
@@ -43,19 +64,273 @@ interface VideoPlayerProps {
   onError?: () => void
   onLoadedData?: () => void
   onCanPlay?: () => void
-  
+  onTimeUpdate?: (currentTime: number) => void
+  onCommentClick?: (commentId: string) => void
+
   // Optional overlay messages
   processingMessage?: string
   processingSubMessage?: string
   noStreamMessage?: string
   noStreamSubMessage?: string
-  showTranscodingBanner?: boolean // Show banner below player when transcoding
-  
+  showTranscodingBanner?: boolean
+
   // Custom action buttons in controls bar
   children?: React.ReactNode
 }
 
-export function VideoPlayer({
+// Export handle type for imperative control
+export interface VideoPlayerHandle {
+  currentTime: number
+  duration: number
+  paused: boolean
+  play: () => Promise<void>
+  pause: () => void
+  seekTo: (time: number) => void
+}
+
+// Comment markers component for the timeline
+function CommentMarkers({
+  comments,
+  duration,
+  onMarkerClick,
+}: {
+  comments: Comment[]
+  duration: number
+  onMarkerClick?: (commentId: string, timestampSec: number) => void
+}) {
+  const [hoveredComment, setHoveredComment] = useState<Comment | null>(null)
+
+  const timestampedComments = useMemo(
+    () => comments.filter(c => c.timestampSec !== undefined),
+    [comments]
+  )
+
+  if (duration <= 0 || timestampedComments.length === 0) {
+    return null
+  }
+
+  return (
+    <>
+      {timestampedComments.map(comment => {
+        const position = ((comment.timestampSec ?? 0) / duration) * 100
+        const isHovered = hoveredComment?.id === comment.id
+
+        return (
+          <div
+            key={comment.id}
+            className="video-comment-marker"
+            style={{ left: `${position}%` }}
+            onMouseEnter={() => setHoveredComment(comment)}
+            onMouseLeave={() => setHoveredComment(null)}
+            onClick={(e) => {
+              e.stopPropagation()
+              onMarkerClick?.(comment.id, comment.timestampSec ?? 0)
+            }}
+          >
+            <div className="video-comment-marker-dot">
+              <MessageCircle className="w-1.5 h-1.5 text-white" />
+            </div>
+            {isHovered && (
+              <div className="video-comment-marker-tooltip">
+                <div className="font-medium truncate">{comment.author}</div>
+                <div className="text-muted-foreground line-clamp-2 text-[11px]">{comment.text}</div>
+              </div>
+            )}
+          </div>
+        )
+      })}
+    </>
+  )
+}
+
+// Custom controls component - uses props instead of hooks (rendered outside MediaPlayer)
+function CustomControls({
+  playerRef,
+  isPaused,
+  isMuted,
+  currentTime,
+  duration,
+  captions,
+  ccOn,
+  setCcOn,
+  playback,
+  setPlayback,
+  selectedQuality,
+  filteredQualities,
+  onQualityChange,
+  children,
+}: {
+  playerRef: React.RefObject<MediaPlayerInstance | null>
+  isPaused: boolean
+  isMuted: boolean
+  currentTime: number
+  duration: number
+  captions: Caption[]
+  ccOn: boolean
+  setCcOn: (v: boolean) => void
+  playback: number
+  setPlayback: (v: number) => void
+  selectedQuality: string
+  filteredQualities: { key: string; resolution?: string }[]
+  onQualityChange: (quality: string) => void
+  children?: React.ReactNode
+}) {
+  const formatTime = (seconds: number) => {
+    if (!isFinite(seconds) || seconds < 0) return '0:00'
+    const mins = Math.floor(seconds / 60)
+    const secs = Math.floor(seconds % 60)
+    return `${mins}:${secs.toString().padStart(2, '0')}`
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-t bg-card/60 p-2 text-xs">
+      {/* Left: playback controls */}
+      <div className="flex items-center gap-1">
+        <Button
+          size="icon"
+          variant="outline"
+          onClick={() => {
+            if (isPaused) {
+              playerRef.current?.play()
+            } else {
+              playerRef.current?.pause()
+            }
+          }}
+          title={isPaused ? 'Play' : 'Pause'}
+          aria-label={isPaused ? 'Play' : 'Pause'}
+        >
+          {isPaused ? <Play className="size-4" /> : <Pause className="size-4" />}
+        </Button>
+        <Button
+          size="icon"
+          variant="outline"
+          onClick={() => {
+            if (playerRef.current) {
+              playerRef.current.muted = !playerRef.current.muted
+            }
+          }}
+          title={isMuted ? 'Unmute' : 'Mute'}
+          aria-label={isMuted ? 'Unmute' : 'Mute'}
+        >
+          {isMuted ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
+        </Button>
+        <Button
+          size="icon"
+          variant={ccOn ? 'default' : 'outline'}
+          onClick={() => setCcOn(!ccOn)}
+          title={captions.length === 0 ? 'No captions available' : (ccOn ? 'Captions On' : 'Captions Off')}
+          aria-label="Toggle captions"
+          disabled={captions.length === 0}
+        >
+          <Captions className="size-4" />
+        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button size="icon" variant="outline" title="Playback speed" aria-label="Playback speed">
+              <Gauge className="size-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-32">
+            {[0.5, 1, 1.5, 2, 3, 4, 8].map((s) => (
+              <DropdownMenuItem key={s} onClick={() => setPlayback(s)}>
+                {playback === s ? <Check className="mr-2 size-4" /> : <span className="mr-6" />}
+                <span>{s}x</span>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        {filteredQualities.length > 1 && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                size="icon"
+                variant="outline"
+                title="Select quality"
+                aria-label="Quality settings"
+              >
+                <Settings className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-36">
+              {filteredQualities.map((q) => (
+                <DropdownMenuItem key={q.key} onClick={() => onQualityChange(q.key)}>
+                  {selectedQuality === q.key ? (
+                    <Check className="mr-2 size-4" />
+                  ) : (
+                    <span className="mr-6" />
+                  )}
+                  <span>{(q.resolution || q.key) === 'original' ? 'Original' : (q.resolution || q.key)}</span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+        <Button
+          size="icon"
+          variant="outline"
+          onClick={() => playerRef.current?.enterFullscreen()}
+          title="Fullscreen"
+          aria-label="Toggle fullscreen"
+        >
+          <Maximize className="size-4" />
+        </Button>
+      </div>
+
+      {/* Time display */}
+      <div className="flex items-center gap-1 text-muted-foreground tabular-nums">
+        <span>{formatTime(currentTime)}</span>
+        <span>/</span>
+        <span>{formatTime(duration)}</span>
+      </div>
+
+      {/* Right: custom action buttons */}
+      <div className="ml-auto flex items-center gap-2">
+        {children}
+      </div>
+    </div>
+  )
+}
+
+// Custom time slider with comment markers - must be inside MediaPlayer
+function CustomTimeSlider({
+  comments,
+  onCommentClick,
+}: {
+  comments: Comment[]
+  onCommentClick?: (commentId: string, timestampSec: number) => void
+}) {
+  const duration = useMediaState('duration')
+  const remote = useMediaRemote()
+
+  const handleMarkerClick = useCallback((commentId: string, timestampSec: number) => {
+    remote.seek(timestampSec)
+    onCommentClick?.(commentId, timestampSec)
+  }, [remote, onCommentClick])
+
+  return (
+    <TimeSlider.Root className="group relative flex h-9 w-full cursor-pointer touch-none select-none items-center">
+      <TimeSlider.Track className="relative h-[5px] w-full rounded-sm bg-white/30 ring-sky-400 group-data-[focus]:ring-[3px]">
+        <TimeSlider.TrackFill className="absolute h-full w-[var(--slider-fill)] rounded-sm bg-white will-change-[width]" />
+        <TimeSlider.Progress className="absolute h-full w-[var(--slider-progress)] rounded-sm bg-white/50 will-change-[width]" />
+
+        {/* Comment markers */}
+        <CommentMarkers
+          comments={comments}
+          duration={duration}
+          onMarkerClick={handleMarkerClick}
+        />
+      </TimeSlider.Track>
+
+      <TimeSlider.Thumb className="absolute left-[var(--slider-fill)] top-1/2 z-20 h-[15px] w-[15px] -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#cacaca] bg-white opacity-0 ring-white/40 transition-opacity will-change-[left] group-data-[active]:opacity-100 group-data-[dragging]:ring-4 group-hover:opacity-100" />
+
+      <TimeSlider.Preview className="pointer-events-none flex flex-col items-center gap-2 opacity-0 transition-opacity duration-200 data-[visible]:opacity-100">
+        <TimeSlider.Value className="rounded-sm bg-black px-2 py-1 text-[13px] font-medium text-white" />
+      </TimeSlider.Preview>
+    </TimeSlider.Root>
+  )
+}
+
+export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(function VideoPlayer({
   videoRef,
   streamUrl,
   hlsManifestUrl,
@@ -65,6 +340,7 @@ export function VideoPlayer({
   captions = [],
   downloadUrl,
   availableQualities,
+  comments = [],
   onPlay,
   onPause,
   onSeeking,
@@ -73,106 +349,104 @@ export function VideoPlayer({
   onError,
   onLoadedData,
   onCanPlay,
+  onTimeUpdate,
+  onCommentClick,
   processingMessage = "Processing video…",
   processingSubMessage = "We'll refresh every 5 seconds.",
   noStreamMessage = "Streaming isn't available yet.",
   noStreamSubMessage,
   showTranscodingBanner = false,
   children,
-}: VideoPlayerProps) {
+}, ref) {
+  const playerRef = useRef<MediaPlayerInstance>(null)
   const [ccOn, setCcOn] = useState(true)
   const [playback, setPlayback] = useState(1)
-  const bufferingTimeoutRef = useRef<number | null>(null)
-  const [adaptiveDisabled, setAdaptiveDisabled] = useState(false)
+  const [selectedQuality, setSelectedQuality] = useState('auto')
   const [playbackError, setPlaybackError] = useState<string | null>(null)
-  
-  // Compute cross-origin attribute based on source URLs
-  const crossOrigin = useMemo(() => {
-    const candidateSource = streamUrl ?? hlsManifestUrl ?? dashManifestUrl
-    if (!candidateSource) return undefined
-    // Use 'use-credentials' for cross-origin requests to include credentials
-    return candidateSource.startsWith('http') ? 'use-credentials' : undefined
-  }, [streamUrl, hlsManifestUrl, dashManifestUrl])
-  
-  // Compute processing and transcoding states from video state and available streams
+
+  // Track player state for controls (since controls are outside MediaPlayer)
+  const [isPaused, setIsPaused] = useState(true)
+  const [isMuted, setIsMuted] = useState(false)
+  const [currentTime, setCurrentTime] = useState(0)
+  const [duration, setDuration] = useState(0)
+
+  // Compute processing and transcoding states
   const hasAdaptiveStreams = Boolean(hlsManifestUrl || dashManifestUrl)
   const hasStreamSource = Boolean(streamUrl || hasAdaptiveStreams)
-  
+
   const isProcessing = useMemo(() => {
-    // Check if backend says it's explicitly in "processing" state (not transcoding)
     const backendProcessing = videoState && videoState.toLowerCase() === 'processing'
-    if (backendProcessing) {
-      return true
-    }
-    
-    // Check if it's in transcoding state - this means original is available for playback
+    if (backendProcessing) return true
     const isTranscodingState = videoState && videoState.toLowerCase() === 'transcoding'
-    if (isTranscodingState) {
-      return false // Original video is playable during transcoding
-    }
-    
-    // If no clear state and no stream source, consider it processing
+    if (isTranscodingState) return false
     return !hasStreamSource
   }, [videoState, hasStreamSource])
-  
+
   const isTranscoding = useMemo(() => {
-    // Video is transcoding if:
-    // 1. Explicitly in transcoding state, OR
-    // 2. Original video is available but no transcoded outputs yet (implicit transcoding)
     const isTranscodingState = videoState && videoState.toLowerCase() === 'transcoding'
     const hasTranscodedQualities = availableQualities && Object.keys(availableQualities).length > 0
     return isTranscodingState || (!hasAdaptiveStreams && Boolean(streamUrl) && videoState !== 'processing' && !hasTranscodedQualities)
   }, [videoState, hasAdaptiveStreams, streamUrl, availableQualities])
-  
+
   const hasStream = hasStreamSource
-  
-  // Get supported resolutions from ENV (comma-separated), default to "1080p,720p,480p"
+
+  // Get supported resolutions from ENV
   const supportedResolutions = useMemo(() => {
     return (import.meta.env.VITE_VIDEO_TARGET_RESOLUTIONS as string | undefined)?.split(',').map(q => q.trim()) || ['1080p', '720p', '480p']
   }, [])
-  
-  // Filter available qualities to only show supported ones, in the order defined by supportedResolutions
-  // Hide quality switcher during transcoding (only original available)
+
+  // Filter available qualities
   const filteredQualities = useMemo(() => {
-    // If transcoding, don't show quality options (user is on original only)
-    if (isTranscoding) {
-      return []
-    }
-    
+    if (isTranscoding) return []
     const qualities = supportedResolutions
       .filter(quality => availableQualities?.[quality])
       .map(quality => ({ key: quality, ...availableQualities![quality] }))
-    // Always add "auto" as the first option
     return [{ key: 'auto', resolution: 'Auto' }, ...qualities]
   }, [supportedResolutions, availableQualities, isTranscoding])
-  
+
   const autoQuality = useMemo(() => {
     return filteredQualities.find(q => q.key === '1080p')?.key || filteredQualities.find(q => q.key !== 'auto')?.key
   }, [filteredQualities])
 
-  const [selectedQuality, setSelectedQuality] = useState(() => 'auto')
-
-  // Fall back to auto if the manually selected rendition disappears
-  useEffect(() => {
-    if (selectedQuality !== 'auto' && selectedQuality && !availableQualities?.[selectedQuality]) {
-      setSelectedQuality('auto')
-    }
-  }, [selectedQuality, availableQualities])
-
   const effectiveQuality = selectedQuality === 'auto' ? autoQuality : selectedQuality
-  
-  // Get current quality's stream URL
-  const currentStreamUrl = (effectiveQuality && availableQualities?.[effectiveQuality]?.streamUrl) || streamUrl
-  const supportsAdaptive = Boolean(hlsManifestUrl || dashManifestUrl)
-  const shouldUseAdaptive = supportsAdaptive && !adaptiveDisabled && selectedQuality === 'auto'
-  const videoSource = shouldUseAdaptive ? undefined : currentStreamUrl
 
-  useEffect(() => {
-    // Reset adaptive fallback whenever manifests change (e.g., switching videos)
-    setAdaptiveDisabled(false)
-  }, [hlsManifestUrl, dashManifestUrl])
+  // Determine video source - prefer adaptive streaming
+  const videoSource = useMemo(() => {
+    if (isProcessing) return undefined
 
-  // Enable captions by default if they are available
+    // For auto quality, prefer HLS/DASH
+    if (selectedQuality === 'auto') {
+      if (hlsManifestUrl) {
+        return { src: hlsManifestUrl, type: 'application/x-mpegurl' as const }
+      }
+      if (dashManifestUrl) {
+        return { src: dashManifestUrl, type: 'application/dash+xml' as const }
+      }
+    }
+
+    // For specific quality, use the quality's stream URL
+    const qualityUrl = effectiveQuality && availableQualities?.[effectiveQuality]?.streamUrl
+    if (qualityUrl) {
+      return { src: qualityUrl, type: 'video/mp4' as const }
+    }
+
+    // Fall back to base stream URL
+    if (streamUrl) {
+      return { src: streamUrl, type: 'video/mp4' as const }
+    }
+
+    // Last resort: try adaptive again
+    if (hlsManifestUrl) {
+      return { src: hlsManifestUrl, type: 'application/x-mpegurl' as const }
+    }
+    if (dashManifestUrl) {
+      return { src: dashManifestUrl, type: 'application/dash+xml' as const }
+    }
+
+    return undefined
+  }, [isProcessing, selectedQuality, hlsManifestUrl, dashManifestUrl, effectiveQuality, availableQualities, streamUrl])
+
+  // Enable captions by default if available
   useEffect(() => {
     if (captions.length > 0) {
       setCcOn(true)
@@ -181,529 +455,207 @@ export function VideoPlayer({
     }
   }, [captions.length])
 
-  // Apply playback rate and caption state
+  // Expose imperative handle for videoRef compatibility
+  useImperativeHandle(ref, () => ({
+    get currentTime() {
+      return playerRef.current?.currentTime ?? 0
+    },
+    get duration() {
+      return playerRef.current?.state.duration ?? 0
+    },
+    get paused() {
+      return playerRef.current?.paused ?? true
+    },
+    play: async () => {
+      await playerRef.current?.play()
+    },
+    pause: () => {
+      playerRef.current?.pause()
+    },
+    seekTo: (time: number) => {
+      if (playerRef.current) {
+        playerRef.current.currentTime = time
+      }
+    },
+  }), [])
+
+  // Sync videoRef if provided (for backward compatibility)
   useEffect(() => {
-    const el = videoRef.current
-    if (el) {
-      el.playbackRate = playback
-      const tracks = el.textTracks
-      for (let i = 0; i < tracks.length; i++) {
-        tracks[i].mode = ccOn ? 'showing' : 'disabled'
+    if (videoRef && playerRef.current) {
+      const provider = playerRef.current.provider
+      if (provider && 'video' in provider) {
+        (videoRef as React.MutableRefObject<HTMLVideoElement | null>).current = provider.video as HTMLVideoElement
       }
     }
-  }, [playback, ccOn, captions.length, videoRef])
+  }, [videoRef, videoSource])
 
-  // Cleanup buffering timeout on unmount
-  useEffect(() => {
-    return () => {
-      if (bufferingTimeoutRef.current) {
-        window.clearTimeout(bufferingTimeoutRef.current)
-      }
-    }
-  }, [])
-
-  useEffect(() => {
-    const video = videoRef.current
-    if (!video) {
-      return
-    }
-
-    type DashQualityChangeEvent = {
-      mediaType?: string
-      newQuality?: number
-    }
-
-    type HlsLevelSwitchedEvent = {
-      level: number
-    }
-
-    type HlsErrorEvent = {
-      type?: string
-      details?: string
-      fatal?: boolean
-    }
-
-    let hls: InstanceType<Hls> | null = null
-    let dashPlayer: MediaPlayerClass | null = null
-    let cleanedUp = false
-
-    const cleanup = () => {
-      if (cleanedUp) return
-      cleanedUp = true
-      if (hls) {
-        hls.destroy()
-        hls = null
-      }
-      if (dashPlayer) {
-        dashPlayer.reset()
-        dashPlayer = null
-      }
-    }
-
-    if (!shouldUseAdaptive) {
-      cleanup()
-      // When switching to progressive playback, ensure video loads the new source
-      if (videoSource && video.src !== videoSource) {
-        video.src = videoSource
-        video.load()
-      }
-      return cleanup
-    }
-
-    // Clear any progressive src before attaching adaptive engines
-    video.removeAttribute('src')
-    video.load()
-
-    const disableAdaptive = (reason: string) => {
-      console.warn('[VideoPlayer] Adaptive playback disabled:', reason)
-      cleanup()
-      setAdaptiveDisabled(true)
-    }
-
-    // Prefer native HLS on Apple devices (Safari, iOS)
-    const isAppleDevice = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent)
-    const canPlayNativeHls = video.canPlayType('application/vnd.apple.mpegurl')
-    const canPlayNativeDash = video.canPlayType('application/dash+xml')
-    
-    // Use DASH on non-Apple devices if available (better performance, native browser support)
-    if (!isAppleDevice && dashManifestUrl) {
-      // Try native DASH support first (Chrome, Firefox, Edge have MSE support)
-      if (canPlayNativeDash) {
-        video.src = dashManifestUrl
-        video.load()
-        console.log('[DASH] Using native browser DASH support')
-        return cleanup
-      }
-
-      // Fallback to dash.js polyfill if native DASH not supported
-      import('dashjs').then(({ default: dashjs }) => {
-        if (cleanedUp) return
-
-        dashPlayer = dashjs.MediaPlayer().create()
-        dashPlayer.updateSettings({
-          streaming: {
-            lowLatencyEnabled: true,
-            abr: {
-              autoSwitchBitrate: {
-                audio: true,
-                video: true,
-              },
-            },
-          },
-          xhr: {
-            withCredentials: crossOrigin === 'use-credentials',
-          },
-        })
-
-        const handleDashError = () => {
-          disableAdaptive('dash.js fatal error')
-        }
-
-        const handleQualityChange = (event: DashQualityChangeEvent) => {
-          if (event.mediaType !== 'video' || typeof event.newQuality !== 'number') {
-            return
-          }
-          const bitrateInfo = dashPlayer?.getBitrateInfoListFor?.('video')?.[event.newQuality]
-          if (bitrateInfo) {
-            console.log(`[DASH] Quality switched: ${bitrateInfo.width}x${bitrateInfo.height} @ ${Math.round((bitrateInfo.bitrate ?? 0) / 1000)}kbps`)
-          }
-        }
-
-        console.log('[DASH] Using dash.js polyfill')
-        dashPlayer.on(dashjs.MediaPlayer.events.ERROR, handleDashError)
-        dashPlayer.on(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, handleQualityChange as any)
-        dashPlayer.initialize(video, dashManifestUrl, false)
-      }).catch(err => {
-        console.error('[DASH] Failed to load dash.js:', err)
-        disableAdaptive('dash.js load failed')
-      })
-
-      return () => {
-        if (dashPlayer) {
-          import('dashjs').then(({ default: dashjs }) => {
-            dashPlayer?.off(dashjs.MediaPlayer.events.ERROR, () => {})
-            dashPlayer?.off(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, () => {})
-          }).catch(() => {})
-        }
-        cleanup()
-      }
-    }
-
-    // Use HLS on Apple devices (native) or as fallback
-    if (hlsManifestUrl) {
-      if (canPlayNativeHls) {
-        video.src = hlsManifestUrl
-        video.load()
-        console.log('[HLS] Using native browser HLS support')
-        return cleanup
-      }
-
-      import('hls.js').then(({ default: Hls }) => {
-        if (cleanedUp) return
-
-        if (Hls.isSupported()) {
-          console.log('[HLS] Using hls.js polyfill')
-          hls = new Hls({
-            enableWorker: true,
-            lowLatencyMode: true,
-            backBufferLength: 90,
-            xhrSetup: (xhr: XMLHttpRequest) => {
-              if (crossOrigin === 'use-credentials') {
-                xhr.withCredentials = true
-              }
-            },
-          })
-
-          const handleHlsError = (_event: string, data: HlsErrorEvent) => {
-            if (!data?.fatal) return
-            disableAdaptive(`hls.js fatal error (${data.type ?? 'unknown'}:${data.details ?? 'unknown'})`)
-          }
-
-          const handleMediaAttached = () => {
-            hls?.off(Hls.Events.MEDIA_ATTACHED, handleMediaAttached)
-            hls?.loadSource(hlsManifestUrl)
-          }
-
-          const handleLevelSwitched = (_event: string, data: HlsLevelSwitchedEvent) => {
-            const level = hls?.levels?.[data.level]
-            if (level) {
-              console.log(`[HLS] Quality switched: ${level.width}x${level.height} @ ${Math.round((level.bitrate ?? 0) / 1000)}kbps`)
-            }
-          }
-
-          hls.on(Hls.Events.ERROR, handleHlsError as any)
-          hls.on(Hls.Events.MEDIA_ATTACHED, handleMediaAttached)
-          hls.on(Hls.Events.LEVEL_SWITCHED, handleLevelSwitched as any)
-          hls.attachMedia(video)
-        } else {
-          disableAdaptive('hls.js not supported')
-        }
-      }).catch(err => {
-        console.error('[HLS] Failed to load hls.js:', err)
-        disableAdaptive('hls.js load failed')
-      })
-
-      return () => {
-        if (hls) {
-          import('hls.js').then(({ default: Hls }) => {
-            hls?.off(Hls.Events.ERROR, () => {})
-            hls?.off(Hls.Events.MEDIA_ATTACHED, () => {})
-            hls?.off(Hls.Events.LEVEL_SWITCHED, () => {})
-          }).catch(() => {})
-        }
-        cleanup()
-      }
-    }
-
-    // Fallback to DASH if HLS isn't available/supported (only reaches here if DASH wasn't used above)
-
-    if (dashManifestUrl) {
-      // Try native DASH support first
-      if (canPlayNativeDash) {
-        video.src = dashManifestUrl
-        video.load()
-        console.log('[DASH] Using native browser DASH support (fallback)')
-        return cleanup
-      }
-
-      // Use dash.js polyfill as last resort
-      import('dashjs').then(({ default: dashjs }) => {
-        if (cleanedUp) return
-
-        console.log('[DASH] Using dash.js polyfill (fallback)')
-        dashPlayer = dashjs.MediaPlayer().create()
-        dashPlayer.updateSettings({
-          streaming: {
-            lowLatencyEnabled: true,
-            abr: {
-              autoSwitchBitrate: {
-                audio: true,
-                video: true,
-              },
-            },
-          },
-          xhr: {
-            withCredentials: crossOrigin === 'use-credentials',
-          },
-        })
-
-        const handleDashError = () => {
-          disableAdaptive('dash.js fatal error')
-        }
-
-        const handleQualityChange = (event: DashQualityChangeEvent) => {
-          if (event.mediaType !== 'video' || typeof event.newQuality !== 'number') {
-            return
-          }
-          const bitrateInfo = dashPlayer?.getBitrateInfoListFor?.('video')?.[event.newQuality]
-          if (bitrateInfo) {
-            console.log(`[DASH] Quality switched: ${bitrateInfo.width}x${bitrateInfo.height} @ ${Math.round((bitrateInfo.bitrate ?? 0) / 1000)}kbps`)
-          }
-        }
-
-        dashPlayer.on(dashjs.MediaPlayer.events.ERROR, handleDashError)
-        dashPlayer.on(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, handleQualityChange as any)
-        dashPlayer.initialize(video, dashManifestUrl, false)
-      }).catch(err => {
-        console.error('[DASH] Failed to load dash.js:', err)
-        disableAdaptive('dash.js load failed')
-      })
-
-      return () => {
-        if (dashPlayer) {
-          import('dashjs').then(({ default: dashjs }) => {
-            dashPlayer?.off(dashjs.MediaPlayer.events.ERROR, () => {})
-            dashPlayer?.off(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, () => {})
-          }).catch(() => {})
-        }
-        cleanup()
-      }
-    }
-
-    disableAdaptive('no supported adaptive renderer')
-    return cleanup
-  }, [shouldUseAdaptive, hlsManifestUrl, dashManifestUrl, crossOrigin, videoRef, videoSource])
-
-  const handleStalled = useCallback(() => {
-    // Clear any existing timeout
-    if (bufferingTimeoutRef.current) {
-      window.clearTimeout(bufferingTimeoutRef.current)
-    }
-    
-    // Show error after 15 seconds of stalling
-    bufferingTimeoutRef.current = window.setTimeout(() => {
-      if (onError) {
-        onError()
-      }
-    }, 15000)
-  }, [onError])
-
-  const handlePlaying = useCallback(() => {
-    // Clear buffering timeout when video starts playing
-    if (bufferingTimeoutRef.current) {
-      window.clearTimeout(bufferingTimeoutRef.current)
-      bufferingTimeoutRef.current = null
-    }
-  }, [])
-
-  const handleVideoError = useCallback(() => {
-    const mediaError = videoRef.current?.error
-    if (!mediaError) return
-
-    // Determine error message based on error code
-    let message = "We couldn't play this video."
-    switch (mediaError.code) {
-      case mediaError.MEDIA_ERR_NETWORK:
-        message = "The connection was interrupted while streaming this video."
-        // Network errors might recover, wait 15 seconds before showing error
-        if (bufferingTimeoutRef.current) {
-          window.clearTimeout(bufferingTimeoutRef.current)
-        }
-        bufferingTimeoutRef.current = window.setTimeout(() => {
-          setPlaybackError(`${message} Try downloading the file instead.`)
-          if (onError) onError()
-        }, 15000)
-        return
-      case mediaError.MEDIA_ERR_DECODE:
-        message = "The video file appears to be corrupted."
-        break
-      case mediaError.MEDIA_ERR_SRC_NOT_SUPPORTED:
-        message = "This video format isn't supported by your browser."
-        break
-    }
-    
-    setPlaybackError(`${message} Try downloading the file instead.`)
-    if (onError) onError()
-  }, [videoRef, onError])
-
-  const handlePlaybackRecovered = useCallback(() => {
-    // Clear any buffering timeouts and error state
-    if (bufferingTimeoutRef.current) {
-      window.clearTimeout(bufferingTimeoutRef.current)
-      bufferingTimeoutRef.current = null
-    }
-    setPlaybackError(null)
-    
-    if (onLoadedData) {
-      onLoadedData()
-    }
-  }, [onLoadedData])
-
-  const handleCanPlay = useCallback(() => {
-    if (onCanPlay) {
-      onCanPlay()
-    }
-  }, [onCanPlay])
-  
   // Handle quality change with position preservation
   const handleQualityChange = useCallback((newQuality: string) => {
-    const video = videoRef.current
-    if (!video || (newQuality !== 'auto' && !availableQualities?.[newQuality])) return
-    
-    // Save current state
-    const currentTime = video.currentTime
-    const wasPaused = video.paused
-    
-    // Update quality
+    if (!playerRef.current || (newQuality !== 'auto' && !availableQualities?.[newQuality])) return
+
+    const currentTimeVal = playerRef.current.currentTime
+    const wasPaused = playerRef.current.paused
+
     setSelectedQuality(newQuality)
-    if (newQuality === 'auto') {
-      setAdaptiveDisabled(false)
-    }
-    
+
     // Wait for source to update, then restore position
     setTimeout(() => {
-      if (video && !isNaN(currentTime)) {
-        video.currentTime = currentTime
+      if (playerRef.current && !isNaN(currentTimeVal)) {
+        playerRef.current.currentTime = currentTimeVal
         if (!wasPaused) {
-          video.play().catch(() => {
-            // Ignore play errors during quality switch
-          })
+          playerRef.current.play().catch(() => {})
         }
       }
     }, 100)
-  }, [videoRef, availableQualities])
+  }, [availableQualities])
+
+  // Handle comment marker click
+  const handleCommentMarkerClick = useCallback((commentId: string, timestampSec: number) => {
+    if (playerRef.current) {
+      playerRef.current.currentTime = timestampSec
+    }
+    onCommentClick?.(commentId)
+  }, [onCommentClick])
 
   return (
     <>
       <div className="w-full overflow-hidden rounded-lg border bg-muted/40">
         <div className="relative aspect-video bg-black">
-        <video
-          ref={videoRef}
-          className="h-full w-full"
-          controls={!isProcessing && hasStream}
-          poster={posterUrl}
-          preload="metadata"
-          playsInline
-          onPlay={onPlay}
-          onPause={onPause}
-          onSeeking={onSeeking}
-          onSeeked={onSeeked}
-          onRateChange={onRateChange}
-          onError={handleVideoError}
-          onLoadedData={handlePlaybackRecovered}
-          onCanPlay={handleCanPlay}
-          onStalled={handleStalled}
-          onPlaying={handlePlaying}
-          crossOrigin={crossOrigin}
-          src={videoSource}
-        >
-          {/* Add caption tracks from API */}
-          {captions.map((caption, index) => (
-            <track
-              key={caption.id}
-              kind="captions"
-              src={caption.url}
-              srcLang={caption.language}
-              label={caption.label}
-              default={ccOn && index === 0}
-            />
-          ))}
-          Your browser does not support the video tag. You can download the video instead.
-        </video>
-        
-        {/* Processing overlay */}
-        {!isProcessing && !hasStream && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/70 p-4 text-center text-white">
-            <div className="text-sm font-semibold">{noStreamMessage}</div>
-            {noStreamSubMessage && (
-              <div className="text-xs text-white/80">
-                {noStreamSubMessage}
-              </div>
-            )}
-          </div>
-        )}
-        
-        {isProcessing && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/70 text-center text-white">
-            <Loader2 className="size-10 animate-spin" />
-            <div className="text-sm font-medium">{processingMessage}</div>
-            {processingSubMessage && (
-              <div className="text-xs text-white/80">{processingSubMessage}</div>
-            )}
-          </div>
-        )}
-        
-        {/* Error overlay */}
-        {!isProcessing && playbackError && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/80 p-4 text-center text-white">
-            <div className="text-sm font-semibold">{playbackError}</div>
-            {downloadUrl && (
-              <Button size="sm" variant="secondary" asChild>
-                <a href={downloadUrl} download rel="noopener noreferrer">
-                  <Download className="mr-2 size-4" /> Download video
-                </a>
-              </Button>
-            )}
-          </div>
-        )}
-      </div>
-      
-      {/* Controls bar */}
-      <div className="flex flex-wrap items-center gap-2 border-t bg-card/60 p-2 text-xs">
-        {/* Left: icon-only controls */}
-        <div className="flex items-center gap-1">
-          <Button
-            size="icon"
-            variant={ccOn ? 'default' : 'outline'}
-            onClick={() => setCcOn(v => !v)}
-            title={captions.length === 0 ? 'No captions available' : (ccOn ? 'Captions On' : 'Captions Off')}
-            aria-label="Toggle captions"
-            disabled={captions.length === 0}
-          >
-            <Captions className="size-4" />
-          </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button size="icon" variant="outline" title="Playback speed" aria-label="Playback speed">
-                <Gauge className="size-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-32">
-              {[0.5, 1, 1.5, 2, 3, 4, 8].map((s) => (
-                <DropdownMenuItem key={s} onClick={() => setPlayback(s)}>
-                  {playback === s ? <Check className="mr-2 size-4" /> : <span className="mr-6" />}
-                  <span>{s}x</span>
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-          {filteredQualities.length > 1 && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  size="icon"
-                  variant="outline"
-                  title="Select quality"
-                  aria-label="Quality settings"
-                >
-                  <Settings className="size-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-36">
-                {filteredQualities.map((q) => (
-                  <DropdownMenuItem key={q.key} onClick={() => handleQualityChange(q.key)}>
-                    {selectedQuality === q.key ? (
-                      <Check className="mr-2 size-4" />
-                    ) : (
-                      <span className="mr-6" />
-                    )}
-                    <span>{(q.resolution || q.key) === 'original' ? 'Original' : (q.resolution || q.key)}</span>
-                  </DropdownMenuItem>
+          {!isProcessing && hasStream && videoSource ? (
+            <MediaPlayer
+              ref={playerRef}
+              src={videoSource}
+              poster={posterUrl}
+              crossOrigin="use-credentials"
+              playsInline
+              playbackRate={playback}
+              className="h-full w-full"
+              onPlay={() => {
+                setIsPaused(false)
+                onPlay?.()
+              }}
+              onPause={() => {
+                setIsPaused(true)
+                onPause?.()
+              }}
+              onSeeking={() => onSeeking?.()}
+              onSeeked={() => onSeeked?.()}
+              onRateChange={() => onRateChange?.()}
+              onVolumeChange={() => {
+                if (playerRef.current) {
+                  setIsMuted(playerRef.current.muted)
+                }
+              }}
+              onDurationChange={() => {
+                if (playerRef.current) {
+                  setDuration(playerRef.current.state.duration)
+                }
+              }}
+              onError={() => {
+                setPlaybackError("We couldn't play this video. Try downloading the file instead.")
+                onError?.()
+              }}
+              onLoadedData={() => onLoadedData?.()}
+              onCanPlay={() => onCanPlay?.()}
+              onTimeUpdate={(detail) => {
+                setCurrentTime(detail.currentTime)
+                onTimeUpdate?.(detail.currentTime)
+              }}
+            >
+              <MediaProvider>
+                {/* Caption tracks */}
+                {captions.map((caption, index) => (
+                  <Track
+                    key={caption.id}
+                    kind="captions"
+                    src={caption.url}
+                    language={caption.language}
+                    label={caption.label}
+                    default={ccOn && index === 0}
+                  />
                 ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
+              </MediaProvider>
+
+              {/* Poster */}
+              {posterUrl && <Poster className="absolute inset-0 block h-full w-full object-cover" src={posterUrl} />}
+
+              {/* Custom controls overlay */}
+              <div className="absolute inset-0 flex flex-col">
+                {/* Spacer to push controls to bottom */}
+                <div className="flex-1" />
+
+                {/* Bottom controls gradient */}
+                <div className="bg-gradient-to-t from-black/80 to-transparent pt-20 pb-2 px-3">
+                  {/* Time slider with comment markers */}
+                  <CustomTimeSlider
+                    comments={comments}
+                    onCommentClick={handleCommentMarkerClick}
+                  />
+                </div>
+              </div>
+            </MediaPlayer>
+          ) : (
+            // Placeholder for video when not available
+            <div className="h-full w-full" />
+          )}
+
+          {/* Processing overlay */}
+          {!isProcessing && !hasStream && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/70 p-4 text-center text-white">
+              <div className="text-sm font-semibold">{noStreamMessage}</div>
+              {noStreamSubMessage && (
+                <div className="text-xs text-white/80">{noStreamSubMessage}</div>
+              )}
+            </div>
+          )}
+
+          {isProcessing && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/70 text-center text-white">
+              <Loader2 className="size-10 animate-spin" />
+              <div className="text-sm font-medium">{processingMessage}</div>
+              {processingSubMessage && (
+                <div className="text-xs text-white/80">{processingSubMessage}</div>
+              )}
+            </div>
+          )}
+
+          {/* Error overlay */}
+          {!isProcessing && playbackError && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/80 p-4 text-center text-white">
+              <div className="text-sm font-semibold">{playbackError}</div>
+              {downloadUrl && (
+                <Button size="sm" variant="secondary" asChild>
+                  <a href={downloadUrl} download rel="noopener noreferrer">
+                    <Download className="mr-2 size-4" /> Download video
+                  </a>
+                </Button>
+              )}
+            </div>
           )}
         </div>
-        
-        {/* Right: custom action buttons */}
-        <div className="ml-auto flex items-center gap-2">
+
+        {/* Controls bar - outside MediaPlayer, uses props */}
+        <CustomControls
+          playerRef={playerRef}
+          isPaused={isPaused}
+          isMuted={isMuted}
+          currentTime={currentTime}
+          duration={duration}
+          captions={captions}
+          ccOn={ccOn}
+          setCcOn={setCcOn}
+          playback={playback}
+          setPlayback={setPlayback}
+          selectedQuality={selectedQuality}
+          filteredQualities={filteredQualities}
+          onQualityChange={handleQualityChange}
+        >
           {children}
-        </div>
+        </CustomControls>
       </div>
-    </div>
-      
-    {/* Transcoding banner */}
-    {showTranscodingBanner && isTranscoding && (
+
+      {/* Transcoding banner */}
+      {showTranscodingBanner && isTranscoding && (
         <div className="flex items-center gap-3 rounded-lg border bg-card/60 p-3 text-sm mt-4">
           <Loader2 className="size-4 animate-spin text-primary" />
           <div className="flex-1">
@@ -714,4 +666,7 @@ export function VideoPlayer({
       )}
     </>
   )
-}
+})
+
+// Also export as default for backward compatibility
+export default VideoPlayer

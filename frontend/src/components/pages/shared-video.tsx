@@ -12,6 +12,7 @@ import { useVideoWatchTracker } from '@/hooks/use-video-watch-tracker'
 import { useVideoMetaTags } from '@/hooks/use-video-meta-tags'
 import { VideoPlayer } from '@/components/partials/video-player'
 import { TranscriptViewer } from '@/components/partials/transcript-viewer'
+import { TimestampedCommentsPanel } from '@/components/partials/timestamped-comments'
 
 type VideoDetail = {
   id: string
@@ -57,6 +58,16 @@ type TranscriptResponse = {
   segments: TranscriptSegment[]
 }
 
+type Comment = {
+  id: string
+  authorId: string
+  author: string
+  avatar?: string
+  text: string
+  createdAt: string
+  timestampSec?: number
+}
+
 type RawCaptionTrack = {
   id?: string
   fileUUID?: string | null
@@ -83,6 +94,7 @@ export default function SharedVideoPlayer() {
   const [transcriptError, setTranscriptError] = useState<string | null>(null)
   const [transcriptLoading, setTranscriptLoading] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
+  const [comments, setComments] = useState<Comment[]>([])
 
   // Use meta tags hook for social sharing
   useVideoMetaTags(video)
@@ -213,6 +225,41 @@ export default function SharedVideoPlayer() {
     fetchTranscript()
   }, [shareId])
 
+  // Fetch comments for shared video
+  useEffect(() => {
+    const fetchComments = async () => {
+      if (!shareId) return
+      try {
+        const response = await fetch(apiUrl(`share/${shareId}/video/comments`), {
+          credentials: 'include',
+        })
+
+        if (!response.ok) {
+          throw new Error(`status ${response.status}`)
+        }
+
+        const data = await response.json()
+        if (Array.isArray(data)) {
+          const normalizedComments: Comment[] = data.map((c: Record<string, unknown>) => ({
+            id: String(c.id ?? ''),
+            authorId: String((c.author as Record<string, unknown>)?.id ?? c.authorId ?? ''),
+            author: String((c.author as Record<string, unknown>)?.name ?? 'Unknown'),
+            avatar: String((c.author as Record<string, unknown>)?.avatarUrl ?? ''),
+            text: String(c.text ?? ''),
+            createdAt: String(c.createdAt ?? ''),
+            timestampSec: typeof c.timestampSec === 'number' ? c.timestampSec : undefined,
+          }))
+          setComments(normalizedComments)
+        }
+      } catch (err) {
+        console.warn('Failed to load comments for shared video:', err)
+        setComments([])
+      }
+    }
+
+    fetchComments()
+  }, [shareId])
+
   const handlePlay = useCallback(() => {
     if (videoRef.current) {
       tracker.handlePlay(videoRef.current)
@@ -246,7 +293,7 @@ export default function SharedVideoPlayer() {
     flushSegments()
   }, [tracker, flushSegments])
 
-  // Track current time for transcript viewer
+  // Track current time for transcript viewer (also handled via onTimeUpdate prop)
   useEffect(() => {
     const el = videoRef.current
     if (!el) return
@@ -257,6 +304,7 @@ export default function SharedVideoPlayer() {
     }
 
     el.addEventListener('timeupdate', handleTimeUpdate)
+
     return () => {
       el.removeEventListener('timeupdate', handleTimeUpdate)
     }
@@ -325,8 +373,10 @@ export default function SharedVideoPlayer() {
       </header>
 
       {/* Video Player */}
-      <main className="flex-1 container mx-auto px-4 py-6 max-w-5xl">
-        <div className="space-y-6">
+      <main className="flex-1 container mx-auto px-4 py-6 max-w-7xl">
+        <div className="flex gap-6">
+          {/* Left side - video and info */}
+          <div className="flex-1 min-w-0 space-y-6">
           {/* Video */}
           <VideoPlayer
             videoRef={videoRef}
@@ -337,11 +387,13 @@ export default function SharedVideoPlayer() {
             videoState={video.state}
             captions={captions}
             availableQualities={video.availableQualities}
+            comments={comments}
             onPlay={handlePlay}
             onPause={handlePause}
             onSeeking={handleSeeking}
             onSeeked={handleSeeked}
             onRateChange={handleRateChange}
+            onTimeUpdate={setCurrentTime}
             processingMessage="Video is processing..."
             processingSubMessage="Please check back later"
             showTranscodingBanner={true}
@@ -451,6 +503,29 @@ export default function SharedVideoPlayer() {
               Get Started
             </Link>
           </div>
+          </div>
+
+          {/* Right side - comments sidebar */}
+          {comments.length > 0 && (
+            <div className="w-80 shrink-0 hidden lg:block">
+              <div className="sticky top-4 rounded-lg border bg-card">
+                <TimestampedCommentsPanel
+                  comments={comments}
+                  currentTime={currentTime}
+                  currentUserId={null}
+                  onSeek={(time) => {
+                    if (videoRef.current) {
+                      videoRef.current.currentTime = time
+                    }
+                  }}
+                  onAddComment={async () => false}
+                  onDeleteComment={() => {}}
+                  readOnly={true}
+                  className="max-h-[calc(100vh-8rem)] overflow-y-auto"
+                />
+              </div>
+            </div>
+          )}
         </div>
       </main>
 

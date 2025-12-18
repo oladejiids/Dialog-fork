@@ -199,6 +199,7 @@ func New(db *gorm.DB) *gin.Engine {
 	api.GET("/share/:id/video/captions", h.ShareGetCaptions)
 	api.GET("/share/:id/video/captions/:trackId/file", h.ShareGetCaptionFile)
 	api.GET("/share/:id/video/transcript", h.ShareGetTranscript)
+	api.GET("/share/:id/video/comments", h.ShareGetComments)
 	api.GET("/share/:id/video/thumbnail", h.ShareVideoThumbnail)
 	api.GET("/share/:id/video/stream", h.ShareVideoStream)
 	api.HEAD("/share/:id/video/stream", h.ShareVideoStream)
