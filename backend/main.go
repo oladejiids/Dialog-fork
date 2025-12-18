@@ -56,14 +56,20 @@ func cleanupExpiredInvites(ctx context.Context, db *gorm.DB) {
 }
 
 func main() {
+	// Check LOCAL_TESTING before loading .env to ensure environment takes precedence
+	isLocalTesting := strings.ToLower(strings.TrimSpace(os.Getenv("LOCAL_TESTING"))) == "true"
+
 	// Load .env or .env.local based on LOCAL_TESTING environment variable
-	if strings.ToLower(strings.TrimSpace(os.Getenv("LOCAL_TESTING"))) == "true" {
+	if isLocalTesting {
 		if err := godotenv.Load(".env.local"); err != nil {
 			slog.Warn("failed to load .env.local, falling back to .env", "err", err)
 			_ = godotenv.Load()
 		} else {
 			slog.Info("loaded .env.local for local testing")
 		}
+		// Force LOCAL_TESTING to true to ensure .env file didn't override it
+		// (although godotenv.Load shouldn't override existing env vars, this is a safety measure)
+		os.Setenv("LOCAL_TESTING", "true")
 	} else {
 		_ = godotenv.Load()
 	}

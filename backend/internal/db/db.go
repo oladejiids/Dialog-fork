@@ -20,10 +20,12 @@ import (
 func Connect() (*gorm.DB, error) {
 	dsn := os.Getenv("DATABASE_URL")
 	if strings.TrimSpace(dsn) == "" {
-		// Default to local sqlite file if not provided
-		// Note: will create ./data if missing
-		_ = os.MkdirAll("data", 0o755)
-		dsn = "sqlite://data/app.db"
+		if os.Getenv("LOCAL_TESTING") == "true" {
+			// Default to local postgres for testing
+			dsn = "postgres://postgres:password@localhost:5434/ascents_dialog?sslmode=disable"
+		} else {
+			return nil, fmt.Errorf("DATABASE_URL environment variable is required")
+		}
 	}
 
 	// Use the already configured slog default logger

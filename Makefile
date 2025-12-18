@@ -1,7 +1,8 @@
-.PHONY: help run-backend run-frontend run swagger fmt fmt-backend fmt-frontend build-frontend install-frontend
+.PHONY: help run-backend run-frontend run swagger fmt fmt-backend fmt-frontend build-frontend install-frontend local-test
 
 help:
 	@echo "Available commands:"
+	@echo "  make local-test     - Run local testing environment (Postgres + Air + Vite)"
 	@echo "  make run-backend    - Run the backend server"
 	@echo "  make run-frontend   - Run the frontend dev server"
 	@echo "  make run            - Run both backend and frontend (in parallel)"
@@ -38,4 +39,8 @@ build-frontend:
 
 install-frontend:
 	@cd frontend && npm install
+
+local-test:
+	@chmod +x start_local.sh
+	@./start_local.sh
 

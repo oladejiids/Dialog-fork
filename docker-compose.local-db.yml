@@ -1,0 +1,22 @@
+# Local testing deployment with local PostgreSQL database
+
+services:
+  local-postgres:
+    image: postgres:15-alpine
+    container_name: ascents_local_postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: ascents_dialog
+    ports:
+      - "5434:5432"
+    volumes:
+      - local_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  local_postgres_data:
