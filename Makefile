@@ -1,4 +1,4 @@
-.PHONY: help run-backend run-frontend run swagger fmt fmt-backend fmt-frontend build-frontend install-frontend local-test
+.PHONY: help run-backend run-frontend run swagger fmt fmt-backend fmt-frontend build-frontend install-frontend local-test deploy
 
 help:
 	@echo "Available commands:"
@@ -12,6 +12,7 @@ help:
 	@echo "  make fmt-frontend   - Lint frontend code only"
 	@echo "  make build-frontend - Build frontend for production"
 	@echo "  make install-frontend - Install frontend dependencies"
+	@echo "  make deploy         - Deploy to GCP (uses deploy.sh)"
 
 run-backend:
 	@cd backend && go run .
@@ -43,4 +44,8 @@ install-frontend:
 local-test:
 	@chmod +x start_local.sh
 	@./start_local.sh
+
+deploy:
+	@chmod +x deploy.sh
+	@./deploy.sh
 
