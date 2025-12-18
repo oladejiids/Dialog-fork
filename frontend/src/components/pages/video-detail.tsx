@@ -1210,7 +1210,7 @@ export default function VideoDetailPage() {
   }
 
   return (
-    <div className="flex flex-1 gap-4 p-4">
+    <div className="flex flex-1 flex-col lg:flex-row gap-4 p-4">
       {/* Main content */}
       <div className="flex flex-1 flex-col gap-4 min-w-0 lg:mr-0">
       {/* Video Player */}
@@ -1551,6 +1551,34 @@ export default function VideoDetailPage() {
         </div>
       </Collapsible>
 
+      {/* Comments (collapsed by default on small screens) */}
+      <div className="lg:hidden">
+        <Collapsible open={commentsOpen} onOpenChange={handleCommentsToggle}>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <div className="text-sm font-medium">Comments</div>
+              <CollapsibleTrigger asChild>
+                <Button variant="ghost" size="icon" className="h-8 w-8 transition-transform data-[state=open]:rotate-180">
+                  <ChevronDown className="size-4" />
+                </Button>
+              </CollapsibleTrigger>
+            </div>
+            <CollapsibleContent>
+              <TimestampedCommentsPanel
+                comments={comments}
+                currentTime={currentTime}
+                currentUserId={currentUserId}
+                onSeek={seekToTime}
+                onAddComment={addComment}
+                onDeleteComment={deleteComment}
+                highlightedCommentId={highlightedCommentId}
+                hideHeader={true}
+                className="max-h-[600px]"
+              />
+            </CollapsibleContent>
+          </div>
+        </Collapsible>
+      </div>
 
       {/* Confirm Delete Modal */}
       {confirmOpen && (
@@ -1801,41 +1829,11 @@ export default function VideoDetailPage() {
         </Collapsible>
       )}
       </div>
-
-      {/* Comments Section - Collapsible on small/medium screens */}
-      <div className="lg:hidden">
-        <Collapsible open={commentsOpen} onOpenChange={handleCommentsToggle}>
-          <div className="rounded-lg border bg-card shadow-sm">
-            <CollapsibleTrigger className="flex w-full items-center justify-between px-6 py-4 text-left font-semibold hover:bg-accent/50 transition-colors">
-              <div className="flex items-center gap-2">
-                <MessageSquare className="size-5" />
-                <span>Comments</span>
-                <span className="text-sm font-normal text-muted-foreground">({comments.length})</span>
-              </div>
-              <ChevronDown className={`size-5 transition-transform duration-200 ${commentsOpen ? '' : '-rotate-90'}`} />
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              <div className="border-t">
-                <TimestampedCommentsPanel
-                  comments={comments}
-                  currentTime={currentTime}
-                  currentUserId={currentUserId}
-                  onSeek={seekToTime}
-                  onAddComment={addComment}
-                  onDeleteComment={deleteComment}
-                  highlightedCommentId={highlightedCommentId}
-                  className="max-h-[600px]"
-                />
-              </div>
-            </CollapsibleContent>
-          </div>
-        </Collapsible>
-      </div>
       
       {/* Comments sidebar - shown on large screens */}
       <div className="hidden lg:flex w-80 xl:w-96 flex-shrink-0 flex-col">
-        <div className="sticky top-4 rounded-lg border bg-card shadow-sm overflow-hidden">
-          <div className="px-6 py-4 border-b bg-muted/50">
+        <div className="sticky top-4 rounded-lg border bg-background shadow-sm overflow-hidden">
+          <div className="px-6 py-4 border-b bg-background">
             <div className="flex items-center gap-2 font-semibold">
               <MessageSquare className="size-5" />
               <span>Comments</span>

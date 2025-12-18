@@ -33,6 +33,7 @@ export function TimestampedCommentsPanel({
   onAddComment,
   onDeleteComment,
   readOnly = false,
+  hideHeader = false,
   className,
   highlightedCommentId,
 }: TimestampedCommentsPanelProps) {
@@ -145,17 +146,19 @@ export function TimestampedCommentsPanel({
   return (
     <div className={cn('flex flex-col p-3', className)}>
       {/* Header */}
-      <div className="flex items-center justify-between mb-3 flex-shrink-0">
-        <div className="flex items-center gap-2">
-          <MessageCircle className="h-4 w-4" />
-          <span className="text-sm font-medium">Comments ({comments.length})</span>
+      {!hideHeader && (
+        <div className="flex items-center justify-between mb-3 flex-shrink-0">
+          <div className="flex items-center gap-2">
+            <MessageCircle className="h-4 w-4" />
+            <span className="text-sm font-medium">Comments ({comments.length})</span>
+          </div>
+          {timestampedCount > 0 && (
+            <span className="text-xs text-muted-foreground">
+              {timestampedCount} timed
+            </span>
+          )}
         </div>
-        {timestampedCount > 0 && (
-          <span className="text-xs text-muted-foreground">
-            {timestampedCount} timed
-          </span>
-        )}
-      </div>
+      )}
 
       {/* Comment input */}
       {!readOnly && (
