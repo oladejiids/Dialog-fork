@@ -3,6 +3,9 @@
 # Stage 1: Build the application
 FROM node:20-alpine AS builder
 
+# Accept build argument for environment file selection
+ARG ENV_FILE=.env
+
 WORKDIR /app
 
 # Copy package files
@@ -13,6 +16,9 @@ RUN npm ci
 
 # Copy source code
 COPY . .
+
+# Copy the appropriate .env file based on build argument
+RUN if [ -f "$ENV_FILE" ] && [ "$ENV_FILE" != ".env" ]; then cp "$ENV_FILE" .env; fi
 
 # Build the application
 RUN npm run build

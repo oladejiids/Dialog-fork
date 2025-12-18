@@ -3,6 +3,7 @@ package handlers
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -18,9 +19,15 @@ import (
 )
 
 type LiveKitEgressWebhook struct {
-	Event      string             `json:"event"`
-	EgressInfo *LiveKitEgressInfo `json:"egressInfo"`
-	Room       *LiveKitRoom       `json:"room,omitempty"`
+	Event       string              `json:"event"`
+	EgressInfo  *LiveKitEgressInfo  `json:"egressInfo"`
+	Room        *LiveKitRoom        `json:"room,omitempty"`
+	Participant *WebhookParticipant `json:"participant,omitempty"`
+}
+
+type WebhookParticipant struct {
+	Identity string `json:"identity"`
+	Name     string `json:"name"`
 }
 
 type LiveKitEgressInfo struct {
@@ -93,6 +100,7 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 		return
 	}
 
+	// Extract Egress info if present (used for recording events)
 	egressID := ""
 	status := ""
 
@@ -101,8 +109,92 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 		status = webhookData.EgressInfo.Status
 	}
 
+	// Handle Participant Events for tracking (Joined/Left)
+	if webhookData.Event == "participant_joined" || webhookData.Event == "participant_left" {
+		if webhookData.Room == nil {
+			slog.Error("Received participant event but Room is nil")
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Missing room info"})
+			return
+		}
+
+		// Find the call
+		var call models.Call
+		if err := h.DB.Where("room_name = ? AND status = 'active'", webhookData.Room.Name).First(&call).Error; err != nil {
+			c.JSON(http.StatusOK, gin.H{"message": "No active call found, ignoring event"})
+			return
+		}
+
+// Update participant count from LiveKit API (Authoritative source)
+		// This handles the "bot" check automatically by filtering them out
+		participants, err := h.LiveKit.ListParticipants(webhookData.Room.Name)
+		if err != nil {
+			slog.Error("Failed to list participants from LiveKit", "error", err, "room", webhookData.Room.Name)
+			// Fallback: don't error out the hook, but we can't be sure about count
+			c.JSON(http.StatusOK, gin.H{"message": "Participant event processed (failed to verify count)"})
+			return
+		}
+
+
+		// Count human participants
+		humanCount := 0
+		var identities []string
+		for _, p := range participants {
+			isBot := strings.HasPrefix(p.Identity, "recording-bot-") || strings.HasPrefix(p.Identity, "bot-")
+			identities = append(identities, fmt.Sprintf("%s(bot=%v)", p.Identity, isBot))
+			if !isBot {
+				humanCount++
+			}
+		}
+
+		slog.Info("Processed participant event", 
+			"event", webhookData.Event, 
+			"room", webhookData.Room.Name, 
+			"humans", humanCount, 
+			"total_lk", len(participants),
+			"identities", identities,
+		)
+
+		// Update DB with authoritative count
+		updates := map[string]interface{}{
+			"active_participant_count": humanCount,
+		}
+		
+		if humanCount == 0 {
+			now := time.Now()
+			updates["last_empty_at"] = &now
+			
+			// Room is empty; MeetingMonitorJob will handle deletion after 5 minutes
+			slog.Info("Room is empty of humans, setting LastEmptyAt", "room", webhookData.Room.Name)
+		} else {
+			// Not empty, ensure last_empty_at is nil
+			updates["last_empty_at"] = nil
+		}
+
+		h.DB.Model(&call).Updates(updates)
+
+		// Handle specific Join/Leave events for CallParticipants table
+		if webhookData.Participant != nil {
+			identity := webhookData.Participant.Identity
+			if webhookData.Event == "participant_left" {
+				now := time.Now()
+				// Update all active sessions for this identity in this call (should be one)
+				if err := h.DB.Model(&models.CallParticipant{}).
+					Where("call_id = ? AND participant_identity = ? AND left_at IS NULL", call.ID, identity).
+					Update("left_at", now).Error; err != nil {
+					slog.Error("failed to update participant left_at", "err", err, "identity", identity)
+				}
+			}
+			// Note: participant_joined is handled by JoinCall API creating the record.
+			// If we wanted to be robust against rejoins skipping API, we could upsert here, 
+			// but JoinCall API is the gatekeeper.
+		}
+
+		c.JSON(http.StatusOK, gin.H{"message": "Participant event processed"})
+		return
+	}
+
 	if webhookData.Event != "egress_ended" {
-		slog.Info("Ignoring webhook event (not egress_ended)", "event", webhookData.Event)
+		slog.Info("Ignoring webhook event", "event", webhookData.Event)
 		c.JSON(http.StatusOK, gin.H{"message": "Event ignored"})
 		return
 	}

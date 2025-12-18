@@ -6,6 +6,7 @@ livekit/caddy_data/*
 # Environment files
 .env
 .env.local
+.env.prod
 
 # Logs
 nginx/logs/*.log

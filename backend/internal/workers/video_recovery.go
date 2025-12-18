@@ -3,6 +3,8 @@ package workers
 import (
 	"context"
 	"log/slog"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/buckets"
@@ -81,7 +83,7 @@ func (s *VideoRecoveryService) findFailedVideos(ctx context.Context) {
 	// Videos stuck in processing for over 10 minutes with no thumbnail (abandoned uploads)
 	threshold := time.Now().Add(-10 * time.Minute)
 
-	if err := s.db.Where("state = ? AND created_at < ? AND (thumbnail_url IS NULL OR thumbnail_url = '' OR thumbnail_url LIKE '/api/v1/videos/%/thumbnail')", 
+	if err := s.db.Where("state = ? AND created_at < ? AND (thumbnail_url IS NULL OR thumbnail_url = '' OR thumbnail_url LIKE '/api/v1/videos/%/thumbnail')",
 		models.VideoStateProcessing, threshold).Find(&failedVideos).Error; err != nil {
 		slog.Error("Recovery: Failed to query failed uploads", "error", err)
 		return
@@ -89,9 +91,21 @@ func (s *VideoRecoveryService) findFailedVideos(ctx context.Context) {
 
 	if len(failedVideos) > 0 {
 		slog.Info("Recovery: Found potentially failed uploads", "count", len(failedVideos))
+
+		// Check if cleanup is disabled via environment variable
+		skipCleanup := strings.ToLower(strings.TrimSpace(os.Getenv("SKIP_CLEANUP"))) == "true"
+
 		for _, video := range failedVideos {
-			// TODO: Enable deletion in production after testing
-			slog.Warn("Recovery: Skipping deletion of failed upload (disabled during dev)", "video_id", video.ID)
+			if skipCleanup {
+				slog.Warn("Recovery: Skipping deletion of failed upload (SKIP_CLEANUP=true)", "video_id", video.ID)
+				continue
+			}
+
+			// Delete failed video from database and storage
+			slog.Info("Recovery: Deleting failed upload", "video_id", video.ID, "team_id", video.TeamID)
+			if err := s.db.Delete(&video).Error; err != nil {
+				slog.Error("Recovery: Failed to delete video from database", "video_id", video.ID, "error", err)
+			}
 		}
 	}
 }

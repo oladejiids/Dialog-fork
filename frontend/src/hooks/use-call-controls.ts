@@ -9,11 +9,12 @@ interface UseCallControlsReturn {
   endCall: (callId: string) => Promise<void>;
   isLoading: boolean;
   error: string | null;
+  setRecordingState: (isRecording: boolean, egressId: string | null) => void;
 }
 
-export function useCallControls(): UseCallControlsReturn {
-  const [isRecording, setIsRecording] = useState(false);
-  const [egressId, setEgressId] = useState<string | null>(null);
+export function useCallControls(initialEgressId: string | null = null, initialIsRecording = false): UseCallControlsReturn {
+  const [isRecording, setIsRecording] = useState(initialIsRecording);
+  const [egressId, setEgressId] = useState<string | null>(initialEgressId);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -88,6 +89,11 @@ export function useCallControls(): UseCallControlsReturn {
     }
   }, []);
 
+  const setRecordingState = useCallback((isRec: boolean, eId: string | null) => {
+    setIsRecording(isRec);
+    setEgressId(eId);
+  }, []);
+
   return {
     isRecording,
     egressId,
@@ -96,6 +102,7 @@ export function useCallControls(): UseCallControlsReturn {
     endCall,
     isLoading,
     error,
+    setRecordingState, // Exposed for external sync
   };
 }
 

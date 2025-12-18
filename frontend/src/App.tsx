@@ -34,6 +34,7 @@ const UsersPage = lazy(() => import('@/components/pages/users'));
 const UserVideosPage = lazy(() => import('@/components/pages/user-videos'));
 const ActivityPage = lazy(() => import('@/components/pages/activity'));
 const CallsHome = lazy(() => import('@/components/pages/calls-home'));
+const ActiveCallsPage = lazy(() => import('@/components/pages/active-calls-page'));
 const LiveCall = lazy(() => import('@/components/pages/live-call'));
 const SharedCall = lazy(() => import('@/components/pages/shared-call'));
 const CallDetail = lazy(() => import('@/components/pages/call-detail'));
@@ -188,6 +189,7 @@ function App() {
             <Route path="/shared/project/:shareId" element={<SharedProjectPage />} />
             {/* Call routes */}
             <Route path="/calls" element={<CallsHome />} />
+            <Route path="/calls/active" element={<ActiveCallsPage />} />
             <Route path="/live-call/:callId" element={<LiveCall />} />
             {/* Call routes end */}
             <Route path="/shared/call/:shareId" element={<SharedCall />} />
