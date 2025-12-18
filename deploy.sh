@@ -15,7 +15,7 @@ set -e  # Exit on any error
 # IAP Tunneling Configuration
 # Set to "true" to use IAP tunneling for gcloud commands (--tunnel-through-iap)
 # Set to "false" to connect directly without IAP tunneling
-USE_IAP_TUNNEL="false"
+USE_IAP_TUNNEL="true"
 
 # Default configuration (can be overridden by args)
 VM_INSTANCE="ascents-dialog"
@@ -147,7 +147,7 @@ deploy_on_vm() {
         
         echo '=== Extracting files ==='
         cd $DEPLOY_DIR
-        tar -xzf /tmp/ascents-dialog-deploy.tar.gz
+        tar -xzf /tmp/ascents-dialog-deploy.tar.gz --overwrite
         rm /tmp/ascents-dialog-deploy.tar.gz
         
         echo '=== Production .env file extracted from tarball ==='
