@@ -547,6 +547,7 @@ type ListMyProjectsItem struct {
 
 // ListMyProjectsResponse represents the list of projects
 type ListMyProjectsResponse []ListMyProjectsItem
+
 // Calls
 type CreateCallRequest struct {
 	ProjectSlug string `json:"projectSlug" example:"project-alpha"`

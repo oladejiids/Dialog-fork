@@ -12,7 +12,7 @@ import {
 import { Separator } from '@/components/ui/separator'
 import { SidebarTrigger } from '@/components/ui/sidebar'
 import { Button } from '@/components/ui/button'
-import { AlertCircle, X } from 'lucide-react'
+import { AlertCircle, X, Plus, ChevronRight } from 'lucide-react'
 import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
 import Progress from '@/components/ui/progress'
@@ -21,6 +21,7 @@ import { NewVideoButton } from '@/components/partials/new-video-button'
 import { useMultipartUpload, type UploadProgress } from '@/hooks/use-multipart-upload'
 import { useAuth } from '@/context/AuthContext'
 import { NotificationTray } from '@/components/partials/notification-tray'
+import { ProjectQuickJoinModal } from '@/components/partials/project-quick-join-modal'
 
 type ProjectListResponse = {
   slug: string;
@@ -112,6 +113,9 @@ export default function AppHeader() {
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [projects, setProjects] = useState<Array<{slug: string, name: string}>>([])
   const [loadingProjects, setLoadingProjects] = useState(false)
+  const [hasNoProjects, setHasNoProjects] = useState(false)
+  const [teamProjectsExist, setTeamProjectsExist] = useState(false)
+  const [showQuickJoinModal, setShowQuickJoinModal] = useState(false)
   const { uploadVideo, isUploading } = useMultipartUpload()
   const canUpload = Boolean(uploadTitle.trim() && uploadProject && uploadFile)
 
@@ -152,14 +156,26 @@ export default function AppHeader() {
       const fetchProjects = async () => {
         setLoadingProjects(true)
         try {
-          const response = await fetch(apiUrl('projects'), { credentials: 'include' })
-          if (response.ok) {
-            const payload = await response.json()
-            const data = coerceArrayResponse<ProjectListResponse>(payload)
-            setProjects(data.map((p: ProjectListResponse) => ({ slug: p.slug, name: p.name })))
+          // Fetch user's projects
+          const myResponse = await fetch(apiUrl('/me/projects'), { credentials: 'include' })
+          if (myResponse.ok) {
+            const myPayload = await myResponse.json()
+            const myList = Array.isArray(myPayload) ? myPayload : (Array.isArray(myPayload?.projects) ? myPayload.projects : [])
+            const mappedList = myList.map((p: any) => ({ slug: p.slug, name: p.name }))
+            setProjects(mappedList)
+            setHasNoProjects(mappedList.length === 0)
+          }
+          // Fetch all team projects to check if any exist
+          const teamResponse = await fetch(apiUrl('projects'), { credentials: 'include' })
+          if (teamResponse.ok) {
+            const teamPayload = await teamResponse.json()
+            const teamData = coerceArrayResponse<ProjectListResponse>(teamPayload)
+            setTeamProjectsExist(teamData && teamData.length > 0)
           }
         } catch {
           // Failed to fetch projects
+          setHasNoProjects(false)
+          setTeamProjectsExist(false)
         } finally {
           setLoadingProjects(false)
         }
@@ -227,20 +243,56 @@ export default function AppHeader() {
                 <X className="size-4" />
               </Button>
             </div>
+            {!loadingProjects && hasNoProjects && (
+              <div className="mt-4 rounded-md border border-yellow-500/50 bg-yellow-500/10 px-3 py-2 text-sm text-yellow-900 dark:text-yellow-200">
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="size-4 mt-0.5 shrink-0" />
+                  <div className="flex-1 space-y-2">
+                    <p>You're not a member of any projects yet. {teamProjectsExist ? 'Join a project' : 'Create a project'} to upload videos.</p>
+                    <div>
+                      {teamProjectsExist ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="bg-yellow-500/20 hover:bg-yellow-500/30 border-yellow-600/50 text-yellow-800 dark:text-yellow-200"
+                          onClick={() => setShowQuickJoinModal(true)}
+                        >
+                          <ChevronRight className="mr-1 h-3 w-3" />
+                          Join a Project
+                        </Button>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="bg-yellow-500/20 hover:bg-yellow-500/30 border-yellow-600/50 text-yellow-800 dark:text-yellow-200"
+                          onClick={() => window.location.href = '/projects?create=1'}
+                        >
+                          <Plus className="mr-1 h-3 w-3" />
+                          Create a Project
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               {/* Large top dropzone */}
               <div className="sm:col-span-2">
                 <div
-                  className={`rounded-md border border-dashed p-8 sm:p-10 text-center min-h-48 sm:min-h-56 flex flex-col items-center justify-center ${dragActive ? 'bg-muted/40' : ''}`}
+                  className={`rounded-md border border-dashed p-8 sm:p-10 text-center min-h-48 sm:min-h-56 flex flex-col items-center justify-center ${dragActive ? 'bg-muted/40' : ''} ${hasNoProjects ? 'opacity-50 cursor-not-allowed' : ''}`}
                   onDragOver={(e) => {
+                    if (hasNoProjects) return
                     e.preventDefault()
                     setDragActive(true)
                   }}
                   onDragLeave={(e) => {
+                    if (hasNoProjects) return
                     e.preventDefault()
                     setDragActive(false)
                   }}
                   onDrop={(e) => {
+                    if (hasNoProjects) return
                     e.preventDefault()
                     setDragActive(false)
                     const file = e.dataTransfer.files?.[0]
@@ -253,8 +305,9 @@ export default function AppHeader() {
                     onChange={(e) => setUploadFile(e.target.files?.[0] || null)}
                     className="hidden"
                     id="header-file-input"
+                    disabled={hasNoProjects}
                   />
-                  <label htmlFor="header-file-input" className="block cursor-pointer text-sm">
+                  <label htmlFor="header-file-input" className={`block text-sm ${hasNoProjects ? 'cursor-not-allowed' : 'cursor-pointer'}`}>
                     {uploadFile ? (
                       <span className="font-medium">{uploadFile.name}</span>
                     ) : (
@@ -294,6 +347,7 @@ export default function AppHeader() {
                     }
                   }}
                   placeholder="Enter a title"
+                  disabled={hasNoProjects}
                 />
               </div>
               <div className="space-y-2">
@@ -303,7 +357,7 @@ export default function AppHeader() {
                   className="h-9 w-full rounded-md border bg-background px-2 text-sm disabled:opacity-70"
                   value={uploadProject}
                   onChange={(e) => setUploadProject(e.target.value)}
-                  disabled={loadingProjects || isUploading}
+                  disabled={loadingProjects || isUploading || hasNoProjects}
                 >
                   <option value="">
                     {loadingProjects ? 'Loading projects...' : 'Select a project'}
@@ -330,13 +384,25 @@ export default function AppHeader() {
               </Button>
               <Button
                 onClick={startUpload}
-                disabled={!canUpload || isUploading || uploadProgress?.stage === 'done'}
+                disabled={!canUpload || isUploading || uploadProgress?.stage === 'done' || hasNoProjects}
               >
                 {isUploading ? 'Uploading…' : uploadProgress?.stage === 'done' ? 'Done' : 'Upload'}
               </Button>
             </div>
           </div>
         </div>,
+        document.body
+      )}
+      {showQuickJoinModal && createPortal(
+        <ProjectQuickJoinModal
+          open={showQuickJoinModal}
+          onNext={() => {
+            setShowQuickJoinModal(false)
+            setHasNoProjects(false)
+            setUploadOpen(false)
+          }}
+          onClose={() => setShowQuickJoinModal(false)}
+        />,
         document.body
       )}
     </header>

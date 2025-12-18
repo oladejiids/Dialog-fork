@@ -143,8 +143,9 @@ function formatSeconds(total: number): string {
 
 export default function ProjectsIndexPage() {
   const navigate = useNavigate();
-  const { pathname, state } = useLocation() as {
+  const { pathname, state, search } = useLocation() as {
     pathname: string;
+    search: string;
     state?: { from?: string };
   };
   const params = useParams();
@@ -453,6 +454,13 @@ export default function ProjectsIndexPage() {
     setFieldErrors({});
     setFormError(null);
   }, [clearThumbPreview]);
+  useEffect(() => {
+    const searchParams = new URLSearchParams(search);
+    if (searchParams.get("create") === "1") {
+      resetCreateForm();
+      setNewOpen(true);
+    }
+  }, [resetCreateForm, search]);
   const handleCreateProject = useCallback(async () => {
     if (creating) return;
 

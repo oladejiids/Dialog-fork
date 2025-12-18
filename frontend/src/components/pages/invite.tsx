@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { Button } from '@/components/ui/button';
+import { ProjectQuickJoinModal } from '@/components/partials/project-quick-join-modal';
 import { apiUrl } from '@/lib/api';
 
 const InvitePage = () => {
@@ -9,6 +10,7 @@ const InvitePage = () => {
   const navigate = useNavigate();
   const { isAuthenticated } = useAuth();
   const [status, setStatus] = useState<'loading' | 'success' | 'error' | 'already-member' | 'expired'>('loading');
+  const [showProjectModal, setShowProjectModal] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string>('');
 
   useEffect(() => {
@@ -27,10 +29,18 @@ const InvitePage = () => {
         });
 
         if (response.ok) {
-          // Successfully joined
+          // Successfully joined: switch to this team then show project quick-join modal
+          try {
+            const team = await response.json()
+            await fetch(apiUrl('teams/switch'), {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              credentials: 'include',
+              body: JSON.stringify({ teamId: team.id }),
+            })
+          } catch {}
           setStatus('success');
-          // Redirect after a short delay
-          setTimeout(() => navigate('/', { replace: true }), 2000);
+          setShowProjectModal(true)
         } else if (response.status === 409) {
           // Already a member
           setStatus('already-member');
@@ -82,10 +92,15 @@ const InvitePage = () => {
       <div className="flex items-center justify-center min-h-screen">
         <div className="text-center">
           <h1 className="text-2xl font-bold mb-4 text-green-600">Successfully Joined!</h1>
-          <p>You have been added to the team. Redirecting to home...</p>
+          <p>You have been added to the team. Choose projects to join next.</p>
           <div className="mt-4">
-            <Button onClick={handleBackToHome}>Go to Home</Button>
+            <Button onClick={() => setShowProjectModal(true)}>Continue</Button>
           </div>
+          <ProjectQuickJoinModal
+            open={showProjectModal}
+            onNext={() => navigate('/', { replace: true })}
+            onClose={() => setShowProjectModal(false)}
+          />
         </div>
       </div>
     );
