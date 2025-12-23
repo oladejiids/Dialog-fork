@@ -8,11 +8,11 @@ import (
 
 // RecurrenceConfig represents parsed recurrence rule data
 type RecurrenceConfig struct {
-	Frequency string   // DAILY, WEEKLY, MONTHLY, YEARLY
-	Interval  int      // e.g., 1 for every week, 2 for every 2 weeks
-	ByDay     []string // MO, TU, WE, TH, FR, SA, SU
-	ByMonthDay []int   // Day of month (1-31)
-	UntilDate *time.Time
+	Frequency  string   // DAILY, WEEKLY, MONTHLY, YEARLY
+	Interval   int      // e.g., 1 for every week, 2 for every 2 weeks
+	ByDay      []string // MO, TU, WE, TH, FR, SA, SU
+	ByMonthDay []int    // Day of month (1-31)
+	UntilDate  *time.Time
 }
 
 // ParseRRULE parses an iCal RRULE string into a RecurrenceConfig

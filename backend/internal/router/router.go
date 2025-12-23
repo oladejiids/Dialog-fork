@@ -211,7 +211,7 @@ func New(db *gorm.DB) *gin.Engine {
 	api.POST("/share/:id/watch-session", h.ShareTrackSession)
 
 	// LiveKit Calls
-    protected.GET("/calls/active", h.GetActiveCalls)
+	protected.GET("/calls/active", h.GetActiveCalls)
 	protected.GET("/calls/scheduled", h.GetScheduledCalls)
 	protected.GET("/calls", h.ListCalls)
 	protected.POST("/calls", h.CreateCall)

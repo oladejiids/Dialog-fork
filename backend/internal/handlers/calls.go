@@ -152,16 +152,16 @@ func (h *Handler) CreateCall(c *gin.Context) {
 // @Router /calls/{id} [patch]
 func (h *Handler) UpdateCall(c *gin.Context) {
 	callID := c.Param("id")
-	
+
 	var call models.Call
 	var err error
-	
+
 	if callUUID, parseErr := uuid.Parse(callID); parseErr == nil {
 		err = h.DB.Where("id = ?", callUUID).First(&call).Error
 	} else {
 		err = h.DB.Where("meeting_code = ?", callID).First(&call).Error
 	}
-	
+
 	if err != nil {
 		if err == gorm.ErrRecordNotFound {
 			respondError(c, http.StatusNotFound, "Call not found")
@@ -171,13 +171,13 @@ func (h *Handler) UpdateCall(c *gin.Context) {
 		}
 		return
 	}
-	
+
 	// Only allow updating scheduled calls
 	if call.Status != "scheduled" {
 		respondError(c, http.StatusBadRequest, "Can only update scheduled calls")
 		return
 	}
-	
+
 	// Check permission: only creator can update
 	userID := uuid.Nil
 	if userIDStr, exists := c.Get("user.subject"); exists {
@@ -185,12 +185,12 @@ func (h *Handler) UpdateCall(c *gin.Context) {
 			userID = parsed
 		}
 	}
-	
+
 	if call.CreatedBy == nil || *call.CreatedBy != userID {
 		respondError(c, http.StatusForbidden, "Only the call creator can update it")
 		return
 	}
-	
+
 	var req struct {
 		Title              *string    `json:"title"`
 		Description        *string    `json:"description"`
@@ -203,12 +203,12 @@ func (h *Handler) UpdateCall(c *gin.Context) {
 		InvitedUserIDs     *[]string  `json:"invitedUserIds"`
 		InviteWholeTeam    *bool      `json:"inviteWholeTeam"`
 	}
-	
+
 	if err := c.ShouldBindJSON(&req); err != nil {
 		respondError(c, http.StatusBadRequest, err.Error())
 		return
 	}
-	
+
 	// Validate scheduled times if both provided
 	if req.ScheduledStartTime != nil && req.ScheduledEndTime != nil {
 		if req.ScheduledEndTime.Before(*req.ScheduledStartTime) {
@@ -216,7 +216,7 @@ func (h *Handler) UpdateCall(c *gin.Context) {
 			return
 		}
 	}
-	
+
 	// Build update map
 	updates := make(map[string]interface{})
 	if req.Title != nil {
@@ -249,19 +249,19 @@ func (h *Handler) UpdateCall(c *gin.Context) {
 	if req.InviteWholeTeam != nil {
 		updates["invite_whole_team"] = *req.InviteWholeTeam
 	}
-	
+
 	if err := h.DB.Model(&call).Updates(updates).Error; err != nil {
 		slog.Error("failed to update call", "err", err, "callID", callID)
 		respondError(c, http.StatusInternalServerError, "Failed to update call")
 		return
 	}
-	
+
 	// Fetch updated call
 	if err := h.DB.Where("id = ?", call.ID).First(&call).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "Failed to fetch updated call")
 		return
 	}
-	
+
 	c.JSON(http.StatusOK, call)
 }
 
@@ -276,16 +276,16 @@ func (h *Handler) UpdateCall(c *gin.Context) {
 // @Router /calls/{id} [delete]
 func (h *Handler) DeleteCall(c *gin.Context) {
 	callID := c.Param("id")
-	
+
 	var call models.Call
 	var err error
-	
+
 	if callUUID, parseErr := uuid.Parse(callID); parseErr == nil {
 		err = h.DB.Where("id = ?", callUUID).First(&call).Error
 	} else {
 		err = h.DB.Where("meeting_code = ?", callID).First(&call).Error
 	}
-	
+
 	if err != nil {
 		if err == gorm.ErrRecordNotFound {
 			respondError(c, http.StatusNotFound, "Call not found")
@@ -295,13 +295,13 @@ func (h *Handler) DeleteCall(c *gin.Context) {
 		}
 		return
 	}
-	
+
 	// Only allow deleting scheduled calls
 	if call.Status != "scheduled" {
 		respondError(c, http.StatusBadRequest, "Can only delete scheduled calls")
 		return
 	}
-	
+
 	// Check permission: only creator can delete
 	userID := uuid.Nil
 	if userIDStr, exists := c.Get("user.subject"); exists {
@@ -309,18 +309,18 @@ func (h *Handler) DeleteCall(c *gin.Context) {
 			userID = parsed
 		}
 	}
-	
+
 	if call.CreatedBy == nil || *call.CreatedBy != userID {
 		respondError(c, http.StatusForbidden, "Only the call creator can delete it")
 		return
 	}
-	
+
 	if err := h.DB.Delete(&call).Error; err != nil {
 		slog.Error("failed to delete call", "err", err, "callID", callID)
 		respondError(c, http.StatusInternalServerError, "Failed to delete call")
 		return
 	}
-	
+
 	c.Status(http.StatusNoContent)
 }
 
@@ -343,7 +343,7 @@ func (h *Handler) GetCall(c *gin.Context) {
 		err = h.DB.Where("id = ?", callUUID).First(&call).Error
 	} else {
 		// If not UUID, try as Meeting Code
-		// Strip dashes for loose comparison if strictly numeric in DB, but we store with dashes (xxx-xxx-xxx) 
+		// Strip dashes for loose comparison if strictly numeric in DB, but we store with dashes (xxx-xxx-xxx)
 		// based on utils implementation.
 		err = h.DB.Where("meeting_code = ?", callID).First(&call).Error
 	}
@@ -460,7 +460,7 @@ func (h *Handler) JoinCallBot(c *gin.Context) {
 // @Failure 500 {object} map[string]string
 // @Router /calls/{id}/join [post]
 func (h *Handler) JoinCall(c *gin.Context) {
-    var req struct {
+	var req struct {
 		DisplayName string `json:"displayName"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -547,12 +547,12 @@ func (h *Handler) JoinCall(c *gin.Context) {
 					if err := h.LiveKit.RemoveParticipant(call.RoomName, participantID); err != nil {
 						slog.Warn("failed to remove existing participant", "err", err, "participant_id", participantID)
 					}
-					
+
 					// Trusted Polling: Wait for participant to actually leave (up to 2 seconds)
 					// This ensures we don't return 200 OK until the room is actually ready for the new session.
 					deadline := time.Now().Add(2 * time.Second)
 					participantRemoved := false
-					
+
 					for time.Now().Before(deadline) {
 						// Check if still there
 						participants, err := h.LiveKit.ListParticipants(call.RoomName)
@@ -565,7 +565,7 @@ func (h *Handler) JoinCall(c *gin.Context) {
 							slog.Error("failed to list participants during force check", "err", err)
 							break
 						}
-						
+
 						found := false
 						for _, p := range participants {
 							if p.Identity == participantID && p.State == livekit.ParticipantInfo_ACTIVE {
@@ -573,12 +573,12 @@ func (h *Handler) JoinCall(c *gin.Context) {
 								break
 							}
 						}
-						
+
 						if !found {
 							participantRemoved = true
 							break
 						}
-						
+
 						time.Sleep(200 * time.Millisecond)
 					}
 
@@ -774,7 +774,7 @@ func (h *Handler) StartRecording(c *gin.Context) {
 	}
 
 	// Use MeetingCode for the bot URL if available, otherwise fallback to ID
-    // The user requested that the bot link should use the meeting code.
+	// The user requested that the bot link should use the meeting code.
 	botCallID := call.MeetingCode
 	if botCallID == "" {
 		botCallID = call.ID.String()
@@ -892,7 +892,7 @@ func (h *Handler) StopRecording(c *gin.Context) {
 	}
 
 	// Stop recording immediately
-	// Note: We proceed even if this fails, because terminateCall below provides a fallback 
+	// Note: We proceed even if this fails, because terminateCall below provides a fallback
 	// (deleting the room forces recording stop)
 	if err := h.LiveKit.StopRecording(egressID); err != nil {
 		slog.Error("failed to stop recording (will attempt to terminate call anyway)", "err", err, "call_id", callID, "egress_id", egressID)
@@ -1073,7 +1073,7 @@ func (h *Handler) GetScheduledCalls(c *gin.Context) {
 	}
 
 	var calls []models.Call
-	
+
 	// Query calls that are scheduled within the date range OR are currently active
 	// Include calls from projects in the user's team
 	err = h.DB.
@@ -1127,7 +1127,7 @@ func (h *Handler) CreateCallShare(c *gin.Context) {
 			return
 		}
 	}
-	
+
 	teamID := c.GetString("team.id")
 	if teamID == "" {
 		respondError(c, http.StatusUnauthorized, "team not found")
@@ -1353,8 +1353,6 @@ func (h *Handler) GetRecordingStream(c *gin.Context) {
 		return
 	}
 
-
-
 	recordingKey := recording.StoragePath
 	if recordingKey == "" {
 		recordingKey = fmt.Sprintf("recordings/calls/%s/%s.mp4",
@@ -1441,8 +1439,6 @@ func (h *Handler) UploadRecordingToProject(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, err.Error())
 		return
 	}
-
-
 
 	if call.CreatedBy == nil || *call.CreatedBy != userID {
 		respondError(c, http.StatusForbidden, "Only the call organizer can upload recording")
@@ -1585,7 +1581,7 @@ func (h *Handler) terminateCall(call *models.Call) error {
 						slog.Error("failed to explicit-stop recording on call end", "err", err, "egress_id", rec.EgressID)
 					}
 				}(recording)
-				
+
 				// Update DB status immediately
 				recording.Status = "processing"
 				h.DB.Save(&recording)
@@ -1606,7 +1602,7 @@ func (h *Handler) terminateCall(call *models.Call) error {
 // @Router /calls/:id/rsvp [get]
 func (h *Handler) GetCallRSVP(c *gin.Context) {
 	callID := c.Param("id")
-	
+
 	// Try UUID first, then fallback to meeting code
 	var call models.Call
 	if err := h.DB.Where("id = ? OR meeting_code = ?", callID, callID).First(&call).Error; err != nil {
@@ -1666,7 +1662,7 @@ func (h *Handler) UpdateCallRSVP(c *gin.Context) {
 
 	// Check if user is invited
 	isInvited := false
-	
+
 	// Check if user is in invited list
 	if len(call.InvitedUserIDs) > 0 {
 		for _, invitedID := range call.InvitedUserIDs {
@@ -1764,18 +1760,18 @@ func (h *Handler) GenerateRecurringCallInstances(parentCall *models.Call) error 
 		// Create instance call with unique ID
 		instanceID := uuid.New()
 		instanceCall := models.Call{
-			ID:                instanceID,
-			ProjectSlug:       parentCall.ProjectSlug,
-			Title:             parentCall.Title,
-			Description:       parentCall.Description,
-			Status:            "scheduled",
+			ID:                 instanceID,
+			ProjectSlug:        parentCall.ProjectSlug,
+			Title:              parentCall.Title,
+			Description:        parentCall.Description,
+			Status:             "scheduled",
 			ScheduledStartTime: &startTime,
 			ScheduledEndTime:   &endTime,
-			Timezone:          parentCall.Timezone,
-			ParentCallID:      &parentCall.ID,
-			InvitedUserIDs:    invitedUserIDs,
-			InviteWholeTeam:   parentCall.InviteWholeTeam,
-			CreatedBy:         parentCall.CreatedBy,
+			Timezone:           parentCall.Timezone,
+			ParentCallID:       &parentCall.ID,
+			InvitedUserIDs:     invitedUserIDs,
+			InviteWholeTeam:    parentCall.InviteWholeTeam,
+			CreatedBy:          parentCall.CreatedBy,
 		}
 
 		// Generate unique meeting code and room name
@@ -1878,4 +1874,3 @@ func (h *Handler) CreateRSVPsForCall(callID uuid.UUID, userIDs []string) error {
 
 	return nil
 }
-

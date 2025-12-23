@@ -204,13 +204,13 @@ func TestCreateRecurringCall(t *testing.T) {
 	rrule := "FREQ=WEEKLY;BYDAY=MO,WE,FR"
 
 	body := map[string]any{
-		"title":               "Weekly Meeting",
-		"scheduledStartTime":  now,
-		"scheduledEndTime":    endTime,
-		"timezone":            "UTC",
-		"recurrenceRule":      rrule,
-		"recurrenceEndDate":   recurrenceEndDate,
-		"invitedUserIds":      []string{uuid.New().String()},
+		"title":              "Weekly Meeting",
+		"scheduledStartTime": now,
+		"scheduledEndTime":   endTime,
+		"timezone":           "UTC",
+		"recurrenceRule":     rrule,
+		"recurrenceEndDate":  recurrenceEndDate,
+		"invitedUserIds":     []string{uuid.New().String()},
 	}
 	b, _ := json.Marshal(body)
 
@@ -317,12 +317,12 @@ func TestUpdateCallRSVP(t *testing.T) {
 
 	// Create a call
 	call := models.Call{
-		ID:          uuid.New(),
-		RoomName:    uuid.New().String(),
-		MeetingCode: utils.GenerateMeetingCode(),
-		Title:       "Test Call",
-		Status:      "scheduled",
-		CreatedBy:   &userID,
+		ID:             uuid.New(),
+		RoomName:       uuid.New().String(),
+		MeetingCode:    utils.GenerateMeetingCode(),
+		Title:          "Test Call",
+		Status:         "scheduled",
+		CreatedBy:      &userID,
 		InvitedUserIDs: []string{userID.String()},
 	}
 	if err := db.Create(&call).Error; err != nil {
@@ -385,12 +385,12 @@ func TestUpdateCallRSVPInvalidStatus(t *testing.T) {
 	}
 
 	call := models.Call{
-		ID:          uuid.New(),
-		RoomName:    uuid.New().String(),
-		MeetingCode: utils.GenerateMeetingCode(),
-		Title:       "Test Call",
-		Status:      "scheduled",
-		CreatedBy:   &userID,
+		ID:             uuid.New(),
+		RoomName:       uuid.New().String(),
+		MeetingCode:    utils.GenerateMeetingCode(),
+		Title:          "Test Call",
+		Status:         "scheduled",
+		CreatedBy:      &userID,
 		InvitedUserIDs: []string{userID.String()},
 	}
 	if err := db.Create(&call).Error; err != nil {
@@ -430,12 +430,12 @@ func TestUpdateCallRSVPUnauthorized(t *testing.T) {
 	}
 
 	call := models.Call{
-		ID:          uuid.New(),
-		RoomName:    uuid.New().String(),
-		MeetingCode: utils.GenerateMeetingCode(),
-		Title:       "Test Call",
-		Status:      "scheduled",
-		CreatedBy:   &creatorID,
+		ID:             uuid.New(),
+		RoomName:       uuid.New().String(),
+		MeetingCode:    utils.GenerateMeetingCode(),
+		Title:          "Test Call",
+		Status:         "scheduled",
+		CreatedBy:      &creatorID,
 		InvitedUserIDs: []string{creatorID.String()}, // Only creator invited
 	}
 	if err := db.Create(&call).Error; err != nil {
@@ -497,14 +497,14 @@ func TestResolveTeamMembers(t *testing.T) {
 
 	// Create call with InviteWholeTeam
 	call := models.Call{
-		ID:             uuid.New(),
-		RoomName:       uuid.New().String(),
-		MeetingCode:    utils.GenerateMeetingCode(),
-		Title:          "Team Meeting",
-		Status:         "scheduled",
-		CreatedBy:      &creatorID,
+		ID:              uuid.New(),
+		RoomName:        uuid.New().String(),
+		MeetingCode:     utils.GenerateMeetingCode(),
+		Title:           "Team Meeting",
+		Status:          "scheduled",
+		CreatedBy:       &creatorID,
 		InviteWholeTeam: true,
-		InvitedUserIDs: []string{}, // No explicit invites
+		InvitedUserIDs:  []string{}, // No explicit invites
 	}
 
 	resolvedIDs, err := h.ResolveTeamMembersForCall(&call)
@@ -542,11 +542,11 @@ func TestGenerateRecurrenceInstances(t *testing.T) {
 	recurrenceEnd := now.AddDate(0, 0, 30) // 30 days
 
 	call := &models.Call{
-		ID:                uuid.New(),
-		RoomName:          uuid.New().String(),
-		MeetingCode:       utils.GenerateMeetingCode(),
-		Title:             "Weekly Meeting",
-		Status:            "scheduled",
+		ID:                 uuid.New(),
+		RoomName:           uuid.New().String(),
+		MeetingCode:        utils.GenerateMeetingCode(),
+		Title:              "Weekly Meeting",
+		Status:             "scheduled",
 		ScheduledStartTime: &now,
 		ScheduledEndTime:   &endTime,
 		RecurrenceRule:     "FREQ=WEEKLY;BYDAY=MO,WE,FR",
