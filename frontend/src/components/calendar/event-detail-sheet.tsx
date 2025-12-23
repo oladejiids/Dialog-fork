@@ -1,0 +1,374 @@
+import type { CalendarEvent } from '@/types/calendar-event'
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { format } from 'date-fns'
+import { Video, Calendar, CheckSquare, Eye, MessageSquare, Share2, X } from 'lucide-react'
+import { Link } from 'react-router-dom'
+
+interface EventDetailSheetProps {
+  event: CalendarEvent | null
+  onOpenChange: (open: boolean) => void
+}
+
+export default function EventDetailSheet({
+  event,
+  onOpenChange,
+}: EventDetailSheetProps) {
+  if (!event) return null
+
+  const getEventIcon = () => {
+    switch (event.type) {
+      case 'video':
+        return <Video className="h-5 w-5" />
+      case 'meeting':
+        return <Calendar className="h-5 w-5" />
+      case 'task':
+        return <CheckSquare className="h-5 w-5" />
+      default:
+        return <Calendar className="h-5 w-5" />
+    }
+  }
+
+  const getEventColor = () => {
+    switch (event.type) {
+      case 'video':
+        return 'bg-blue-500/20 text-blue-700 dark:text-blue-400'
+      case 'meeting':
+        return 'bg-purple-500/20 text-purple-700 dark:text-purple-400'
+      case 'task':
+        return 'bg-amber-500/20 text-amber-700 dark:text-amber-400'
+      default:
+        return 'bg-gray-500/20'
+    }
+  }
+
+  return (
+    <Sheet open={!!event} onOpenChange={onOpenChange}>
+      <SheetContent className="w-full sm:w-96 overflow-y-auto">
+        <SheetHeader>
+          <div className="flex items-start justify-between gap-4">
+            <div className="space-y-2 flex-1">
+              <SheetTitle className="flex items-center gap-2">
+                <div className={`p-2 rounded-lg ${getEventColor()}`}>
+                  {getEventIcon()}
+                </div>
+                <span className="line-clamp-2">{event.title}</span>
+              </SheetTitle>
+              <SheetDescription className="text-xs">
+                {event.type === 'video' && 'Video Recording'}
+                {event.type === 'meeting' && 'Meeting Event'}
+                {event.type === 'task' && 'Task'}
+                {event.type === 'all-day' && 'All Day Event'}
+              </SheetDescription>
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => onOpenChange(false)}
+            >
+              <X className="h-4 w-4" />
+            </Button>
+          </div>
+        </SheetHeader>
+
+        <div className="space-y-6 mt-6">
+          {/* Video Details */}
+          {event.type === 'video' && event.videoId && (
+            <>
+              {/* Thumbnail */}
+              {event.videoThumbnailUrl && (
+                <Link
+                  to={`/projects/${event.projectSlug}/${event.videoId}`}
+                  className="block relative group"
+                >
+                  <img
+                    src={event.videoThumbnailUrl}
+                    alt={event.title}
+                    className="w-full h-40 object-cover rounded-lg group-hover:opacity-90 transition-opacity"
+                  />
+                  {event.videoDuration && (
+                    <div className="absolute bottom-2 right-2 bg-black/80 text-white text-xs px-2 py-1 rounded">
+                      {event.videoDuration}
+                    </div>
+                  )}
+                </Link>
+              )}
+
+              {/* Uploader Info */}
+              {event.uploadedBy && (
+                <div className="space-y-2">
+                  <div className="text-sm font-medium">Uploaded By</div>
+                  <div className="flex items-center gap-3">
+                    <Avatar>
+                      <AvatarImage
+                        src={event.uploadedByAvatar}
+                        alt={event.uploadedBy}
+                      />
+                      <AvatarFallback>
+                        {event.uploadedBy.charAt(0).toUpperCase()}
+                      </AvatarFallback>
+                    </Avatar>
+                    <div className="flex-1">
+                      <div className="font-medium text-sm">
+                        {event.uploadedBy}
+                      </div>
+                      <div className="text-xs text-muted-foreground">
+                        {format(new Date(event.startTime), 'MMM dd, yyyy HH:mm')}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Stats */}
+              <div className="space-y-2">
+                <div className="text-sm font-medium">Statistics</div>
+                <div className="grid grid-cols-3 gap-4">
+                  {event.videoViews !== undefined && (
+                    <div className="text-center p-3 rounded-lg border">
+                      <div className="flex items-center justify-center gap-1 text-lg font-semibold mb-1">
+                        <Eye className="h-4 w-4" />
+                        {event.videoViews.toLocaleString()}
+                      </div>
+                      <div className="text-xs text-muted-foreground">Views</div>
+                    </div>
+                  )}
+                  {event.videoComments !== undefined && (
+                    <div className="text-center p-3 rounded-lg border">
+                      <div className="flex items-center justify-center gap-1 text-lg font-semibold mb-1">
+                        <MessageSquare className="h-4 w-4" />
+                        {event.videoComments.toLocaleString()}
+                      </div>
+                      <div className="text-xs text-muted-foreground">
+                        Comments
+                      </div>
+                    </div>
+                  )}
+                  {event.videoShares !== undefined && (
+                    <div className="text-center p-3 rounded-lg border">
+                      <div className="flex items-center justify-center gap-1 text-lg font-semibold mb-1">
+                        <Share2 className="h-4 w-4" />
+                        {event.videoShares.toLocaleString()}
+                      </div>
+                      <div className="text-xs text-muted-foreground">Shares</div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Project Info */}
+              {event.projectName && (
+                <div className="space-y-2">
+                  <div className="text-sm font-medium">Project</div>
+                  {event.projectSlug ? (
+                    <Link
+                      to={`/projects/${event.projectSlug}`}
+                      className="text-sm text-blue-600 hover:underline"
+                    >
+                      {event.projectName}
+                    </Link>
+                  ) : (
+                    <div className="text-sm text-muted-foreground">
+                      {event.projectName}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Action Button */}
+              <div className="pt-4">
+                <Link
+                  to={`/projects/${event.projectSlug}/${event.videoId}`}
+                  className="w-full"
+                >
+                  <Button className="w-full">View Video</Button>
+                </Link>
+              </div>
+            </>
+          )}
+
+          {/* Meeting Details */}
+          {event.type === 'meeting' && (
+            <>
+              {/* Time */}
+              <div className="space-y-2">
+                <div className="text-sm font-medium">Time</div>
+                <div className="text-sm text-muted-foreground">
+                  {format(new Date(event.startTime), 'EEEE, MMMM dd, yyyy')}{' '}
+                  <br />
+                  {format(new Date(event.startTime), 'HH:mm')}
+                  {event.endTime &&
+                    ` - ${format(new Date(event.endTime), 'HH:mm')}`}
+                </div>
+              </div>
+
+              {/* Organizer */}
+              {event.organizerName && (
+                <div className="space-y-2">
+                  <div className="text-sm font-medium">Organizer</div>
+                  <div className="text-sm text-muted-foreground">
+                    {event.organizerName}
+                  </div>
+                </div>
+              )}
+
+              {/* Attendees */}
+              {event.attendees && event.attendees.length > 0 && (
+                <div className="space-y-2">
+                  <div className="text-sm font-medium">
+                    Attendees ({event.attendees.length})
+                  </div>
+                  <div className="space-y-2">
+                    {event.attendees.map((attendee) => (
+                      <div
+                        key={attendee.id}
+                        className="flex items-center justify-between gap-3 p-2 rounded-lg border"
+                      >
+                        <div className="flex items-center gap-2 flex-1">
+                          <Avatar className="h-8 w-8">
+                            <AvatarImage src={attendee.avatar} alt={attendee.name} />
+                            <AvatarFallback>
+                              {attendee.name.charAt(0).toUpperCase()}
+                            </AvatarFallback>
+                          </Avatar>
+                          <div className="flex-1 min-w-0">
+                            <div className="text-sm font-medium line-clamp-1">
+                              {attendee.name}
+                            </div>
+                            <div className="text-xs text-muted-foreground line-clamp-1">
+                              {attendee.email}
+                            </div>
+                          </div>
+                        </div>
+                        {attendee.rsvpStatus && (
+                          <Badge variant="outline" className="text-xs">
+                            {attendee.rsvpStatus}
+                          </Badge>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Meeting Link */}
+              {event.meetingLink && (
+                <div className="space-y-2">
+                  <div className="text-sm font-medium">Meeting Link</div>
+                  <a
+                    href={event.meetingLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-sm text-blue-600 hover:underline break-all"
+                  >
+                    {event.meetingLink}
+                  </a>
+                </div>
+              )}
+
+              {/* Meeting Code */}
+              {event.meetingCode && (
+                <div className="space-y-2">
+                  <div className="text-sm font-medium">Meeting Code</div>
+                  <div className="text-sm font-mono bg-muted p-2 rounded">
+                    {event.meetingCode}
+                  </div>
+                </div>
+              )}
+
+              {/* Action Button */}
+              {event.meetingLink && (
+                <div className="pt-4">
+                  <a href={event.meetingLink} target="_blank" rel="noopener noreferrer">
+                    <Button className="w-full">Join Meeting</Button>
+                  </a>
+                </div>
+              )}
+            </>
+          )}
+
+          {/* Task Details */}
+          {event.type === 'task' && (
+            <>
+              {/* Due Date */}
+              <div className="space-y-2">
+                <div className="text-sm font-medium">Due Date</div>
+                <div className="text-sm text-muted-foreground">
+                  {format(new Date(event.startTime), 'EEEE, MMMM dd, yyyy')}
+                </div>
+              </div>
+
+              {/* State */}
+              {event.taskState && (
+                <div className="space-y-2">
+                  <div className="text-sm font-medium">Status</div>
+                  <Badge>{event.taskState}</Badge>
+                </div>
+              )}
+
+              {/* Progress */}
+              {event.taskProgress !== undefined && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-medium">Progress</span>
+                    <span className="text-sm text-muted-foreground">
+                      {event.taskProgress}%
+                    </span>
+                  </div>
+                  <div className="w-full bg-gray-300 rounded-full h-2">
+                    <div
+                      className="bg-blue-600 h-full rounded-full"
+                      style={{ width: `${event.taskProgress}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Task Number */}
+              {event.taskNumber && (
+                <div className="space-y-2">
+                  <div className="text-sm font-medium">Task ID</div>
+                  <div className="text-sm font-mono text-muted-foreground">
+                    #{event.taskNumber}
+                  </div>
+                </div>
+              )}
+
+              {/* Action Button */}
+              {event.projectSlug && event.taskNumber && (
+                <div className="pt-4">
+                  <Link
+                    to={`/projects/${event.projectSlug}/tasks/${event.taskNumber}`}
+                    className="w-full"
+                  >
+                    <Button className="w-full">View Task</Button>
+                  </Link>
+                </div>
+              )}
+            </>
+          )}
+
+          {/* All Day Event */}
+          {event.type === 'all-day' && (
+            <>
+              <div className="space-y-2">
+                <div className="text-sm font-medium">Date</div>
+                <div className="text-sm text-muted-foreground">
+                  {format(new Date(event.startTime), 'EEEE, MMMM dd, yyyy')}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </SheetContent>
+    </Sheet>
+  )
+}
