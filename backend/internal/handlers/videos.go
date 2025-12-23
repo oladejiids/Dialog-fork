@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,6 +25,8 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
+
+var mentionRegex = regexp.MustCompile(`(?m)(^|[\s])@([\w.\-_]{1,32})`)
 
 // generateGravatarURL generates a Gravatar URL from an email address
 func generateGravatarURL(email string) *string {
@@ -1514,29 +1517,48 @@ func (h *Handler) ListComments(c *gin.Context) {
 	if _, ok := h.ensureVideoPermission(c, c.Param("id"), false); !ok {
 		return
 	}
-	var cs []models.Comment
-	if err := h.DB.Preload("Author").Where("video_id = ?", c.Param("id")).Order("created_at ASC").Find(&cs).Error; err != nil {
+	var comments []models.Comment
+	if err := h.DB.Preload("Author").Where("video_id = ?", c.Param("id")).Order("created_at ASC").Find(&comments).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
-	out := make([]CommentItem, 0, len(cs))
-	for _, cm := range cs {
-		avatarURL := cm.Author.AvatarURL
-		if avatarURL == nil || *avatarURL == "" {
-			avatarURL = generateGravatarURL(cm.Author.Email)
-		}
-		out = append(out, CommentItem{
-			ID:           cm.ID,
-			Text:         cm.Text,
-			CreatedAt:    cm.CreatedAt.Format(time.RFC3339),
-			TimestampSec: cm.TimestampSec,
-			Author: CommentAuthor{
-				ID:        cm.AuthorID,
-				Name:      cm.Author.Name,
-				AvatarURL: avatarURL,
-			},
-		})
+
+	itemsByID := make(map[string]*CommentItem, len(comments))
+	items := make([]CommentItem, 0, len(comments))
+	for _, cm := range comments {
+		itm := h.commentToItem(cm)
+		itm.Replies = nil
+		items = append(items, itm)
+		itemsByID[itm.ID] = &items[len(items)-1]
 	}
+
+	children := make(map[string][]CommentItem)
+	roots := make([]CommentItem, 0)
+	for idx, cm := range comments {
+		itm := items[idx]
+		if cm.ParentCommentID == nil {
+			roots = append(roots, itm)
+		} else {
+			children[*cm.ParentCommentID] = append(children[*cm.ParentCommentID], itm)
+		}
+	}
+
+	var attachChildren func(CommentItem) CommentItem
+	attachChildren = func(node CommentItem) CommentItem {
+		if kids, ok := children[node.ID]; ok {
+			for i := range kids {
+				kids[i] = attachChildren(kids[i])
+			}
+			node.Replies = kids
+		}
+		return node
+	}
+
+	out := make([]CommentItem, 0, len(roots))
+	for i := range roots {
+		out = append(out, attachChildren(roots[i]))
+	}
+
 	c.JSON(http.StatusOK, out)
 }
 
@@ -1559,8 +1581,9 @@ func (h *Handler) AddComment(c *gin.Context) {
 		return
 	}
 	var req struct {
-		Text         string   `json:"text"`
-		TimestampSec *float64 `json:"timestampSec,omitempty"`
+		Text            string   `json:"text"`
+		TimestampSec    *float64 `json:"timestampSec,omitempty"`
+		ParentCommentID *string  `json:"parentCommentId,omitempty"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Text) == "" {
 		respondError(c, http.StatusBadRequest, "invalid request")
@@ -1574,20 +1597,23 @@ func (h *Handler) AddComment(c *gin.Context) {
 	uid := userID.(string)
 
 	cm := models.Comment{
-		ID:           uuid.NewString(),
-		VideoID:      c.Param("id"),
-		AuthorID:     uid,
-		Text:         strings.TrimSpace(req.Text),
-		TimestampSec: req.TimestampSec,
-		CreatedAt:    time.Now().UTC(),
+		ID:              uuid.NewString(),
+		VideoID:         c.Param("id"),
+		AuthorID:        uid,
+		Text:            strings.TrimSpace(req.Text),
+		TimestampSec:    req.TimestampSec,
+		ParentCommentID: req.ParentCommentID,
+		CreatedAt:       time.Now().UTC(),
 	}
 	if err := h.DB.Create(&cm).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
 
-	// Increment the cached comment count on the video
-	h.DB.Model(&models.Video{}).Where("id = ?", c.Param("id")).Update("comments_n", gorm.Expr("comments_n + 1"))
+	// Only increment comment count for top-level comments (not replies)
+	if req.ParentCommentID == nil {
+		h.DB.Model(&models.Video{}).Where("id = ?", c.Param("id")).Update("comments_n", gorm.Expr("comments_n + 1"))
+	}
 
 	// Log comment creation
 	teamID := c.GetString("team.id")
@@ -1597,6 +1623,7 @@ func (h *Handler) AddComment(c *gin.Context) {
 		"team_id", teamID,
 		"video_id", c.Param("id"),
 		"comment_id", cm.ID,
+		"parent_comment_id", req.ParentCommentID,
 		"comment_length", len(cm.Text),
 	)
 
@@ -1606,38 +1633,166 @@ func (h *Handler) AddComment(c *gin.Context) {
 		return
 	}
 
-	// Create notification for video owner
+	notifiedUsers := make(map[string]struct{})
+
+	// Get video info for notifications
 	var video models.Video
 	if err := h.DB.Where("id = ?", c.Param("id")).First(&video).Error; err == nil {
-		if video.UploadedByID != nil && *video.UploadedByID != uid {
-			h.createCommentNotification(
-				video.ID,
-				cm.ID,
-				*video.UploadedByID,
-				uid,
-				cm.Author.Name,
-				video.Title,
-				video.ProjectSlug,
-			)
+		if req.ParentCommentID == nil {
+			// Top-level comment: notify video owner
+			if video.UploadedByID != nil && *video.UploadedByID != uid {
+				h.createCommentNotification(
+					video.ID,
+					cm.ID,
+					*video.UploadedByID,
+					uid,
+					cm.Author.Name,
+					video.Title,
+					video.ProjectSlug,
+				)
+				notifiedUsers[*video.UploadedByID] = struct{}{}
+			}
+		} else {
+			// Reply: notify the parent comment author
+			var parentComment models.Comment
+			if err := h.DB.Preload("Author").First(&parentComment, "id = ?", req.ParentCommentID).Error; err == nil {
+				// Notify parent comment author if they're not the one replying
+				if parentComment.AuthorID != uid {
+					h.createCommentNotification(
+						video.ID,
+						cm.ID,
+						parentComment.AuthorID,
+						uid,
+						cm.Author.Name,
+						video.Title,
+						video.ProjectSlug,
+					)
+					notifiedUsers[parentComment.AuthorID] = struct{}{}
+				}
+			}
+		}
+
+		mentionNames := extractMentionNames(cm.Text)
+		if len(mentionNames) > 0 {
+			mentionedIDs := h.resolveMentionedUserIDs(video.TeamID, mentionNames)
+			recipients := make([]string, 0, len(mentionedIDs))
+			for _, userID := range mentionedIDs {
+				if userID == uid {
+					continue
+				}
+				if _, already := notifiedUsers[userID]; already {
+					continue
+				}
+				recipients = append(recipients, userID)
+			}
+
+			if len(recipients) > 0 {
+				h.createMentionNotifications(video.ID, cm.ID, recipients, uid, cm.Author.Name, video.Title, video.ProjectSlug)
+			}
 		}
 	}
 
+	c.JSON(http.StatusCreated, h.commentToItem(cm))
+}
+
+func extractMentionNames(text string) []string {
+	matches := mentionRegex.FindAllStringSubmatch(text, -1)
+	if len(matches) == 0 {
+		return nil
+	}
+
+	seen := make(map[string]struct{})
+	mentions := make([]string, 0, len(matches))
+
+	for _, match := range matches {
+		if len(match) < 3 {
+			continue
+		}
+		name := strings.TrimSpace(match[2])
+		if name == "" {
+			continue
+		}
+		key := strings.ToLower(name)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		mentions = append(mentions, name)
+	}
+
+	return mentions
+}
+
+func (h *Handler) resolveMentionedUserIDs(teamID string, mentionNames []string) []string {
+	if len(mentionNames) == 0 {
+		return nil
+	}
+
+	type mentionCandidate struct {
+		UserID string
+		Name   string
+	}
+
+	var candidates []mentionCandidate
+	if err := h.DB.Table("team_members tm").
+		Select("tm.user_id as user_id, COALESCE(NULLIF(u.name, ''), tm.name) as name").
+		Joins("LEFT JOIN users u ON u.id = tm.user_id").
+		Where("tm.team_id = ? AND tm.user_id IS NOT NULL", teamID).
+		Find(&candidates).Error; err != nil {
+		slog.Warn("failed to load team members for mentions", "error", err, "team_id", teamID)
+		return nil
+	}
+
+	nameToIDs := make(map[string][]string)
+	for _, c := range candidates {
+		if c.UserID == "" || strings.TrimSpace(c.Name) == "" {
+			continue
+		}
+		key := strings.ToLower(strings.TrimSpace(c.Name))
+		nameToIDs[key] = append(nameToIDs[key], c.UserID)
+	}
+
+	seenIDs := make(map[string]struct{})
+	result := make([]string, 0, len(mentionNames))
+
+	for _, mention := range mentionNames {
+		key := strings.ToLower(strings.TrimSpace(mention))
+		if ids, ok := nameToIDs[key]; ok {
+			for _, id := range ids {
+				if id == "" {
+					continue
+				}
+				if _, already := seenIDs[id]; already {
+					continue
+				}
+				seenIDs[id] = struct{}{}
+				result = append(result, id)
+			}
+		}
+	}
+
+	return result
+}
+
+// commentToItem converts a Comment model to a CommentItem for API responses
+func (h *Handler) commentToItem(cm models.Comment) CommentItem {
 	avatarURL := cm.Author.AvatarURL
 	if avatarURL == nil || *avatarURL == "" {
 		avatarURL = generateGravatarURL(cm.Author.Email)
 	}
-
-	c.JSON(http.StatusCreated, CommentItem{
-		ID:           cm.ID,
-		Text:         cm.Text,
-		CreatedAt:    cm.CreatedAt.Format(time.RFC3339),
-		TimestampSec: cm.TimestampSec,
+	return CommentItem{
+		ID:              cm.ID,
+		Text:            cm.Text,
+		CreatedAt:       cm.CreatedAt.Format(time.RFC3339),
+		TimestampSec:    cm.TimestampSec,
+		ParentCommentID: cm.ParentCommentID,
 		Author: CommentAuthor{
 			ID:        cm.AuthorID,
 			Name:      cm.Author.Name,
 			AvatarURL: avatarURL,
 		},
-	})
+		Replies: []CommentItem{},
+	}
 }
 
 // DeleteComment godoc

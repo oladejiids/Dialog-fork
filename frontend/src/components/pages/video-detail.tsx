@@ -4,7 +4,7 @@ import type { MouseEvent, KeyboardEvent } from "react"
 import ReactMarkdown from "react-markdown"
 import remarkGfm from "remark-gfm"
 import { summaryMarkdownComponents } from "@/lib/markdown-components"
-import { useLocation, useNavigate, useParams, Link, Navigate } from "react-router-dom"
+import { useLocation, useNavigate, useParams, Link, Navigate, useSearchParams } from "react-router-dom"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import ShareLinksModal from "@/components/partials/share-links-modal"
 import { Button } from "@/components/ui/button"
@@ -72,6 +72,7 @@ const formatSecondsToTimestamp = (value: number): string => {
 
 export default function VideoDetailPage() {
   const { slug = "", id = "" } = useParams()
+  const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const location = useLocation()
 
@@ -193,6 +194,28 @@ export default function VideoDetailPage() {
   const [shareOpen, setShareOpen] = useState(false)
   const [moveVideoOpen, setMoveVideoOpen] = useState(false)
   const [highlightedCommentId, setHighlightedCommentId] = useState<string | null>(null)
+  const [pendingFocusCommentId, setPendingFocusCommentId] = useState<string | null>(() => {
+    const fromQuery = searchParams.get('commentId')
+    return fromQuery || null
+  })
+  const [teamMembers, setTeamMembers] = useState<Array<{ id: string; name: string; email?: string; avatarUrl?: string }>>([])
+
+  // If navigated with a commentId query, ensure comments are open
+  useEffect(() => {
+    if (pendingFocusCommentId) {
+      setCommentsOpen(true)
+    }
+  }, [pendingFocusCommentId])
+
+  useEffect(() => {
+    if (!pendingFocusCommentId) return
+    if (comments.length === 0) return
+    const exists = comments.some(c => c.id === pendingFocusCommentId)
+    if (!exists) return
+    setHighlightedCommentId(pendingFocusCommentId)
+    setPendingFocusCommentId(null)
+    setTimeout(() => setHighlightedCommentId(null), 4000)
+  }, [pendingFocusCommentId, comments])
 
   // Collapsible section states with localStorage persistence
   const [transcriptOpen, setTranscriptOpen] = useState(() => {
@@ -255,6 +278,13 @@ export default function VideoDetailPage() {
     return false
   })
 
+  // When arriving from a notification with a commentId, keep comments open and focus once comments load
+  useEffect(() => {
+    if (pendingFocusCommentId) {
+      setCommentsOpen(true)
+    }
+  }, [pendingFocusCommentId])
+
   // Save collapsible states to localStorage whenever they change
   const saveCollapsibleStates = useCallback((states: { transcript: boolean; summary: boolean; metrics: boolean; comments: boolean }) => {
     if (typeof window !== 'undefined') {
@@ -292,6 +322,23 @@ export default function VideoDetailPage() {
       refreshWatchers({ silent: true })
     }
   }, [metricsOpen, refreshWatchers])
+
+  // Fetch team members for mentions
+  useEffect(() => {
+    const fetchTeamMembers = async () => {
+      if (!profile?.team?.id) return
+      try {
+        const res = await fetch(apiUrl(`teams/${profile.team.id}/members`), { credentials: 'include' })
+        if (!res.ok) return
+        const data: Array<{ userId: string; name: string; email: string; avatarUrl?: string }> = await res.json()
+        setTeamMembers(data.map(m => ({ id: m.userId, name: m.name, email: m.email, avatarUrl: m.avatarUrl })))
+      } catch (err) {
+        console.error('Failed to fetch team members for mentions', err)
+      }
+    }
+
+    fetchTeamMembers()
+  }, [profile?.team?.id])
 
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const hasCustomDurationRef = useRef(false)
@@ -1574,6 +1621,8 @@ export default function VideoDetailPage() {
                 highlightedCommentId={highlightedCommentId}
                 hideHeader={true}
                 className="max-h-[600px]"
+                storageKey={video?.id}
+                mentionableUsers={teamMembers}
               />
             </CollapsibleContent>
           </div>
@@ -1849,6 +1898,8 @@ export default function VideoDetailPage() {
             onDeleteComment={deleteComment}
             highlightedCommentId={highlightedCommentId}
             className="h-[calc(100vh-12rem)] max-h-[calc(100vh-12rem)]"
+            storageKey={video?.id}
+            mentionableUsers={teamMembers}
           />
         </div>
       </div>

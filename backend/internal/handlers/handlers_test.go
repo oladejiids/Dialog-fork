@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 	"time"
 
@@ -21,9 +22,13 @@ func setup(t *testing.T) (*gorm.DB, *Handler, *gin.Engine) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	if err := db.AutoMigrate(&models.User{}, &models.Project{}, &models.ProjectMember{}, &models.Video{}, &models.VideoView{}, &models.VideoWatchSegment{}, &models.Comment{}, &models.CaptionTrack{}, &models.ShareLink{}, &models.Notification{}); err != nil {
+	if err := db.AutoMigrate(&models.User{}, &models.Team{}, &models.TeamMember{}, &models.Project{}, &models.ProjectMember{}, &models.Video{}, &models.VideoView{}, &models.VideoWatchSegment{}, &models.Comment{}, &models.CaptionTrack{}, &models.ShareLink{}, &models.Notification{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
+	// Set LiveKit env vars for testing
+	os.Setenv("LIVEKIT_API_KEY", "test-key")
+	os.Setenv("LIVEKIT_API_SECRET", "test-secret")
+	os.Setenv("LIVEKIT_API_URL", "http://localhost:7880")
 	h := New(db)
 	r := gin.New()
 	r.Use(gin.Recovery())

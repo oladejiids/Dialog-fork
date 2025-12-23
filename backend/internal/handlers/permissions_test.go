@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
@@ -33,6 +34,10 @@ func setupFullHandlersTest(t *testing.T) (*gorm.DB, *Handler, *gin.Engine) {
 	); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
+	// Set LiveKit env vars for testing
+	os.Setenv("LIVEKIT_API_KEY", "test-key")
+	os.Setenv("LIVEKIT_API_SECRET", "test-secret")
+	os.Setenv("LIVEKIT_API_URL", "http://localhost:7880")
 	h := New(db)
 	r := gin.New()
 	r.Use(gin.Recovery())

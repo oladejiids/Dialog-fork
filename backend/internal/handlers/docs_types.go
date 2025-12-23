@@ -450,11 +450,13 @@ type CommentAuthor struct {
 
 // CommentItem represents a comment with author information
 type CommentItem struct {
-	ID           string        `json:"id" example:"comment-uuid"`
-	Text         string        `json:"text" example:"Great video!"`
-	CreatedAt    string        `json:"createdAt" example:"2025-01-01T00:00:00Z"`
-	TimestampSec *float64      `json:"timestampSec,omitempty" example:"42.5"`
-	Author       CommentAuthor `json:"author"`
+	ID              string        `json:"id" example:"comment-uuid"`
+	Text            string        `json:"text" example:"Great video!"`
+	CreatedAt       string        `json:"createdAt" example:"2025-01-01T00:00:00Z"`
+	TimestampSec    *float64      `json:"timestampSec,omitempty" example:"42.5"`
+	ParentCommentID *string       `json:"parentCommentId,omitempty" example:"parent-comment-uuid"`
+	Author          CommentAuthor `json:"author"`
+	Replies         []CommentItem `json:"replies,omitempty"`
 }
 
 // ListCommentsResponse represents the list of comments

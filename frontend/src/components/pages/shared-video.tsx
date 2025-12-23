@@ -522,6 +522,7 @@ export default function SharedVideoPlayer() {
                   onDeleteComment={() => {}}
                   readOnly={true}
                   className="max-h-[calc(100vh-8rem)] overflow-y-auto"
+                  storageKey={video.id}
                 />
               </div>
             </div>

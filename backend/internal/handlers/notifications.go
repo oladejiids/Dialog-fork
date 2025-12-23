@@ -170,7 +170,7 @@ func (h *Handler) createCommentNotification(videoID, commentID, videoOwnerID, ac
 		return
 	}
 
-	linkURL := fmt.Sprintf("/projects/%s/%s", projectSlug, videoID)
+	linkURL := fmt.Sprintf("/projects/%s/%s?commentId=%s", projectSlug, videoID, commentID)
 	notification := &models.Notification{
 		ID:        uuid.NewString(),
 		UserID:    videoOwnerID,
@@ -186,4 +186,36 @@ func (h *Handler) createCommentNotification(videoID, commentID, videoOwnerID, ac
 	}
 
 	h.createNotification(notification)
+}
+
+// Helper function to create mention notifications
+func (h *Handler) createMentionNotifications(videoID, commentID string, recipientIDs []string, actorID, actorName, videoTitle, projectSlug string) {
+	if len(recipientIDs) == 0 {
+		return
+	}
+
+	linkURL := fmt.Sprintf("/projects/%s/%s?commentId=%s", projectSlug, videoID, commentID)
+	now := time.Now()
+
+	for _, userID := range recipientIDs {
+		if userID == actorID {
+			continue
+		}
+
+		notification := &models.Notification{
+			ID:        uuid.NewString(),
+			UserID:    userID,
+			Type:      models.NotificationTypeMention,
+			Title:     "You were mentioned in a comment",
+			Message:   fmt.Sprintf("%s mentioned you on \"%s\"", actorName, videoTitle),
+			LinkURL:   &linkURL,
+			Read:      false,
+			CreatedAt: now,
+			VideoID:   &videoID,
+			CommentID: &commentID,
+			ActorID:   &actorID,
+		}
+
+		h.createNotification(notification)
+	}
 }
