@@ -98,24 +98,27 @@ export default function CalendarPage() {
       const fromParam = firstDay.toISOString()
       const toParam = lastDay.toISOString()
 
-      const url = apiUrl(
-        `/videos?from=${encodeURIComponent(fromParam)}&to=${encodeURIComponent(toParam)}`
-      )
+      // Fetch videos and scheduled calls in parallel
+      const [videosResponse, callsResponse] = await Promise.all([
+        fetch(apiUrl(`/videos?from=${encodeURIComponent(fromParam)}&to=${encodeURIComponent(toParam)}`), {
+          credentials: 'include',
+          cache: 'no-store',
+        }),
+        fetch(apiUrl(`/calls/scheduled?from=${encodeURIComponent(fromParam)}&to=${encodeURIComponent(toParam)}`), {
+          credentials: 'include',
+          cache: 'no-store',
+        })
+      ])
 
-      const response = await fetch(url, {
-        credentials: 'include',
-        cache: 'no-store',
-      })
-
-      if (!response.ok) {
+      if (!videosResponse.ok) {
         throw new Error('Failed to fetch videos')
       }
 
-      const payload = await response.json()
-      const data = coerceArrayResponse<VideoApiResponse>(payload)
+      const videosPayload = await videosResponse.json()
+      const videosData = coerceArrayResponse<VideoApiResponse>(videosPayload)
 
       // Convert videos to calendar events
-      const videoEvents: CalendarEvent[] = data.map((video) => ({
+      const videoEvents: CalendarEvent[] = videosData.map((video) => ({
         id: `video-${video.id}`,
         type: 'video',
         title: video.title,
@@ -135,9 +138,35 @@ export default function CalendarPage() {
         processing: video.processing,
       }))
 
-      setEvents(videoEvents)
+      // Convert scheduled calls to calendar events
+      let callEvents: CalendarEvent[] = []
+      if (callsResponse.ok) {
+        const callsPayload = await callsResponse.json()
+        const callsData = coerceArrayResponse<any>(callsPayload)
+        
+        callEvents = callsData
+          .filter(call => call.scheduledStartTime) // Only include calls with scheduled times
+          .map((call) => ({
+            id: `call-${call.id}`,
+            type: 'meeting' as const,
+            title: call.title,
+            description: call.description,
+            projectSlug: call.projectSlug,
+            startTime: call.scheduledStartTime,
+            endTime: call.scheduledEndTime,
+            allDay: false,
+            timezone: call.timezone,
+            callId: call.id,
+            meetingCode: call.meetingCode,
+            meetingLink: `/live-call/${call.meetingCode}`,
+            createdAt: call.createdAt,
+          }))
+      }
+
+      // Merge all events
+      setEvents([...videoEvents, ...callEvents])
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load videos')
+      setError(err instanceof Error ? err.message : 'Failed to load events')
     } finally {
       setLoading(false)
     }

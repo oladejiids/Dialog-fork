@@ -212,9 +212,14 @@ func New(db *gorm.DB) *gin.Engine {
 
 	// LiveKit Calls
     protected.GET("/calls/active", h.GetActiveCalls)
+	protected.GET("/calls/scheduled", h.GetScheduledCalls)
 	protected.GET("/calls", h.ListCalls)
 	protected.POST("/calls", h.CreateCall)
 	protected.GET("/calls/:id", h.GetCall)
+	protected.PATCH("/calls/:id", h.UpdateCall)
+	protected.DELETE("/calls/:id", h.DeleteCall)
+	protected.GET("/calls/:id/rsvp", h.GetCallRSVP)
+	protected.PATCH("/calls/:id/rsvp", h.UpdateCallRSVP)
 	// Public endpoint for recording bot (no auth required)
 	api.POST("/calls/:id/join-bot", h.JoinCallBot)
 	protected.POST("/calls/:id/join", h.JoinCall)

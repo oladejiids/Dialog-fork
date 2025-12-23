@@ -94,20 +94,49 @@ export default function EventCreationSidebar({
 
     setLoading(true)
     try {
-      // TODO: Implement API call to create event
-      console.log('Creating event:', {
-        type: eventType,
-        title,
-        description,
-        startDate,
-        endDate,
-        allDay,
-        includeDialogMeet,
-        meetingCode,
-      })
+      if (eventType === 'meeting' && includeDialogMeet) {
+        // Create a scheduled call via API
+        const response = await fetch('/api/calls', {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            title: title.trim(),
+            description: description.trim() || undefined,
+            projectSlug: undefined, // TODO: Add project selection
+            scheduledStartTime: startDate.toISOString(),
+            scheduledEndTime: endDate?.toISOString(),
+            timezone: selectedTimezone.value,
+          }),
+        })
+
+        if (!response.ok) {
+          const error = await response.json()
+          throw new Error(error.message || 'Failed to create call')
+        }
+
+        const call = await response.json()
+        console.log('Created call:', call)
+      } else {
+        // For non-Dialog meet events, just log for now
+        // TODO: Implement task/video event creation
+        console.log('Creating event:', {
+          type: eventType,
+          title,
+          description,
+          startDate,
+          endDate,
+          allDay,
+          timezone: selectedTimezone.value,
+        })
+      }
+      
       onEventCreated()
     } catch (error) {
       console.error('Failed to create event:', error)
+      alert(error instanceof Error ? error.message : 'Failed to create event')
     } finally {
       setLoading(false)
     }

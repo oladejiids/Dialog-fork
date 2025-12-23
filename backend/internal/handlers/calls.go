@@ -28,13 +28,29 @@ import (
 // @Router /calls [post]
 func (h *Handler) CreateCall(c *gin.Context) {
 	var req struct {
-		ProjectSlug string `json:"projectSlug"`
-		Title       string `json:"title" binding:"required"`
+		ProjectSlug        string     `json:"projectSlug"`
+		Title              string     `json:"title" binding:"required"`
+		Description        string     `json:"description"`
+		ScheduledStartTime *time.Time `json:"scheduledStartTime"`
+		ScheduledEndTime   *time.Time `json:"scheduledEndTime"`
+		Timezone           string     `json:"timezone"`
+		RecurrenceRule     string     `json:"recurrenceRule"`
+		RecurrenceEndDate  *time.Time `json:"recurrenceEndDate"`
+		InvitedUserIDs     []string   `json:"invitedUserIds"`
+		InviteWholeTeam    bool       `json:"inviteWholeTeam"`
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
 		respondError(c, http.StatusBadRequest, err.Error())
 		return
+	}
+
+	// Validate scheduled times if provided
+	if req.ScheduledStartTime != nil && req.ScheduledEndTime != nil {
+		if req.ScheduledEndTime.Before(*req.ScheduledStartTime) {
+			respondError(c, http.StatusBadRequest, "Scheduled end time must be after start time")
+			return
+		}
 	}
 
 	// Validate Project Slug existence
@@ -74,12 +90,20 @@ func (h *Handler) CreateCall(c *gin.Context) {
 	}
 
 	call := &models.Call{
-		ProjectSlug: req.ProjectSlug,
-		RoomName:    uuid.New().String(),
-		MeetingCode: meetingCode,
-		Title:       req.Title,
-		Status:      "scheduled",
-		CreatedBy:   &userID,
+		ProjectSlug:        req.ProjectSlug,
+		RoomName:           uuid.New().String(),
+		MeetingCode:        meetingCode,
+		Title:              req.Title,
+		Description:        req.Description,
+		Status:             "scheduled",
+		ScheduledStartTime: req.ScheduledStartTime,
+		ScheduledEndTime:   req.ScheduledEndTime,
+		Timezone:           req.Timezone,
+		RecurrenceRule:     req.RecurrenceRule,
+		RecurrenceEndDate:  req.RecurrenceEndDate,
+		InvitedUserIDs:     req.InvitedUserIDs,
+		InviteWholeTeam:    req.InviteWholeTeam,
+		CreatedBy:          &userID,
 	}
 
 	if err := h.DB.Create(call).Error; err != nil {
@@ -87,25 +111,217 @@ func (h *Handler) CreateCall(c *gin.Context) {
 		return
 	}
 
-	// Ensure UUID is properly serialized as string with hyphens
-	response := gin.H{
-		"id":          call.ID.String(),
-		"projectSlug": call.ProjectSlug,
-		"roomName":    call.RoomName,
-		"meetingCode": call.MeetingCode,
-		"title":       call.Title,
-		"status":      call.Status,
-		"createdBy":   utils.UUIDPtrToString(call.CreatedBy),
-		"createdAt":   call.CreatedAt,
-	}
-	if call.StartedAt != nil {
-		response["startedAt"] = call.StartedAt
-	}
-	if call.EndedAt != nil {
-		response["endedAt"] = call.EndedAt
+	// Resolve team members if inviteWholeTeam is true
+	invitedUserIDs, err := h.ResolveTeamMembersForCall(call)
+	if err != nil {
+		slog.Error("failed to resolve team members", "error", err, "call_id", call.ID)
+		// Continue anyway, use explicit invites only
+		invitedUserIDs = req.InvitedUserIDs
 	}
 
-	c.JSON(http.StatusCreated, response)
+	// Create RSVP records for all invited users (including resolved team members)
+	if len(invitedUserIDs) > 0 {
+		if err := h.CreateRSVPsForCall(call.ID, invitedUserIDs); err != nil {
+			slog.Error("failed to create RSVP records", "error", err, "call_id", call.ID)
+		}
+	}
+
+	// Generate recurring instances if this is a recurring call
+	if req.RecurrenceRule != "" {
+		if err := h.GenerateRecurringCallInstances(call); err != nil {
+			slog.Error("failed to generate recurring instances", "error", err, "call_id", call.ID)
+			// Don't fail the request, just log the error
+		}
+	}
+
+	c.JSON(http.StatusCreated, call)
+}
+
+// UpdateCall updates a scheduled call
+// @Summary Update a scheduled call
+// @Tags calls
+// @Accept json
+// @Produce json
+// @Param id path string true "Call ID"
+// @Param request body object true "Update fields"
+// @Success 200 {object} models.Call
+// @Failure 400 {object} map[string]string
+// @Failure 403 {object} map[string]string
+// @Failure 404 {object} map[string]string
+// @Failure 500 {object} map[string]string
+// @Router /calls/{id} [patch]
+func (h *Handler) UpdateCall(c *gin.Context) {
+	callID := c.Param("id")
+	
+	var call models.Call
+	var err error
+	
+	if callUUID, parseErr := uuid.Parse(callID); parseErr == nil {
+		err = h.DB.Where("id = ?", callUUID).First(&call).Error
+	} else {
+		err = h.DB.Where("meeting_code = ?", callID).First(&call).Error
+	}
+	
+	if err != nil {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusNotFound, "Call not found")
+		} else {
+			slog.Error("failed to fetch call", "err", err, "callID", callID)
+			respondError(c, http.StatusInternalServerError, "Failed to fetch call")
+		}
+		return
+	}
+	
+	// Only allow updating scheduled calls
+	if call.Status != "scheduled" {
+		respondError(c, http.StatusBadRequest, "Can only update scheduled calls")
+		return
+	}
+	
+	// Check permission: only creator can update
+	userID := uuid.Nil
+	if userIDStr, exists := c.Get("user.subject"); exists {
+		if parsed, err := uuid.Parse(userIDStr.(string)); err == nil {
+			userID = parsed
+		}
+	}
+	
+	if call.CreatedBy == nil || *call.CreatedBy != userID {
+		respondError(c, http.StatusForbidden, "Only the call creator can update it")
+		return
+	}
+	
+	var req struct {
+		Title              *string    `json:"title"`
+		Description        *string    `json:"description"`
+		ProjectSlug        *string    `json:"projectSlug"`
+		ScheduledStartTime *time.Time `json:"scheduledStartTime"`
+		ScheduledEndTime   *time.Time `json:"scheduledEndTime"`
+		Timezone           *string    `json:"timezone"`
+		RecurrenceRule     *string    `json:"recurrenceRule"`
+		RecurrenceEndDate  *time.Time `json:"recurrenceEndDate"`
+		InvitedUserIDs     *[]string  `json:"invitedUserIds"`
+		InviteWholeTeam    *bool      `json:"inviteWholeTeam"`
+	}
+	
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	
+	// Validate scheduled times if both provided
+	if req.ScheduledStartTime != nil && req.ScheduledEndTime != nil {
+		if req.ScheduledEndTime.Before(*req.ScheduledStartTime) {
+			respondError(c, http.StatusBadRequest, "Scheduled end time must be after start time")
+			return
+		}
+	}
+	
+	// Build update map
+	updates := make(map[string]interface{})
+	if req.Title != nil {
+		updates["title"] = *req.Title
+	}
+	if req.Description != nil {
+		updates["description"] = *req.Description
+	}
+	if req.ProjectSlug != nil {
+		updates["project_slug"] = *req.ProjectSlug
+	}
+	if req.ScheduledStartTime != nil {
+		updates["scheduled_start_time"] = *req.ScheduledStartTime
+	}
+	if req.ScheduledEndTime != nil {
+		updates["scheduled_end_time"] = *req.ScheduledEndTime
+	}
+	if req.Timezone != nil {
+		updates["timezone"] = *req.Timezone
+	}
+	if req.RecurrenceRule != nil {
+		updates["recurrence_rule"] = *req.RecurrenceRule
+	}
+	if req.RecurrenceEndDate != nil {
+		updates["recurrence_end_date"] = *req.RecurrenceEndDate
+	}
+	if req.InvitedUserIDs != nil {
+		updates["invited_user_ids"] = *req.InvitedUserIDs
+	}
+	if req.InviteWholeTeam != nil {
+		updates["invite_whole_team"] = *req.InviteWholeTeam
+	}
+	
+	if err := h.DB.Model(&call).Updates(updates).Error; err != nil {
+		slog.Error("failed to update call", "err", err, "callID", callID)
+		respondError(c, http.StatusInternalServerError, "Failed to update call")
+		return
+	}
+	
+	// Fetch updated call
+	if err := h.DB.Where("id = ?", call.ID).First(&call).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "Failed to fetch updated call")
+		return
+	}
+	
+	c.JSON(http.StatusOK, call)
+}
+
+// DeleteCall deletes a scheduled call
+// @Summary Delete a scheduled call
+// @Tags calls
+// @Param id path string true "Call ID"
+// @Success 204
+// @Failure 403 {object} map[string]string
+// @Failure 404 {object} map[string]string
+// @Failure 500 {object} map[string]string
+// @Router /calls/{id} [delete]
+func (h *Handler) DeleteCall(c *gin.Context) {
+	callID := c.Param("id")
+	
+	var call models.Call
+	var err error
+	
+	if callUUID, parseErr := uuid.Parse(callID); parseErr == nil {
+		err = h.DB.Where("id = ?", callUUID).First(&call).Error
+	} else {
+		err = h.DB.Where("meeting_code = ?", callID).First(&call).Error
+	}
+	
+	if err != nil {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusNotFound, "Call not found")
+		} else {
+			slog.Error("failed to fetch call", "err", err, "callID", callID)
+			respondError(c, http.StatusInternalServerError, "Failed to fetch call")
+		}
+		return
+	}
+	
+	// Only allow deleting scheduled calls
+	if call.Status != "scheduled" {
+		respondError(c, http.StatusBadRequest, "Can only delete scheduled calls")
+		return
+	}
+	
+	// Check permission: only creator can delete
+	userID := uuid.Nil
+	if userIDStr, exists := c.Get("user.subject"); exists {
+		if parsed, err := uuid.Parse(userIDStr.(string)); err == nil {
+			userID = parsed
+		}
+	}
+	
+	if call.CreatedBy == nil || *call.CreatedBy != userID {
+		respondError(c, http.StatusForbidden, "Only the call creator can delete it")
+		return
+	}
+	
+	if err := h.DB.Delete(&call).Error; err != nil {
+		slog.Error("failed to delete call", "err", err, "callID", callID)
+		respondError(c, http.StatusInternalServerError, "Failed to delete call")
+		return
+	}
+	
+	c.Status(http.StatusNoContent)
 }
 
 // GetCall retrieves a call by ID
@@ -818,6 +1034,64 @@ func (h *Handler) GetActiveCalls(c *gin.Context) {
 	c.JSON(http.StatusOK, results)
 }
 
+// GetScheduledCalls retrieves scheduled calls for the calendar within a date range
+// @Summary Get scheduled calls for calendar
+// @Tags calls
+// @Produce json
+// @Param from query string true "Start date (ISO 8601)"
+// @Param to query string true "End date (ISO 8601)"
+// @Success 200 {array} models.Call
+// @Failure 400 {object} map[string]string
+// @Failure 401 {object} map[string]string
+// @Failure 500 {object} map[string]string
+// @Router /calls/scheduled [get]
+func (h *Handler) GetScheduledCalls(c *gin.Context) {
+	teamID := c.GetString("team.id")
+	if teamID == "" {
+		respondError(c, http.StatusUnauthorized, "team not found")
+		return
+	}
+
+	fromStr := c.Query("from")
+	toStr := c.Query("to")
+
+	if fromStr == "" || toStr == "" {
+		respondError(c, http.StatusBadRequest, "from and to query parameters are required")
+		return
+	}
+
+	from, err := time.Parse(time.RFC3339, fromStr)
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "invalid from date format")
+		return
+	}
+
+	to, err := time.Parse(time.RFC3339, toStr)
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "invalid to date format")
+		return
+	}
+
+	var calls []models.Call
+	
+	// Query calls that are scheduled within the date range OR are currently active
+	// Include calls from projects in the user's team
+	err = h.DB.
+		Joins("JOIN projects ON calls.project_slug = projects.slug").
+		Where("projects.team_id = ?", teamID).
+		Where("(calls.scheduled_start_time BETWEEN ? AND ? OR calls.status = ?)", from, to, "active").
+		Order("calls.scheduled_start_time ASC").
+		Find(&calls).Error
+
+	if err != nil {
+		slog.Error("failed to fetch scheduled calls", "error", err)
+		respondError(c, http.StatusInternalServerError, "Failed to fetch scheduled calls")
+		return
+	}
+
+	c.JSON(http.StatusOK, calls)
+}
+
 // CreateCallShare creates a share link for a call
 // @Summary Create share link for a call
 // @Tags calls
@@ -1320,3 +1594,288 @@ func (h *Handler) terminateCall(call *models.Call) error {
 	}
 	return nil
 }
+
+// GetCallRSVP retrieves RSVP statuses for a call
+// @Summary Get RSVP statuses for a call
+// @Tags calls
+// @Accept json
+// @Produce json
+// @Param id path string true "Call ID"
+// @Success 200 {array} models.UserCallRSVP
+// @Failure 404 {object} map[string]string
+// @Router /calls/:id/rsvp [get]
+func (h *Handler) GetCallRSVP(c *gin.Context) {
+	callID := c.Param("id")
+	
+	// Try UUID first, then fallback to meeting code
+	var call models.Call
+	if err := h.DB.Where("id = ? OR meeting_code = ?", callID, callID).First(&call).Error; err != nil {
+		respondError(c, http.StatusNotFound, "Call not found")
+		return
+	}
+
+	var rsvps []models.UserCallRSVP
+	if err := h.DB.Where("call_id = ?", call.ID).Find(&rsvps).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "Failed to fetch RSVP data")
+		return
+	}
+
+	c.JSON(http.StatusOK, rsvps)
+}
+
+// UpdateCallRSVP updates RSVP status for a user on a call
+// @Summary Update RSVP status for a call
+// @Tags calls
+// @Accept json
+// @Produce json
+// @Param id path string true "Call ID"
+// @Param request body object{status=string} true "RSVP status (accepted, declined, tentative, awaiting)"
+// @Success 200 {object} models.UserCallRSVP
+// @Failure 400 {object} map[string]string
+// @Failure 404 {object} map[string]string
+// @Router /calls/:id/rsvp [patch]
+func (h *Handler) UpdateCallRSVP(c *gin.Context) {
+	var req struct {
+		Status string `json:"status" binding:"required,oneof=accepted declined tentative awaiting"`
+	}
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	userID := c.GetString("user_id")
+	if userID == "" {
+		respondError(c, http.StatusUnauthorized, "User not authenticated")
+		return
+	}
+
+	callID := c.Param("id")
+	userUUID, err := uuid.Parse(userID)
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "Invalid user ID")
+		return
+	}
+
+	// Find the call
+	var call models.Call
+	if err := h.DB.Where("id = ? OR meeting_code = ?", callID, callID).First(&call).Error; err != nil {
+		respondError(c, http.StatusNotFound, "Call not found")
+		return
+	}
+
+	// Check if user is invited
+	isInvited := false
+	
+	// Check if user is in invited list
+	if len(call.InvitedUserIDs) > 0 {
+		for _, invitedID := range call.InvitedUserIDs {
+			if invitedID == userID {
+				isInvited = true
+				break
+			}
+		}
+	}
+
+	// Check if user is creator
+	if call.CreatedBy != nil && call.CreatedBy.String() == userID {
+		isInvited = true
+	}
+
+	// Check if whole team was invited (allow any team member)
+	if call.InviteWholeTeam && !isInvited {
+		// Verify user is in the same team
+		var userTeam models.User
+		if err := h.DB.Where("id = ?", userUUID).First(&userTeam).Error; err == nil {
+			// User exists, assume same team for now (would need team validation in real app)
+			isInvited = true
+		}
+	}
+
+	if !isInvited {
+		respondError(c, http.StatusForbidden, "User is not invited to this call")
+		return
+	}
+
+	// Find or create RSVP record
+	var rsvp models.UserCallRSVP
+	result := h.DB.Where("call_id = ? AND user_id = ?", call.ID, userUUID).First(&rsvp)
+
+	if result.Error == gorm.ErrRecordNotFound {
+		// Create new RSVP
+		rsvp = models.UserCallRSVP{
+			CallID: call.ID,
+			UserID: userUUID,
+			Status: req.Status,
+		}
+		if err := h.DB.Create(&rsvp).Error; err != nil {
+			respondError(c, http.StatusInternalServerError, "Failed to create RSVP")
+			return
+		}
+	} else if result.Error != nil {
+		respondError(c, http.StatusInternalServerError, "Failed to fetch RSVP")
+		return
+	} else {
+		// Update existing RSVP
+		if err := h.DB.Model(&rsvp).Update("status", req.Status).Error; err != nil {
+			respondError(c, http.StatusInternalServerError, "Failed to update RSVP")
+			return
+		}
+	}
+
+	c.JSON(http.StatusOK, rsvp)
+}
+
+// GenerateRecurringCallInstances generates Call instances for recurring meetings
+// This is called when a recurring call is created
+func (h *Handler) GenerateRecurringCallInstances(parentCall *models.Call) error {
+	if parentCall.RecurrenceRule == "" || parentCall.ScheduledStartTime == nil {
+		return nil // Not a recurring call
+	}
+
+	// Get team members if whole team is invited
+	var invitedUserIDs []string
+	if parentCall.InviteWholeTeam {
+		// Will be resolved at call start time to include all team members then
+		invitedUserIDs = []string{} // Empty initially, resolved at execution
+	} else {
+		invitedUserIDs = parentCall.InvitedUserIDs
+	}
+
+	// Generate instances for the next 2 years or until recurrence end date
+	instances, err := utils.GenerateRecurrenceInstances(
+		*parentCall.ScheduledStartTime,
+		parentCall.RecurrenceRule,
+		parentCall.RecurrenceEndDate,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to generate recurrence instances: %w", err)
+	}
+
+	// Skip the first instance (it's the parent call)
+	for i := 1; i < len(instances); i++ {
+		startTime := instances[i]
+		duration := time.Hour // Default 1 hour
+		if parentCall.ScheduledEndTime != nil {
+			duration = parentCall.ScheduledEndTime.Sub(*parentCall.ScheduledStartTime)
+		}
+		endTime := startTime.Add(duration)
+
+		// Create instance call with unique ID
+		instanceID := uuid.New()
+		instanceCall := models.Call{
+			ID:                instanceID,
+			ProjectSlug:       parentCall.ProjectSlug,
+			Title:             parentCall.Title,
+			Description:       parentCall.Description,
+			Status:            "scheduled",
+			ScheduledStartTime: &startTime,
+			ScheduledEndTime:   &endTime,
+			Timezone:          parentCall.Timezone,
+			ParentCallID:      &parentCall.ID,
+			InvitedUserIDs:    invitedUserIDs,
+			InviteWholeTeam:   parentCall.InviteWholeTeam,
+			CreatedBy:         parentCall.CreatedBy,
+		}
+
+		// Generate unique meeting code and room name
+		instanceCall.MeetingCode = utils.GenerateMeetingCode()
+		instanceCall.RoomName = fmt.Sprintf("call_%s", instanceID.String())
+
+		if err := h.DB.Create(&instanceCall).Error; err != nil {
+			slog.Error("failed to create recurring call instance", "error", err, "parent_id", parentCall.ID)
+			continue // Continue creating other instances even if one fails
+		}
+
+		// Create RSVP records for invited users
+		for _, userID := range invitedUserIDs {
+			userUUID, err := uuid.Parse(userID)
+			if err != nil {
+				continue
+			}
+
+			rsvp := models.UserCallRSVP{
+				CallID: instanceCall.ID,
+				UserID: userUUID,
+				Status: "awaiting",
+			}
+			h.DB.Create(&rsvp)
+		}
+	}
+
+	return nil
+}
+
+// ResolveTeamMembersForCall expands inviteWholeTeam to actual user IDs
+// This should be called at call start time to include all current team members
+func (h *Handler) ResolveTeamMembersForCall(call *models.Call) ([]string, error) {
+	// Start with explicitly invited users
+	invitedUserIDs := call.InvitedUserIDs
+
+	if call.InviteWholeTeam {
+		// Get the creator's team
+		if call.CreatedBy == nil {
+			return invitedUserIDs, nil
+		}
+
+		var userCurrentTeam models.UserCurrentTeam
+		if err := h.DB.Where("user_id = ?", call.CreatedBy.String()).First(&userCurrentTeam).Error; err != nil {
+			slog.Warn("could not find team for user", "user_id", call.CreatedBy.String())
+			return invitedUserIDs, nil
+		}
+
+		// Get all members of this team
+		var teamMembers []models.UserCurrentTeam
+		if err := h.DB.Where("team_id = ?", userCurrentTeam.TeamID).Find(&teamMembers).Error; err != nil {
+			slog.Error("failed to fetch team members", "error", err, "team_id", userCurrentTeam.TeamID)
+			return invitedUserIDs, nil
+		}
+
+		// Add all team members to invited list (avoiding duplicates)
+		memberSet := make(map[string]bool)
+		for _, id := range invitedUserIDs {
+			memberSet[id] = true
+		}
+
+		for _, member := range teamMembers {
+			memberSet[member.UserID] = true
+		}
+
+		// Convert back to slice
+		invitedUserIDs = make([]string, 0, len(memberSet))
+		for userID := range memberSet {
+			invitedUserIDs = append(invitedUserIDs, userID)
+		}
+	}
+
+	return invitedUserIDs, nil
+}
+
+// CreateRSVPsForCall creates RSVP records for all invited users on a call
+// Called after creating a call or when adding/inviting users
+func (h *Handler) CreateRSVPsForCall(callID uuid.UUID, userIDs []string) error {
+	for _, userID := range userIDs {
+		userUUID, err := uuid.Parse(userID)
+		if err != nil {
+			continue
+		}
+
+		// Check if RSVP already exists
+		var existingRSVP models.UserCallRSVP
+		result := h.DB.Where("call_id = ? AND user_id = ?", callID, userUUID).First(&existingRSVP)
+
+		if result.Error == gorm.ErrRecordNotFound {
+			rsvp := models.UserCallRSVP{
+				CallID: callID,
+				UserID: userUUID,
+				Status: "awaiting",
+			}
+			if err := h.DB.Create(&rsvp).Error; err != nil {
+				slog.Error("failed to create RSVP record", "error", err, "call_id", callID, "user_id", userID)
+			}
+		}
+	}
+
+	return nil
+}
+

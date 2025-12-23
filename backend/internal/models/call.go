@@ -20,11 +20,21 @@ type Call struct {
 	RoomName                string                                   `gorm:"unique;not null" json:"roomName"`
 	MeetingCode             string                                   `gorm:"unique;index;size:20" json:"meetingCode"`
 	Title                   string                                   `gorm:"not null" json:"title"`
+	Description             string                                   `gorm:"type:text" json:"description,omitempty"`
 	Status                  string                                   `gorm:"default:'scheduled';index" json:"status"`
+	ScheduledStartTime      *time.Time                               `gorm:"index" json:"scheduledStartTime,omitempty"`
+	ScheduledEndTime        *time.Time                               `json:"scheduledEndTime,omitempty"`
+	Timezone                string                                   `gorm:"size:100" json:"timezone,omitempty"`
+	RecurrenceRule          string                                   `gorm:"type:text" json:"recurrenceRule,omitempty"`
+	RecurrenceEndDate       *time.Time                               `json:"recurrenceEndDate,omitempty"`
+	ParentCallID            *uuid.UUID                               `gorm:"type:char(36);index" json:"parentCallId,omitempty"`
+	InvitedUserIDs          datatypes.JSONSlice[string]              `gorm:"type:text" json:"invitedUserIds,omitempty" swaggertype:"array,string"`
+	InviteWholeTeam         bool                                     `gorm:"default:false" json:"inviteWholeTeam"`
 	StartedAt               *time.Time                               `json:"startedAt,omitempty"`
 	EndedAt                 *time.Time                               `json:"endedAt,omitempty"`
 	CreatedBy               *uuid.UUID                               `gorm:"type:char(36)" json:"createdBy"`
 	CreatedAt               time.Time                                `gorm:"autoCreateTime" json:"createdAt"`
+	UpdatedAt               time.Time                                `gorm:"autoUpdateTime" json:"updatedAt"`
 	OrganizerUserID         *uuid.UUID                               `gorm:"type:char(36)" json:"organizerUserId"`
 	OrganizerHistory        datatypes.JSONSlice[OrganizerAssignment] `gorm:"type:text" json:"organizerHistory" swaggerignore:"true"`
 	ActiveParticipantCount  int                                      `gorm:"default:0" json:"activeParticipantCount"`
@@ -77,6 +87,24 @@ type CallRecording struct {
 func (cr *CallRecording) BeforeCreate(tx *gorm.DB) error {
 	if cr.ID == uuid.Nil {
 		cr.ID = uuid.New()
+	}
+	return nil
+}
+
+type UserCallRSVP struct {
+	ID        uuid.UUID `gorm:"type:char(36);primary_key" json:"id"`
+	CallID    uuid.UUID `gorm:"type:char(36);not null;index" json:"callId"`
+	Call      Call      `gorm:"foreignKey:CallID;references:ID;constraint:OnDelete:CASCADE;" json:"-"`
+	UserID    uuid.UUID `gorm:"type:char(36);not null;index" json:"userId"`
+	Status    string    `gorm:"default:'awaiting';index" json:"status"` // 'accepted', 'declined', 'tentative', 'awaiting'
+	CreatedAt time.Time `gorm:"autoCreateTime" json:"createdAt"`
+	UpdatedAt time.Time `gorm:"autoUpdateTime" json:"updatedAt"`
+}
+
+// BeforeCreate hook to generate UUID for new records
+func (r *UserCallRSVP) BeforeCreate(tx *gorm.DB) error {
+	if r.ID == uuid.Nil {
+		r.ID = uuid.New()
 	}
 	return nil
 }

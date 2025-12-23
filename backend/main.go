@@ -141,6 +141,7 @@ func main() {
 		&models.Call{},
 		&models.CallParticipant{},
 		&models.CallRecording{},
+		&models.UserCallRSVP{},
 		&models.ChatMessage{},
 	); err != nil {
 		slog.Error("auto migrate", "err", err)
