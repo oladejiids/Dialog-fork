@@ -4,6 +4,9 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Clock, MoreHorizontal, Trash2, MessageCircle, ChevronDown, Reply } from 'lucide-react'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import { commentMarkdownComponents } from '@/lib/markdown-components'
 import type { Comment } from '@/hooks/use-video-detail'
 
 interface TimestampedCommentsPanelProps {
@@ -124,7 +127,14 @@ function CommentThread({
                   })}
                 </span>
               </div>
-              <p className="text-sm mt-0.5 break-words whitespace-pre-wrap">{comment.text}</p>
+              <div className="text-sm mt-0.5 break-words prose prose-sm dark:prose-invert max-w-none">
+                <ReactMarkdown
+                  remarkPlugins={[remarkGfm]}
+                  components={commentMarkdownComponents}
+                >
+                  {comment.text}
+                </ReactMarkdown>
+              </div>
               {!readOnly && (
                 <button
                   onClick={() => onReplyClick(comment.id)}
