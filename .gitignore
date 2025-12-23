@@ -17,3 +17,5 @@ release.tar.gz
 changelog.txt
 changelog.example.txt
 *.dump
+
+.playwright-mcp/
