@@ -10,7 +10,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { format } from 'date-fns'
-import { Video, Calendar, CheckSquare, Eye, MessageSquare, Share2, X } from 'lucide-react'
+import { Video, Calendar, CheckSquare, Eye, MessageSquare, Share2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
 interface EventDetailSheetProps {
@@ -52,30 +52,21 @@ export default function EventDetailSheet({
 
   return (
     <Sheet open={!!event} onOpenChange={onOpenChange}>
-      <SheetContent className="w-full sm:w-96 overflow-y-auto">
-        <SheetHeader>
-          <div className="flex items-start justify-between gap-4">
-            <div className="space-y-2 flex-1">
-              <SheetTitle className="flex items-center gap-2">
-                <div className={`p-2 rounded-lg ${getEventColor()}`}>
-                  {getEventIcon()}
-                </div>
-                <span className="line-clamp-2">{event.title}</span>
-              </SheetTitle>
-              <SheetDescription className="text-xs">
-                {event.type === 'video' && 'Video Recording'}
-                {event.type === 'meeting' && 'Meeting Event'}
-                {event.type === 'task' && 'Task'}
-                {event.type === 'all-day' && 'All Day Event'}
-              </SheetDescription>
-            </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => onOpenChange(false)}
-            >
-              <X className="h-4 w-4" />
-            </Button>
+      <SheetContent className="w-full sm:w-96 overflow-y-auto px-6">
+        <SheetHeader className="space-y-3">
+          <div className="space-y-2">
+            <SheetTitle className="flex items-center gap-2">
+              <div className={`p-2 rounded-lg ${getEventColor()}`}>
+                {getEventIcon()}
+              </div>
+              <span className="line-clamp-2">{event.title}</span>
+            </SheetTitle>
+            <SheetDescription className="text-xs">
+              {event.type === 'video' && 'Video Recording'}
+              {event.type === 'meeting' && 'Meeting Event'}
+              {event.type === 'task' && 'Task'}
+              {event.type === 'all-day' && 'All Day Event'}
+            </SheetDescription>
           </div>
         </SheetHeader>
 
@@ -171,13 +162,36 @@ export default function EventDetailSheet({
                   {event.projectSlug ? (
                     <Link
                       to={`/projects/${event.projectSlug}`}
-                      className="text-sm text-blue-600 hover:underline"
+                      className="block p-3 rounded-lg border bg-card hover:bg-accent transition-colors"
                     >
-                      {event.projectName}
+                      <div className="flex items-center gap-2">
+                        <div className="w-8 h-8 rounded bg-primary/10 flex items-center justify-center flex-shrink-0">
+                          <span className="text-sm font-semibold text-primary">
+                            {event.projectName.charAt(0).toUpperCase()}
+                          </span>
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="font-medium text-sm line-clamp-1">
+                            {event.projectName}
+                          </div>
+                          <div className="text-xs text-muted-foreground">
+                            View project details
+                          </div>
+                        </div>
+                      </div>
                     </Link>
                   ) : (
-                    <div className="text-sm text-muted-foreground">
-                      {event.projectName}
+                    <div className="p-3 rounded-lg border bg-card">
+                      <div className="flex items-center gap-2">
+                        <div className="w-8 h-8 rounded bg-muted flex items-center justify-center flex-shrink-0">
+                          <span className="text-sm font-semibold text-muted-foreground">
+                            {event.projectName.charAt(0).toUpperCase()}
+                          </span>
+                        </div>
+                        <div className="font-medium text-sm">
+                          {event.projectName}
+                        </div>
+                      </div>
                     </div>
                   )}
                 </div>

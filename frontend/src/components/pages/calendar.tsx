@@ -1,8 +1,14 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, CalendarDays, Plus } from 'lucide-react'
+import { format } from 'date-fns'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Badge } from '@/components/ui/badge'
+import {
+  Dialog,
+  DialogContent,
+} from '@/components/ui/dialog'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -14,7 +20,7 @@ import {
 import { apiUrl, coerceArrayResponse } from '@/lib/api'
 import { useIsMobile } from '@/hooks/use-mobile'
 import type { CalendarEvent, VideosByDate } from '@/types/calendar-event'
-import EventCreationDialog from '@/components/calendar/event-creation-dialog'
+import EventCreationSidebar from '@/components/calendar/event-creation-sidebar'
 import EventDetailSheet from '@/components/calendar/event-detail-sheet'
 import EventCard from '@/components/calendar/event-card'
 
@@ -37,17 +43,50 @@ type VideoApiResponse = {
 }
 
 export default function CalendarPage() {
+  const navigate = useNavigate()
   const [currentDate, setCurrentDate] = useState(new Date())
   const [events, setEvents] = useState<CalendarEvent[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null)
-  const [showEventCreation, setShowEventCreation] = useState(false)
+  const [isCreatingEvent, setIsCreatingEvent] = useState(false)
+  const [viewMode, setViewMode] = useState<'week' | 'month'>('week')
+  const [showAllEvents, setShowAllEvents] = useState(false)
+  const [currentTime, setCurrentTime] = useState(new Date())
   const isMobile = useIsMobile()
+  const weekViewScrollRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     document.title = 'Calendar - Ascents Dialog'
   }, [])
+
+  // Update current time every minute
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setCurrentTime(new Date())
+    }, 60000) // Update every minute
+
+    return () => clearInterval(timer)
+  }, [])
+
+  // Auto-scroll to current time when week view is shown
+  useEffect(() => {
+    if (viewMode === 'week' && weekViewScrollRef.current && !loading) {
+      // Scroll to current time (offset by 1 hour above for context)
+      const now = new Date()
+      const hours = now.getHours()
+      const minutes = now.getMinutes()
+      const totalMinutes = hours * 60 + minutes
+      const scrollPosition = Math.max(0, totalMinutes - 60) // Scroll 1 hour above current time
+      
+      setTimeout(() => {
+        weekViewScrollRef.current?.scrollTo({
+          top: scrollPosition,
+          behavior: 'smooth'
+        })
+      }, 100)
+    }
+  }, [viewMode, loading])
 
   const fetchVideos = useCallback(async () => {
     try {
@@ -147,6 +186,22 @@ export default function CalendarPage() {
     setCurrentDate(new Date())
   }
 
+  const prevWeek = () => {
+    const newDate = new Date(currentDate)
+    newDate.setDate(newDate.getDate() - 7)
+    setCurrentDate(newDate)
+  }
+
+  const nextWeek = () => {
+    const newDate = new Date(currentDate)
+    newDate.setDate(newDate.getDate() + 7)
+    const now = new Date()
+    if (newDate > now) {
+      return
+    }
+    setCurrentDate(newDate)
+  }
+
   const goToYearMonth = (selectedYear: number, selectedMonth: number) => {
     const selected = new Date(selectedYear, selectedMonth, 1)
     const now = new Date()
@@ -219,6 +274,28 @@ export default function CalendarPage() {
 
   const weeks = generateWeeks()
 
+  // Generate current week for week view
+  const getCurrentWeek = () => {
+    const week: Array<{ day: number; date: string; month: number; year: number }> = []
+    const startOfWeek = new Date(currentDate)
+    startOfWeek.setDate(startOfWeek.getDate() - startOfWeek.getDay()) // Go to Sunday
+    
+    for (let i = 0; i < 7; i++) {
+      const date = new Date(startOfWeek)
+      date.setDate(startOfWeek.getDate() + i)
+      week.push({
+        day: date.getDate(),
+        date: date.toISOString().split('T')[0],
+        month: date.getMonth(),
+        year: date.getFullYear()
+      })
+    }
+    
+    return week
+  }
+
+  const currentWeek = getCurrentWeek()
+
   if (error) {
     return (
       <div className="flex items-center justify-center py-8">
@@ -231,20 +308,38 @@ export default function CalendarPage() {
   const isCurrentMonth = year === currentYear && month === currentMonth
 
   return (
-    <div className="flex flex-1 flex-col gap-4 p-4">
-      {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="text-base font-medium">Calendar</div>
-        <div className="flex items-center gap-2 flex-wrap">
+    <div className="flex flex-1 gap-4 p-4">
+      {/* Main Calendar Area */}
+      <div className="flex-1 flex flex-col gap-4">
+        {/* Header */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="text-base font-medium">Calendar</div>
+          <div className="flex items-center gap-2 flex-wrap">
           <Button
             variant="outline"
             size="sm"
-            onClick={() => setShowEventCreation(true)}
+            onClick={() => setIsCreatingEvent(true)}
             className="gap-1"
           >
             <Plus className="size-4" />
             <span className="hidden sm:inline">New Event</span>
           </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="sm" className="gap-1">
+                {viewMode === 'week' ? 'Week' : 'Month'}
+                <ChevronRight className="size-3 rotate-90" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuItem onClick={() => setViewMode('week')}>
+                Week View
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setViewMode('month')}>
+                Month View
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Button
             variant="outline"
             size="sm"
@@ -253,7 +348,7 @@ export default function CalendarPage() {
           >
             <CalendarDays className="size-4" />
           </Button>
-          <Button variant="outline" size="sm" onClick={prevMonth}>
+          <Button variant="outline" size="sm" onClick={viewMode === 'week' ? prevWeek : prevMonth}>
             <ChevronLeft className="size-4" />
           </Button>
           <DropdownMenu>
@@ -302,14 +397,152 @@ export default function CalendarPage() {
               </div>
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button variant="outline" size="sm" onClick={nextMonth} disabled={isCurrentMonth}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={viewMode === 'week' ? nextWeek : nextMonth}
+            disabled={viewMode === 'month' && isCurrentMonth}
+          >
             <ChevronRight className="size-4" />
           </Button>
         </div>
       </div>
 
-      {/* Calendar Grid - Desktop View */}
-      <div className={`rounded-lg border bg-card ${isMobile ? 'hidden' : 'block'}`}>
+      {/* Week View - Desktop */}
+      {viewMode === 'week' && !isMobile && (
+        <div className="rounded-lg border bg-card overflow-hidden">
+          {/* Day headers */}
+          <div className="grid grid-cols-[80px_repeat(7,1fr)] border-b bg-muted/50">
+            <div className="p-3"></div>
+            {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day, idx) => {
+              const dayData = currentWeek[idx]
+              const isToday = dayData.date === today
+              return (
+                <div key={day} className="p-3 text-center border-l">
+                  <div className="text-xs font-medium text-muted-foreground mb-1">{day}</div>
+                  <div className={`text-2xl font-semibold ${isToday ? 'text-primary' : ''}`}>
+                    {dayData.day}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+
+          {/* All-Day Events Row - Sticky */}
+          <div className="grid grid-cols-[80px_repeat(7,1fr)] border-b bg-muted/20 sticky top-0 z-10">
+            <div className="p-2 text-xs text-muted-foreground text-right pr-3 border-r">
+              All Day
+            </div>
+            {currentWeek.map((dayData) => {
+              const dayEvents = eventsByDate[dayData.date] || []
+              const isToday = dayData.date === today
+              const allDayEvents = dayEvents.filter(e => e.allDay)
+              
+              return (
+                <div
+                  key={dayData.date}
+                  className={`border-l p-1 min-h-[60px] ${isToday ? 'bg-primary/5' : ''}`}
+                >
+                  {allDayEvents.length > 0 && (
+                    <div className="space-y-1">
+                      {allDayEvents.map((event) => (
+                        <EventCard
+                          key={event.id}
+                          event={event}
+                          onSelect={setSelectedEvent}
+                          compact
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+
+          {/* Time slots and events */}
+          <div ref={weekViewScrollRef} className="overflow-y-auto max-h-[800px]">
+            {loading ? (
+              <div className="p-8">
+                <Skeleton className="h-[600px] w-full" />
+              </div>
+            ) : (
+              <div className="relative">
+                {/* Hour rows */}
+                {Array.from({ length: 24 }).map((_, hour) => {
+                  const timeLabel = String(hour).padStart(2, '0') + ':00'
+                  
+                  return (
+                    <div key={hour} className="grid grid-cols-[80px_repeat(7,1fr)] border-b min-h-[60px]">
+                      {/* Time label */}
+                      <div className="p-2 text-xs text-muted-foreground text-right pr-3 border-r">
+                        {timeLabel}
+                      </div>
+                      
+                      {/* Day columns */}
+                      {currentWeek.map((dayData) => {
+                        const dayEvents = eventsByDate[dayData.date] || []
+                        const isToday = dayData.date === today
+                        
+                        // Filter out all-day events (they're shown in the sticky top row)
+                        const timeBasedEvents = dayEvents.filter(e => !e.allDay)
+                        
+                        return (
+                          <div
+                            key={dayData.date}
+                            className={`border-l p-1 ${isToday ? 'bg-primary/5' : ''}`}
+                          >
+                            {timeBasedEvents.length > 0 && hour === 0 && (
+                              <div className="space-y-1">
+                                {timeBasedEvents.map((event) => (
+                                  <EventCard
+                                    key={event.id}
+                                    event={event}
+                                    onSelect={setSelectedEvent}
+                                    compact
+                                  />
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )
+                })}
+
+                {/* Current Time Indicator Line */}
+                {(() => {
+                  const now = currentTime
+                  const hours = now.getHours()
+                  const minutes = now.getMinutes()
+                  const totalMinutes = hours * 60 + minutes
+                  const topPosition = totalMinutes // 1px per minute (60px per hour)
+                  const timeString = String(hours).padStart(2, '0') + ':' + String(minutes).padStart(2, '0')
+
+                  return (
+                    <div
+                      className="absolute left-0 right-0 pointer-events-none z-20"
+                      style={{ top: `${topPosition}px` }}
+                    >
+                      {/* Time badge on the left */}
+                      <div className="absolute left-[8px] -translate-y-1/2 bg-red-500 text-white text-[10px] px-1.5 py-0.5 rounded-md font-medium shadow-sm">
+                        {timeString}
+                      </div>
+                      
+                      {/* Horizontal line */}
+                      <div className="absolute left-[80px] right-0 h-[2px] bg-red-500 shadow-sm" />
+                    </div>
+                  )
+                })()}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Calendar Grid - Desktop Month View */}
+      <div className={`rounded-lg border bg-card ${isMobile ? 'hidden' : viewMode === 'month' ? 'block' : 'hidden'}`}>
         {/* Day headers */}
         <div className="grid grid-cols-7 border-b bg-muted/50">
           {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => (
@@ -514,15 +747,279 @@ export default function CalendarPage() {
             })}
       </div>
 
-      {/* Event Creation Dialog */}
-      <EventCreationDialog
-        open={showEventCreation}
-        onOpenChange={setShowEventCreation}
-        onEventCreated={() => {
-          setShowEventCreation(false)
-          fetchVideos()
-        }}
-      />
+      {/* Your Events - Mobile Only (shown under calendar) */}
+      {isMobile && (
+        <div className="rounded-lg border bg-card p-4">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="font-semibold text-sm">Your Events</h3>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-6 w-6 p-0"
+              onClick={() => setShowAllEvents(!showAllEvents)}
+              title={showAllEvents ? 'Show less' : 'Show all'}
+            >
+              {showAllEvents ? (
+                <svg className="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                </svg>
+              ) : (
+                <svg className="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 15l7-7 7 7" />
+                </svg>
+              )}
+            </Button>
+          </div>
+
+          <div className="space-y-2 max-h-[400px] overflow-y-auto">
+            {events
+              .filter(e => new Date(e.startTime) >= new Date())
+              .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
+              .slice(0, showAllEvents ? undefined : 5)
+              .map((event) => (
+                <button
+                  key={event.id}
+                  onClick={() => setSelectedEvent(event)}
+                  className="w-full text-left p-3 rounded-lg border hover:bg-accent transition-colors"
+                >
+                  <div className="flex items-start gap-2">
+                    <div className="w-1 h-full bg-primary rounded-full flex-shrink-0 mt-1" />
+                    <div className="flex-1 min-w-0">
+                      <div className="font-medium text-sm line-clamp-1">{event.title}</div>
+                      <div className="text-xs text-muted-foreground mt-0.5">
+                        {format(new Date(event.startTime), 'MMM d, HH:mm')}
+                        {event.endTime && ` - ${format(new Date(event.endTime), 'HH:mm')}`}
+                      </div>
+                    </div>
+                  </div>
+                </button>
+              ))}
+            
+            {events.filter(e => new Date(e.startTime) >= new Date()).length === 0 && (
+              <div className="text-center text-sm text-muted-foreground py-4">
+                No upcoming events
+              </div>
+            )}
+          </div>
+
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full mt-3 gap-2"
+            onClick={() => navigate('/calls')}
+          >
+            <svg className="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+            </svg>
+            Join existing event
+          </Button>
+        </div>
+      )}
+      </div>
+
+      {/* Sidebar - Mini Calendar and Events - Desktop Only */}
+      <div className="w-80 flex-shrink-0 space-y-4 hidden xl:block">
+        {isCreatingEvent ? (
+          /* Event Creation Sidebar */
+          <div className="flex-1 rounded-lg border bg-card overflow-hidden h-full">
+            <EventCreationSidebar
+              onEventCreated={() => {
+                setIsCreatingEvent(false)
+                fetchVideos()
+              }}
+              onCancel={() => setIsCreatingEvent(false)}
+            />
+          </div>
+        ) : (
+          /* Normal Sidebar with Mini Calendar and Your Events */
+          <>
+        {/* Mini Calendar */}
+        <div className="rounded-lg border bg-card p-4">
+          <div className="flex items-center justify-between mb-4">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                const newDate = new Date(currentDate)
+                newDate.setMonth(newDate.getMonth() - 1)
+                setCurrentDate(newDate)
+              }}
+            >
+              <ChevronLeft className="size-4" />
+            </Button>
+            <div className="font-semibold text-sm">
+              {currentDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                const newDate = new Date(currentDate)
+                newDate.setMonth(newDate.getMonth() + 1)
+                const now = new Date()
+                if (newDate <= now) {
+                  setCurrentDate(newDate)
+                }
+              }}
+            >
+              <ChevronRight className="size-4" />
+            </Button>
+          </div>
+
+          {/* Mini calendar grid */}
+          <div className="space-y-1">
+            {/* Day headers */}
+            <div className="grid grid-cols-7 gap-1 mb-2">
+              {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((day) => (
+                <div key={day} className="text-center text-xs text-muted-foreground font-medium">
+                  {day}
+                </div>
+              ))}
+            </div>
+
+            {/* Calendar days */}
+            <div className="grid grid-cols-7 gap-1">
+              {calendarDays.map((day, index) => {
+                if (day === null) {
+                  return <div key={`empty-${index}`} className="aspect-square" />
+                }
+
+                const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+                const dayEvents = eventsByDate[dateStr] || []
+                const isToday = dateStr === today
+                
+                // Check if this day is in the current week
+                const currentDateObj = new Date(dateStr)
+                const todayObj = new Date(today)
+                const startOfWeek = new Date(todayObj)
+                startOfWeek.setDate(todayObj.getDate() - todayObj.getDay())
+                const endOfWeek = new Date(startOfWeek)
+                endOfWeek.setDate(startOfWeek.getDate() + 6)
+                const isInCurrentWeek = currentDateObj >= startOfWeek && currentDateObj <= endOfWeek
+
+                return (
+                  <button
+                    key={dateStr}
+                    onClick={() => {
+                      const newDate = new Date(year, month, day)
+                      setCurrentDate(newDate)
+                    }}
+                    className={`aspect-square rounded-md text-sm flex items-center justify-center transition-colors relative ${
+                      isToday 
+                        ? 'bg-primary text-primary-foreground hover:bg-primary/90 font-semibold' 
+                        : isInCurrentWeek
+                        ? 'bg-accent/50 hover:bg-accent font-medium'
+                        : 'hover:bg-accent/30'
+                    }`}
+                  >
+                    {day}
+                    {dayEvents.length > 0 && !isToday && (
+                      <div className="absolute bottom-1 left-1/2 -translate-x-1/2 flex gap-0.5">
+                        {dayEvents.slice(0, 3).map((event, i) => {
+                          const dotColor = 
+                            event.type === 'video' ? 'bg-blue-500' :
+                            event.type === 'meeting' ? 'bg-purple-500' :
+                            event.type === 'task' ? 'bg-amber-500' :
+                            'bg-gray-500'
+                          
+                          return (
+                            <div key={i} className={`w-1 h-1 rounded-full ${dotColor}`} />
+                          )
+                        })}
+                      </div>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Your Events */}
+        <div className="rounded-lg border bg-card p-4">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="font-semibold text-sm">Your Events</h3>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-6 w-6 p-0"
+              onClick={() => setShowAllEvents(!showAllEvents)}
+              title={showAllEvents ? 'Show less' : 'Show all'}
+            >
+              {showAllEvents ? (
+                <svg className="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                </svg>
+              ) : (
+                <svg className="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 15l7-7 7 7" />
+                </svg>
+              )}
+            </Button>
+          </div>
+
+          <div className="space-y-2 max-h-[400px] overflow-y-auto">
+            {/* Show next 5 events or all events based on toggle */}
+            {events
+              .filter(e => new Date(e.startTime) >= new Date())
+              .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
+              .slice(0, showAllEvents ? undefined : 5)
+              .map((event) => (
+                <button
+                  key={event.id}
+                  onClick={() => setSelectedEvent(event)}
+                  className="w-full text-left p-3 rounded-lg border hover:bg-accent transition-colors"
+                >
+                  <div className="flex items-start gap-2">
+                    <div className="w-1 h-full bg-primary rounded-full flex-shrink-0 mt-1" />
+                    <div className="flex-1 min-w-0">
+                      <div className="font-medium text-sm line-clamp-1">{event.title}</div>
+                      <div className="text-xs text-muted-foreground mt-0.5">
+                        {format(new Date(event.startTime), 'MMM d, HH:mm')}
+                        {event.endTime && ` - ${format(new Date(event.endTime), 'HH:mm')}`}
+                      </div>
+                    </div>
+                  </div>
+                </button>
+              ))}
+            
+            {events.filter(e => new Date(e.startTime) >= new Date()).length === 0 && (
+              <div className="text-center text-sm text-muted-foreground py-4">
+                No upcoming events
+              </div>
+            )}
+          </div>
+
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full mt-3 gap-2"
+            onClick={() => navigate('/calls')}
+          >
+            <svg className="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+            </svg>
+            Join existing event
+          </Button>
+        </div>
+          </>
+        )}
+      </div>
+
+      {/* Event Creation Modal - Shown below xl breakpoint */}
+      <div className="xl:hidden">
+        <Dialog open={isCreatingEvent} onOpenChange={setIsCreatingEvent}>
+          <DialogContent className="max-w-2xl h-[90vh] p-0 flex flex-col [&>button]:hidden">
+            <EventCreationSidebar
+              onEventCreated={() => {
+                setIsCreatingEvent(false)
+                fetchVideos()
+              }}
+              onCancel={() => setIsCreatingEvent(false)}
+            />
+          </DialogContent>
+        </Dialog>
+      </div>
 
       {/* Event Detail Sheet */}
       <EventDetailSheet
