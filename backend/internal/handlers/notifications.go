@@ -170,7 +170,7 @@ func (h *Handler) createCommentNotification(videoID, commentID, videoOwnerID, ac
 		return
 	}
 
-	linkURL := fmt.Sprintf("/projects/%s/%s", projectSlug, videoID)
+	linkURL := fmt.Sprintf("/projects/%s/%s?commentId=%s", projectSlug, videoID, commentID)
 	notification := &models.Notification{
 		ID:        uuid.NewString(),
 		UserID:    videoOwnerID,

@@ -39,10 +39,10 @@ function CommentThread({
   commentRefs,
   readOnly,
   storagePrefix,
+  forceOpenIds,
 }: {
   comment: Comment
   currentTime: number
-  currentUserId: string | null
   activeCommentId: string | null
   highlightedCommentId: string | null
   onSeek: (time: number) => void
@@ -51,6 +51,7 @@ function CommentThread({
   commentRefs: React.MutableRefObject<Map<string, HTMLDivElement>>
   readOnly: boolean
   storagePrefix: string
+  forceOpenIds: Set<string>
 }) {
   const isActive = activeCommentId === comment.id
   const isHighlighted = highlightedCommentId === comment.id
@@ -58,10 +59,22 @@ function CommentThread({
   const hasTimestamp = comment.timestampSec !== undefined
   const storageId = `${storagePrefix}:${comment.id}`
   const [showReplies, setShowReplies] = useState(() => {
+    if (forceOpenIds?.has(comment.id)) return true
     if (typeof window === 'undefined') return true
     const saved = sessionStorage.getItem(storageId)
     return saved === null ? true : saved === '1'
   })
+
+  const shouldForceOpen = forceOpenIds?.has(comment.id)
+
+  useEffect(() => {
+    if (shouldForceOpen && !showReplies) {
+      setShowReplies(true)
+      if (typeof window !== 'undefined') {
+        sessionStorage.setItem(storageId, '1')
+      }
+    }
+  }, [shouldForceOpen, showReplies, storageId])
   const replies = comment.replies ?? []
 
   return (
@@ -182,6 +195,7 @@ function CommentThread({
               commentRefs={commentRefs}
               readOnly={readOnly}
               storagePrefix={storagePrefix}
+              forceOpenIds={forceOpenIds}
             />
           ))}
         </div>
@@ -210,6 +224,7 @@ export function TimestampedCommentsPanel({
   const [replyingToId, setReplyingToId] = useState<string | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const commentRefs = useRef<Map<string, HTMLDivElement>>(new Map())
+  const [forceOpenIds, setForceOpenIds] = useState<Set<string>>(new Set())
 
   const storagePrefix = useMemo(() => {
     if (storageKey) return `commentsCollapse:${storageKey}`
@@ -236,6 +251,21 @@ export function TimestampedCommentsPanel({
     if (!replyingToId) return null
     return allComments.find((c) => c.id === replyingToId) ?? null
   }, [allComments, replyingToId])
+
+  // Expand ancestor threads when a comment is highlighted
+  useEffect(() => {
+    if (!highlightedCommentId) {
+      setForceOpenIds(new Set())
+      return
+    }
+    const ancestors = new Set<string>()
+    let current = allComments.find((c) => c.id === highlightedCommentId) || null
+    while (current && current.parentCommentId) {
+      ancestors.add(current.parentCommentId)
+      current = allComments.find((c) => c.id === current!.parentCommentId) || null
+    }
+    setForceOpenIds(ancestors)
+  }, [highlightedCommentId, allComments])
 
   // Filter to only top-level comments
   const topLevelComments = comments.filter(c => !c.parentCommentId)
@@ -457,6 +487,7 @@ export function TimestampedCommentsPanel({
               commentRefs={commentRefs}
               readOnly={readOnly}
               storagePrefix={storagePrefix}
+              forceOpenIds={forceOpenIds}
             />
           ))
         )}

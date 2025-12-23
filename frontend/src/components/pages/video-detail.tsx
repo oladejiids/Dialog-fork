@@ -4,7 +4,7 @@ import type { MouseEvent, KeyboardEvent } from "react"
 import ReactMarkdown from "react-markdown"
 import remarkGfm from "remark-gfm"
 import { summaryMarkdownComponents } from "@/lib/markdown-components"
-import { useLocation, useNavigate, useParams, Link, Navigate } from "react-router-dom"
+import { useLocation, useNavigate, useParams, Link, Navigate, useSearchParams } from "react-router-dom"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import ShareLinksModal from "@/components/partials/share-links-modal"
 import { Button } from "@/components/ui/button"
@@ -72,6 +72,7 @@ const formatSecondsToTimestamp = (value: number): string => {
 
 export default function VideoDetailPage() {
   const { slug = "", id = "" } = useParams()
+  const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const location = useLocation()
 
@@ -193,6 +194,27 @@ export default function VideoDetailPage() {
   const [shareOpen, setShareOpen] = useState(false)
   const [moveVideoOpen, setMoveVideoOpen] = useState(false)
   const [highlightedCommentId, setHighlightedCommentId] = useState<string | null>(null)
+  const [pendingFocusCommentId, setPendingFocusCommentId] = useState<string | null>(() => {
+    const fromQuery = searchParams.get('commentId')
+    return fromQuery || null
+  })
+
+  // If navigated with a commentId query, ensure comments are open
+  useEffect(() => {
+    if (pendingFocusCommentId) {
+      setCommentsOpen(true)
+    }
+  }, [pendingFocusCommentId])
+
+  useEffect(() => {
+    if (!pendingFocusCommentId) return
+    if (comments.length === 0) return
+    const exists = comments.some(c => c.id === pendingFocusCommentId)
+    if (!exists) return
+    setHighlightedCommentId(pendingFocusCommentId)
+    setPendingFocusCommentId(null)
+    setTimeout(() => setHighlightedCommentId(null), 4000)
+  }, [pendingFocusCommentId, comments])
 
   // Collapsible section states with localStorage persistence
   const [transcriptOpen, setTranscriptOpen] = useState(() => {
@@ -254,6 +276,13 @@ export default function VideoDetailPage() {
     }
     return false
   })
+
+  // When arriving from a notification with a commentId, keep comments open and focus once comments load
+  useEffect(() => {
+    if (pendingFocusCommentId) {
+      setCommentsOpen(true)
+    }
+  }, [pendingFocusCommentId])
 
   // Save collapsible states to localStorage whenever they change
   const saveCollapsibleStates = useCallback((states: { transcript: boolean; summary: boolean; metrics: boolean; comments: boolean }) => {

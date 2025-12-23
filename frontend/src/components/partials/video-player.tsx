@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, forwardRef, useImperativeHandle } from 'react'
+import type { CSSProperties } from 'react'
 import {
   MediaPlayer,
   MediaProvider,
@@ -23,10 +24,13 @@ import {
 import Hls from 'hls.js'
 import dashjs from 'dashjs'
 
+type WindowWithMediaLibs = Window & { Hls?: typeof Hls; dashjs?: typeof dashjs }
+
 // Make them available on window for vidstack
 if (typeof window !== 'undefined') {
-  (window as any).Hls = Hls;
-  (window as any).dashjs = dashjs
+  const w = window as WindowWithMediaLibs
+  w.Hls = Hls
+  w.dashjs = dashjs
 }
 
 type Caption = {
@@ -690,15 +694,17 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
           player.muted = !player.muted
           break
 
-        case 'f':
+        case 'f': {
           // F: Toggle fullscreen
           e.preventDefault()
-          if ((player as any).fullscreen) {
-            player.exitFullscreen()
+          const fullscreenCapable = player as unknown as { fullscreen?: boolean; exitFullscreen?: () => void; enterFullscreen?: () => void }
+          if (fullscreenCapable.fullscreen) {
+            fullscreenCapable.exitFullscreen?.()
           } else {
-            player.enterFullscreen()
+            fullscreenCapable.enterFullscreen?.()
           }
           break
+        }
 
         case '0':
         case 'home':
@@ -922,10 +928,10 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
               {ccOn && captions.length > 0 && (
                 <VidstackCaptions 
                   className="absolute bottom-16 left-0 right-0 z-10 flex justify-center px-4 select-none [&>div]:bg-black/80 [&>div]:px-3 [&>div]:py-1.5 [&>div]:rounded [&>div]:text-white [&>div]:font-medium [&>div]:max-w-[80%] [&>div]:text-center [&>div]:transition-all"
-                  style={{ 
+                  style={{
                     '--caption-size': `${captionSize}rem`,
                     fontSize: `${captionSize}rem`
-                  } as any}
+                  } as CSSProperties & { '--caption-size'?: string }}
                 />
               )}
 
