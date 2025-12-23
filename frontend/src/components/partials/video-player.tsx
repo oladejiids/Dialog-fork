@@ -915,21 +915,6 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
                 ))}
               </MediaProvider>
 
-              {/* Click to play/pause overlay */}
-              <div 
-                className="absolute inset-0 z-10 cursor-pointer"
-                onClick={(e) => {
-                  e.preventDefault()
-                  if (playerRef.current) {
-                    if (isPaused) {
-                      playerRef.current.play()
-                    } else {
-                      playerRef.current.pause()
-                    }
-                  }
-                }}
-              />
-
               {/* Poster - will auto-hide when playing via data-started attribute */}
               {posterUrl && <Poster className="absolute inset-0 block h-full w-full object-cover opacity-0 data-[visible]:opacity-100 transition-opacity" src={posterUrl} />}
 
@@ -946,8 +931,20 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
 
               {/* Custom controls overlay */}
               <div className="absolute inset-0 flex flex-col pointer-events-none">
-                {/* Spacer to push controls to bottom */}
-                <div className="flex-1" />
+                {/* Video area - click to play/pause */}
+                <div 
+                  className="flex-1 pointer-events-auto cursor-pointer"
+                  onClick={(e) => {
+                    e.preventDefault()
+                    if (playerRef.current) {
+                      if (isPaused) {
+                        playerRef.current.play()
+                      } else {
+                        playerRef.current.pause()
+                      }
+                    }
+                  }}
+                />
 
                 {/* Bottom controls gradient */}
                 <div className="bg-gradient-to-t from-black/80 to-transparent pt-20 pb-2 px-3 pointer-events-auto">
