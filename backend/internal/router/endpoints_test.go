@@ -45,12 +45,16 @@ func setupRouter(t *testing.T) (*gin.Engine, *gorm.DB) {
 	t.Setenv("LOCAL_STORAGE_DIR", tempStorage)
 	t.Setenv("STORAGE_LOCAL_ROOT", tempStorage)
 	t.Setenv("STORAGE_PROVIDER", "")
+	// Set LiveKit env vars for testing
+	os.Setenv("LIVEKIT_API_KEY", "test-key")
+	os.Setenv("LIVEKIT_API_SECRET", "test-secret")
+	os.Setenv("LIVEKIT_API_URL", "http://localhost:7880")
 
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	if err := db.AutoMigrate(&models.User{}, &models.Team{}, &models.TeamMember{}, &models.UserCurrentTeam{}, &models.TeamInvite{}, &models.Project{}, &models.ProjectMember{}, &models.Video{}, &models.VideoView{}, &models.VideoWatchSegment{}, &models.Comment{}, &models.CaptionTrack{}, &models.ShareLink{}); err != nil {
+	if err := db.AutoMigrate(&models.User{}, &models.Team{}, &models.TeamMember{}, &models.UserCurrentTeam{}, &models.TeamInvite{}, &models.Project{}, &models.ProjectMember{}, &models.Video{}, &models.VideoView{}, &models.VideoWatchSegment{}, &models.Comment{}, &models.CaptionTrack{}, &models.ShareLink{}, &models.Notification{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	// Seed user, team and selection for middleware to pass
