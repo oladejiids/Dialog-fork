@@ -104,9 +104,9 @@ export function ChatOverlay({ room, show, onClose, callId }: ChatOverlayProps) {
             }
         };
 
-        room.on('dataReceived', handleDataReceived);
+        room.on('dataReceived', handleDataReceived as any);
         return () => {
-            room.off('dataReceived', handleDataReceived);
+            room.off('dataReceived', handleDataReceived as any);
         };
     }, [room]);
 

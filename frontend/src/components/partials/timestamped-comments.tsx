@@ -19,7 +19,7 @@ interface TimestampedCommentsPanelProps {
   readOnly?: boolean
   hideHeader?: boolean
   className?: string
-  highlightedCommentId?: string | null
+  highlightedCommentId?: string | null | undefined
   storageKey?: string
   mentionableUsers?: Array<{ id: string; name: string; email?: string; avatarUrl?: string }>
 }
@@ -47,8 +47,9 @@ function CommentThread({
 }: {
   comment: Comment
   currentTime: number
+  currentUserId: string | null
   activeCommentId: string | null
-  highlightedCommentId: string | null
+  highlightedCommentId: string | null | undefined
   onSeek: (time: number) => void
   onDeleteComment: (id: string) => void
   onReplyClick: (parentId: string) => void
