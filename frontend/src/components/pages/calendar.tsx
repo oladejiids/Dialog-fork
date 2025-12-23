@@ -1035,8 +1035,8 @@ export default function CalendarPage() {
         )}
       </div>
 
-      {/* Event Creation Modal - Shown below xl breakpoint */}
-      <div className="xl:hidden">
+      {/* Event Creation Modal - Only render on mobile to avoid double UI on desktop */}
+      {isMobile && (
         <Dialog open={isCreatingEvent} onOpenChange={setIsCreatingEvent}>
           <DialogContent className="max-w-2xl h-[90vh] p-0 flex flex-col [&>button]:hidden">
             <EventCreationSidebar
@@ -1048,7 +1048,7 @@ export default function CalendarPage() {
             />
           </DialogContent>
         </Dialog>
-      </div>
+      )}
 
       {/* Event Detail Sheet */}
       <EventDetailSheet
