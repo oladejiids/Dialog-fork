@@ -1574,6 +1574,7 @@ export default function VideoDetailPage() {
                 highlightedCommentId={highlightedCommentId}
                 hideHeader={true}
                 className="max-h-[600px]"
+                storageKey={video?.id}
               />
             </CollapsibleContent>
           </div>
@@ -1849,6 +1850,7 @@ export default function VideoDetailPage() {
             onDeleteComment={deleteComment}
             highlightedCommentId={highlightedCommentId}
             className="h-[calc(100vh-12rem)] max-h-[calc(100vh-12rem)]"
+            storageKey={video?.id}
           />
         </div>
       </div>

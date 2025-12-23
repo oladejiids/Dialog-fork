@@ -17,6 +17,7 @@ interface TimestampedCommentsPanelProps {
   hideHeader?: boolean
   className?: string
   highlightedCommentId?: string | null
+  storageKey?: string
 }
 
 const formatTimestamp = (seconds: number): string => {
@@ -37,6 +38,7 @@ function CommentThread({
   onReplyClick,
   commentRefs,
   readOnly,
+  storagePrefix,
 }: {
   comment: Comment
   currentTime: number
@@ -48,12 +50,18 @@ function CommentThread({
   onReplyClick: (parentId: string) => void
   commentRefs: React.MutableRefObject<Map<string, HTMLDivElement>>
   readOnly: boolean
+  storagePrefix: string
 }) {
   const isActive = activeCommentId === comment.id
   const isHighlighted = highlightedCommentId === comment.id
   const isMine = comment.authorId === currentUserId
   const hasTimestamp = comment.timestampSec !== undefined
-  const [showReplies, setShowReplies] = useState(true)
+  const storageId = `${storagePrefix}:${comment.id}`
+  const [showReplies, setShowReplies] = useState(() => {
+    if (typeof window === 'undefined') return true
+    const saved = sessionStorage.getItem(storageId)
+    return saved === null ? true : saved === '1'
+  })
   const replies = comment.replies ?? []
 
   return (
@@ -138,7 +146,29 @@ function CommentThread({
       {/* Replies */}
       {replies.length > 0 && (
         <div className="ml-4 border-l border-muted/50">
-          {replies.map(reply => (
+          <button
+            type="button"
+            onClick={() => {
+              setShowReplies(prev => {
+                const next = !prev
+                if (typeof window !== 'undefined') {
+                  sessionStorage.setItem(storageId, next ? '1' : '0')
+                }
+                return next
+              })
+            }}
+            className="flex items-center gap-1 text-[11px] text-muted-foreground px-2 py-1 hover:text-foreground"
+          >
+            <ChevronDown
+              className={cn(
+                'h-3 w-3 transition-transform',
+                showReplies ? 'rotate-0' : '-rotate-90'
+              )}
+            />
+            {showReplies ? 'Hide replies' : 'Show replies'} ({replies.length})
+          </button>
+
+          {showReplies && replies.map(reply => (
             <CommentThread
               key={reply.id}
               comment={reply}
@@ -151,6 +181,7 @@ function CommentThread({
               onReplyClick={onReplyClick}
               commentRefs={commentRefs}
               readOnly={readOnly}
+              storagePrefix={storagePrefix}
             />
           ))}
         </div>
@@ -170,6 +201,7 @@ export function TimestampedCommentsPanel({
   hideHeader = false,
   className,
   highlightedCommentId,
+  storageKey,
 }: TimestampedCommentsPanelProps) {
   const [newComment, setNewComment] = useState('')
   const [addAtTimestamp, setAddAtTimestamp] = useState(true)
@@ -178,6 +210,12 @@ export function TimestampedCommentsPanel({
   const [replyingToId, setReplyingToId] = useState<string | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const commentRefs = useRef<Map<string, HTMLDivElement>>(new Map())
+
+  const storagePrefix = useMemo(() => {
+    if (storageKey) return `commentsCollapse:${storageKey}`
+    if (typeof window !== 'undefined') return `commentsCollapse:${window.location.pathname}`
+    return 'commentsCollapse:default'
+  }, [storageKey])
 
   // Flatten comments for quick lookup when showing reply context
   const allComments = useMemo(() => {
@@ -418,6 +456,7 @@ export function TimestampedCommentsPanel({
               onReplyClick={setReplyingToId}
               commentRefs={commentRefs}
               readOnly={readOnly}
+              storagePrefix={storagePrefix}
             />
           ))
         )}
