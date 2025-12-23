@@ -86,6 +86,7 @@ export function DateTimePicker({
                 type="time"
                 value={time}
                 onChange={handleTimeChange}
+                lang="en-GB"
                 className="flex-1"
               />
             </div>
