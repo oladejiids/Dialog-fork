@@ -76,14 +76,16 @@ type Video struct {
 }
 
 type Comment struct {
-	ID           string    `gorm:"type:char(36);primaryKey" json:"id"`
-	VideoID      string    `gorm:"type:char(36);index;not null" json:"videoId"`
-	Video        Video     `gorm:"foreignKey:VideoID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
-	AuthorID     string    `gorm:"type:char(36);index;not null" json:"authorId"`
-	Author       User      `gorm:"foreignKey:AuthorID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"author"`
-	Text         string    `gorm:"type:text;not null" json:"text"`
-	TimestampSec *float64  `gorm:"type:decimal(10,3)" json:"timestampSec,omitempty"`
-	CreatedAt    time.Time `json:"createdAt"`
+	ID              string    `gorm:"type:char(36);primaryKey" json:"id"`
+	VideoID         string    `gorm:"type:char(36);index;not null" json:"videoId"`
+	Video           Video     `gorm:"foreignKey:VideoID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
+	AuthorID        string    `gorm:"type:char(36);index;not null" json:"authorId"`
+	Author          User      `gorm:"foreignKey:AuthorID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"author"`
+	Text            string    `gorm:"type:text;not null" json:"text"`
+	TimestampSec    *float64  `gorm:"type:decimal(10,3)" json:"timestampSec,omitempty"`
+	ParentCommentID *string   `gorm:"type:char(36);index" json:"parentCommentId,omitempty"`
+	ParentComment   *Comment  `gorm:"foreignKey:ParentCommentID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
+	CreatedAt       time.Time `json:"createdAt"`
 }
 
 type CaptionTrack struct {

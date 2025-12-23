@@ -38,6 +38,8 @@ export interface Comment {
   text: string
   createdAt: string
   timestampSec?: number
+  parentCommentId?: string
+  replies?: Comment[]
 }
 
 export interface Caption {
@@ -301,6 +303,14 @@ const normalizeCommentRecord = (input: unknown): Comment | null => {
   const text = getString(input.text) ?? ''
   const createdAt = getString(input.createdAt) ?? new Date().toISOString()
   const timestampSec = typeof input.timestampSec === 'number' ? input.timestampSec : undefined
+  const parentCommentId = getTrimmedString(input.parentCommentId)
+
+  // Normalize replies if present
+  const replies = Array.isArray(input.replies)
+    ? input.replies
+        .map(normalizeCommentRecord)
+        .filter((reply): reply is Comment => reply !== null)
+    : undefined
 
   return {
     id,
@@ -310,6 +320,8 @@ const normalizeCommentRecord = (input: unknown): Comment | null => {
     text,
     createdAt,
     timestampSec,
+    parentCommentId,
+    replies,
   }
 }
 
@@ -821,13 +833,16 @@ export function useVideoDetail(videoId: string) {
     }
   }, [computedProcessing, computedTranscoding, fetchVideoDetail])
 
-  const addComment = async (text: string, timestampSec?: number): Promise<boolean> => {
+  const addComment = async (text: string, timestampSec?: number, parentCommentId?: string): Promise<boolean> => {
     if (!videoId) return false
 
     try {
-      const payload: { text: string; timestampSec?: number } = { text }
+      const payload: { text: string; timestampSec?: number; parentCommentId?: string } = { text }
       if (timestampSec !== undefined) {
         payload.timestampSec = timestampSec
+      }
+      if (parentCommentId !== undefined) {
+        payload.parentCommentId = parentCommentId
       }
       const response = await fetch(apiUrl(`videos/${videoId}/comments`), {
         method: 'POST',
@@ -843,15 +858,43 @@ export function useVideoDetail(videoId: string) {
       const newCommentData = await response.json()
       const normalizedComment = normalizeCommentRecord(newCommentData)
       if (normalizedComment) {
-        setComments(prev => [...prev, normalizedComment])
-        // Update the video's comment count
-        setVideo(prev => {
-          if (!prev) return prev
-          return {
-            ...prev,
-            comments: prev.comments + 1
+        setComments(prev => {
+          if (parentCommentId) {
+            // Helper function to recursively find and add reply to the parent comment
+            const addReplyToComment = (comment: Comment): Comment => {
+              if (comment.id === parentCommentId) {
+                return {
+                  ...comment,
+                  replies: [...(comment.replies ?? []), normalizedComment]
+                }
+              }
+              // Recursively search in nested replies
+              if (comment.replies && comment.replies.length > 0) {
+                return {
+                  ...comment,
+                  replies: comment.replies.map(addReplyToComment)
+                }
+              }
+              return comment
+            }
+
+            // Find the parent comment (could be nested)
+            return prev.map(addReplyToComment)
+          } else {
+            // Adding a top-level comment
+            return [...prev, normalizedComment]
           }
         })
+        // Only increment comment count for top-level comments
+        if (!parentCommentId) {
+          setVideo(prev => {
+            if (!prev) return prev
+            return {
+              ...prev,
+              comments: prev.comments + 1
+            }
+          })
+        }
       }
       return true
     } catch {
