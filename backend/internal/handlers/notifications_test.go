@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 	"time"
 
@@ -22,9 +23,16 @@ func setupNotifications(t *testing.T) (*gorm.DB, *Handler, *gin.Engine) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	if err := db.AutoMigrate(&models.User{}, &models.Team{}, &models.Project{}, &models.Video{}, &models.Comment{}, &models.Notification{}); err != nil {
+	if err := db.AutoMigrate(&models.User{}, &models.Team{}, &models.TeamMember{}, &models.Project{}, &models.Video{}, &models.Comment{}, &models.Notification{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
+	// Skip LiveKit initialization by setting env vars
+	os.Setenv("LIVEKIT_API_KEY", "test-key")
+	os.Setenv("LIVEKIT_API_SECRET", "test-secret")
+	os.Setenv("LIVEKIT_API_URL", "http://localhost:7880")
+	defer os.Unsetenv("LIVEKIT_API_KEY")
+	defer os.Unsetenv("LIVEKIT_API_SECRET")
+	defer os.Unsetenv("LIVEKIT_API_URL")
 	h := New(db)
 	r := gin.New()
 	r.Use(gin.Recovery())
@@ -430,7 +438,7 @@ func TestCreateCommentNotification(t *testing.T) {
 		t.Error("expected notification to be unread")
 	}
 
-	expectedURL := "/projects/" + project.Slug + "/" + video.ID
+	expectedURL := "/projects/" + project.Slug + "/" + video.ID + "?commentId=" + comment.ID
 	if notif.LinkURL == nil || *notif.LinkURL != expectedURL {
 		t.Errorf("expected link URL %s, got %v", expectedURL, notif.LinkURL)
 	}
@@ -581,5 +589,100 @@ func TestNotificationWithMissingVideo(t *testing.T) {
 
 	if notif.ActorID == nil || *notif.ActorID != commenter.ID {
 		t.Errorf("expected actor ID %s, got %v", commenter.ID, notif.ActorID)
+	}
+}
+
+func TestCreateMentionNotifications(t *testing.T) {
+	db, h, _ := setupNotifications(t)
+
+	actor := models.User{ID: "actor-mention", Name: "Actor", Email: "actor@test.com"}
+	target := models.User{ID: "target-mention", Name: "Mentioned", Email: "target@test.com"}
+	if err := db.Create(&actor).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&target).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	team := models.Team{ID: "team-mention", Name: "Test Team"}
+	if err := db.Create(&team).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	project := models.Project{Slug: "project-mention", TeamID: team.ID, Name: "Test Project"}
+	if err := db.Create(&project).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	video := models.Video{ID: "video-mention", TeamID: team.ID, ProjectSlug: project.Slug, Title: "Test Video", State: models.VideoStateReady}
+	if err := db.Create(&video).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	commentID := uuid.NewString()
+	h.createMentionNotifications(video.ID, commentID, []string{target.ID}, actor.ID, actor.Name, video.Title, project.Slug)
+
+	var notif models.Notification
+	if err := db.Where("user_id = ? AND comment_id = ?", target.ID, commentID).First(&notif).Error; err != nil {
+		t.Fatalf("mention notification not created: %v", err)
+	}
+
+	if notif.Type != models.NotificationTypeMention {
+		t.Fatalf("expected mention type, got %s", notif.Type)
+	}
+
+	if notif.ActorID == nil || *notif.ActorID != actor.ID {
+		t.Fatalf("expected actor %s, got %v", actor.ID, notif.ActorID)
+	}
+
+	expectedURL := "/projects/" + project.Slug + "/" + video.ID + "?commentId=" + commentID
+	if notif.LinkURL == nil || *notif.LinkURL != expectedURL {
+		t.Fatalf("expected link URL %s, got %v", expectedURL, notif.LinkURL)
+	}
+}
+
+func TestResolveMentionedUserIDs(t *testing.T) {
+	db, h, _ := setupNotifications(t)
+
+	team := models.Team{ID: "team-resolve", Name: "Team"}
+	if err := db.Create(&team).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	user1 := models.User{ID: "user-alice", Name: "Alice", Email: "alice@test.com"}
+	user2 := models.User{ID: "user-bob", Name: "Bob", Email: "bob@test.com"}
+	if err := db.Create(&user1).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&user2).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	members := []models.TeamMember{
+		{TeamID: team.ID, UserID: user1.ID, Name: "Alice"},
+		{TeamID: team.ID, UserID: user2.ID, Name: "Bob"},
+	}
+	for _, m := range members {
+		if err := db.Create(&m).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ids := h.resolveMentionedUserIDs(team.ID, []string{"alice", "bob", "ALICE"})
+	expected := map[string]struct{}{user1.ID: {}, user2.ID: {}}
+
+	if len(ids) != len(expected) {
+		t.Fatalf("expected %d ids, got %d", len(expected), len(ids))
+	}
+
+	for _, id := range ids {
+		if _, ok := expected[id]; !ok {
+			t.Fatalf("unexpected id %s", id)
+		}
+		delete(expected, id)
+	}
+
+	if len(expected) != 0 {
+		t.Fatalf("missing expected ids: %v", expected)
 	}
 }

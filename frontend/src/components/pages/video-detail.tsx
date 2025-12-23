@@ -198,6 +198,7 @@ export default function VideoDetailPage() {
     const fromQuery = searchParams.get('commentId')
     return fromQuery || null
   })
+  const [teamMembers, setTeamMembers] = useState<Array<{ id: string; name: string; email?: string; avatarUrl?: string }>>([])
 
   // If navigated with a commentId query, ensure comments are open
   useEffect(() => {
@@ -321,6 +322,23 @@ export default function VideoDetailPage() {
       refreshWatchers({ silent: true })
     }
   }, [metricsOpen, refreshWatchers])
+
+  // Fetch team members for mentions
+  useEffect(() => {
+    const fetchTeamMembers = async () => {
+      if (!profile?.team?.id) return
+      try {
+        const res = await fetch(apiUrl(`teams/${profile.team.id}/members`), { credentials: 'include' })
+        if (!res.ok) return
+        const data: Array<{ userId: string; name: string; email: string; avatarUrl?: string }> = await res.json()
+        setTeamMembers(data.map(m => ({ id: m.userId, name: m.name, email: m.email, avatarUrl: m.avatarUrl })))
+      } catch (err) {
+        console.error('Failed to fetch team members for mentions', err)
+      }
+    }
+
+    fetchTeamMembers()
+  }, [profile?.team?.id])
 
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const hasCustomDurationRef = useRef(false)
@@ -1604,6 +1622,7 @@ export default function VideoDetailPage() {
                 hideHeader={true}
                 className="max-h-[600px]"
                 storageKey={video?.id}
+                mentionableUsers={teamMembers}
               />
             </CollapsibleContent>
           </div>
@@ -1880,6 +1899,7 @@ export default function VideoDetailPage() {
             highlightedCommentId={highlightedCommentId}
             className="h-[calc(100vh-12rem)] max-h-[calc(100vh-12rem)]"
             storageKey={video?.id}
+            mentionableUsers={teamMembers}
           />
         </div>
       </div>

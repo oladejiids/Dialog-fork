@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,6 +25,8 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
+
+var mentionRegex = regexp.MustCompile(`(?m)(^|[\s])@([\w.\-_]{1,32})`)
 
 // generateGravatarURL generates a Gravatar URL from an email address
 func generateGravatarURL(email string) *string {
@@ -1630,6 +1633,8 @@ func (h *Handler) AddComment(c *gin.Context) {
 		return
 	}
 
+	notifiedUsers := make(map[string]struct{})
+
 	// Get video info for notifications
 	var video models.Video
 	if err := h.DB.Where("id = ?", c.Param("id")).First(&video).Error; err == nil {
@@ -1645,6 +1650,7 @@ func (h *Handler) AddComment(c *gin.Context) {
 					video.Title,
 					video.ProjectSlug,
 				)
+				notifiedUsers[*video.UploadedByID] = struct{}{}
 			}
 		} else {
 			// Reply: notify the parent comment author
@@ -1661,12 +1667,111 @@ func (h *Handler) AddComment(c *gin.Context) {
 						video.Title,
 						video.ProjectSlug,
 					)
+					notifiedUsers[parentComment.AuthorID] = struct{}{}
 				}
+			}
+		}
+
+		mentionNames := extractMentionNames(cm.Text)
+		if len(mentionNames) > 0 {
+			mentionedIDs := h.resolveMentionedUserIDs(video.TeamID, mentionNames)
+			recipients := make([]string, 0, len(mentionedIDs))
+			for _, userID := range mentionedIDs {
+				if userID == uid {
+					continue
+				}
+				if _, already := notifiedUsers[userID]; already {
+					continue
+				}
+				recipients = append(recipients, userID)
+			}
+
+			if len(recipients) > 0 {
+				h.createMentionNotifications(video.ID, cm.ID, recipients, uid, cm.Author.Name, video.Title, video.ProjectSlug)
 			}
 		}
 	}
 
 	c.JSON(http.StatusCreated, h.commentToItem(cm))
+}
+
+func extractMentionNames(text string) []string {
+	matches := mentionRegex.FindAllStringSubmatch(text, -1)
+	if len(matches) == 0 {
+		return nil
+	}
+
+	seen := make(map[string]struct{})
+	mentions := make([]string, 0, len(matches))
+
+	for _, match := range matches {
+		if len(match) < 3 {
+			continue
+		}
+		name := strings.TrimSpace(match[2])
+		if name == "" {
+			continue
+		}
+		key := strings.ToLower(name)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		mentions = append(mentions, name)
+	}
+
+	return mentions
+}
+
+func (h *Handler) resolveMentionedUserIDs(teamID string, mentionNames []string) []string {
+	if len(mentionNames) == 0 {
+		return nil
+	}
+
+	type mentionCandidate struct {
+		UserID string
+		Name   string
+	}
+
+	var candidates []mentionCandidate
+	if err := h.DB.Table("team_members tm").
+		Select("tm.user_id as user_id, COALESCE(NULLIF(u.name, ''), tm.name) as name").
+		Joins("LEFT JOIN users u ON u.id = tm.user_id").
+		Where("tm.team_id = ? AND tm.user_id IS NOT NULL", teamID).
+		Find(&candidates).Error; err != nil {
+		slog.Warn("failed to load team members for mentions", "error", err, "team_id", teamID)
+		return nil
+	}
+
+	nameToIDs := make(map[string][]string)
+	for _, c := range candidates {
+		if c.UserID == "" || strings.TrimSpace(c.Name) == "" {
+			continue
+		}
+		key := strings.ToLower(strings.TrimSpace(c.Name))
+		nameToIDs[key] = append(nameToIDs[key], c.UserID)
+	}
+
+	seenIDs := make(map[string]struct{})
+	result := make([]string, 0, len(mentionNames))
+
+	for _, mention := range mentionNames {
+		key := strings.ToLower(strings.TrimSpace(mention))
+		if ids, ok := nameToIDs[key]; ok {
+			for _, id := range ids {
+				if id == "" {
+					continue
+				}
+				if _, already := seenIDs[id]; already {
+					continue
+				}
+				seenIDs[id] = struct{}{}
+				result = append(result, id)
+			}
+		}
+	}
+
+	return result
 }
 
 // commentToItem converts a Comment model to a CommentItem for API responses

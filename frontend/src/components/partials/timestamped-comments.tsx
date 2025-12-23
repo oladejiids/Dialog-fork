@@ -18,6 +18,7 @@ interface TimestampedCommentsPanelProps {
   className?: string
   highlightedCommentId?: string | null
   storageKey?: string
+  mentionableUsers?: Array<{ id: string; name: string; email?: string; avatarUrl?: string }>
 }
 
 const formatTimestamp = (seconds: number): string => {
@@ -123,7 +124,7 @@ function CommentThread({
                   })}
                 </span>
               </div>
-              <p className="text-sm mt-0.5 break-words">{comment.text}</p>
+              <p className="text-sm mt-0.5 break-words whitespace-pre-wrap">{comment.text}</p>
               {!readOnly && (
                 <button
                   onClick={() => onReplyClick(comment.id)}
@@ -216,6 +217,7 @@ export function TimestampedCommentsPanel({
   className,
   highlightedCommentId,
   storageKey,
+  mentionableUsers = [],
 }: TimestampedCommentsPanelProps) {
   const [newComment, setNewComment] = useState('')
   const [addAtTimestamp, setAddAtTimestamp] = useState(true)
@@ -225,6 +227,10 @@ export function TimestampedCommentsPanel({
   const containerRef = useRef<HTMLDivElement>(null)
   const commentRefs = useRef<Map<string, HTMLDivElement>>(new Map())
   const [forceOpenIds, setForceOpenIds] = useState<Set<string>>(new Set())
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null)
+  const [mentionTriggerIndex, setMentionTriggerIndex] = useState<number | null>(null)
+  const [mentionIndex, setMentionIndex] = useState(0)
 
   const storagePrefix = useMemo(() => {
     if (storageKey) return `commentsCollapse:${storageKey}`
@@ -251,6 +257,21 @@ export function TimestampedCommentsPanel({
     if (!replyingToId) return null
     return allComments.find((c) => c.id === replyingToId) ?? null
   }, [allComments, replyingToId])
+
+  const mentionSuggestions = useMemo(() => {
+    if (mentionQuery === null) return []
+    const q = mentionQuery.toLowerCase()
+    const filtered = q
+      ? mentionableUsers.filter(u => u.name.toLowerCase().includes(q) || (u.email?.toLowerCase().includes(q)))
+      : mentionableUsers
+    return filtered.slice(0, 8)
+  }, [mentionQuery, mentionableUsers])
+
+  useEffect(() => {
+    if (mentionIndex >= mentionSuggestions.length) {
+      setMentionIndex(0)
+    }
+  }, [mentionIndex, mentionSuggestions])
 
   // Expand ancestor threads when a comment is highlighted
   useEffect(() => {
@@ -344,6 +365,27 @@ export function TimestampedCommentsPanel({
     }
   }, [highlightedCommentId])
 
+  const insertMention = useCallback((user: { id: string; name: string }) => {
+    if (mentionTriggerIndex === null) return
+    const before = newComment.slice(0, mentionTriggerIndex)
+    const queryLen = (mentionQuery ?? '').length
+    const after = newComment.slice(mentionTriggerIndex + 1 + queryLen)
+    const mentionText = `@${user.name} `
+    const nextValue = `${before}${mentionText}${after}`
+    setNewComment(nextValue)
+    setMentionQuery(null)
+    setMentionTriggerIndex(null)
+    setMentionIndex(0)
+
+    requestAnimationFrame(() => {
+      if (textareaRef.current) {
+        const caretPos = (before + mentionText).length
+        textareaRef.current.focus()
+        textareaRef.current.setSelectionRange(caretPos, caretPos)
+      }
+    })
+  }, [mentionTriggerIndex, mentionQuery, newComment])
+
   const handleSubmit = useCallback(async () => {
     const text = newComment.trim()
     if (!text || isSubmitting) return
@@ -355,6 +397,9 @@ export function TimestampedCommentsPanel({
       if (success) {
         setNewComment('')
         setReplyingToId(null)
+        setMentionQuery(null)
+        setMentionTriggerIndex(null)
+        setMentionIndex(0)
       }
     } finally {
       setIsSubmitting(false)
@@ -362,11 +407,36 @@ export function TimestampedCommentsPanel({
   }, [newComment, isSubmitting, addAtTimestamp, currentTime, onAddComment, replyingToId])
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (mentionQuery !== null && mentionSuggestions.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault()
+        setMentionIndex(prev => (prev + 1) % mentionSuggestions.length)
+        return
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault()
+        setMentionIndex(prev => (prev - 1 + mentionSuggestions.length) % mentionSuggestions.length)
+        return
+      }
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault()
+        const selected = mentionSuggestions[mentionIndex] ?? mentionSuggestions[0]
+        if (selected) insertMention(selected)
+        return
+      }
+      if (e.key === 'Escape') {
+        setMentionQuery(null)
+        setMentionTriggerIndex(null)
+        setMentionIndex(0)
+        return
+      }
+    }
+
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       handleSubmit()
     }
-  }, [handleSubmit])
+  }, [handleSubmit, insertMention, mentionIndex, mentionQuery, mentionSuggestions])
 
   const timestampedCount = topLevelComments.filter(c => c.timestampSec !== undefined).length
   const totalCommentCount = comments.length
@@ -414,14 +484,60 @@ export function TimestampedCommentsPanel({
               </button>
             </div>
           )}
-          <textarea
-            value={newComment}
-            onChange={(e) => setNewComment(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder={replyingToId ? "Write a reply..." : "Add a comment..."}
-            className="min-h-12 w-full rounded-md border bg-background px-2 py-1.5 text-sm resize-none"
-            disabled={isSubmitting}
-          />
+          <div className="relative">
+            <textarea
+              ref={textareaRef}
+              value={newComment}
+              onChange={(e) => {
+                const value = e.target.value
+                const caret = e.target.selectionStart ?? value.length
+                const pre = value.slice(0, caret)
+                const match = pre.match(/@([\w.\-_]{0,32})$/)
+                if (match) {
+                  setMentionQuery(match[1])
+                  setMentionTriggerIndex(caret - match[0].length)
+                  setMentionIndex(0)
+                } else {
+                  setMentionQuery(null)
+                  setMentionTriggerIndex(null)
+                  setMentionIndex(0)
+                }
+                setNewComment(value)
+              }}
+              onKeyDown={handleKeyDown}
+              placeholder={replyingToId ? "Write a reply..." : "Add a comment..."}
+              className="min-h-12 w-full rounded-md border bg-background px-2 py-1.5 text-sm resize-none"
+              disabled={isSubmitting}
+            />
+
+            {mentionQuery !== null && mentionSuggestions.length > 0 && (
+              <div className="absolute left-0 right-0 z-20 mt-1 rounded-md border bg-popover shadow-md max-h-60 overflow-y-auto">
+                {mentionSuggestions.map((user, idx) => {
+                  const isActive = idx === mentionIndex
+                  return (
+                  <button
+                    key={user.id}
+                    type="button"
+                    className={cn(
+                      "w-full flex items-center gap-2 px-2 py-1.5 text-left text-sm hover:bg-muted",
+                      isActive && "bg-muted"
+                    )}
+                    onClick={() => insertMention(user)}
+                  >
+                    <Avatar className="h-6 w-6">
+                      <AvatarImage src={user.avatarUrl} alt={user.name} />
+                      <AvatarFallback>{(user.name?.[0] || 'U').toUpperCase()}</AvatarFallback>
+                    </Avatar>
+                    <div className="flex-1 min-w-0">
+                      <div className="font-medium truncate">{user.name}</div>
+                      {user.email && <div className="text-xs text-muted-foreground truncate">{user.email}</div>}
+                    </div>
+                  </button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
           <div className="mt-2 flex items-center justify-between gap-2">
             {!replyingToId && (
               <button

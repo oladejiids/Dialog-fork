@@ -6,8 +6,8 @@ type NotificationType string
 
 const (
 	NotificationTypeComment NotificationType = "comment"
+	NotificationTypeMention NotificationType = "mention"
 	// Future notification types can be added here
-	// NotificationTypeMention NotificationType = "mention"
 	// NotificationTypeShare   NotificationType = "share"
 )
 
