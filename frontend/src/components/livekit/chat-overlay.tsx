@@ -1,4 +1,4 @@
-import { Room, Participant } from 'livekit-client';
+import { RemoteParticipant, Room, RoomEvent } from 'livekit-client';
 import { Button } from '@/components/ui/button';
 import { Loader2, X, Send, Reply } from 'lucide-react';
 import { Input } from '@/components/ui/input';
@@ -72,7 +72,7 @@ export function ChatOverlay({ room, show, onClose, callId }: ChatOverlayProps) {
     useEffect(() => {
         if (!room) return;
 
-        const handleDataReceived = (payload: Uint8Array, participant: Participant) => {
+        const handleDataReceived = (payload: Uint8Array, participant?: RemoteParticipant) => {
             try {
                 const decoder = new TextDecoder();
                 const strData = decoder.decode(payload);
@@ -104,9 +104,9 @@ export function ChatOverlay({ room, show, onClose, callId }: ChatOverlayProps) {
             }
         };
 
-        room.on('dataReceived', handleDataReceived as any);
+        room.on(RoomEvent.DataReceived, handleDataReceived);
         return () => {
-            room.off('dataReceived', handleDataReceived as any);
+            room.off(RoomEvent.DataReceived, handleDataReceived);
         };
     }, [room]);
 

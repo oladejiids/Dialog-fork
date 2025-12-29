@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   Dialog,
   DialogContent,
@@ -50,6 +50,13 @@ interface Participant {
   email: string
   name: string
   role: 'organizer' | 'attendee'
+  avatarUrl?: string
+}
+
+interface SearchUser {
+  id: string
+  email: string
+  name: string
   avatarUrl?: string
 }
 
@@ -147,7 +154,7 @@ export default function EventCreationDialog({
     setSelectedTimezone(newTimezone)
   }
 
-  const fetchMeetingCode = async () => {
+  const fetchMeetingCode = useCallback(async () => {
     if (meetingCode || meetingCodeLoading) return
     setMeetingCodeLoading(true)
     try {
@@ -163,7 +170,7 @@ export default function EventCreationDialog({
     } finally {
       setMeetingCodeLoading(false)
     }
-  }
+  }, [meetingCode, meetingCodeLoading])
 
   // Fetch current user as participant
   useEffect(() => {
@@ -193,7 +200,7 @@ export default function EventCreationDialog({
         fetchMeetingCode()
       }
     }
-  }, [open, includeDialogMeet])
+  }, [fetchMeetingCode, includeDialogMeet, open])
 
   const searchParticipants = async (query: string) => {
     setIsSearching(true)
@@ -206,8 +213,8 @@ export default function EventCreationDialog({
       })
 
       if (response.ok) {
-        const users = await response.json()
-        setSearchResults(users.map((user: any) => ({
+        const users: SearchUser[] = await response.json()
+        setSearchResults(users.map((user) => ({
           id: user.id,
           email: user.email,
           name: user.name,

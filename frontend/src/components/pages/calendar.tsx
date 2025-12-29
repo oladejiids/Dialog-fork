@@ -19,7 +19,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { apiUrl, coerceArrayResponse } from '@/lib/api'
 import { useIsMobile } from '@/hooks/use-mobile'
-import type { CalendarEvent, VideosByDate } from '@/types/calendar-event'
+import type { CalendarEvent, EventAttendee, VideosByDate } from '@/types/calendar-event'
 import EventCreationSidebar from '@/components/calendar/event-creation-sidebar'
 import EventDetailSheet from '@/components/calendar/event-detail-sheet'
 import EventCard from '@/components/calendar/event-card'
@@ -53,6 +53,13 @@ type CallApiResponse = {
   meetingCode: string
   createdAt: string
   createdBy: string
+  location?: string
+  meetingType?: string
+  recurrenceRule?: string
+  recurrenceEndDate?: string
+  recurrenceExceptions?: string[]
+  attendees?: EventAttendee[]
+  organizerName?: string
 }
 
 const getBrowserTimeZone = () => {
@@ -199,6 +206,13 @@ export default function CalendarPage() {
             meetingLink: `/live-call/${call.meetingCode}`,
             createdAt: call.createdAt,
             createdBy: call.createdBy,
+            location: call.location,
+            meetingType: call.meetingType,
+            recurrenceRule: call.recurrenceRule,
+            recurrenceEndDate: call.recurrenceEndDate,
+            recurrenceExceptions: call.recurrenceExceptions,
+            attendees: call.attendees,
+            organizerName: call.organizerName,
           }))
       }
 
@@ -406,9 +420,12 @@ export default function CalendarPage() {
     'Asia/Kolkata',
     'Australia/Sydney',
   ]
-  const supportedTimeZones: string[] = (
-    (Intl as any).supportedValuesOf && (Intl as any).supportedValuesOf('timeZone')
-  ) || fallbackTimeZones
+  const intlWithSupportedValues = Intl as typeof Intl & {
+    supportedValuesOf?: (key: string) => string[]
+  }
+  const supportedTimeZones: string[] = intlWithSupportedValues.supportedValuesOf
+    ? intlWithSupportedValues.supportedValuesOf('timeZone')
+    : fallbackTimeZones
   const timeZoneOptions: string[] = Array.from(
     new Set([browserTimeZone, selectedTimeZone, ...supportedTimeZones])
   )

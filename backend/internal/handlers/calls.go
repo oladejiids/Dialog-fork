@@ -1117,7 +1117,7 @@ func (h *Handler) GetActiveCalls(c *gin.Context) {
 // @Produce json
 // @Param from query string true "Start date (ISO 8601)"
 // @Param to query string true "End date (ISO 8601)"
-// @Success 200 {array} models.Call
+// @Success 200 {array} ScheduledCallResponse
 // @Failure 400 {object} map[string]string
 // @Failure 401 {object} map[string]string
 // @Failure 500 {object} map[string]string
@@ -1166,7 +1166,104 @@ func (h *Handler) GetScheduledCalls(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, calls)
+	// Enrich calls with attendee and organizer information
+	response := make([]ScheduledCallResponse, len(calls))
+	for i, call := range calls {
+		response[i] = ScheduledCallResponse{
+			ID:                   call.ID.String(),
+			Title:                call.Title,
+			ProjectSlug:          call.ProjectSlug,
+			MeetingCode:          call.MeetingCode,
+			CreatedAt:            call.CreatedAt.Format(time.RFC3339),
+			RecurrenceExceptions: []string{},
+		}
+
+		if call.Description != "" {
+			response[i].Description = &call.Description
+		}
+		if call.ScheduledStartTime != nil {
+			startStr := call.ScheduledStartTime.Format(time.RFC3339)
+			response[i].ScheduledStartTime = &startStr
+		}
+		if call.ScheduledEndTime != nil {
+			endStr := call.ScheduledEndTime.Format(time.RFC3339)
+			response[i].ScheduledEndTime = &endStr
+		}
+		if call.Timezone != "" {
+			response[i].Timezone = &call.Timezone
+		}
+		if call.CreatedBy != nil {
+			createdByStr := call.CreatedBy.String()
+			response[i].CreatedBy = &createdByStr
+		}
+		if call.Location != "" {
+			response[i].Location = &call.Location
+		}
+		if call.RecurrenceRule != "" {
+			response[i].RecurrenceRule = &call.RecurrenceRule
+		}
+		if call.RecurrenceEndDate != nil {
+			endDateStr := call.RecurrenceEndDate.Format(time.RFC3339)
+			response[i].RecurrenceEndDate = &endDateStr
+		}
+
+		// Fetch organizer name
+		if call.CreatedBy != nil {
+			var creator models.User
+			if err := h.DB.Select("name").Where("id = ?", call.CreatedBy).First(&creator).Error; err == nil {
+				response[i].OrganizerName = &creator.Name
+			}
+		}
+
+		// Fetch attendees with RSVP status
+		var rsvps []models.UserCallRSVP
+		if err := h.DB.Where("call_id = ?", call.ID).Find(&rsvps).Error; err == nil {
+			userIDs := make([]string, len(rsvps))
+			for j, rsvp := range rsvps {
+				userIDs[j] = rsvp.UserID.String()
+			}
+
+			if len(userIDs) > 0 {
+				var users []models.User
+				if err := h.DB.Where("id IN ?", userIDs).Find(&users).Error; err == nil {
+					userMap := make(map[string]models.User)
+					for _, user := range users {
+						userMap[user.ID] = user
+					}
+
+					attendees := make([]CallAttendee, 0, len(rsvps))
+					for _, rsvp := range rsvps {
+						rsvpUserIDStr := rsvp.UserID.String()
+						if user, ok := userMap[rsvpUserIDStr]; ok {
+							attendee := CallAttendee{
+								ID:    user.ID,
+								Email: user.Email,
+								Name:  user.Name,
+							}
+							if user.AvatarURL != nil {
+								attendee.Avatar = user.AvatarURL
+							}
+							if rsvp.Status != "" {
+								attendee.RsvpStatus = &rsvp.Status
+							}
+							// Set role: organizer if creator, otherwise attendee
+							if call.CreatedBy != nil && user.ID == call.CreatedBy.String() {
+								role := "organizer"
+								attendee.Role = &role
+							} else {
+								role := "attendee"
+								attendee.Role = &role
+							}
+							attendees = append(attendees, attendee)
+						}
+					}
+					response[i].Attendees = attendees
+				}
+			}
+		}
+	}
+
+	c.JSON(http.StatusOK, response)
 }
 
 // CreateCallShare creates a share link for a call

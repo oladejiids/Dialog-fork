@@ -618,7 +618,7 @@ export default function LiveCall() {
         }
         const data = await res.json();
         if (active) setCallInfo(data as CallMetadata);
-      } catch (err) {
+      } catch {
         if (active) setCallInfoError('Failed to load call');
       } finally {
         if (active) setCallInfoLoading(false);

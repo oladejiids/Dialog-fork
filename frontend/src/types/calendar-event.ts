@@ -10,6 +10,7 @@ export type EventAttendee = {
   name: string
   avatar?: string
   rsvpStatus?: 'accepted' | 'declined' | 'tentative' | 'awaiting'
+  role?: 'organizer' | 'attendee'
 }
 
 export type CalendarEvent = {
@@ -29,11 +30,14 @@ export type CalendarEvent = {
   // Recurrence
   recurrenceRule?: string // iCal RRULE
   recurrenceExceptions?: string[] // ISO dates to skip
+  recurrenceEndDate?: string // ISO date when recurrence ends
 
   // Meeting-specific
   callId?: string
   meetingCode?: string
   meetingLink?: string
+  meetingType?: string
+  location?: string
   attendees?: EventAttendee[]
   organizerName?: string
 

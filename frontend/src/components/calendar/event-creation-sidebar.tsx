@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -38,6 +38,13 @@ interface Participant {
   email: string
   name: string
   role: 'organizer' | 'attendee'
+  avatarUrl?: string
+}
+
+interface SearchUser {
+  id: string
+  email: string
+  name: string
   avatarUrl?: string
 }
 
@@ -144,6 +151,24 @@ export default function EventCreationSidebar({
     setSelectedTimezone(newTimezone)
   }
 
+  const fetchMeetingCode = useCallback(async () => {
+    if (meetingCode || meetingCodeLoading) return
+    setMeetingCodeLoading(true)
+    try {
+      const response = await fetch('/api/v1/calls/meeting-code', {
+        credentials: 'include',
+      })
+      if (response.ok) {
+        const data = await response.json()
+        setMeetingCode(data.meetingCode || '')
+      }
+    } catch (error) {
+      console.error('Failed to fetch meeting code:', error)
+    } finally {
+      setMeetingCodeLoading(false)
+    }
+  }, [meetingCode, meetingCodeLoading])
+
   // Fetch current user as participant
   useEffect(() => {
     const fetchCurrentUser = async () => {
@@ -170,7 +195,7 @@ export default function EventCreationSidebar({
     if (includeDialogMeet && !isEditingMeeting) {
       fetchMeetingCode()
     }
-  }, [includeDialogMeet, isEditingMeeting])
+  }, [fetchMeetingCode, includeDialogMeet, isEditingMeeting])
 
   useEffect(() => {
     if (!eventToEdit || mode !== 'edit') return
@@ -203,8 +228,8 @@ export default function EventCreationSidebar({
       })
 
       if (response.ok) {
-        const users = await response.json()
-        setSearchResults(users.map((user: any) => ({
+        const users: SearchUser[] = await response.json()
+        setSearchResults(users.map((user) => ({
           id: user.id,
           email: user.email,
           name: user.name,
@@ -219,24 +244,6 @@ export default function EventCreationSidebar({
       setSearchResults([])
     } finally {
       setIsSearching(false)
-    }
-  }
-
-  const fetchMeetingCode = async () => {
-    if (meetingCode || meetingCodeLoading) return
-    setMeetingCodeLoading(true)
-    try {
-      const response = await fetch('/api/v1/calls/meeting-code', {
-        credentials: 'include',
-      })
-      if (response.ok) {
-        const data = await response.json()
-        setMeetingCode(data.meetingCode || '')
-      }
-    } catch (error) {
-      console.error('Failed to fetch meeting code:', error)
-    } finally {
-      setMeetingCodeLoading(false)
     }
   }
 

@@ -30,11 +30,47 @@ export default function EventDetailSheet({
   const [isDeleting, setIsDeleting] = useState(false)
   if (!event) return null
 
+  const formatTzOffsetLabel = (tz: string) => {
+    const now = new Date()
+    const utc = new Date(now.toLocaleString('en-US', { timeZone: 'UTC' }))
+    const tgt = new Date(now.toLocaleString('en-US', { timeZone: tz }))
+    const minutes = Math.round((tgt.getTime() - utc.getTime()) / 60000)
+    const sign = minutes >= 0 ? '+' : '-'
+    const abs = Math.abs(minutes)
+    const hh = String(Math.floor(abs / 60))
+    const mm = String(abs % 60).padStart(2, '0')
+    return `GMT${sign}${hh}:${mm}`
+  }
+
   const meetingUrl = event.meetingLink
     ? event.meetingLink.startsWith('http')
       ? event.meetingLink
       : `${window.location.origin}${event.meetingLink.startsWith('/') ? '' : '/'}${event.meetingLink}`
     : ''
+
+  const attendees = event.attendees ?? []
+  const hostAttendee =
+    attendees.find((attendee) => attendee.role === 'organizer') ||
+    attendees.find((attendee) => attendee.id === event.createdBy) ||
+    attendees[0]
+
+  const hostFallback = event.organizerName
+    ? {
+        id: 'organizer-fallback',
+        name: event.organizerName,
+        email: '',
+        avatar: undefined,
+        role: 'organizer' as const,
+      }
+    : undefined
+
+  const host = hostAttendee || hostFallback
+  const attendeeList = host ? attendees.filter((a) => a.id !== host.id) : attendees
+
+  const hasMeetingEnded = (() => {
+    const end = event.endTime ? new Date(event.endTime) : new Date(event.startTime)
+    return end.getTime() < Date.now()
+  })()
 
   const isMeetingCreator =
     event.type === 'meeting' && event.createdBy && profile?.id && event.createdBy === profile.id
@@ -263,33 +299,120 @@ export default function EventDetailSheet({
               {/* Time */}
               <div className="space-y-2">
                 <div className="text-sm font-medium">Time</div>
-                <div className="text-sm text-muted-foreground">
-                  {format(new Date(event.startTime), 'EEEE, MMMM dd, yyyy')}{' '}
-                  <br />
-                  {format(new Date(event.startTime), 'HH:mm')}
-                  {event.endTime &&
-                    ` - ${format(new Date(event.endTime), 'HH:mm')}`}
+                <div className="text-sm text-muted-foreground space-y-1">
+                  <div>
+                    {format(new Date(event.startTime), 'EEEE, MMMM dd, yyyy')}
+                  </div>
+                  <div>
+                    {format(new Date(event.startTime), 'HH:mm')}
+                    {event.endTime && ` - ${format(new Date(event.endTime), 'HH:mm')}`}
+                  </div>
+                  <div className="text-xs text-muted-foreground/80">
+                    {event.timezone ? `${event.timezone} (${formatTzOffsetLabel(event.timezone)})` : 'Timezone not set'}
+                  </div>
                 </div>
               </div>
 
-              {/* Organizer */}
-              {event.organizerName && (
+              {/* Recurrence */}
+              <div className="space-y-2">
+                <div className="text-sm font-medium">Recurrence</div>
+                {event.recurrenceRule ? (
+                  <div className="space-y-2 text-sm text-muted-foreground">
+                    <div className="font-mono text-xs bg-muted/60 rounded p-2 break-all">
+                      {event.recurrenceRule}
+                    </div>
+                    {event.recurrenceExceptions && event.recurrenceExceptions.length > 0 && (
+                      <div className="mt-1 text-xs text-muted-foreground space-y-1">
+                        <div className="font-semibold">Exceptions</div>
+                        <ul className="list-disc list-inside space-y-0.5">
+                          {event.recurrenceExceptions.map((ex) => (
+                            <li key={ex}>{ex}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {event.recurrenceEndDate && (
+                      <div className="text-xs text-muted-foreground">
+                        Recurs until {format(new Date(event.recurrenceEndDate), 'MMM dd, yyyy')}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="text-sm text-muted-foreground">Does not repeat</div>
+                )}
+              </div>
+
+              {/* Details */}
+              {(event.description || event.projectName || event.projectSlug) && (
+                <div className="space-y-3">
+                  <div className="text-sm font-medium">Details</div>
+                  {event.description && (
+                    <div className="text-sm text-muted-foreground whitespace-pre-wrap break-words bg-muted/60 rounded-md p-3">
+                      {event.description}
+                    </div>
+                  )}
+                  {event.projectName && (
+                    <div className="text-sm">
+                      <div className="text-xs uppercase tracking-wide text-muted-foreground">Project</div>
+                      {event.projectSlug ? (
+                        <Link
+                          to={`/projects/${event.projectSlug}`}
+                          className="text-sm font-medium text-blue-600 hover:underline"
+                        >
+                          {event.projectName}
+                        </Link>
+                      ) : (
+                        <div className="text-sm font-medium text-muted-foreground">{event.projectName}</div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Host */}
+              {host && (
                 <div className="space-y-2">
-                  <div className="text-sm font-medium">Organizer</div>
-                  <div className="text-sm text-muted-foreground">
-                    {event.organizerName}
+                  <div className="text-sm font-medium">Host</div>
+                  <div className="flex items-center gap-3 p-2 rounded-lg border">
+                    <Avatar className="h-8 w-8">
+                      <AvatarImage src={host.avatar} alt={host.name} />
+                      <AvatarFallback>
+                        {host.name.charAt(0).toUpperCase()}
+                      </AvatarFallback>
+                    </Avatar>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-medium line-clamp-1">{host.name}</div>
+                      <div className="text-xs text-muted-foreground line-clamp-1">{host.email || '—'}</div>
+                    </div>
+                    <Badge variant="secondary" className="text-[11px]">Organizer</Badge>
                   </div>
                 </div>
               )}
 
+              {/* Location */}
+              <div className="space-y-2">
+                <div className="text-sm font-medium">Location</div>
+                <div className="text-sm text-muted-foreground break-words">
+                  {event.location || 'Not set'}
+                </div>
+              </div>
+
+              {/* Meeting Type */}
+              <div className="space-y-2">
+                <div className="text-sm font-medium">Meeting Type</div>
+                <div className="text-sm text-muted-foreground capitalize">{event.meetingType || 'general'}</div>
+              </div>
+
               {/* Attendees */}
-              {event.attendees && event.attendees.length > 0 && (
-                <div className="space-y-2">
-                  <div className="text-sm font-medium">
-                    Attendees ({event.attendees.length})
-                  </div>
+              <div className="space-y-2">
+                <div className="text-sm font-medium">
+                  Attendees ({attendeeList.length})
+                </div>
+                {attendeeList.length === 0 ? (
+                  <div className="text-sm text-muted-foreground">No invitees</div>
+                ) : (
                   <div className="space-y-2">
-                    {event.attendees.map((attendee) => (
+                    {attendeeList.map((attendee) => (
                       <div
                         key={attendee.id}
                         className="flex items-center justify-between gap-3 p-2 rounded-lg border"
@@ -306,8 +429,13 @@ export default function EventDetailSheet({
                               {attendee.name}
                             </div>
                             <div className="text-xs text-muted-foreground line-clamp-1">
-                              {attendee.email}
+                              {attendee.email || '—'}
                             </div>
+                            {attendee.role && (
+                              <div className="text-[11px] text-muted-foreground line-clamp-1 capitalize">
+                                {attendee.role}
+                              </div>
+                            )}
                           </div>
                         </div>
                         {attendee.rsvpStatus && (
@@ -318,8 +446,8 @@ export default function EventDetailSheet({
                       </div>
                     ))}
                   </div>
-                </div>
-              )}
+                )}
+              </div>
 
               {/* Meeting Link */}
               {meetingUrl && (
@@ -341,22 +469,36 @@ export default function EventDetailSheet({
                 </div>
               )}
 
-              {/* Meeting Code */}
-              {event.meetingCode && (
-                <div className="space-y-2">
-                  <div className="text-sm font-medium">Meeting Code</div>
-                  <div className="text-sm font-mono bg-muted p-2 rounded">
-                    {event.meetingCode}
-                  </div>
+              {/* Metadata */}
+              {(event.createdAt || event.updatedAt) && (
+                <div className="grid grid-cols-2 gap-3 text-sm text-muted-foreground">
+                  {event.createdAt && (
+                    <div>
+                      <div className="text-xs uppercase tracking-wide">Created</div>
+                      <div>{format(new Date(event.createdAt), 'MMM dd, yyyy HH:mm')}</div>
+                    </div>
+                  )}
+                  {event.updatedAt && (
+                    <div>
+                      <div className="text-xs uppercase tracking-wide">Updated</div>
+                      <div>{format(new Date(event.updatedAt), 'MMM dd, yyyy HH:mm')}</div>
+                    </div>
+                  )}
                 </div>
               )}
 
               {/* Action Button */}
               {meetingUrl && (
                 <div className="pt-4">
-                  <a href={meetingUrl} target="_blank" rel="noopener noreferrer">
-                    <Button className="w-full">Join Meeting</Button>
-                  </a>
+                  {hasMeetingEnded ? (
+                    <Button className="w-full" variant="secondary" disabled>
+                      Meeting ended
+                    </Button>
+                  ) : (
+                    <a href={meetingUrl} target="_blank" rel="noopener noreferrer">
+                      <Button className="w-full">Join Meeting</Button>
+                    </a>
+                  )}
                 </div>
               )}
 
