@@ -590,21 +590,21 @@ type CallAttendee struct {
 
 // ScheduledCallResponse represents a scheduled call with enriched data
 type ScheduledCallResponse struct {
-	ID                 string          `json:"id" example:"call-uuid"`
-	Title              string          `json:"title" example:"Team Standup"`
-	Description        *string         `json:"description,omitempty" example:"Daily standup meeting"`
-	ProjectSlug        string          `json:"projectSlug" example:"project-alpha"`
-	ScheduledStartTime *string         `json:"scheduledStartTime,omitempty" example:"2025-01-01T10:00:00Z"`
-	ScheduledEndTime   *string         `json:"scheduledEndTime,omitempty" example:"2025-01-01T11:00:00Z"`
-	Timezone           *string         `json:"timezone,omitempty" example:"America/New_York"`
-	MeetingCode        string          `json:"meetingCode" example:"ABC-123-XYZ"`
-	CreatedAt          string          `json:"createdAt" example:"2025-01-01T00:00:00Z"`
-	CreatedBy          *string         `json:"createdBy,omitempty" example:"user-uuid"`
-	Location           *string         `json:"location,omitempty" example:"Conference Room A"`
-	MeetingType        *string         `json:"meetingType,omitempty" example:"standup"`
-	RecurrenceRule     *string         `json:"recurrenceRule,omitempty" example:"FREQ=DAILY"`
-	RecurrenceEndDate  *string         `json:"recurrenceEndDate,omitempty" example:"2025-12-31T00:00:00Z"`
-	RecurrenceExceptions []string      `json:"recurrenceExceptions,omitempty"`
-	Attendees          []CallAttendee  `json:"attendees,omitempty"`
-	OrganizerName      *string         `json:"organizerName,omitempty" example:"Jane Smith"`
+	ID                   string         `json:"id" example:"call-uuid"`
+	Title                string         `json:"title" example:"Team Standup"`
+	Description          *string        `json:"description,omitempty" example:"Daily standup meeting"`
+	ProjectSlug          string         `json:"projectSlug" example:"project-alpha"`
+	ScheduledStartTime   *string        `json:"scheduledStartTime,omitempty" example:"2025-01-01T10:00:00Z"`
+	ScheduledEndTime     *string        `json:"scheduledEndTime,omitempty" example:"2025-01-01T11:00:00Z"`
+	Timezone             *string        `json:"timezone,omitempty" example:"America/New_York"`
+	MeetingCode          string         `json:"meetingCode" example:"ABC-123-XYZ"`
+	CreatedAt            string         `json:"createdAt" example:"2025-01-01T00:00:00Z"`
+	CreatedBy            *string        `json:"createdBy,omitempty" example:"user-uuid"`
+	Location             *string        `json:"location,omitempty" example:"Conference Room A"`
+	MeetingType          *string        `json:"meetingType,omitempty" example:"standup"`
+	RecurrenceRule       *string        `json:"recurrenceRule,omitempty" example:"FREQ=DAILY"`
+	RecurrenceEndDate    *string        `json:"recurrenceEndDate,omitempty" example:"2025-12-31T00:00:00Z"`
+	RecurrenceExceptions []string       `json:"recurrenceExceptions,omitempty"`
+	Attendees            []CallAttendee `json:"attendees,omitempty"`
+	OrganizerName        *string        `json:"organizerName,omitempty" example:"Jane Smith"`
 }

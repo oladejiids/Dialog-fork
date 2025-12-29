@@ -80,7 +80,22 @@ export default function EventCreationSidebar({
   const [copiedMeetingLink, setCopiedMeetingLink] = useState(false)
   const [loading, setLoading] = useState(false)
   const [projectSlug, setProjectSlug] = useState('')
-  const [selectedTimezone, setSelectedTimezone] = useState<TimezoneInfo>(getCurrentTimezoneInfo())
+  const [selectedTimezone, setSelectedTimezone] = useState<TimezoneInfo>(() => {
+    // Try to load saved calendar timezone from localStorage first
+    try {
+      const savedTz = localStorage.getItem('calendar:timezone')
+      if (savedTz) {
+        const found = STANDARD_TIMEZONES.find(tz => tz.value === savedTz)
+        if (found) {
+          return found
+        }
+      }
+    } catch (e) {
+      console.error('Failed to load calendar timezone from localStorage:', e)
+    }
+    // Fallback to browser timezone
+    return getCurrentTimezoneInfo()
+  })
   const [location, setLocation] = useState('')
   const [locationOptions, setLocationOptions] = useState<string[]>([])
   const [locationPopoverOpen, setLocationPopoverOpen] = useState(false)
@@ -94,61 +109,85 @@ export default function EventCreationSidebar({
   const [isSearching, setIsSearching] = useState(false)
   const [showParticipantDropdown, setShowParticipantDropdown] = useState(false)
 
-  // Function to convert a date from one timezone to another
-  const convertDateBetweenTimezones = (date: Date | undefined, fromOffset: string, toOffset: string): Date | undefined => {
-    if (!date) return undefined
-    
-    const parseOffset = (offset: string): number => {
-      const match = offset.match(/UTC([+-])(\d+)(?::(\d+))?/)
-      if (!match) return 0
-      
-      const sign = match[1] === '+' ? 1 : -1
-      const hours = parseInt(match[2])
-      const minutes = match[3] ? parseInt(match[3]) : 0
-      
-      return sign * (hours * 60 + minutes)
-    }
-    
-    const fromMinutes = parseOffset(fromOffset)
-    const toMinutes = parseOffset(toOffset)
-    const diffMinutes = toMinutes - fromMinutes
-    
-    const newDate = new Date(date)
-    newDate.setMinutes(newDate.getMinutes() + diffMinutes)
-    
-    return newDate
-  }
-
   const convertToUtc = (date: Date, offset: string): Date => {
+    // The Date picker gives us a Date object with wall-clock time in browser timezone
+    // We need to interpret those wall-clock values as being in the selected timezone
+    // Then convert to UTC
+    // 
+    // offset format: UTC+05:30 or UTC-08:00
+    // Example: User sees "2:00 PM" in UI and selected timezone is UTC+08:00
+    // We want to interpret "2:00 PM" as "2:00 PM in UTC+08:00" = 6:00 AM UTC
+    
     const match = offset.match(/UTC([+-])(\d+)(?::(\d+))?/)
-    const sign = match?.[1] === '-' ? -1 : 1
-    const hours = match?.[2] ? parseInt(match[2], 10) : 0
-    const minutes = match?.[3] ? parseInt(match[3], 10) : 0
-    const totalMinutes = sign * (hours * 60 + minutes)
-    return new Date(date.getTime() - totalMinutes * 60_000)
+    if (!match) return date
+    
+    // Extract the wall-clock time components (these are in browser's local timezone)
+    const year = date.getFullYear()
+    const month = date.getMonth()
+    const day = date.getDate()
+    const hours = date.getHours()
+    const minutes = date.getMinutes()
+    const seconds = date.getSeconds()
+    const ms = date.getMilliseconds()
+    
+    // Create a UTC date with these wall-clock values (treating them as UTC)
+    const naiveUtc = Date.UTC(year, month, day, hours, minutes, seconds, ms)
+    
+    // Now apply the timezone offset to get the actual UTC time
+    // If timezone is UTC+08:00, we subtract 8 hours to get UTC
+    // If timezone is UTC-05:00, we add 5 hours to get UTC
+    const sign = match[1] === '+' ? -1 : 1
+    const offsetHours = parseInt(match[2], 10)
+    const offsetMinutes = match[3] ? parseInt(match[3], 10) : 0
+    const totalOffsetMs = sign * (offsetHours * 60 + offsetMinutes) * 60_000
+    
+    return new Date(naiveUtc + totalOffsetMs)
   }
 
-  // Handle timezone change and adjust existing dates
+  const convertFromUtc = (date: Date, offset: string): Date => {
+    // Convert UTC timestamp to the wall-clock time for the selected timezone
+    // and return a Date whose displayed time matches that wall-clock time.
+    const match = offset.match(/UTC([+-])(\d+)(?::(\d+))?/)
+    if (!match) return new Date(date)
+
+    const sign = match[1] === '+' ? 1 : -1
+    const offsetHours = parseInt(match[2], 10)
+    const offsetMinutes = match[3] ? parseInt(match[3], 10) : 0
+    const totalOffsetMinutes = sign * (offsetHours * 60 + offsetMinutes)
+
+    // Shift the UTC timestamp into the target timezone to get its wall-clock components.
+    const localMs = date.getTime() + totalOffsetMinutes * 60_000
+    const localDate = new Date(localMs)
+
+    // Build a new Date interpreted in the browser's timezone but carrying the
+    // desired wall-clock fields so DateTimePicker shows the correct values.
+    return new Date(
+      localDate.getUTCFullYear(),
+      localDate.getUTCMonth(),
+      localDate.getUTCDate(),
+      localDate.getUTCHours(),
+      localDate.getUTCMinutes(),
+      localDate.getUTCSeconds(),
+      localDate.getUTCMilliseconds(),
+    )
+  }
+
+  // Handle timezone change: convert dates through UTC to maintain the same instant in time
   const handleTimezoneChange = (newTimezone: TimezoneInfo) => {
-    const oldOffset = selectedTimezone.offset
-    const newOffset = newTimezone.offset
-    
-    if (startDate) {
-      const adjustedStart = convertDateBetweenTimezones(startDate, oldOffset, newOffset)
-      setStartDate(adjustedStart)
-    }
-    
-    if (endDate) {
-      const adjustedEnd = convertDateBetweenTimezones(endDate, oldOffset, newOffset)
-      setEndDate(adjustedEnd)
-    }
-    
-    if (recurrenceEndDate) {
-      const adjustedRecEnd = convertDateBetweenTimezones(recurrenceEndDate, oldOffset, newOffset)
-      setRecurrenceEndDate(adjustedRecEnd)
-    }
+    // When user changes timezone, we want to keep the same wall-clock time
+    // but interpret it in the new timezone. This is typically what users expect.
+    // For example, if they set a meeting for 2:00 PM EST and change to PST,
+    // they likely want to keep it at 2:00 PM PST (different UTC time).
+    // We don't adjust the Date objects since they're already in the local representation.
     
     setSelectedTimezone(newTimezone)
+    
+    // Save to localStorage so it becomes the default for future events
+    try {
+      localStorage.setItem('calendar:timezone', newTimezone.value)
+    } catch (e) {
+      console.error('Failed to save timezone to localStorage:', e)
+    }
   }
 
   const fetchMeetingCode = useCallback(async () => {
@@ -204,18 +243,37 @@ export default function EventCreationSidebar({
     setTitle(eventToEdit.title || '')
     setDescription(eventToEdit.description || '')
     setProjectSlug(eventToEdit.projectSlug || '')
-    setStartDate(eventToEdit.startTime ? new Date(eventToEdit.startTime) : undefined)
-    setEndDate(eventToEdit.endTime ? new Date(eventToEdit.endTime) : undefined)
     setAllDay(!!eventToEdit.allDay)
     setMeetingCode(eventToEdit.meetingCode || '')
 
+    // Load the timezone first
+    let displayTimezone = selectedTimezone
     if (eventToEdit.timezone) {
       const tz = STANDARD_TIMEZONES.find((t) => t.value === eventToEdit.timezone)
       if (tz) {
+        displayTimezone = tz
         setSelectedTimezone(tz)
       }
     }
-  }, [eventToEdit, mode])
+
+    // Convert UTC times from server to the display timezone
+    // Server sends UTC, we need to show it in the event's timezone
+    if (eventToEdit.startTime) {
+      const utcDate = new Date(eventToEdit.startTime)
+      const localDate = convertFromUtc(utcDate, displayTimezone.offset)
+      setStartDate(localDate)
+    } else {
+      setStartDate(undefined)
+    }
+    
+    if (eventToEdit.endTime) {
+      const utcDate = new Date(eventToEdit.endTime)
+      const localDate = convertFromUtc(utcDate, displayTimezone.offset)
+      setEndDate(localDate)
+    } else {
+      setEndDate(undefined)
+    }
+  }, [eventToEdit, mode, selectedTimezone])
 
   const searchParticipants = async (query: string) => {
     setIsSearching(true)

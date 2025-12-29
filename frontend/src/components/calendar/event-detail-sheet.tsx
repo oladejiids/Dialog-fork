@@ -67,10 +67,8 @@ export default function EventDetailSheet({
   const host = hostAttendee || hostFallback
   const attendeeList = host ? attendees.filter((a) => a.id !== host.id) : attendees
 
-  const hasMeetingEnded = (() => {
-    const end = event.endTime ? new Date(event.endTime) : new Date(event.startTime)
-    return end.getTime() < Date.now()
-  })()
+  // Allow editing past meetings (useful for debugging and rescheduling)
+  const hasMeetingEnded = false
 
   const isMeetingCreator =
     event.type === 'meeting' && event.createdBy && profile?.id && event.createdBy === profile.id
@@ -503,10 +501,11 @@ export default function EventDetailSheet({
               )}
 
               {isMeetingCreator && (
-                <div className="flex gap-2 pt-2">
+                <div className="flex gap-2 pt-2 pb-6">
                   <Button
                     variant="outline"
                     className="flex-1 gap-2"
+                    disabled={hasMeetingEnded}
                     onClick={() => {
                       onOpenChange(false)
                       onEdit?.(event)

@@ -34,7 +34,7 @@ import {
   PopoverContent,
 } from '@/components/ui/popover'
 import { Video, Calendar, CheckSquare, X, Repeat, Check, Copy } from 'lucide-react'
-import { getCurrentTimezoneInfo } from '@/lib/timezones'
+import { getCurrentTimezoneInfo, STANDARD_TIMEZONES } from '@/lib/timezones'
 import type { TimezoneInfo } from '@/lib/timezones'
 import { cn } from '@/lib/utils'
 import { ProjectSelector } from '@/components/partials/project-selector'
@@ -90,68 +90,72 @@ export default function EventCreationDialog({
   const [loading, setLoading] = useState(false)
   const [participants, setParticipants] = useState<Participant[]>([])
   const [participantInput, setParticipantInput] = useState('')
-  const [selectedTimezone, setSelectedTimezone] = useState<TimezoneInfo>(getCurrentTimezoneInfo())
-  const [previousTimezone, setPreviousTimezone] = useState<TimezoneInfo>(getCurrentTimezoneInfo())
+  const [selectedTimezone, setSelectedTimezone] = useState<TimezoneInfo>(() => {
+    // Try to load saved calendar timezone from localStorage first
+    try {
+      const savedTz = localStorage.getItem('calendar:timezone')
+      if (savedTz) {
+        const found = STANDARD_TIMEZONES.find(tz => tz.value === savedTz)
+        if (found) {
+          return found
+        }
+      }
+    } catch (e) {
+      console.error('Failed to load calendar timezone from localStorage:', e)
+    }
+    // Fallback to browser timezone
+    return getCurrentTimezoneInfo()
+  })
   const [searchResults, setSearchResults] = useState<Participant[]>([])
   const [isSearching, setIsSearching] = useState(false)
   const [showParticipantDropdown, setShowParticipantDropdown] = useState(false)
 
-  // Convert date between timezones when timezone changes
-  const convertDateBetweenTimezones = (date: Date | undefined, fromOffset: string, toOffset: string): Date | undefined => {
-    if (!date) return undefined
-    
-    const parseOffset = (offset: string): number => {
-      const match = offset.match(/UTC([+-])(\\d+)(?::(\\d+))?/)
-      if (!match) return 0
-      
-      const sign = match[1] === '+' ? 1 : -1
-      const hours = parseInt(match[2])
-      const minutes = match[3] ? parseInt(match[3]) : 0
-      
-      return sign * (hours * 60 + minutes)
-    }
-    
-    const fromMinutes = parseOffset(fromOffset)
-    const toMinutes = parseOffset(toOffset)
-    const diffMinutes = toMinutes - fromMinutes
-    
-    const newDate = new Date(date)
-    newDate.setMinutes(newDate.getMinutes() + diffMinutes)
-    
-    return newDate
-  }
-
   const convertToUtc = (date: Date, offset: string): Date => {
-    // offset format expected: UTC+05:30 or UTC-08:00
+    // The Date picker gives us a Date object with wall-clock time in browser timezone
+    // We need to interpret those wall-clock values as being in the selected timezone
+    // Then convert to UTC
+    // 
+    // offset format: UTC+05:30 or UTC-08:00
+    // Example: User sees "2:00 PM" in UI and selected timezone is UTC+08:00
+    // We want to interpret "2:00 PM" as "2:00 PM in UTC+08:00" = 6:00 AM UTC
+    
     const match = offset.match(/UTC([+-])(\d+)(?::(\d+))?/)
-    const sign = match?.[1] === '-' ? -1 : 1
-    const hours = match?.[2] ? parseInt(match[2], 10) : 0
-    const minutes = match?.[3] ? parseInt(match[3], 10) : 0
-    const totalMinutes = sign * (hours * 60 + minutes)
-    return new Date(date.getTime() - totalMinutes * 60_000)
+    if (!match) return date
+    
+    // Extract the wall-clock time components (these are in browser's local timezone)
+    const year = date.getFullYear()
+    const month = date.getMonth()
+    const day = date.getDate()
+    const hours = date.getHours()
+    const minutes = date.getMinutes()
+    const seconds = date.getSeconds()
+    const ms = date.getMilliseconds()
+    
+    // Create a UTC date with these wall-clock values (treating them as UTC)
+    const naiveUtc = Date.UTC(year, month, day, hours, minutes, seconds, ms)
+    
+    // Now apply the timezone offset to get the actual UTC time
+    // If timezone is UTC+08:00, we subtract 8 hours to get UTC
+    // If timezone is UTC-05:00, we add 5 hours to get UTC
+    const sign = match[1] === '+' ? -1 : 1
+    const offsetHours = parseInt(match[2], 10)
+    const offsetMinutes = match[3] ? parseInt(match[3], 10) : 0
+    const totalOffsetMs = sign * (offsetHours * 60 + offsetMinutes) * 60_000
+    
+    return new Date(naiveUtc + totalOffsetMs)
   }
 
   const handleTimezoneChange = (newTimezone: TimezoneInfo) => {
-    const oldOffset = previousTimezone.offset
-    const newOffset = newTimezone.offset
-    
-    if (startDate) {
-      const adjustedStart = convertDateBetweenTimezones(startDate, oldOffset, newOffset)
-      setStartDate(adjustedStart)
-    }
-    
-    if (endDate) {
-      const adjustedEnd = convertDateBetweenTimezones(endDate, oldOffset, newOffset)
-      setEndDate(adjustedEnd)
-    }
-    
-    if (recurrenceEndDate) {
-      const adjustedRecEnd = convertDateBetweenTimezones(recurrenceEndDate, oldOffset, newOffset)
-      setRecurrenceEndDate(adjustedRecEnd)
-    }
-    
-    setPreviousTimezone(newTimezone)
+    // When user changes timezone, keep the same wall-clock time
+    // but interpret it in the new timezone
     setSelectedTimezone(newTimezone)
+    
+    // Save to localStorage so it becomes the default for future events
+    try {
+      localStorage.setItem('calendar:timezone', newTimezone.value)
+    } catch (e) {
+      console.error('Failed to save timezone to localStorage:', e)
+    }
   }
 
   const fetchMeetingCode = useCallback(async () => {

@@ -90,7 +90,18 @@ export default function CalendarPage() {
   const [showAllEvents, setShowAllEvents] = useState(false)
   const [currentTime, setCurrentTime] = useState(new Date())
   const browserTimeZone = useRef<string>(getBrowserTimeZone()).current
-  const [selectedTimeZone, setSelectedTimeZone] = useState<string>(browserTimeZone)
+  const [selectedTimeZone, setSelectedTimeZone] = useState<string>(() => {
+    // Try to load saved calendar timezone from localStorage
+    try {
+      const saved = localStorage.getItem('calendar:timezone')
+      if (saved) {
+        return saved
+      }
+    } catch (e) {
+      console.error('Failed to load calendar timezone from localStorage:', e)
+    }
+    return browserTimeZone
+  })
   const [timezoneSearch, setTimezoneSearch] = useState('')
   const isMobile = useIsMobile()
   const weekViewScrollRef = useRef<HTMLDivElement>(null)
@@ -132,6 +143,15 @@ export default function CalendarPage() {
       }, 100)
     }
   }, [viewMode, loading])
+
+  // Save calendar timezone to localStorage when it changes
+  useEffect(() => {
+    try {
+      localStorage.setItem('calendar:timezone', selectedTimeZone)
+    } catch (e) {
+      console.error('Failed to save calendar timezone to localStorage:', e)
+    }
+  }, [selectedTimeZone])
 
   const fetchVideos = useCallback(async () => {
     try {
@@ -471,12 +491,9 @@ export default function CalendarPage() {
     })
 
     const allDayEvents = overlappingEvents.filter((event) => {
-      if (event.allDay) return true
-      const start = new Date(event.startTime)
-      const end = event.endTime ? new Date(event.endTime) : new Date(start.getTime() + 60 * 60 * 1000)
-      const startKey = toDateKeyTZ(start, selectedTimeZone)
-      const endKey = toDateKeyTZ(end, selectedTimeZone)
-      return startKey !== endKey
+      // Only show explicitly marked all-day events in the all-day row
+      // Timed events spanning multiple days should appear in the time grid
+      return event.allDay === true
     })
 
     const timedEvents = overlappingEvents

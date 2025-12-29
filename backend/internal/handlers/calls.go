@@ -218,12 +218,6 @@ func (h *Handler) UpdateCall(c *gin.Context) {
 		return
 	}
 
-	// Only allow updating scheduled calls
-	if call.Status != "scheduled" {
-		respondError(c, http.StatusBadRequest, "Can only update scheduled calls")
-		return
-	}
-
 	// Check permission: only creator can update
 	userID := uuid.Nil
 	if userIDStr, exists := c.Get("user.subject"); exists {
@@ -370,12 +364,6 @@ func (h *Handler) DeleteCall(c *gin.Context) {
 			slog.Error("failed to fetch call", "err", err, "callID", callID)
 			respondError(c, http.StatusInternalServerError, "Failed to fetch call")
 		}
-		return
-	}
-
-	// Only allow deleting scheduled calls
-	if call.Status != "scheduled" {
-		respondError(c, http.StatusBadRequest, "Can only delete scheduled calls")
 		return
 	}
 

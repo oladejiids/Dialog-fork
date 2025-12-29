@@ -33,6 +33,12 @@ export function DateTimePicker({
     date ? format(date, 'HH:mm') : '09:00'
   )
 
+  React.useEffect(() => {
+    if (date) {
+      setTime(format(date, 'HH:mm'))
+    }
+  }, [date])
+
   const handleDateSelect = (newDate: Date | undefined) => {
     if (!newDate) return
 
