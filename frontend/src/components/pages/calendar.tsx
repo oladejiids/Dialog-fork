@@ -77,6 +77,16 @@ const getTzOffsetMinutes = (tz: string) => {
   return Math.round((tgt.getTime() - utc.getTime()) / 60000)
 }
 
+const isEventOngoing = (event: CalendarEvent, reference: Date) => {
+  if (event.type !== 'meeting') return false
+  const start = new Date(event.startTime)
+  if (reference < start) return false
+  if (event.endTime) {
+    return reference <= new Date(event.endTime)
+  }
+  return true
+}
+
 export default function CalendarPage() {
   const navigate = useNavigate()
   const [currentDate, setCurrentDate] = useState(new Date())
@@ -89,6 +99,13 @@ export default function CalendarPage() {
   const [viewMode, setViewMode] = useState<'week' | 'month'>('week')
   const [showAllEvents, setShowAllEvents] = useState(false)
   const [currentTime, setCurrentTime] = useState(new Date())
+  const referenceNow = currentTime
+  const upcomingAndOngoingEvents = events
+    .filter((event) => {
+      const start = new Date(event.startTime)
+      return start >= referenceNow || isEventOngoing(event, referenceNow)
+    })
+    .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
   const browserTimeZone = useRef<string>(getBrowserTimeZone()).current
   const [selectedTimeZone, setSelectedTimeZone] = useState<string>(() => {
     // Try to load saved calendar timezone from localStorage
@@ -1086,30 +1103,41 @@ export default function CalendarPage() {
           </div>
 
           <div className="space-y-2 max-h-[400px] overflow-y-auto">
-            {events
-              .filter(e => new Date(e.startTime) >= new Date())
-              .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
+            {upcomingAndOngoingEvents
               .slice(0, showAllEvents ? undefined : 5)
-              .map((event) => (
-                <button
-                  key={event.id}
-                  onClick={() => setSelectedEvent(event)}
-                  className="w-full text-left p-3 rounded-lg border hover:bg-accent transition-colors"
-                >
-                  <div className="flex items-start gap-2">
-                    <div className="w-1 h-full bg-primary rounded-full flex-shrink-0 mt-1" />
-                    <div className="flex-1 min-w-0">
-                      <div className="font-medium text-sm line-clamp-1">{event.title}</div>
-                      <div className="text-xs text-muted-foreground mt-0.5">
-                        {format(new Date(event.startTime), 'MMM d, HH:mm')}
-                        {event.endTime && ` - ${format(new Date(event.endTime), 'HH:mm')}`}
+              .map((event) => {
+                const start = new Date(event.startTime)
+                const end = event.endTime ? new Date(event.endTime) : null
+                const ongoing = isEventOngoing(event, referenceNow)
+
+                return (
+                  <button
+                    key={event.id}
+                    onClick={() => setSelectedEvent(event)}
+                    className="w-full text-left p-3 rounded-lg border hover:bg-accent transition-colors"
+                  >
+                    <div className="flex items-start gap-2">
+                      <div className="w-1 h-full bg-primary rounded-full flex-shrink-0 mt-1" />
+                      <div className="flex-1 min-w-0">
+                        <div className="font-medium text-sm flex items-center gap-2">
+                          <span className="truncate">{event.title}</span>
+                          {ongoing && (
+                            <span className="text-[10px] font-semibold uppercase text-emerald-600 bg-emerald-50 border border-emerald-100 rounded px-1 py-0.5">
+                              Ongoing
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs text-muted-foreground mt-0.5">
+                          {format(start, 'MMM d, HH:mm')}
+                          {end && ` - ${format(end, 'HH:mm')}`}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                </button>
-              ))}
+                  </button>
+                )
+              })}
             
-            {events.filter(e => new Date(e.startTime) >= new Date()).length === 0 && (
+            {upcomingAndOngoingEvents.length === 0 && (
               <div className="text-center text-sm text-muted-foreground py-4">
                 No upcoming events
               </div>
@@ -1286,30 +1314,41 @@ export default function CalendarPage() {
 
           <div className="space-y-2 max-h-[400px] overflow-y-auto">
             {/* Show next 5 events or all events based on toggle */}
-            {events
-              .filter(e => new Date(e.startTime) >= new Date())
-              .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
+            {upcomingAndOngoingEvents
               .slice(0, showAllEvents ? undefined : 5)
-              .map((event) => (
-                <button
-                  key={event.id}
-                  onClick={() => setSelectedEvent(event)}
-                  className="w-full text-left p-3 rounded-lg border hover:bg-accent transition-colors"
-                >
-                  <div className="flex items-start gap-2">
-                    <div className="w-1 h-full bg-primary rounded-full flex-shrink-0 mt-1" />
-                    <div className="flex-1 min-w-0">
-                      <div className="font-medium text-sm line-clamp-1">{event.title}</div>
-                      <div className="text-xs text-muted-foreground mt-0.5">
-                        {format(new Date(event.startTime), 'MMM d, HH:mm')}
-                        {event.endTime && ` - ${format(new Date(event.endTime), 'HH:mm')}`}
+              .map((event) => {
+                const start = new Date(event.startTime)
+                const end = event.endTime ? new Date(event.endTime) : null
+                const ongoing = isEventOngoing(event, referenceNow)
+
+                return (
+                  <button
+                    key={event.id}
+                    onClick={() => setSelectedEvent(event)}
+                    className="w-full text-left p-3 rounded-lg border hover:bg-accent transition-colors"
+                  >
+                    <div className="flex items-start gap-2">
+                      <div className="w-1 h-full bg-primary rounded-full flex-shrink-0 mt-1" />
+                      <div className="flex-1 min-w-0">
+                        <div className="font-medium text-sm flex items-center gap-2">
+                          <span className="truncate">{event.title}</span>
+                          {ongoing && (
+                            <span className="text-[10px] font-semibold uppercase text-emerald-600 bg-emerald-50 border border-emerald-100 rounded px-1 py-0.5">
+                              Ongoing
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs text-muted-foreground mt-0.5">
+                          {format(start, 'MMM d, HH:mm')}
+                          {end && ` - ${format(end, 'HH:mm')}`}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                </button>
-              ))}
+                  </button>
+                )
+              })}
             
-            {events.filter(e => new Date(e.startTime) >= new Date()).length === 0 && (
+            {upcomingAndOngoingEvents.length === 0 && (
               <div className="text-center text-sm text-muted-foreground py-4">
                 No upcoming events
               </div>
