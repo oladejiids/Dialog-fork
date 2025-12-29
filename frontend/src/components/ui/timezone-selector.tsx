@@ -30,7 +30,7 @@ export function TimezoneSelector({ value, onChange }: TimezoneSelectorProps) {
           </div>
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-[400px] p-0" align="start">
+      <PopoverContent className="w-[280px] p-0" align="center">
         <Command>
           <CommandInput placeholder="Search timezone..." />
           <CommandEmpty>No timezone found.</CommandEmpty>
@@ -39,7 +39,7 @@ export function TimezoneSelector({ value, onChange }: TimezoneSelectorProps) {
               {STANDARD_TIMEZONES.map((timezone) => (
                 <CommandItem
                   key={timezone.value}
-                  value={timezone.value}
+                  value={`${timezone.value} ${timezone.label} ${timezone.cities.join(' ')}`}
                   onSelect={() => {
                     onChange(timezone)
                     setOpen(false)

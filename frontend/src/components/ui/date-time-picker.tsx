@@ -44,8 +44,9 @@ export function DateTimePicker({
     const newTime = e.target.value
     setTime(newTime)
 
-    if (date && newTime) {
-      const [hours, minutes] = newTime.split(':').map(Number)
+    const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(newTime)
+    if (date && match) {
+      const [hours, minutes] = match.slice(1).map(Number)
       const newDate = new Date(date)
       newDate.setHours(hours, minutes, 0, 0)
       onDateChange(newDate)
@@ -70,7 +71,7 @@ export function DateTimePicker({
           <span className="flex-1 truncate">{displayValue}</span>
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-auto p-0" align="start">
+      <PopoverContent className="w-auto max-w-[320px] p-0" align="start">
         <div className="flex flex-col p-4 space-y-4">
           <Calendar
             mode="single"
@@ -83,10 +84,14 @@ export function DateTimePicker({
             <div className="flex items-center gap-2 border-t pt-4">
               <Clock className="h-4 w-4 text-muted-foreground" />
               <Input
-                type="time"
+                type="text"
+                inputMode="numeric"
+                pattern="([01]\\d|2[0-3]):[0-5]\\d"
+                placeholder="HH:MM"
                 value={time}
                 onChange={handleTimeChange}
                 lang="en-GB"
+                maxLength={5}
                 className="flex-1"
               />
             </div>

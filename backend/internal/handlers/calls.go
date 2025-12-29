@@ -10,10 +10,12 @@ import (
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/sharelinks"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/utils"
-	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 	"github.com/livekit/protocol/livekit"
 	"gorm.io/gorm"
+
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
 // CreateCall creates a new video call
@@ -38,6 +40,7 @@ func (h *Handler) CreateCall(c *gin.Context) {
 		RecurrenceEndDate  *time.Time `json:"recurrenceEndDate"`
 		InvitedUserIDs     []string   `json:"invitedUserIds"`
 		InviteWholeTeam    bool       `json:"inviteWholeTeam"`
+		Location           string     `json:"location"`
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -95,6 +98,7 @@ func (h *Handler) CreateCall(c *gin.Context) {
 		MeetingCode:        meetingCode,
 		Title:              req.Title,
 		Description:        req.Description,
+		Location:           strings.TrimSpace(req.Location),
 		Status:             "scheduled",
 		ScheduledStartTime: req.ScheduledStartTime,
 		ScheduledEndTime:   req.ScheduledEndTime,
@@ -109,6 +113,13 @@ func (h *Handler) CreateCall(c *gin.Context) {
 	if err := h.DB.Create(call).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "Failed to create call")
 		return
+	}
+
+	// Remember location for quick reuse
+	if call.Location != "" && userID != uuid.Nil {
+		if err := h.recordUserLocation(userID, call.Location); err != nil {
+			slog.Warn("failed to record user location", "err", err)
+		}
 	}
 
 	// Resolve team members if inviteWholeTeam is true
@@ -202,6 +213,7 @@ func (h *Handler) UpdateCall(c *gin.Context) {
 		RecurrenceEndDate  *time.Time `json:"recurrenceEndDate"`
 		InvitedUserIDs     *[]string  `json:"invitedUserIds"`
 		InviteWholeTeam    *bool      `json:"inviteWholeTeam"`
+		Location           *string    `json:"location"`
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -249,11 +261,20 @@ func (h *Handler) UpdateCall(c *gin.Context) {
 	if req.InviteWholeTeam != nil {
 		updates["invite_whole_team"] = *req.InviteWholeTeam
 	}
+	if req.Location != nil {
+		updates["location"] = strings.TrimSpace(*req.Location)
+	}
 
 	if err := h.DB.Model(&call).Updates(updates).Error; err != nil {
 		slog.Error("failed to update call", "err", err, "callID", callID)
 		respondError(c, http.StatusInternalServerError, "Failed to update call")
 		return
+	}
+
+	if req.Location != nil && call.CreatedBy != nil && *call.CreatedBy != uuid.Nil {
+		if err := h.recordUserLocation(*call.CreatedBy, strings.TrimSpace(*req.Location)); err != nil {
+			slog.Warn("failed to record user location on update", "err", err, "callID", callID)
+		}
 	}
 
 	// Fetch updated call

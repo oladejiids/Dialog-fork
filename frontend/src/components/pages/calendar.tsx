@@ -847,7 +847,7 @@ export default function CalendarPage() {
       </div>
 
       {/* Sidebar - Mini Calendar and Events - Desktop Only */}
-      <div className="w-80 flex-shrink-0 space-y-4 hidden xl:block">
+      <div className="w-96 flex-shrink-0 space-y-4 hidden xl:block">
         {isCreatingEvent ? (
           /* Event Creation Sidebar */
           <div className="flex-1 rounded-lg border bg-card overflow-hidden h-full">

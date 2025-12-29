@@ -27,6 +27,7 @@ type Call struct {
 	Timezone                string                                   `gorm:"size:100" json:"timezone,omitempty"`
 	RecurrenceRule          string                                   `gorm:"type:text" json:"recurrenceRule,omitempty"`
 	RecurrenceEndDate       *time.Time                               `json:"recurrenceEndDate,omitempty"`
+	Location                string                                   `gorm:"size:255" json:"location,omitempty"`
 	ParentCallID            *uuid.UUID                               `gorm:"type:char(36);index" json:"parentCallId,omitempty"`
 	InvitedUserIDs          datatypes.JSONSlice[string]              `gorm:"type:text" json:"invitedUserIds,omitempty" swaggertype:"array,string"`
 	InviteWholeTeam         bool                                     `gorm:"default:false" json:"inviteWholeTeam"`
