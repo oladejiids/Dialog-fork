@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { CalendarEvent } from '@/types/calendar-event'
 import {
   Sheet,
@@ -10,19 +11,66 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { format } from 'date-fns'
-import { Video, Calendar, CheckSquare, Eye, MessageSquare, Share2 } from 'lucide-react'
+import { Video, Calendar, CheckSquare, Eye, MessageSquare, Share2, Copy, Trash2, Pencil } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { useAuth } from '@/context/AuthContext'
 
 interface EventDetailSheetProps {
   event: CalendarEvent | null
   onOpenChange: (open: boolean) => void
+  onEdit?: (event: CalendarEvent) => void
 }
 
 export default function EventDetailSheet({
   event,
   onOpenChange,
+  onEdit,
 }: EventDetailSheetProps) {
+  const { profile } = useAuth()
+  const [isDeleting, setIsDeleting] = useState(false)
   if (!event) return null
+
+  const meetingUrl = event.meetingLink
+    ? event.meetingLink.startsWith('http')
+      ? event.meetingLink
+      : `${window.location.origin}${event.meetingLink.startsWith('/') ? '' : '/'}${event.meetingLink}`
+    : ''
+
+  const isMeetingCreator =
+    event.type === 'meeting' && event.createdBy && profile?.id && event.createdBy === profile.id
+
+  const handleCopy = async () => {
+    if (!meetingUrl) return
+    try {
+      await navigator.clipboard.writeText(meetingUrl)
+    } catch (err) {
+      console.error('Failed to copy meeting link', err)
+    }
+  }
+
+  const handleDelete = async () => {
+    if (!event.callId && !event.meetingCode) return
+    if (!window.confirm('Delete this meeting? This cannot be undone.')) return
+    setIsDeleting(true)
+    try {
+      const res = await fetch(`/api/v1/calls/${event.callId ?? event.meetingCode}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      })
+
+      if (!res.ok) {
+        const msg = await res.text()
+        throw new Error(msg || 'Failed to delete meeting')
+      }
+
+      window.dispatchEvent(new CustomEvent('calendar:events-changed'))
+      onOpenChange(false)
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to delete meeting')
+    } finally {
+      setIsDeleting(false)
+    }
+  }
 
   const getEventIcon = () => {
     switch (event.type) {
@@ -274,17 +322,22 @@ export default function EventDetailSheet({
               )}
 
               {/* Meeting Link */}
-              {event.meetingLink && (
+              {meetingUrl && (
                 <div className="space-y-2">
                   <div className="text-sm font-medium">Meeting Link</div>
-                  <a
-                    href={event.meetingLink}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-sm text-blue-600 hover:underline break-all"
-                  >
-                    {event.meetingLink}
-                  </a>
+                  <div className="flex items-center gap-2">
+                    <a
+                      href={meetingUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-sm text-blue-600 hover:underline break-all flex-1"
+                    >
+                      {meetingUrl}
+                    </a>
+                    <Button variant="outline" size="sm" className="shrink-0" onClick={handleCopy}>
+                      <Copy className="h-4 w-4" />
+                    </Button>
+                  </div>
                 </div>
               )}
 
@@ -299,11 +352,36 @@ export default function EventDetailSheet({
               )}
 
               {/* Action Button */}
-              {event.meetingLink && (
+              {meetingUrl && (
                 <div className="pt-4">
-                  <a href={event.meetingLink} target="_blank" rel="noopener noreferrer">
+                  <a href={meetingUrl} target="_blank" rel="noopener noreferrer">
                     <Button className="w-full">Join Meeting</Button>
                   </a>
+                </div>
+              )}
+
+              {isMeetingCreator && (
+                <div className="flex gap-2 pt-2">
+                  <Button
+                    variant="outline"
+                    className="flex-1 gap-2"
+                    onClick={() => {
+                      onOpenChange(false)
+                      onEdit?.(event)
+                    }}
+                  >
+                    <Pencil className="h-4 w-4" />
+                    Edit
+                  </Button>
+                  <Button
+                    variant="destructive"
+                    className="flex-1 gap-2"
+                    onClick={handleDelete}
+                    disabled={isDeleting}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    {isDeleting ? 'Deleting...' : 'Delete'}
+                  </Button>
                 </div>
               )}
             </>

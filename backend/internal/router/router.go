@@ -87,6 +87,7 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.GET("/users/me", h.Me) // Alias for frontend compatibility
 	protected.POST("/users/search", h.SearchUsers)
 	protected.GET("/me/locations", h.ListMyLocations)
+	protected.GET("/calls/meeting-code", h.GenerateMeetingCode)
 	protected.POST("/auth/logout", func(c *gin.Context) { c.Status(http.StatusNoContent) })
 	protected.GET("/me/quota", h.Quota)
 	protected.GET("/me/projects", h.MyProjects)

@@ -10,13 +10,35 @@ import (
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/sharelinks"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/utils"
-	"github.com/livekit/protocol/livekit"
-	"gorm.io/gorm"
-
-	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/livekit/protocol/livekit"
+	"gorm.io/gorm"
 )
+
+// GenerateMeetingCode produces a unique meeting code for a future call without creating the record.
+func (h *Handler) GenerateMeetingCode(c *gin.Context) {
+	code, err := h.uniqueMeetingCode()
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "Failed to generate meeting code")
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"meetingCode": code})
+}
+
+func (h *Handler) uniqueMeetingCode() (string, error) {
+	for {
+		code := utils.GenerateMeetingCode()
+		var count int64
+		if err := h.DB.Model(&models.Call{}).Where("meeting_code = ?", code).Count(&count).Error; err != nil {
+			return "", err
+		}
+		if count == 0 {
+			return code, nil
+		}
+	}
+}
 
 // CreateCall creates a new video call
 // @Summary Create a new video call
@@ -30,7 +52,7 @@ import (
 // @Router /calls [post]
 func (h *Handler) CreateCall(c *gin.Context) {
 	var req struct {
-		ProjectSlug        string     `json:"projectSlug"`
+		ProjectSlug        string     `json:"projectSlug" binding:"required"`
 		Title              string     `json:"title" binding:"required"`
 		Description        string     `json:"description"`
 		ScheduledStartTime *time.Time `json:"scheduledStartTime"`
@@ -41,10 +63,17 @@ func (h *Handler) CreateCall(c *gin.Context) {
 		InvitedUserIDs     []string   `json:"invitedUserIds"`
 		InviteWholeTeam    bool       `json:"inviteWholeTeam"`
 		Location           string     `json:"location"`
+		MeetingCode        string     `json:"meetingCode"`
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
 		respondError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	projectSlug := strings.TrimSpace(req.ProjectSlug)
+	if projectSlug == "" {
+		respondError(c, http.StatusBadRequest, "Project is required")
 		return
 	}
 
@@ -57,17 +86,15 @@ func (h *Handler) CreateCall(c *gin.Context) {
 	}
 
 	// Validate Project Slug existence
-	if req.ProjectSlug != "" {
-		var project models.Project
-		if err := h.DB.Select("slug").Where("slug = ?", req.ProjectSlug).First(&project).Error; err != nil {
-			if err == gorm.ErrRecordNotFound {
-				respondError(c, http.StatusBadRequest, "Invalid project slug")
-			} else {
-				slog.Error("failed to validate project slug", "err", err)
-				respondError(c, http.StatusInternalServerError, "Failed to validate project")
-			}
-			return
+	var project models.Project
+	if err := h.DB.Select("slug").Where("slug = ?", projectSlug).First(&project).Error; err != nil {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusBadRequest, "Invalid project slug")
+		} else {
+			slog.Error("failed to validate project slug", "err", err)
+			respondError(c, http.StatusInternalServerError, "Failed to validate project")
 		}
+		return
 	}
 
 	userID := uuid.New()
@@ -77,23 +104,31 @@ func (h *Handler) CreateCall(c *gin.Context) {
 		}
 	}
 
-	// Generate unique meeting code
-	var meetingCode string
-	for {
-		meetingCode = utils.GenerateMeetingCode()
+	// Use provided meeting code if unique, otherwise generate one
+	meetingCode := strings.TrimSpace(req.MeetingCode)
+	if meetingCode != "" {
 		var count int64
 		if err := h.DB.Model(&models.Call{}).Where("meeting_code = ?", meetingCode).Count(&count).Error; err != nil {
 			slog.Error("failed to check meeting code uniqueness", "err", err)
 			respondError(c, http.StatusInternalServerError, "Failed to generate meeting")
 			return
 		}
-		if count == 0 {
-			break
+		if count > 0 {
+			respondError(c, http.StatusConflict, "Meeting code already exists, please try again")
+			return
+		}
+	} else {
+		var err error
+		meetingCode, err = h.uniqueMeetingCode()
+		if err != nil {
+			slog.Error("failed to generate meeting code", "err", err)
+			respondError(c, http.StatusInternalServerError, "Failed to generate meeting")
+			return
 		}
 	}
 
 	call := &models.Call{
-		ProjectSlug:        req.ProjectSlug,
+		ProjectSlug:        projectSlug,
 		RoomName:           uuid.New().String(),
 		MeetingCode:        meetingCode,
 		Title:              req.Title,
@@ -227,6 +262,27 @@ func (h *Handler) UpdateCall(c *gin.Context) {
 			respondError(c, http.StatusBadRequest, "Scheduled end time must be after start time")
 			return
 		}
+	}
+
+	if req.ProjectSlug != nil {
+		trimmedProject := strings.TrimSpace(*req.ProjectSlug)
+		if trimmedProject == "" {
+			respondError(c, http.StatusBadRequest, "Project is required")
+			return
+		}
+
+		var project models.Project
+		if err := h.DB.Select("slug").Where("slug = ?", trimmedProject).First(&project).Error; err != nil {
+			if err == gorm.ErrRecordNotFound {
+				respondError(c, http.StatusBadRequest, "Invalid project slug")
+			} else {
+				slog.Error("failed to validate project slug", "err", err)
+				respondError(c, http.StatusInternalServerError, "Failed to validate project")
+			}
+			return
+		}
+
+		*req.ProjectSlug = trimmedProject
 	}
 
 	// Build update map

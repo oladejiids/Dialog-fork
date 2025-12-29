@@ -42,6 +42,19 @@ type VideoApiResponse = {
   processing?: boolean
 }
 
+type CallApiResponse = {
+  id: string
+  title: string
+  description?: string
+  projectSlug: string
+  scheduledStartTime: string
+  scheduledEndTime?: string
+  timezone: string
+  meetingCode: string
+  createdAt: string
+  createdBy: string
+}
+
 export default function CalendarPage() {
   const navigate = useNavigate()
   const [currentDate, setCurrentDate] = useState(new Date())
@@ -49,12 +62,19 @@ export default function CalendarPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null)
+  const [eventToEdit, setEventToEdit] = useState<CalendarEvent | null>(null)
   const [isCreatingEvent, setIsCreatingEvent] = useState(false)
   const [viewMode, setViewMode] = useState<'week' | 'month'>('week')
   const [showAllEvents, setShowAllEvents] = useState(false)
   const [currentTime, setCurrentTime] = useState(new Date())
   const isMobile = useIsMobile()
   const weekViewScrollRef = useRef<HTMLDivElement>(null)
+
+  const beginEdit = (event: CalendarEvent) => {
+    setSelectedEvent(null)
+    setEventToEdit(event)
+    setIsCreatingEvent(true)
+  }
 
   useEffect(() => {
     document.title = 'Calendar - Ascents Dialog'
@@ -142,7 +162,7 @@ export default function CalendarPage() {
       let callEvents: CalendarEvent[] = []
       if (callsResponse.ok) {
         const callsPayload = await callsResponse.json()
-        const callsData = coerceArrayResponse<any>(callsPayload)
+        const callsData = coerceArrayResponse<CallApiResponse>(callsPayload)
         
         callEvents = callsData
           .filter(call => call.scheduledStartTime) // Only include calls with scheduled times
@@ -160,6 +180,7 @@ export default function CalendarPage() {
             meetingCode: call.meetingCode,
             meetingLink: `/live-call/${call.meetingCode}`,
             createdAt: call.createdAt,
+            createdBy: call.createdBy,
           }))
       }
 
@@ -177,9 +198,20 @@ export default function CalendarPage() {
     fetchVideos()
   }, [currentDate, fetchVideos])
 
+  useEffect(() => {
+    const handler = () => {
+      setLoading(true)
+      fetchVideos()
+    }
+    window.addEventListener('calendar:events-changed', handler)
+    return () => window.removeEventListener('calendar:events-changed', handler)
+  }, [fetchVideos])
+
+  const toDateKey = (d: Date) => d.toLocaleDateString('en-CA') // YYYY-MM-DD in local time
+
   // Group events by date
   const eventsByDate: VideosByDate = events.reduce((acc, event) => {
-    const date = new Date(event.startTime).toISOString().split('T')[0]
+    const date = toDateKey(new Date(event.startTime))
     if (!acc[date]) {
       acc[date] = []
     }
@@ -242,7 +274,7 @@ export default function CalendarPage() {
     setCurrentDate(selected)
   }
 
-  const today = new Date().toISOString().split('T')[0]
+  const today = toDateKey(new Date())
   const currentYear = new Date().getFullYear()
   const currentMonth = new Date().getMonth()
 
@@ -279,7 +311,7 @@ export default function CalendarPage() {
 
     // Add all days of the month
     for (let day = 1; day <= daysInMonth; day++) {
-      const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+      const dateStr = toDateKey(new Date(year, month, day))
       currentWeek.push({ day, date: dateStr })
 
       // If we've completed a week (Sunday to Saturday), start a new week
@@ -314,7 +346,7 @@ export default function CalendarPage() {
       date.setDate(startOfWeek.getDate() + i)
       week.push({
         day: date.getDate(),
-        date: date.toISOString().split('T')[0],
+        date: toDateKey(date),
         month: date.getMonth(),
         year: date.getFullYear()
       })
@@ -324,6 +356,50 @@ export default function CalendarPage() {
   }
 
   const currentWeek = getCurrentWeek()
+
+  // Precompute day-specific event buckets for the week view, handling multi-day and cross-midnight spans
+  const weekDayEvents = currentWeek.map((dayData) => {
+    const dayStart = new Date(dayData.date)
+    dayStart.setHours(0, 0, 0, 0)
+    const dayEnd = new Date(dayStart)
+    dayEnd.setHours(24, 0, 0, 0)
+
+    const overlappingEvents = events.filter((event) => {
+      const start = new Date(event.startTime)
+      const end = event.endTime ? new Date(event.endTime) : new Date(start.getTime() + 60 * 60 * 1000)
+      return end > dayStart && start < dayEnd
+    })
+
+    const allDayEvents = overlappingEvents.filter((event) => {
+      if (event.allDay) return true
+      const start = new Date(event.startTime)
+      const end = event.endTime ? new Date(event.endTime) : new Date(start.getTime() + 60 * 60 * 1000)
+      return start.toDateString() !== end.toDateString()
+    })
+
+    const timedEvents = overlappingEvents
+      .filter((event) => !allDayEvents.includes(event))
+      .map((event) => {
+        const start = new Date(event.startTime)
+        const end = event.endTime ? new Date(event.endTime) : new Date(start.getTime() + 60 * 60 * 1000)
+
+        const startMinutes = Math.max(0, (start.getTime() - dayStart.getTime()) / 60000)
+        const endMinutes = Math.min(24 * 60, (end.getTime() - dayStart.getTime()) / 60000)
+        const durationMinutes = Math.max(endMinutes - startMinutes, 30) // minimum 30 minutes for visibility
+
+        return {
+          event,
+          startMinutes,
+          durationMinutes,
+        }
+      })
+
+    return {
+      dayData,
+      allDayEvents,
+      timedEvents,
+    }
+  })
 
   if (error) {
     return (
@@ -337,17 +413,24 @@ export default function CalendarPage() {
   const isCurrentMonth = year === currentYear && month === currentMonth
 
   return (
-    <div className="flex flex-1 gap-4 p-4">
-      {/* Main Calendar Area */}
-      <div className="flex-1 flex flex-col gap-4">
-        {/* Header */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="text-base font-medium">Calendar</div>
-          <div className="flex items-center gap-2 flex-wrap">
+    <div className="flex flex-1 min-h-0">
+      <div
+        className="flex flex-1 gap-4 p-4 overflow-hidden min-h-0"
+        style={{ height: 'calc(100vh - 80px)', maxHeight: 'calc(100vh - 80px)' }}
+      >
+        {/* Main Calendar Area */}
+        <div className="flex-1 flex flex-col gap-4 overflow-hidden min-h-0">
+          {/* Header */}
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="text-base font-medium">Calendar</div>
+            <div className="flex items-center gap-2 flex-wrap">
           <Button
             variant="outline"
             size="sm"
-            onClick={() => setIsCreatingEvent(true)}
+            onClick={() => {
+              setEventToEdit(null)
+              setIsCreatingEvent(true)
+            }}
             className="gap-1"
           >
             <Plus className="size-4" />
@@ -434,12 +517,14 @@ export default function CalendarPage() {
           >
             <ChevronRight className="size-4" />
           </Button>
-        </div>
-      </div>
+            </div>
+          </div>
 
+          <div className="flex-1 min-h-0 flex flex-col gap-4 overflow-hidden">
+      
       {/* Week View - Desktop */}
       {viewMode === 'week' && !isMobile && (
-        <div className="rounded-lg border bg-card overflow-hidden">
+        <div className="rounded-lg border bg-card overflow-hidden flex flex-col min-h-0 h-full">
           {/* Day headers */}
           <div className="grid grid-cols-[80px_repeat(7,1fr)] border-b bg-muted/50">
             <div className="p-3"></div>
@@ -457,16 +542,14 @@ export default function CalendarPage() {
             })}
           </div>
 
-          {/* All-Day Events Row - Sticky */}
+          {/* All-Day / Multi-Day Events Row - Sticky */}
           <div className="grid grid-cols-[80px_repeat(7,1fr)] border-b bg-muted/20 sticky top-0 z-10">
             <div className="p-2 text-xs text-muted-foreground text-right pr-3 border-r">
               All Day
             </div>
-            {currentWeek.map((dayData) => {
-              const dayEvents = eventsByDate[dayData.date] || []
+            {weekDayEvents.map(({ dayData, allDayEvents }) => {
               const isToday = dayData.date === today
-              const allDayEvents = dayEvents.filter(e => e.allDay)
-              
+
               return (
                 <div
                   key={dayData.date}
@@ -476,7 +559,7 @@ export default function CalendarPage() {
                     <div className="space-y-1">
                       {allDayEvents.map((event) => (
                         <EventCard
-                          key={event.id}
+                          key={`${event.id}-allday-${dayData.date}`}
                           event={event}
                           onSelect={setSelectedEvent}
                           compact
@@ -490,14 +573,14 @@ export default function CalendarPage() {
           </div>
 
           {/* Time slots and events */}
-          <div ref={weekViewScrollRef} className="overflow-y-auto max-h-[800px]">
+          <div ref={weekViewScrollRef} className="overflow-y-auto flex-1 relative">
             {loading ? (
               <div className="p-8">
                 <Skeleton className="h-[600px] w-full" />
               </div>
             ) : (
               <div className="relative">
-                {/* Hour rows */}
+                {/* Hour rows (structure and grid lines) */}
                 {Array.from({ length: 24 }).map((_, hour) => {
                   const timeLabel = String(hour).padStart(2, '0') + ':00'
                   
@@ -508,37 +591,48 @@ export default function CalendarPage() {
                         {timeLabel}
                       </div>
                       
-                      {/* Day columns */}
-                      {currentWeek.map((dayData) => {
-                        const dayEvents = eventsByDate[dayData.date] || []
+                      {/* Empty day cells for grid alignment and highlighting */}
+                      {weekDayEvents.map(({ dayData }) => {
                         const isToday = dayData.date === today
-                        
-                        // Filter out all-day events (they're shown in the sticky top row)
-                        const timeBasedEvents = dayEvents.filter(e => !e.allDay)
-                        
                         return (
                           <div
                             key={dayData.date}
-                            className={`border-l p-1 ${isToday ? 'bg-primary/5' : ''}`}
-                          >
-                            {timeBasedEvents.length > 0 && hour === 0 && (
-                              <div className="space-y-1">
-                                {timeBasedEvents.map((event) => (
-                                  <EventCard
-                                    key={event.id}
-                                    event={event}
-                                    onSelect={setSelectedEvent}
-                                    compact
-                                  />
-                                ))}
-                              </div>
-                            )}
-                          </div>
+                            className={`border-l ${isToday ? 'bg-primary/5' : ''}`}
+                          />
                         )
                       })}
                     </div>
                   )
                 })}
+
+                {/* Absolutely positioned events to span start offset and duration */}
+                <div className="absolute inset-0 top-0 left-[80px] right-0 pointer-events-none">
+                  <div className="grid grid-cols-7 h-full">
+                    {weekDayEvents.map(({ dayData, timedEvents }) => (
+                      <div key={dayData.date} className="relative">
+                        {timedEvents.map(({ event, startMinutes, durationMinutes }) => (
+                          <div
+                            key={`${event.id}-time-${dayData.date}`}
+                            className="absolute left-1 right-1 pointer-events-auto"
+                            style={{
+                              top: `${startMinutes}px`,
+                              height: `${durationMinutes}px`,
+                              zIndex: 20, // keep events above the current time line
+                            }}
+                          >
+                            <div className="h-full">
+                              <EventCard
+                                event={event}
+                                onSelect={setSelectedEvent}
+                                compact
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                </div>
 
                 {/* Current Time Indicator Line */}
                 {(() => {
@@ -551,7 +645,7 @@ export default function CalendarPage() {
 
                   return (
                     <div
-                      className="absolute left-0 right-0 pointer-events-none z-20"
+                      className="absolute left-0 right-0 pointer-events-none z-0"
                       style={{ top: `${topPosition}px` }}
                     >
                       {/* Time badge on the left */}
@@ -571,7 +665,7 @@ export default function CalendarPage() {
       )}
 
       {/* Calendar Grid - Desktop Month View */}
-      <div className={`rounded-lg border bg-card ${isMobile ? 'hidden' : viewMode === 'month' ? 'block' : 'hidden'}`}>
+      <div className={`rounded-lg border bg-card ${isMobile ? 'hidden' : viewMode === 'month' ? 'block' : 'hidden'} min-h-0 h-full overflow-y-auto`}>
         {/* Day headers */}
         <div className="grid grid-cols-7 border-b bg-muted/50">
           {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => (
@@ -612,7 +706,7 @@ export default function CalendarPage() {
                 )
               }
 
-              const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+              const dateStr = toDateKey(new Date(year, month, day))
               const dayEvents = eventsByDate[dateStr] || []
               const isToday = dateStr === today
 
@@ -845,18 +939,30 @@ export default function CalendarPage() {
         </div>
       )}
       </div>
+      </div>
 
       {/* Sidebar - Mini Calendar and Events - Desktop Only */}
-      <div className="w-96 flex-shrink-0 space-y-4 hidden xl:block">
+      <div className="w-96 flex-shrink-0 space-y-4 hidden xl:block overflow-y-auto max-h-full">
         {isCreatingEvent ? (
           /* Event Creation Sidebar */
           <div className="flex-1 rounded-lg border bg-card overflow-hidden h-full">
             <EventCreationSidebar
+              eventToEdit={eventToEdit}
+              mode={eventToEdit ? 'edit' : 'create'}
               onEventCreated={() => {
                 setIsCreatingEvent(false)
+                setEventToEdit(null)
                 fetchVideos()
               }}
-              onCancel={() => setIsCreatingEvent(false)}
+              onEventUpdated={() => {
+                setIsCreatingEvent(false)
+                setEventToEdit(null)
+                fetchVideos()
+              }}
+              onCancel={() => {
+                setIsCreatingEvent(false)
+                setEventToEdit(null)
+              }}
             />
           </div>
         ) : (
@@ -913,7 +1019,7 @@ export default function CalendarPage() {
                   return <div key={`empty-${index}`} className="aspect-square" />
                 }
 
-                const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+                const dateStr = toDateKey(new Date(year, month, day))
                 const dayEvents = eventsByDate[dateStr] || []
                 const isToday = dateStr === today
                 
@@ -942,7 +1048,7 @@ export default function CalendarPage() {
                     }`}
                   >
                     {day}
-                    {dayEvents.length > 0 && !isToday && (
+                    {dayEvents.length > 0 && (
                       <div className="absolute bottom-1 left-1/2 -translate-x-1/2 flex gap-0.5">
                         {dayEvents.slice(0, 3).map((event, i) => {
                           const dotColor = 
@@ -1037,14 +1143,31 @@ export default function CalendarPage() {
 
       {/* Event Creation Modal - Only render on mobile to avoid double UI on desktop */}
       {isMobile && (
-        <Dialog open={isCreatingEvent} onOpenChange={setIsCreatingEvent}>
+        <Dialog
+          open={isCreatingEvent}
+          onOpenChange={(open) => {
+            setIsCreatingEvent(open)
+            if (!open) setEventToEdit(null)
+          }}
+        >
           <DialogContent className="max-w-2xl h-[90vh] p-0 flex flex-col [&>button]:hidden">
             <EventCreationSidebar
+              eventToEdit={eventToEdit}
+              mode={eventToEdit ? 'edit' : 'create'}
               onEventCreated={() => {
                 setIsCreatingEvent(false)
+                setEventToEdit(null)
                 fetchVideos()
               }}
-              onCancel={() => setIsCreatingEvent(false)}
+              onEventUpdated={() => {
+                setIsCreatingEvent(false)
+                setEventToEdit(null)
+                fetchVideos()
+              }}
+              onCancel={() => {
+                setIsCreatingEvent(false)
+                setEventToEdit(null)
+              }}
             />
           </DialogContent>
         </Dialog>
@@ -1056,7 +1179,9 @@ export default function CalendarPage() {
         onOpenChange={(open) => {
           if (!open) setSelectedEvent(null)
         }}
+        onEdit={beginEdit}
       />
+    </div>
     </div>
   )
 }

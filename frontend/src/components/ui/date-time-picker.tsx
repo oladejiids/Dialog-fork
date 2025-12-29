@@ -16,6 +16,8 @@ interface DateTimePickerProps {
   placeholder?: string
   showTime?: boolean
   disabled?: boolean
+  presetType?: 'start' | 'end' // 'start' shows future times, 'end' shows durations
+  startDate?: Date // Required when presetType is 'end' to calculate duration
 }
 
 export function DateTimePicker({
@@ -24,6 +26,8 @@ export function DateTimePicker({
   placeholder = 'Pick a date',
   showTime = true,
   disabled = false,
+  presetType,
+  startDate,
 }: DateTimePickerProps) {
   const [time, setTime] = React.useState<string>(
     date ? format(date, 'HH:mm') : '09:00'
@@ -58,6 +62,85 @@ export function DateTimePicker({
       ? format(date, 'MMM dd, yyyy HH:mm')
       : format(date, 'MMM dd, yyyy')
     : placeholder
+
+  const handlePreset = (preset: string) => {
+    const now = new Date()
+    let newDate: Date
+
+    if (presetType === 'start') {
+      // Preset for start time: set absolute future times
+      newDate = new Date(now)
+      switch (preset) {
+        case 'in-15min':
+          newDate.setMinutes(now.getMinutes() + 15)
+          break
+        case 'in-30min':
+          newDate.setMinutes(now.getMinutes() + 30)
+          break
+        case 'in-1hr':
+          newDate.setHours(now.getHours() + 1)
+          break
+        case 'in-2hrs':
+          newDate.setHours(now.getHours() + 2)
+          break
+        case 'in-4hrs':
+          newDate.setHours(now.getHours() + 4)
+          break
+        case 'tomorrow':
+          newDate.setDate(now.getDate() + 1)
+          newDate.setHours(9, 0, 0, 0)
+          break
+        default:
+          return
+      }
+    } else if (presetType === 'end' && startDate) {
+      // Preset for end time: add duration to start date
+      newDate = new Date(startDate)
+      switch (preset) {
+        case '15min':
+          newDate.setMinutes(startDate.getMinutes() + 15)
+          break
+        case '30min':
+          newDate.setMinutes(startDate.getMinutes() + 30)
+          break
+        case '1hr':
+          newDate.setHours(startDate.getHours() + 1)
+          break
+        case '2hrs':
+          newDate.setHours(startDate.getHours() + 2)
+          break
+        case '4hrs':
+          newDate.setHours(startDate.getHours() + 4)
+          break
+        default:
+          return
+      }
+    } else {
+      return
+    }
+
+    setTime(format(newDate, 'HH:mm'))
+    onDateChange(newDate)
+  }
+
+  const startPresets = [
+    { label: 'In 15min', value: 'in-15min' },
+    { label: 'In 30min', value: 'in-30min' },
+    { label: 'In 1hr', value: 'in-1hr' },
+    { label: 'In 2hrs', value: 'in-2hrs' },
+    { label: 'In 4hrs', value: 'in-4hrs' },
+    { label: 'Tomorrow 9am', value: 'tomorrow' },
+  ]
+
+  const endPresets = [
+    { label: '15min', value: '15min' },
+    { label: '30min', value: '30min' },
+    { label: '1hr', value: '1hr' },
+    { label: '2hrs', value: '2hrs' },
+    { label: '4hrs', value: '4hrs' },
+  ]
+
+  const presets = presetType === 'start' ? startPresets : presetType === 'end' ? endPresets : []
 
   return (
     <Popover>
@@ -94,6 +177,26 @@ export function DateTimePicker({
                 maxLength={5}
                 className="flex-1"
               />
+            </div>
+          )}
+          {showTime && presets.length > 0 && (
+            <div className="flex flex-col gap-2 border-t pt-3">
+              <div className="text-xs font-medium text-muted-foreground px-1">
+                {presetType === 'start' ? 'Quick start times' : 'Quick durations'}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {presets.map((preset) => (
+                  <Button
+                    key={preset.value}
+                    variant="outline"
+                    size="sm"
+                    className="h-7 px-2 text-xs"
+                    onClick={() => handlePreset(preset.value)}
+                  >
+                    {preset.label}
+                  </Button>
+                ))}
+              </div>
             </div>
           )}
         </div>

@@ -33,10 +33,11 @@ import {
   PopoverAnchor,
   PopoverContent,
 } from '@/components/ui/popover'
-import { Video, Calendar, CheckSquare, X, Repeat, Check } from 'lucide-react'
+import { Video, Calendar, CheckSquare, X, Repeat, Check, Copy } from 'lucide-react'
 import { getCurrentTimezoneInfo } from '@/lib/timezones'
 import type { TimezoneInfo } from '@/lib/timezones'
 import { cn } from '@/lib/utils'
+import { ProjectSelector } from '@/components/partials/project-selector'
 
 interface EventCreationDialogProps {
   open: boolean
@@ -68,6 +69,10 @@ export default function EventCreationDialog({
   })
   const [allDay, setAllDay] = useState(false)
   const [includeDialogMeet, setIncludeDialogMeet] = useState(true)
+  const [meetingCode, setMeetingCode] = useState('')
+  const [meetingCodeLoading, setMeetingCodeLoading] = useState(false)
+  const [copiedMeetingLink, setCopiedMeetingLink] = useState(false)
+  const [projectSlug, setProjectSlug] = useState('')
   const [location, setLocation] = useState('')
   const [locationOptions, setLocationOptions] = useState<string[]>([])
   const [locationPopoverOpen, setLocationPopoverOpen] = useState(false)
@@ -109,6 +114,16 @@ export default function EventCreationDialog({
     return newDate
   }
 
+  const convertToUtc = (date: Date, offset: string): Date => {
+    // offset format expected: UTC+05:30 or UTC-08:00
+    const match = offset.match(/UTC([+-])(\d+)(?::(\d+))?/)
+    const sign = match?.[1] === '-' ? -1 : 1
+    const hours = match?.[2] ? parseInt(match[2], 10) : 0
+    const minutes = match?.[3] ? parseInt(match[3], 10) : 0
+    const totalMinutes = sign * (hours * 60 + minutes)
+    return new Date(date.getTime() - totalMinutes * 60_000)
+  }
+
   const handleTimezoneChange = (newTimezone: TimezoneInfo) => {
     const oldOffset = previousTimezone.offset
     const newOffset = newTimezone.offset
@@ -130,6 +145,24 @@ export default function EventCreationDialog({
     
     setPreviousTimezone(newTimezone)
     setSelectedTimezone(newTimezone)
+  }
+
+  const fetchMeetingCode = async () => {
+    if (meetingCode || meetingCodeLoading) return
+    setMeetingCodeLoading(true)
+    try {
+      const response = await fetch('/api/v1/calls/meeting-code', {
+        credentials: 'include',
+      })
+      if (response.ok) {
+        const data = await response.json()
+        setMeetingCode(data.meetingCode || '')
+      }
+    } catch (error) {
+      console.error('Failed to fetch meeting code:', error)
+    } finally {
+      setMeetingCodeLoading(false)
+    }
   }
 
   // Fetch current user as participant
@@ -156,8 +189,11 @@ export default function EventCreationDialog({
 
     if (open) {
       fetchCurrentUser()
+      if (includeDialogMeet) {
+        fetchMeetingCode()
+      }
     }
-  }, [open])
+  }, [open, includeDialogMeet])
 
   const searchParticipants = async (query: string) => {
     setIsSearching(true)
@@ -234,12 +270,18 @@ export default function EventCreationDialog({
   const handleCreate = async () => {
     if (!title.trim() || !startDate) return
 
+    if (eventType === 'meeting' && includeDialogMeet && !projectSlug) return
+
     setLoading(true)
     try {
       if (eventType === 'meeting' && includeDialogMeet) {
         const invitedUserIds = participants
           .filter(p => p.role !== 'organizer')
           .map(p => p.id)
+
+        const startUtc = convertToUtc(startDate, selectedTimezone.offset)
+        const endUtc = endDate ? convertToUtc(endDate, selectedTimezone.offset) : undefined
+        const recurrenceEndUtc = recurrenceEndDate ? convertToUtc(recurrenceEndDate, selectedTimezone.offset) : undefined
 
         const response = await fetch('/api/v1/calls', {
           method: 'POST',
@@ -248,15 +290,16 @@ export default function EventCreationDialog({
           body: JSON.stringify({
             title: title.trim(),
             description: description.trim() || undefined,
-            projectSlug: undefined,
-            scheduledStartTime: startDate.toISOString(),
-            scheduledEndTime: endDate?.toISOString(),
+            projectSlug,
+            scheduledStartTime: startUtc.toISOString(),
+            scheduledEndTime: endUtc?.toISOString(),
             timezone: selectedTimezone.value,
             recurrenceRule: getRecurrenceRule() || undefined,
-            recurrenceEndDate: recurrenceEndDate?.toISOString(),
+            recurrenceEndDate: recurrenceEndUtc?.toISOString(),
             invitedUserIds: invitedUserIds.length > 0 ? invitedUserIds : undefined,
             inviteWholeTeam: false,
             location: location.trim() || undefined,
+            meetingCode: includeDialogMeet && meetingCode ? meetingCode : undefined,
           }),
         })
 
@@ -284,12 +327,26 @@ export default function EventCreationDialog({
       }
 
       onEventCreated()
+      window.dispatchEvent(new CustomEvent('calendar:events-changed'))
       onOpenChange(false)
     } catch (error) {
       console.error('Failed to create event:', error)
       alert(error instanceof Error ? error.message : 'Failed to create event')
     } finally {
       setLoading(false)
+    }
+  }
+
+  const meetingLink = meetingCode ? `${window.location.origin}/live-call/${encodeURIComponent(meetingCode)}` : ''
+
+  const handleCopyMeetingLink = async () => {
+    if (!meetingLink) return
+    try {
+      await navigator.clipboard.writeText(meetingLink)
+      setCopiedMeetingLink(true)
+      setTimeout(() => setCopiedMeetingLink(false), 1500)
+    } catch (error) {
+      console.error('Failed to copy meeting link:', error)
     }
   }
 
@@ -306,7 +363,10 @@ export default function EventCreationDialog({
       })
       setAllDay(false)
       setIncludeDialogMeet(true)
+      setMeetingCode('')
+      setMeetingCodeLoading(false)
       setEventType('meeting')
+      setProjectSlug('')
     }
     onOpenChange(newOpen)
   }
@@ -360,6 +420,16 @@ export default function EventCreationDialog({
               />
             </div>
 
+            {/* Project Selector */}
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Project</label>
+              <ProjectSelector
+                value={projectSlug}
+                onValueChange={setProjectSlug}
+                placeholder="Select a project"
+              />
+            </div>
+
             <TabsContent value="meeting" className="space-y-3 mt-4">
               {/* Time Range Section */}
               <div className="flex items-center gap-2">
@@ -368,6 +438,7 @@ export default function EventCreationDialog({
                     date={startDate}
                     onDateChange={setStartDate}
                     showTime={!allDay}
+                    presetType="start"
                   />
                 </div>
                 <span className="text-sm text-muted-foreground">-</span>
@@ -376,6 +447,8 @@ export default function EventCreationDialog({
                     date={endDate}
                     onDateChange={setEndDate}
                     showTime={!allDay}
+                    presetType="end"
+                    startDate={startDate}
                   />
                 </div>
               </div>
@@ -540,7 +613,26 @@ export default function EventCreationDialog({
               {includeDialogMeet && (
                 <>
                   <div className="bg-muted/50 rounded-md p-3 space-y-2">
-                    <div className="text-xs font-medium text-muted-foreground">Dialog meet will be added to this call</div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-xs font-medium text-muted-foreground">Meeting code</div>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                          className="h-8 w-8 p-0"
+                        onClick={handleCopyMeetingLink}
+                        disabled={!meetingCode}
+                        title={meetingLink || 'Meeting link unavailable'}
+                      >
+                        {copiedMeetingLink ? (
+                          <Check className="h-4 w-4" />
+                        ) : (
+                          <Copy className="h-4 w-4" />
+                        )}
+                      </Button>
+                    </div>
+                    <div className="text-sm font-semibold">
+                      {meetingCodeLoading ? 'Generating…' : meetingCode || '—'}
+                    </div>
                   </div>
 
                   <Button 
@@ -567,53 +659,75 @@ export default function EventCreationDialog({
               <Separator />
 
               {/* Add Location */}
-              <div className="space-y-2">
+              <div className="space-y-2 relative">
                 <label className="text-sm font-medium">Location (optional)</label>
-                <Popover open={locationPopoverOpen} onOpenChange={setLocationPopoverOpen}>
-                  <PopoverAnchor asChild>
-                    <Input
-                      placeholder="Add meeting location"
-                      value={location}
-                      onChange={(e) => setLocation(e.target.value)}
-                      onFocus={() => {
-                        setLocationPopoverOpen(true)
-                        fetchLocationOptions()
-                      }}
-                      autoComplete="off"
-                    />
-                  </PopoverAnchor>
-                  {locationPopoverOpen && (
-                    <PopoverContent className="w-full p-0" align="start">
-                      <Command>
-                        <CommandList>
-                          {isLoadingLocations ? (
-                            <div className="p-3 text-sm text-muted-foreground">Loading locations...</div>
-                          ) : locationOptions.filter(loc => loc.toLowerCase().includes(location.toLowerCase())).length === 0 ? (
-                            <CommandEmpty className="px-3 py-2">No saved locations</CommandEmpty>
-                          ) : (
-                            <CommandGroup>
-                              {locationOptions
-                                .filter(loc => loc.toLowerCase().includes(location.toLowerCase()))
-                                .map((loc) => (
-                                  <CommandItem
-                                    key={loc}
-                                    value={loc}
-                                    onSelect={() => {
-                                      setLocation(loc)
-                                      setLocationPopoverOpen(false)
-                                    }}
-                                    className="cursor-pointer"
-                                  >
-                                    {loc}
-                                  </CommandItem>
-                                ))}
-                            </CommandGroup>
-                          )}
-                        </CommandList>
-                      </Command>
-                    </PopoverContent>
+                <div className="relative">
+                  <Input
+                    placeholder="Add meeting location"
+                    value={location}
+                    onChange={(e) => setLocation(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && location.trim()) {
+                        setLocation(location.trim())
+                        setLocationPopoverOpen(false)
+                      }
+                      if (e.key === 'Escape') {
+                        setLocationPopoverOpen(false)
+                      }
+                    }}
+                    onFocus={() => {
+                      setLocationPopoverOpen(true)
+                      fetchLocationOptions()
+                    }}
+                    onBlur={() => {
+                      setTimeout(() => setLocationPopoverOpen(false), 200)
+                    }}
+                    autoComplete="off"
+                  />
+                  {locationPopoverOpen && (location.trim() || locationOptions.length > 0) && (
+                    <div className="absolute z-50 w-full mt-1 rounded-md border bg-popover text-popover-foreground shadow-md outline-none animate-in">
+                      <div className="max-h-[300px] overflow-y-auto p-1">
+                        {isLoadingLocations ? (
+                          <div className="px-2 py-3 text-sm text-muted-foreground">Loading locations...</div>
+                        ) : (
+                          <>
+                            {location.trim() && (
+                              <div
+                                className="relative flex cursor-pointer select-none items-center rounded-sm px-2 py-1.5 text-sm outline-none hover:bg-accent hover:text-accent-foreground"
+                                onMouseDown={(e) => {
+                                  e.preventDefault()
+                                  setLocation(location.trim())
+                                  setLocationPopoverOpen(false)
+                                }}
+                              >
+                                Use "{location.trim()}"
+                                <span className="ml-auto text-xs text-muted-foreground">Custom</span>
+                              </div>
+                            )}
+                            {locationOptions
+                              .filter(loc => loc.toLowerCase().includes(location.toLowerCase()))
+                              .map((loc) => (
+                                <div
+                                  key={loc}
+                                  className="relative flex cursor-pointer select-none items-center rounded-sm px-2 py-1.5 text-sm outline-none hover:bg-accent hover:text-accent-foreground"
+                                  onMouseDown={(e) => {
+                                    e.preventDefault()
+                                    setLocation(loc)
+                                    setLocationPopoverOpen(false)
+                                  }}
+                                >
+                                  {loc}
+                                </div>
+                              ))}
+                            {locationOptions.filter(loc => loc.toLowerCase().includes(location.toLowerCase())).length === 0 && !location.trim() && (
+                              <div className="px-2 py-3 text-sm text-muted-foreground">No saved locations</div>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </div>
                   )}
-                </Popover>
+                </div>
               </div>
 
               {/* Type of Meeting */}
@@ -660,7 +774,12 @@ export default function EventCreationDialog({
             </Button>
             <Button
               onClick={handleCreate}
-              disabled={!title.trim() || !startDate || loading}
+              disabled={
+                !title.trim() ||
+                !startDate ||
+                loading ||
+                (eventType === 'meeting' && includeDialogMeet && !projectSlug)
+              }
             >
               {loading ? 'Creating...' : 'Create Event'}
             </Button>

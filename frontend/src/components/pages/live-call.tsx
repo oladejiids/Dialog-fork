@@ -3,7 +3,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { useCall } from '@/context/CallContext';
 import { apiRequest } from '@/lib/api';
-import { Loader2, Video, VideoOff, Mic, MicOff } from 'lucide-react';
+import { Loader2, Video, VideoOff, Mic, MicOff, CalendarDays, Clock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -31,6 +31,17 @@ import { LiveCallLayout } from '@/components/livekit/live-call-layout';
 import { CustomVideoConference } from '@/components/livekit/custom-video-conference';
 import { CustomControlBar } from '@/components/livekit/custom-control-bar';
 
+// Minimal call metadata used for pre-join state
+type CallMetadata = {
+  id: string;
+  title: string;
+  description?: string;
+  meetingCode?: string;
+  status: string;
+  scheduledStartTime?: string;
+  scheduledEndTime?: string;
+};
+
 // Helper component to handle sidebar collapse on join
 function SidebarHandler({ hasJoined, isMinimized }: { hasJoined: boolean; isMinimized: boolean }) {
   const { setOpen } = useSidebar();
@@ -51,10 +62,16 @@ function PreJoinLobby({
   displayName,
   onJoin,
   isConnecting,
+  callInfo,
+  canJoin,
+  startsAt,
 }: {
   displayName: string;
   onJoin: (micEnabled: boolean, camEnabled: boolean) => void;
   isConnecting: boolean;
+  callInfo?: CallMetadata | null;
+  canJoin: boolean;
+  startsAt?: Date | null;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
@@ -254,122 +271,176 @@ function PreJoinLobby({
       .slice(0, 2) || '?';
   };
 
+  const waitingLayout = (
+    <div className="space-y-6">
+      {callInfo && (
+        <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 flex items-start gap-2">
+          <Clock className="h-4 w-4 mt-0.5" />
+          <div>
+            <div className="font-medium">This meeting hasn't started yet.</div>
+            {startsAt && (
+              <div className="text-xs text-amber-900/80">
+                Starts at {startsAt.toLocaleString()}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {callInfo?.title && (
+        <div className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
+          <div className="flex items-center gap-2 font-medium">
+            <CalendarDays className="h-4 w-4 text-muted-foreground" />
+            <span>{callInfo.title}</span>
+          </div>
+          {callInfo.description && (
+            <p className="mt-1 text-xs text-muted-foreground line-clamp-2">{callInfo.description}</p>
+          )}
+        </div>
+      )}
+
+      <Button
+        onClick={handleJoin}
+        disabled
+        className="w-full"
+      >
+        Waiting for meeting to start
+      </Button>
+    </div>
+  )
+
+  const readyLayout = (
+    <div className="grid gap-8 md:grid-cols-[1.4fr,1fr] items-center">
+      {/* Video Preview */}
+      <div className="space-y-4">
+        <div className="relative aspect-video bg-zinc-900 rounded-2xl overflow-hidden">
+          {isLoading ? (
+            <div className="flex items-center justify-center h-full">
+              <Loader2 className="size-8 animate-spin text-zinc-600" />
+            </div>
+          ) : hasCameraPermission && isCameraOn ? (
+            <video
+              ref={videoRef}
+              autoPlay
+              playsInline
+              muted
+              className="w-full h-full object-cover scale-x-[-1]"
+            />
+          ) : (
+            <div className="flex flex-col items-center justify-center h-full">
+              <div className="size-20 rounded-full bg-zinc-800 flex items-center justify-center">
+                <span className="text-2xl font-medium text-zinc-400">
+                  {getInitials(displayName)}
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Controls */}
+        <div className="flex items-center justify-center gap-3">
+          <button
+            onClick={toggleMic}
+            className={cn(
+              "flex items-center justify-center size-12 rounded-full transition-all duration-150 cursor-pointer",
+              isMicOn && hasMicPermission
+                ? "bg-secondary hover:bg-secondary/80"
+                : "bg-destructive hover:bg-destructive/90"
+            )}
+            style={{
+              boxShadow: isMicOn && hasMicPermission && audioLevel > 10
+                ? `0 0 0 ${Math.min(audioLevel / 25, 3)}px rgba(34, 197, 94, 0.4)`
+                : 'none'
+            }}
+          >
+            {isMicOn && hasMicPermission ? (
+              <Mic className="size-5" />
+            ) : (
+              <MicOff className="size-5 text-white" />
+            )}
+          </button>
+
+          <button
+            onClick={toggleCamera}
+            className={cn(
+              "flex items-center justify-center size-12 rounded-full transition-all duration-150 cursor-pointer",
+              isCameraOn && hasCameraPermission
+                ? "bg-secondary hover:bg-secondary/80"
+                : "bg-destructive hover:bg-destructive/90"
+            )}
+          >
+            {isCameraOn && hasCameraPermission ? (
+              <Video className="size-5" />
+            ) : (
+              <VideoOff className="size-5 text-white" />
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* Join Panel */}
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-xl font-semibold">Ready to join?</h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            {displayName || 'Guest'}
+          </p>
+        </div>
+
+        {/* Status */}
+        <div className="space-y-2 text-sm">
+          <div className="flex items-center gap-2 text-muted-foreground">
+            {hasMicPermission && isMicOn ? (
+              <Mic className="size-4 text-green-500" />
+            ) : (
+              <MicOff className="size-4" />
+            )}
+            <span>{!hasMicPermission ? micError : isMicOn ? 'Microphone on' : 'Microphone off'}</span>
+          </div>
+          <div className="flex items-center gap-2 text-muted-foreground">
+            {hasCameraPermission && isCameraOn ? (
+              <Video className="size-4 text-green-500" />
+            ) : (
+              <VideoOff className="size-4" />
+            )}
+            <span>{!hasCameraPermission ? cameraError : isCameraOn ? 'Camera on' : 'Camera off'}</span>
+          </div>
+        </div>
+
+        {callInfo?.title && (
+          <div className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
+            <div className="flex items-center gap-2 font-medium">
+              <CalendarDays className="h-4 w-4 text-muted-foreground" />
+              <span>{callInfo.title}</span>
+            </div>
+            {callInfo.description && (
+              <p className="mt-1 text-xs text-muted-foreground line-clamp-2">{callInfo.description}</p>
+            )}
+          </div>
+        )}
+
+        <Button
+          onClick={handleJoin}
+          disabled={isConnecting || !canJoin}
+          className="w-full"
+        >
+          {isConnecting ? (
+            <>
+              <Loader2 className="mr-2 size-4 animate-spin" />
+              Joining...
+            </>
+          ) : (
+            canJoin ? 'Join call' : 'Waiting for meeting to start'
+          )}
+        </Button>
+      </div>
+    </div>
+  )
+
   return (
     <div className="flex h-full items-center justify-center bg-background p-4 md:p-8">
       <div className="w-full max-w-3xl">
-        <div className="grid gap-8 md:grid-cols-[1.4fr,1fr] items-center">
-          {/* Video Preview */}
-          <div className="space-y-4">
-            <div className="relative aspect-video bg-zinc-900 rounded-2xl overflow-hidden">
-              {isLoading ? (
-                <div className="flex items-center justify-center h-full">
-                  <Loader2 className="size-8 animate-spin text-zinc-600" />
-                </div>
-              ) : hasCameraPermission && isCameraOn ? (
-                <video
-                  ref={videoRef}
-                  autoPlay
-                  playsInline
-                  muted
-                  className="w-full h-full object-cover scale-x-[-1]"
-                />
-              ) : (
-                <div className="flex flex-col items-center justify-center h-full">
-                  <div className="size-20 rounded-full bg-zinc-800 flex items-center justify-center">
-                    <span className="text-2xl font-medium text-zinc-400">
-                      {getInitials(displayName)}
-                    </span>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Controls */}
-            <div className="flex items-center justify-center gap-3">
-              <button
-                onClick={toggleMic}
-                className={cn(
-                  "flex items-center justify-center size-12 rounded-full transition-all duration-150 cursor-pointer",
-                  isMicOn && hasMicPermission
-                    ? "bg-secondary hover:bg-secondary/80"
-                    : "bg-destructive hover:bg-destructive/90"
-                )}
-                style={{
-                  boxShadow: isMicOn && hasMicPermission && audioLevel > 10
-                    ? `0 0 0 ${Math.min(audioLevel / 25, 3)}px rgba(34, 197, 94, 0.4)`
-                    : 'none'
-                }}
-              >
-                {isMicOn && hasMicPermission ? (
-                  <Mic className="size-5" />
-                ) : (
-                  <MicOff className="size-5 text-white" />
-                )}
-              </button>
-
-              <button
-                onClick={toggleCamera}
-                className={cn(
-                  "flex items-center justify-center size-12 rounded-full transition-all duration-150 cursor-pointer",
-                  isCameraOn && hasCameraPermission
-                    ? "bg-secondary hover:bg-secondary/80"
-                    : "bg-destructive hover:bg-destructive/90"
-                )}
-              >
-                {isCameraOn && hasCameraPermission ? (
-                  <Video className="size-5" />
-                ) : (
-                  <VideoOff className="size-5 text-white" />
-                )}
-              </button>
-            </div>
-          </div>
-
-          {/* Join Panel */}
-          <div className="space-y-6">
-            <div>
-              <h1 className="text-xl font-semibold">Ready to join?</h1>
-              <p className="text-sm text-muted-foreground mt-1">
-                {displayName || 'Guest'}
-              </p>
-            </div>
-
-            {/* Status */}
-            <div className="space-y-2 text-sm">
-              <div className="flex items-center gap-2 text-muted-foreground">
-                {hasMicPermission && isMicOn ? (
-                  <Mic className="size-4 text-green-500" />
-                ) : (
-                  <MicOff className="size-4" />
-                )}
-                <span>{!hasMicPermission ? micError : isMicOn ? 'Microphone on' : 'Microphone off'}</span>
-              </div>
-              <div className="flex items-center gap-2 text-muted-foreground">
-                {hasCameraPermission && isCameraOn ? (
-                  <Video className="size-4 text-green-500" />
-                ) : (
-                  <VideoOff className="size-4" />
-                )}
-                <span>{!hasCameraPermission ? cameraError : isCameraOn ? 'Camera on' : 'Camera off'}</span>
-              </div>
-            </div>
-
-            <Button
-              onClick={handleJoin}
-              disabled={isConnecting}
-              className="w-full"
-            >
-              {isConnecting ? (
-                <>
-                  <Loader2 className="mr-2 size-4 animate-spin" />
-                  Joining...
-                </>
-              ) : (
-                'Join call'
-              )}
-            </Button>
-          </div>
-        </div>
+        {canJoin ? readyLayout : waitingLayout}
       </div>
     </div>
   );
@@ -521,6 +592,48 @@ export default function LiveCall() {
     }
   };
 
+  const [callInfo, setCallInfo] = useState<CallMetadata | null>(null);
+  const [callInfoLoading, setCallInfoLoading] = useState(false);
+  const [callInfoError, setCallInfoError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const fetchCall = async () => {
+      if (!callId) return;
+      setCallInfoLoading(true);
+      setCallInfoError(null);
+      try {
+        const res = await fetch(`/api/v1/calls/${encodeURIComponent(callId)}`, {
+          credentials: 'include',
+        });
+        if (!res.ok) {
+          const text = await res.text();
+          const message = text || `Unable to load call (${res.status})`;
+          if (res.status === 404) {
+            setCallInfoError('Call not found');
+          } else {
+            setCallInfoError(message);
+          }
+          return;
+        }
+        const data = await res.json();
+        if (active) setCallInfo(data as CallMetadata);
+      } catch (err) {
+        if (active) setCallInfoError('Failed to load call');
+      } finally {
+        if (active) setCallInfoLoading(false);
+      }
+    };
+
+    fetchCall();
+    return () => {
+      active = false;
+    };
+  }, [callId]);
+
+  const scheduledStart = callInfo?.scheduledStartTime ? new Date(callInfo.scheduledStartTime) : null;
+  const canJoin = !callInfo || callInfo.status === 'active' || (scheduledStart ? scheduledStart <= new Date() : true);
+
   const handleLeave = async () => {
     setShowInactivityWarning(false);
     setShowEndCallDialog(false);
@@ -562,11 +675,26 @@ export default function LiveCall() {
     );
   }
 
-  if (authLoading) {
+  if (authLoading || callInfoLoading) {
     return (
       <div className="flex h-full flex-col items-center justify-center bg-background">
         <Loader2 className="size-12 animate-spin text-primary" />
         <p className="mt-4 text-sm text-muted-foreground">Loading...</p>
+      </div>
+    );
+  }
+
+  if (callInfoError === 'Call not found') {
+    return (
+      <div className="flex h-full flex-col items-center justify-center bg-background p-4">
+        <div className="text-center space-y-4 max-w-md">
+          <Video className="mx-auto size-12 text-destructive" />
+          <h2 className="text-xl font-bold text-destructive">Call not found</h2>
+          <p className="text-muted-foreground">Check the meeting code or link. This meeting may have been deleted.</p>
+          <div className="flex gap-2 justify-center">
+            <Button onClick={() => navigate('/')}>Go Home</Button>
+          </div>
+        </div>
       </div>
     );
   }
@@ -602,6 +730,9 @@ export default function LiveCall() {
         displayName={profile?.name || ''}
         onJoin={handleJoin}
         isConnecting={isConnecting}
+        callInfo={callInfo}
+        canJoin={canJoin}
+        startsAt={scheduledStart}
       />
     );
   }
