@@ -55,6 +55,21 @@ type CallApiResponse = {
   createdBy: string
 }
 
+const getBrowserTimeZone = () => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+  } catch {
+    return 'UTC'
+  }
+}
+
+const getTzOffsetMinutes = (tz: string) => {
+  const now = new Date()
+  const utc = new Date(now.toLocaleString('en-US', { timeZone: 'UTC' }))
+  const tgt = new Date(now.toLocaleString('en-US', { timeZone: tz }))
+  return Math.round((tgt.getTime() - utc.getTime()) / 60000)
+}
+
 export default function CalendarPage() {
   const navigate = useNavigate()
   const [currentDate, setCurrentDate] = useState(new Date())
@@ -67,6 +82,9 @@ export default function CalendarPage() {
   const [viewMode, setViewMode] = useState<'week' | 'month'>('week')
   const [showAllEvents, setShowAllEvents] = useState(false)
   const [currentTime, setCurrentTime] = useState(new Date())
+  const browserTimeZone = useRef<string>(getBrowserTimeZone()).current
+  const [selectedTimeZone, setSelectedTimeZone] = useState<string>(browserTimeZone)
+  const [timezoneSearch, setTimezoneSearch] = useState('')
   const isMobile = useIsMobile()
   const weekViewScrollRef = useRef<HTMLDivElement>(null)
 
@@ -208,6 +226,22 @@ export default function CalendarPage() {
   }, [fetchVideos])
 
   const toDateKey = (d: Date) => d.toLocaleDateString('en-CA') // YYYY-MM-DD in local time
+  const toDateKeyTZ = (d: Date, tz: string) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(d)
+  const getMinutesInTZ = (d: Date, tz: string) => {
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour12: false, hour: '2-digit', minute: '2-digit' }).formatToParts(d)
+    const h = parseInt(parts.find(p => p.type === 'hour')?.value || '0', 10)
+    const m = parseInt(parts.find(p => p.type === 'minute')?.value || '0', 10)
+    return h * 60 + m
+  }
+  const compareDateKeys = (a: string, b: string) => a.localeCompare(b)
+  const formatTzOffsetLabel = (tz: string) => {
+    const minutes = getTzOffsetMinutes(tz)
+    const sign = minutes >= 0 ? '+' : '-'
+    const abs = Math.abs(minutes)
+    const hh = String(Math.floor(abs / 60))
+    const mm = String(abs % 60).padStart(2, '0')
+    return `GMT${sign}${hh}:${mm}`
+  }
 
   // Group events by date
   const eventsByDate: VideosByDate = events.reduce((acc, event) => {
@@ -337,18 +371,22 @@ export default function CalendarPage() {
 
   // Generate current week for week view
   const getCurrentWeek = () => {
-    const week: Array<{ day: number; date: string; month: number; year: number }> = []
+    const week: Array<{ day: number; date: string; month: number; year: number; label: string }> = []
     const startOfWeek = new Date(currentDate)
     startOfWeek.setDate(startOfWeek.getDate() - startOfWeek.getDay()) // Go to Sunday
     
     for (let i = 0; i < 7; i++) {
       const date = new Date(startOfWeek)
       date.setDate(startOfWeek.getDate() + i)
+      const dateKeyTZ = toDateKeyTZ(date, selectedTimeZone)
+      const weekdayLabel = new Intl.DateTimeFormat('en-US', { timeZone: selectedTimeZone, weekday: 'short' }).format(date)
+      const dayNum = parseInt(new Intl.DateTimeFormat('en-US', { timeZone: selectedTimeZone, day: 'numeric' }).format(date), 10)
       week.push({
-        day: date.getDate(),
-        date: toDateKey(date),
+        day: dayNum,
+        date: dateKeyTZ,
         month: date.getMonth(),
-        year: date.getFullYear()
+        year: date.getFullYear(),
+        label: `${weekdayLabel} ${dayNum}`
       })
     }
     
@@ -357,24 +395,71 @@ export default function CalendarPage() {
 
   const currentWeek = getCurrentWeek()
 
+  // Build timezone list putting current selection at the top, de-duplicated
+  const fallbackTimeZones = [
+    'UTC',
+    'America/Los_Angeles',
+    'America/New_York',
+    'Europe/London',
+    'Europe/Berlin',
+    'Asia/Tokyo',
+    'Asia/Kolkata',
+    'Australia/Sydney',
+  ]
+  const supportedTimeZones: string[] = (
+    (Intl as any).supportedValuesOf && (Intl as any).supportedValuesOf('timeZone')
+  ) || fallbackTimeZones
+  const timeZoneOptions: string[] = Array.from(
+    new Set([browserTimeZone, selectedTimeZone, ...supportedTimeZones])
+  )
+
+  const timeZoneEntries = timeZoneOptions.map((tz) => {
+    const offsetMinutes = getTzOffsetMinutes(tz)
+    return {
+      tz,
+      offsetMinutes,
+      offsetLabel: formatTzOffsetLabel(tz),
+    }
+  })
+
+  const searchTerm = timezoneSearch.trim().toLowerCase()
+  const filteredTimeZones = searchTerm
+    ? timeZoneEntries.filter(({ tz, offsetLabel }) =>
+        tz.toLowerCase().includes(searchTerm) || offsetLabel.toLowerCase().includes(searchTerm)
+      )
+    : timeZoneEntries
+
+  const groupedTimeZones = filteredTimeZones.reduce((acc, entry) => {
+    if (!acc[entry.offsetMinutes]) acc[entry.offsetMinutes] = []
+    acc[entry.offsetMinutes].push(entry)
+    return acc
+  }, {} as Record<number, typeof timeZoneEntries[number][]>)
+
+  const sortedOffsets = Object.keys(groupedTimeZones)
+    .map(Number)
+    .sort((a, b) => a - b)
+
+  sortedOffsets.forEach((offset) => {
+    groupedTimeZones[offset].sort((a, b) => a.tz.localeCompare(b.tz))
+  })
+
   // Precompute day-specific event buckets for the week view, handling multi-day and cross-midnight spans
   const weekDayEvents = currentWeek.map((dayData) => {
-    const dayStart = new Date(dayData.date)
-    dayStart.setHours(0, 0, 0, 0)
-    const dayEnd = new Date(dayStart)
-    dayEnd.setHours(24, 0, 0, 0)
-
     const overlappingEvents = events.filter((event) => {
       const start = new Date(event.startTime)
       const end = event.endTime ? new Date(event.endTime) : new Date(start.getTime() + 60 * 60 * 1000)
-      return end > dayStart && start < dayEnd
+      const startKey = toDateKeyTZ(start, selectedTimeZone)
+      const endKey = toDateKeyTZ(end, selectedTimeZone)
+      return compareDateKeys(endKey, dayData.date) >= 0 && compareDateKeys(startKey, dayData.date) <= 0
     })
 
     const allDayEvents = overlappingEvents.filter((event) => {
       if (event.allDay) return true
       const start = new Date(event.startTime)
       const end = event.endTime ? new Date(event.endTime) : new Date(start.getTime() + 60 * 60 * 1000)
-      return start.toDateString() !== end.toDateString()
+      const startKey = toDateKeyTZ(start, selectedTimeZone)
+      const endKey = toDateKeyTZ(end, selectedTimeZone)
+      return startKey !== endKey
     })
 
     const timedEvents = overlappingEvents
@@ -382,9 +467,15 @@ export default function CalendarPage() {
       .map((event) => {
         const start = new Date(event.startTime)
         const end = event.endTime ? new Date(event.endTime) : new Date(start.getTime() + 60 * 60 * 1000)
+        const startKey = toDateKeyTZ(start, selectedTimeZone)
+        const endKey = toDateKeyTZ(end, selectedTimeZone)
 
-        const startMinutes = Math.max(0, (start.getTime() - dayStart.getTime()) / 60000)
-        const endMinutes = Math.min(24 * 60, (end.getTime() - dayStart.getTime()) / 60000)
+        let startMinutes = getMinutesInTZ(start, selectedTimeZone)
+        let endMinutes = getMinutesInTZ(end, selectedTimeZone)
+
+        if (compareDateKeys(startKey, dayData.date) < 0) startMinutes = 0
+        if (compareDateKeys(endKey, dayData.date) > 0) endMinutes = 24 * 60
+
         const durationMinutes = Math.max(endMinutes - startMinutes, 30) // minimum 30 minutes for visibility
 
         return {
@@ -525,17 +616,85 @@ export default function CalendarPage() {
       {/* Week View - Desktop */}
       {viewMode === 'week' && !isMobile && (
         <div className="rounded-lg border bg-card overflow-hidden flex flex-col min-h-0 h-full">
-          {/* Day headers */}
-          <div className="grid grid-cols-[80px_repeat(7,1fr)] border-b bg-muted/50">
-            <div className="p-3"></div>
-            {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day, idx) => {
-              const dayData = currentWeek[idx]
-              const isToday = dayData.date === today
+          {/* Day headers with timezone selector (Figma-inspired) */}
+          <div className="grid grid-cols-[80px_repeat(7,1fr)] border-b bg-muted/50 items-center">
+            {/* Timezone selector in the left corner */}
+              <div className="px-2 h-9 flex items-center gap-1 border-r">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="px-1 h-7 max-w-[220px] justify-start"
+                  >
+                    <Plus className="size-4 text-muted-foreground" />
+                    <span className="ml-1 text-xs text-muted-foreground truncate max-w-[170px]">
+                      {formatTzOffsetLabel(selectedTimeZone)}
+                    </span>
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="start"
+                  className="w-[320px] max-h-[400px] overflow-y-auto"
+                >
+                  <DropdownMenuLabel>Select Timezone</DropdownMenuLabel>
+                  <div className="px-2 pb-2">
+                    <input
+                      className="w-full h-8 rounded-md border bg-background px-2 text-xs focus:outline-none focus:ring-2 focus:ring-ring"
+                      placeholder="Search timezones"
+                      value={timezoneSearch}
+                      onChange={(e) => setTimezoneSearch(e.target.value)}
+                    />
+                  </div>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onClick={() => setSelectedTimeZone(browserTimeZone)}
+                    className={`truncate ${selectedTimeZone === browserTimeZone ? 'bg-accent' : ''}`}
+                  >
+                    <div className="flex flex-col text-xs leading-tight truncate">
+                      <span className="truncate font-medium">Browser timezone</span>
+                      <span className="truncate text-muted-foreground">
+                        {browserTimeZone} ({formatTzOffsetLabel(browserTimeZone)})
+                      </span>
+                    </div>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  {sortedOffsets.map((offset) => {
+                    const items = groupedTimeZones[offset]?.filter((entry) => entry.tz !== browserTimeZone) || []
+                    if (items.length === 0) return null
+                    const offsetLabel = items[0]?.offsetLabel || formatTzOffsetLabel(selectedTimeZone)
+                    return (
+                      <div key={offset} className="space-y-1">
+                        <div className="sticky top-0 z-10 bg-popover/95 backdrop-blur px-2 pt-1 text-[11px] font-semibold text-muted-foreground">
+                          {offsetLabel}
+                        </div>
+                        {items.map(({ tz, offsetLabel: label }) => (
+                          <DropdownMenuItem
+                            key={tz}
+                            onClick={() => setSelectedTimeZone(tz)}
+                            className={`truncate ${tz === selectedTimeZone ? 'bg-accent' : ''}`}
+                          >
+                            <div className="flex flex-col text-xs leading-tight truncate">
+                              <span className="truncate font-medium">{tz}</span>
+                              <span className="text-[11px] text-muted-foreground">{label}</span>
+                            </div>
+                          </DropdownMenuItem>
+                        ))}
+                      </div>
+                    )
+                  })}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+
+            {/* Day labels */}
+            {currentWeek.map((dayData) => {
+              const isTodayTZ = dayData.date === toDateKeyTZ(new Date(), selectedTimeZone)
               return (
-                <div key={day} className="p-3 text-center border-l">
-                  <div className="text-xs font-medium text-muted-foreground mb-1">{day}</div>
-                  <div className={`text-2xl font-semibold ${isToday ? 'text-primary' : ''}`}>
-                    {dayData.day}
+                <div key={dayData.date} className="px-2 h-9 flex items-center justify-center border-l">
+                  <div className={`text-sm ${isTodayTZ ? 'text-red-500' : 'text-muted-foreground'} flex items-center gap-1`}>
+                    {isTodayTZ && <span className="inline-block w-2 h-2 rounded-full bg-red-500" />}
+                    <span>{dayData.label}</span>
                   </div>
                 </div>
               )
@@ -548,7 +707,7 @@ export default function CalendarPage() {
               All Day
             </div>
             {weekDayEvents.map(({ dayData, allDayEvents }) => {
-              const isToday = dayData.date === today
+              const isToday = dayData.date === toDateKeyTZ(new Date(), selectedTimeZone)
 
               return (
                 <div
@@ -593,7 +752,7 @@ export default function CalendarPage() {
                       
                       {/* Empty day cells for grid alignment and highlighting */}
                       {weekDayEvents.map(({ dayData }) => {
-                        const isToday = dayData.date === today
+                        const isToday = dayData.date === toDateKeyTZ(new Date(), selectedTimeZone)
                         return (
                           <div
                             key={dayData.date}
@@ -613,7 +772,7 @@ export default function CalendarPage() {
                         {timedEvents.map(({ event, startMinutes, durationMinutes }) => (
                           <div
                             key={`${event.id}-time-${dayData.date}`}
-                            className="absolute left-1 right-1 pointer-events-auto"
+                            className="absolute left-1 right-1 pointer-events-auto z-20"
                             style={{
                               top: `${startMinutes}px`,
                               height: `${durationMinutes}px`,
@@ -637,15 +796,13 @@ export default function CalendarPage() {
                 {/* Current Time Indicator Line */}
                 {(() => {
                   const now = currentTime
-                  const hours = now.getHours()
-                  const minutes = now.getMinutes()
-                  const totalMinutes = hours * 60 + minutes
+                  const totalMinutes = getMinutesInTZ(now, selectedTimeZone)
                   const topPosition = totalMinutes // 1px per minute (60px per hour)
-                  const timeString = String(hours).padStart(2, '0') + ':' + String(minutes).padStart(2, '0')
+                  const timeString = new Intl.DateTimeFormat('en-US', { timeZone: selectedTimeZone, hour12: false, hour: '2-digit', minute: '2-digit' }).format(now)
 
                   return (
                     <div
-                      className="absolute left-0 right-0 pointer-events-none z-0"
+                      className="absolute left-0 right-0 pointer-events-none z-1"
                       style={{ top: `${topPosition}px` }}
                     >
                       {/* Time badge on the left */}
