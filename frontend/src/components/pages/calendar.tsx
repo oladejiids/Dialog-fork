@@ -339,6 +339,7 @@ export default function CalendarPage() {
 
   const goToToday = () => {
     setCurrentDate(new Date())
+    setMobileWeekIndex(0)
   }
 
   const prevWeek = () => {
@@ -358,14 +359,7 @@ export default function CalendarPage() {
   }
 
   const goToYearMonth = (selectedYear: number, selectedMonth: number) => {
-    const selected = new Date(selectedYear, selectedMonth, 1)
-    const now = new Date()
-    // Don't allow selecting future months
-    if (selected.getFullYear() > now.getFullYear() || 
-        (selected.getFullYear() === now.getFullYear() && selected.getMonth() > now.getMonth())) {
-      return
-    }
-    setCurrentDate(selected)
+    setCurrentDate(new Date(selectedYear, selectedMonth, 1))
   }
 
   const today = toDateKey(new Date())
@@ -373,8 +367,8 @@ export default function CalendarPage() {
   const currentMonth = new Date().getMonth()
 
   // Generate year and month options for the picker
-  // Only show years from 5 years ago up to current year
-  const years = Array.from({ length: 6 }, (_, i) => currentYear - 5 + i).filter(y => y <= currentYear)
+  // Show years from 5 years ago up to 2 years in the future
+  const years = Array.from({ length: 8 }, (_, i) => currentYear - 5 + i)
   const months = [
     'January', 'February', 'March', 'April', 'May', 'June',
     'July', 'August', 'September', 'October', 'November', 'December'
@@ -420,7 +414,7 @@ export default function CalendarPage() {
   // Generate week for mobile view based on current date and week offset
   const getMobileWeek = () => {
     const week: Array<{ day: number; date: string; month: number; year: number; dayName: string }> = []
-    const referenceDate = new Date() // Always use today as reference
+    const referenceDate = currentDate // Use currentDate instead of always using today
     const startOfWeek = new Date(referenceDate)
     startOfWeek.setDate(startOfWeek.getDate() - startOfWeek.getDay() + (mobileWeekIndex * 7)) // Go to Sunday of target week
     
@@ -631,20 +625,15 @@ export default function CalendarPage() {
                 <div>
                   <div className="text-xs font-medium text-muted-foreground mb-1 px-2">Month</div>
                   <div className="space-y-1 max-h-[200px] overflow-y-auto">
-                    {months.map((m, idx) => {
-                      // Disable future months
-                      const isFuture = year === currentYear && idx > currentMonth
-                      return (
-                        <DropdownMenuItem
-                          key={m}
-                          onClick={() => goToYearMonth(year, idx)}
-                          disabled={isFuture}
-                          className={`${month === idx ? 'bg-accent' : ''} ${isFuture ? 'opacity-50 cursor-not-allowed' : ''}`}
-                        >
-                          {m}
-                        </DropdownMenuItem>
-                      )
-                    })}
+                    {months.map((m, idx) => (
+                      <DropdownMenuItem
+                        key={m}
+                        onClick={() => goToYearMonth(year, idx)}
+                        className={month === idx ? 'bg-accent' : ''}
+                      >
+                        {m}
+                      </DropdownMenuItem>
+                    ))}
                   </div>
                 </div>
               </div>
@@ -962,7 +951,7 @@ export default function CalendarPage() {
       </div> {/* End Desktop Layout container (line 558) */}
 
       {/* Mobile Layout - Scrollable, not constrained */}
-      <div className={`${isMobile ? 'flex flex-col gap-4 p-4' : 'hidden'} overflow-y-auto`}>
+      <div className={`${isMobile ? 'flex flex-col gap-4 p-4 w-full' : 'hidden'} overflow-y-auto`}>
         {/* Mobile Header */}
         <div className="flex items-center justify-between">
           <div className="text-base font-medium">Calendar</div>
@@ -990,8 +979,8 @@ export default function CalendarPage() {
         </div>
 
         {/* Calendar Grid - Mobile Weekly View */}
-        <div className="overflow-y-auto pb-4">
-        {loading ? (
+        <div className="w-full">
+          {loading ? (
           <div className="rounded-lg border bg-card overflow-hidden">
             <div className="bg-muted/50 px-4 py-3 border-b flex items-center justify-between">
               <Skeleton className="h-5 w-40" />
@@ -1031,13 +1020,58 @@ export default function CalendarPage() {
                 >
                   <ChevronLeft className="size-4" />
                 </Button>
-                <div className="text-sm font-medium">{weekLabel}</div>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="sm" className="text-sm font-medium">
+                      {weekLabel}
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="center" className="w-[320px]">
+                    <DropdownMenuLabel>Select Year & Month</DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    <div className="grid grid-cols-2 gap-2 p-2">
+                      <div>
+                        <div className="text-xs font-medium text-muted-foreground mb-1 px-2">Year</div>
+                        <div className="space-y-1 max-h-[200px] overflow-y-auto">
+                          {years.map((y) => (
+                            <DropdownMenuItem
+                              key={y}
+                              onClick={() => {
+                                goToYearMonth(y, month)
+                                setMobileWeekIndex(0)
+                              }}
+                              className={year === y ? 'bg-accent' : ''}
+                            >
+                              {y}
+                            </DropdownMenuItem>
+                          ))}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-xs font-medium text-muted-foreground mb-1 px-2">Month</div>
+                        <div className="space-y-1 max-h-[200px] overflow-y-auto">
+                          {months.map((m, idx) => (
+                            <DropdownMenuItem
+                              key={m}
+                              onClick={() => {
+                                goToYearMonth(year, idx)
+                                setMobileWeekIndex(0)
+                              }}
+                              className={month === idx ? 'bg-accent' : ''}
+                            >
+                              {m}
+                            </DropdownMenuItem>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </DropdownMenuContent>
+                </DropdownMenu>
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={() => setMobileWeekIndex(mobileWeekIndex + 1)}
                   className="h-8 w-8 p-0"
-                  disabled={mobileWeekIndex >= 0}
                 >
                   <ChevronRight className="size-4" />
                 </Button>
