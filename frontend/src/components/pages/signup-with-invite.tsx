@@ -75,7 +75,7 @@ export function SignupWithInvitePage() {
     (async () => {
       try {
         const mod = await import('@teamhanko/hanko-elements');
-        const HankoClass = (mod as any).Hanko;
+        const HankoClass = (mod as unknown as { Hanko: new (api: string) => { onSessionCreated: (cb: () => void) => () => void } }).Hanko;
         const hanko = new HankoClass(hankoApi);
 
         unsubscribe = hanko.onSessionCreated(async () => {
@@ -198,12 +198,12 @@ export function SignupWithInvitePage() {
                 }
               }
             }
-          } catch (err) {
+          } catch {
             toast.error('Network error. Please try again.');
           }
         });
-      } catch (err) {
-        console.error('Failed to initialize Hanko:', err);
+      } catch {
+        console.error('Failed to initialize Hanko');
         toast.error('Authentication service error');
       }
     })();

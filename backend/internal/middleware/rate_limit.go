@@ -98,4 +98,3 @@ func (rl *rateLimiter) GuestRateLimitMiddleware(requestsPerMinute int) gin.Handl
 		c.Next()
 	}
 }
-

@@ -630,11 +630,11 @@ export default function LiveCall() {
   useEffect(() => {
     let active = true;
     const fetchCall = async () => {
-      if (!callId) return;
+      if (!meetingCode) return;
       setCallInfoLoading(true);
       setCallInfoError(null);
       try {
-        const res = await fetch(`/api/v1/calls/${encodeURIComponent(callId)}`, {
+        const res = await fetch(`/api/v1/calls/${encodeURIComponent(meetingCode)}`, {
           credentials: 'include',
         });
         if (!res.ok) {
@@ -660,11 +660,11 @@ export default function LiveCall() {
     return () => {
       active = false;
     };
-  }, [callId]);
+  }, [meetingCode]);
 
   // Poll for meeting start when waiting for a scheduled meeting
   useEffect(() => {
-    if (!callId || !callInfo || hasJoined) return;
+    if (!meetingCode || !callInfo || hasJoined) return;
     
     const scheduledStart = callInfo.scheduledStartTime ? new Date(callInfo.scheduledStartTime) : null;
     const canJoin = callInfo.status === 'active' || (scheduledStart ? scheduledStart <= new Date() : true);
@@ -677,7 +677,7 @@ export default function LiveCall() {
       if (!active) return;
       
       try {
-        const res = await fetch(`/api/v1/calls/${encodeURIComponent(callId)}`, {
+        const res = await fetch(`/api/v1/calls/${encodeURIComponent(meetingCode)}`, {
           credentials: 'include',
         });
         if (res.ok) {
@@ -704,7 +704,7 @@ export default function LiveCall() {
       active = false;
       clearInterval(pollInterval);
     };
-  }, [callId, callInfo, hasJoined]);
+  }, [meetingCode, callInfo, hasJoined]);
 
   const scheduledStart = callInfo?.scheduledStartTime ? new Date(callInfo.scheduledStartTime) : null;
   const canJoin = !callInfo || callInfo.status === 'active' || (scheduledStart ? scheduledStart <= new Date() : true);

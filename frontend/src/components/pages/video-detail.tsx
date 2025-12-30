@@ -1031,7 +1031,7 @@ export default function VideoDetailPage() {
     return () => {
       container.removeEventListener('scroll', handleScroll)
     }
-  }, [activeSegmentIndex])
+  }, [activeSegmentIndex, currentTime, parseVTTTimestamp, transcript.segments])
 
   const handlePlay = useCallback(() => {
     if (!hasTrackedPlayback && !isProcessing && id) {

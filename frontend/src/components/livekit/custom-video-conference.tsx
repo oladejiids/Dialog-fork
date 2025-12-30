@@ -58,6 +58,9 @@ export function CustomVideoConference({ participants, room }: CustomVideoConfere
     const videoItems = useMemo(() => {
         const items: VideoItem[] = [];
 
+        // Touch the ticker so eslint recognizes the dependency used for recomputing on track events
+        void screenShareUpdates;
+
         participants.forEach(p => {
             // Always show camera tile (even if off, to show avatar)
             items.push({

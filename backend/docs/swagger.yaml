@@ -906,6 +906,9 @@ definitions:
         type: string
       endedAt:
         type: string
+      guestsAllowed:
+        description: Guest access controls
+        type: boolean
       id:
         type: string
       inviteWholeTeam:
@@ -942,11 +945,16 @@ definitions:
         type: string
       status:
         type: string
+      teamId:
+        type: string
       timezone:
         type: string
       title:
         type: string
       updatedAt:
+        type: string
+      visibility:
+        description: '"public", "team", "private"'
         type: string
     type: object
   models.CallParticipant:
@@ -992,6 +1000,9 @@ definitions:
       callId:
         type: string
       createdAt:
+        type: string
+      guestId:
+        description: Guest tracking (for messages before signup)
         type: string
       id:
         type: string
@@ -1232,6 +1243,43 @@ info:
   title: Ascents Dialog API
   version: "0.38"
 paths:
+  /auth/complete-signup:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Signup completion details
+        in: body
+        name: request
+        required: true
+        schema:
+          type: object
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Not authenticated with Hanko
+          schema:
+            additionalProperties: true
+            type: object
+        "410":
+          description: Meeting ended - invalid invite
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Complete user signup with meeting invite
+      tags:
+      - auth
   /auth/me:
     get:
       description: Returns the authenticated user profile from Hanko claims if available;
@@ -1405,8 +1453,10 @@ paths:
       tags:
       - calls
     get:
+      description: Accepts either a meeting code (primary identifier, e.g., "113-375-485")
+        or UUID (for backward compatibility)
       parameters:
-      - description: Call ID
+      - description: Call identifier (meeting code or UUID)
         in: path
         name: id
         required: true
@@ -2019,6 +2069,40 @@ paths:
               type: string
             type: object
       summary: Get scheduled calls for calendar
+      tags:
+      - calls
+  /calls/team-invite-code/{meetingCode}:
+    get:
+      description: Returns the 4-digit team invite code for the organization that
+        owns the meeting
+      parameters:
+      - description: Meeting code (e.g., 123-456-789)
+        in: path
+        name: meetingCode
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Get team invite code for a meeting
       tags:
       - calls
   /health:
@@ -3435,12 +3519,19 @@ paths:
       - teams
   /teams/join/{code}:
     post:
+      consumes:
+      - application/json
       parameters:
       - description: 4-digit invite code
         in: path
         name: code
         required: true
         type: string
+      - description: Optional meeting code to auto-join project
+        in: body
+        name: meetingCode
+        schema:
+          type: string
       produces:
       - application/json
       responses:

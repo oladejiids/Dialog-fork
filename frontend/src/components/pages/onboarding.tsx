@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -128,13 +128,13 @@ export default function OnboardingPage() {
     }
   }, [meetingCode, profile?.team, isGuest, navigate])
 
-  const steps = [
+  const steps = useMemo(() => ([
     { key: 'intro', title: 'Intro' },
     { key: 'projects', title: 'Projects' },
     { key: 'videos', title: 'Videos' },
     { key: 'team', title: 'Team' },
     { key: 'project-join', title: 'Join Project' },
-  ] as const
+  ] as const), [])
   
   const [stepIndex, setStepIndex] = useState(() => {
     const isGuestFromUrl = searchParams.get('guest') === 'true'
@@ -171,7 +171,7 @@ export default function OnboardingPage() {
         setStepIndex(teamStepIndex)
       }
     }
-  }, [meetingCode, isGuest, stepIndex, searchParams])
+  }, [meetingCode, isGuest, stepIndex, searchParams, steps])
 
   const onTeamCreated = async (team: { id: string }) => {
     await fetch(apiUrl('teams/switch'), {

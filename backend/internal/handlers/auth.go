@@ -209,7 +209,7 @@ func contextBool(c *gin.Context, key string) (bool, bool) {
 func (h *Handler) CompleteSignup(c *gin.Context) {
 	var req struct {
 		InviteCode     string  `json:"inviteCode" binding:"required"` // Meeting code
-		IsGuest        *bool   `json:"isGuest,omitempty"`              // Optional flag for analytics
+		IsGuest        *bool   `json:"isGuest,omitempty"`             // Optional flag for analytics
 		GuestSessionID *string `json:"guestSessionId,omitempty"`      // For data migration
 	}
 

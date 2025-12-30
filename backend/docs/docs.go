@@ -20,6 +20,61 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
+        "/auth/complete-signup": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Complete user signup with meeting invite",
+                "parameters": [
+                    {
+                        "description": "Signup completion details",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "401": {
+                        "description": "Not authenticated with Hanko",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "410": {
+                        "description": "Meeting ended - invalid invite",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
         "/auth/me": {
             "get": {
                 "description": "Returns the authenticated user profile from Hanko claims if available; otherwise mock.",
@@ -385,8 +440,59 @@ const docTemplate = `{
                 }
             }
         },
+        "/calls/team-invite-code/{meetingCode}": {
+            "get": {
+                "description": "Returns the 4-digit team invite code for the organization that owns the meeting",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "calls"
+                ],
+                "summary": "Get team invite code for a meeting",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Meeting code (e.g., 123-456-789)",
+                        "name": "meetingCode",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
         "/calls/{id}": {
             "get": {
+                "description": "Accepts either a meeting code (primary identifier, e.g., \"113-375-485\") or UUID (for backward compatibility)",
                 "produces": [
                     "application/json"
                 ],
@@ -397,7 +503,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Call ID",
+                        "description": "Call identifier (meeting code or UUID)",
                         "name": "id",
                         "in": "path",
                         "required": true
@@ -3119,6 +3225,9 @@ const docTemplate = `{
         },
         "/teams/join/{code}": {
             "post": {
+                "consumes": [
+                    "application/json"
+                ],
                 "produces": [
                     "application/json"
                 ],
@@ -3133,6 +3242,14 @@ const docTemplate = `{
                         "name": "code",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "description": "Optional meeting code to auto-join project",
+                        "name": "meetingCode",
+                        "in": "body",
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -6585,6 +6702,10 @@ const docTemplate = `{
                 "endedAt": {
                     "type": "string"
                 },
+                "guestsAllowed": {
+                    "description": "Guest access controls",
+                    "type": "boolean"
+                },
                 "id": {
                     "type": "string"
                 },
@@ -6639,6 +6760,9 @@ const docTemplate = `{
                 "status": {
                     "type": "string"
                 },
+                "teamId": {
+                    "type": "string"
+                },
                 "timezone": {
                     "type": "string"
                 },
@@ -6646,6 +6770,10 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "updatedAt": {
+                    "type": "string"
+                },
+                "visibility": {
+                    "description": "\"public\", \"team\", \"private\"",
                     "type": "string"
                 }
             }
@@ -6715,6 +6843,10 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "createdAt": {
+                    "type": "string"
+                },
+                "guestId": {
+                    "description": "Guest tracking (for messages before signup)",
                     "type": "string"
                 },
                 "id": {

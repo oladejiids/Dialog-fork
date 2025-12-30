@@ -221,7 +221,6 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.GET("/calls/scheduled", h.GetScheduledCalls)
 	protected.GET("/calls", h.ListCalls)
 	protected.POST("/calls", h.CreateCall)
-	protected.GET("/calls/:id", h.GetCall)
 	protected.PATCH("/calls/:id", h.UpdateCall)
 	protected.DELETE("/calls/:id", h.DeleteCall)
 	protected.GET("/calls/:id/rsvp", h.GetCallRSVP)
@@ -231,7 +230,7 @@ func New(db *gorm.DB) *gin.Engine {
 	api.GET("/calls/team-invite-code/:meetingCode", h.GetTeamInviteCodeByMeetingCode)
 	// Public endpoint for recording bot (no auth required)
 	api.POST("/calls/:id/join-bot", h.JoinCallBot)
-	
+
 	// Call management (authenticated only)
 	protected.POST("/calls/:id/join", h.JoinCall)
 	protected.POST("/calls/:id/end", h.EndCall)

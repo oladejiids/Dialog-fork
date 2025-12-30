@@ -15,22 +15,22 @@ type OrganizerAssignment struct {
 }
 
 type Call struct {
-	ID                      uuid.UUID                                `gorm:"type:char(36);primary_key" json:"id"`
-	ProjectSlug             string                                   `gorm:"index;not null" json:"projectSlug"`
-	RoomName                string                                   `gorm:"unique;not null" json:"roomName"`
-	MeetingCode             string                                   `gorm:"unique;index;size:20" json:"meetingCode"`
-	Title                   string                                   `gorm:"not null" json:"title"`
-	Description             string                                   `gorm:"type:text" json:"description,omitempty"`
-	Status                  string                                   `gorm:"default:'scheduled';index" json:"status"`
-	ScheduledStartTime      *time.Time                               `gorm:"index" json:"scheduledStartTime,omitempty"`
-	ScheduledEndTime        *time.Time                               `json:"scheduledEndTime,omitempty"`
-	Timezone                string                                   `gorm:"size:100" json:"timezone,omitempty"`
-	RecurrenceRule          string                                   `gorm:"type:text" json:"recurrenceRule,omitempty"`
-	RecurrenceEndDate       *time.Time                               `json:"recurrenceEndDate,omitempty"`
-	Location                string                                   `gorm:"size:255" json:"location,omitempty"`
-	ParentCallID            *uuid.UUID                               `gorm:"type:char(36);index" json:"parentCallId,omitempty"`
-	InvitedUserIDs          datatypes.JSONSlice[string]              `gorm:"type:text" json:"invitedUserIds,omitempty" swaggertype:"array,string"`
-	InviteWholeTeam         bool                                     `gorm:"default:false" json:"inviteWholeTeam"`
+	ID                 uuid.UUID                   `gorm:"type:char(36);primary_key" json:"id"`
+	ProjectSlug        string                      `gorm:"index;not null" json:"projectSlug"`
+	RoomName           string                      `gorm:"unique;not null" json:"roomName"`
+	MeetingCode        string                      `gorm:"unique;index;size:20" json:"meetingCode"`
+	Title              string                      `gorm:"not null" json:"title"`
+	Description        string                      `gorm:"type:text" json:"description,omitempty"`
+	Status             string                      `gorm:"default:'scheduled';index" json:"status"`
+	ScheduledStartTime *time.Time                  `gorm:"index" json:"scheduledStartTime,omitempty"`
+	ScheduledEndTime   *time.Time                  `json:"scheduledEndTime,omitempty"`
+	Timezone           string                      `gorm:"size:100" json:"timezone,omitempty"`
+	RecurrenceRule     string                      `gorm:"type:text" json:"recurrenceRule,omitempty"`
+	RecurrenceEndDate  *time.Time                  `json:"recurrenceEndDate,omitempty"`
+	Location           string                      `gorm:"size:255" json:"location,omitempty"`
+	ParentCallID       *uuid.UUID                  `gorm:"type:char(36);index" json:"parentCallId,omitempty"`
+	InvitedUserIDs     datatypes.JSONSlice[string] `gorm:"type:text" json:"invitedUserIds,omitempty" swaggertype:"array,string"`
+	InviteWholeTeam    bool                        `gorm:"default:false" json:"inviteWholeTeam"`
 
 	// Guest access controls
 	GuestsAllowed bool       `gorm:"default:false" json:"guestsAllowed"`

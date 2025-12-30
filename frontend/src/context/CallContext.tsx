@@ -444,7 +444,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       room.off('dataReceived', handleDataReceived);
     };
-  }, [room, leaveCall, navigate]);
+  }, [room, leaveCall, navigate, isAuthenticated, meetingCode]);
 
   useEffect(() => {
     if (!room) return;

@@ -1,5 +1,5 @@
 import { useParams } from 'react-router-dom';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { apiRequest } from '@/lib/api';
 import { RecordingsList } from '@/components/partials/recordings-list';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -20,13 +20,7 @@ export default function CallDetail() {
   const [call, setCall] = useState<Call | null>(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    if (meetingCode) {
-      fetchCall();
-    }
-  }, [meetingCode]);
-
-  const fetchCall = async () => {
+  const fetchCall = useCallback(async () => {
     try {
       const data = await apiRequest<Call>(`/calls/${meetingCode}`);
       setCall(data);
@@ -35,7 +29,13 @@ export default function CallDetail() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [meetingCode]);
+
+  useEffect(() => {
+    if (meetingCode) {
+      fetchCall();
+    }
+  }, [meetingCode, fetchCall]);
 
   if (loading) {
     return (

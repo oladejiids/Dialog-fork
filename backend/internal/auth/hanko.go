@@ -130,22 +130,22 @@ func Middleware(validator SessionValidator) gin.HandlerFunc {
 func OptionalMiddleware(validator SessionValidator) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		cookie, err := c.Request.Cookie("hanko")
-		
+
 		// No cookie or empty → Continue as guest
 		if err != nil || cookie == nil || cookie.Value == "" {
 			c.Next()
 			return
 		}
-		
+
 		// Validate session
 		ok, claims, err := validator.ValidateSession(cookie.Value)
-		
+
 		// Invalid session or error → Log but continue as guest
 		if err != nil || !ok {
 			c.Next()
 			return
 		}
-		
+
 		// Valid session → Set user context (same as Middleware)
 		c.Set("auth", true)
 		if claims != nil {
@@ -167,7 +167,7 @@ func OptionalMiddleware(validator SessionValidator) gin.HandlerFunc {
 			}
 			c.Set("user.session_id", claims.SessionID)
 		}
-		
+
 		c.Next()
 	}
 }

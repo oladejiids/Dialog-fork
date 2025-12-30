@@ -174,7 +174,7 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 				},
 			},
 		}
-		
+
 		config := openai.DefaultConfig(apiKey)
 		config.HTTPClient = httpClient
 		openAIClient = openai.NewClientWithConfig(config)
@@ -260,7 +260,7 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 			logger.Error("Failed to download video", "error", err)
 			return
 		}
-		
+
 		// Verify file exists and has content
 		if stat, err := os.Stat(videoPath); err != nil {
 			logger.Error("Downloaded video file missing", "error", err, "path", videoPath)
@@ -541,12 +541,12 @@ func (w *VideoWorker) downloadVideo(ctx context.Context, teamID, videoID, destPa
 // extractDuration extracts video duration using ffprobe from the original uploaded video
 func (w *VideoWorker) extractDuration(videoPath string) (*float64, error) {
 	slog.Debug("Extracting duration from video file", "path", videoPath)
-	
+
 	// Verify file exists before attempting extraction
 	if _, err := os.Stat(videoPath); err != nil {
 		return nil, fmt.Errorf("video file not accessible: %w", err)
 	}
-	
+
 	// Try format duration first
 	cmd := exec.Command("ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", videoPath)
 	output, err := cmd.Output()
@@ -578,7 +578,7 @@ func (w *VideoWorker) extractDuration(videoPath string) (*float64, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse duration '%s': %w", durStr, err)
 	}
-	
+
 	slog.Debug("Successfully extracted duration", "duration_seconds", dur)
 	return &dur, nil
 }

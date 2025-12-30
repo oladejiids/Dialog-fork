@@ -30,11 +30,6 @@ export function RecordingsList({ meetingCode }: RecordingsListProps) {
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [selectedRecording, setSelectedRecording] = useState<Recording | null>(null);
 
-  useEffect(() => {
-    fetchRecordings();
-    fetchCallInfo();
-  }, [meetingCode]);
-
   const fetchCallInfo = useCallback(async () => {
     try {
       const data = await apiRequest<{ createdBy: string }>(`/calls/${meetingCode}`);

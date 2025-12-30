@@ -54,7 +54,7 @@ func (w *VideoWorker) generateSummaryOpenAI(ctx context.Context, videoID, teamID
 	// Fetch chat history if this video is from a call recording
 	var chatHistoryBuilder strings.Builder
 	var callRecording models.CallRecording
-	
+
 	if err := w.db.Where("video_id = ? AND team_id = ?", videoID, teamID).First(&callRecording).Error; err == nil {
 		var messages []models.ChatMessage
 		if err := w.db.Where("call_id = ?", callRecording.CallID).Order("created_at asc").Find(&messages).Error; err == nil && len(messages) > 0 {

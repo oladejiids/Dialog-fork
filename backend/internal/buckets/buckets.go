@@ -377,13 +377,13 @@ func (g *gcsStore) GetRange(ctx context.Context, key string, offset, length int6
 	if err != nil {
 		return nil, 0, "", err
 	}
-	
+
 	// Create a reader with the specific byte range
 	reader, err := obj.NewRangeReader(ctx, offset, length)
 	if err != nil {
 		return nil, 0, "", err
 	}
-	
+
 	last := attrs.Updated.UTC().Format(httpTime)
 	return reader, attrs.Size, last, nil
 }

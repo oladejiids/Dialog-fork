@@ -137,7 +137,7 @@ func (h *Handler) CreateCall(c *gin.Context) {
 		Description:        req.Description,
 		Location:           strings.TrimSpace(req.Location),
 		Status:             "scheduled",
-    GuestsAllowed: true, // Allow guests by default
+		GuestsAllowed:      true, // Allow guests by default
 		ScheduledStartTime: req.ScheduledStartTime,
 		ScheduledEndTime:   req.ScheduledEndTime,
 		Timezone:           req.Timezone,
@@ -158,16 +158,6 @@ func (h *Handler) CreateCall(c *gin.Context) {
 		if err := h.recordUserLocation(userID, call.Location); err != nil {
 			slog.Warn("failed to record user location", "err", err)
 		}
-	// Return meeting code as primary identifier, UUID for backward compatibility
-	response := gin.H{
-		"meetingCode": call.MeetingCode, // Primary identifier
-		"id":          call.ID.String(), // Keep for backward compatibility
-		"projectSlug": call.ProjectSlug,
-		"roomName":    call.RoomName,
-		"title":       call.Title,
-		"status":      call.Status,
-		"createdBy":   utils.UUIDPtrToString(call.CreatedBy),
-		"createdAt":   call.CreatedAt,
 	}
 
 	// Resolve team members if inviteWholeTeam is true
@@ -193,6 +183,7 @@ func (h *Handler) CreateCall(c *gin.Context) {
 		}
 	}
 
+	// Return full call object so clients get recurrence and scheduling details
 	c.JSON(http.StatusCreated, call)
 }
 
@@ -625,7 +616,6 @@ func (h *Handler) JoinCall(c *gin.Context) {
 	if participants, err := h.LiveKit.ListParticipants(call.RoomName); err == nil {
 		for _, p := range participants {
 			if p.Identity == participantID && p.State == livekit.ParticipantInfo_ACTIVE {
-				// User already in call
 				if c.Query("force") != "true" {
 					c.JSON(http.StatusConflict, gin.H{
 						"error": "You are already in this call in another tab or device",
@@ -633,63 +623,33 @@ func (h *Handler) JoinCall(c *gin.Context) {
 					})
 					return
 				}
-				// If force=true, ensure the old session is removed
+
 				slog.Info("forcing new session for user", "user_id", userID, "call_id", callID)
 				if err := h.LiveKit.RemoveParticipant(call.RoomName, participantID); err != nil {
 					slog.Warn("failed to remove existing participant", "err", err, "participant_id", participantID)
 				}
 
-	// 2. Check for existing session (Conflict Detection) for authenticated users
-	if userIDPtr != nil {
-		if participants, err := h.LiveKit.ListParticipants(call.RoomName); err == nil {
-			for _, p := range participants {
-				if p.Identity == participantID && p.State == livekit.ParticipantInfo_ACTIVE {
-					// User already in call
-					if c.Query("force") != "true" {
-						c.JSON(http.StatusConflict, gin.H{
-							"error": "You are already in this call in another tab or device",
-							"code":  "USER_ALREADY_IN_CALL",
-						})
-						return
-					}
-					// If force=true, ensure the old session is removed
-					slog.Info("forcing new session for user", "user_id", userID, "call_id", callID)
-					if err := h.LiveKit.RemoveParticipant(call.RoomName, participantID); err != nil {
-						slog.Warn("failed to remove existing participant", "err", err, "participant_id", participantID)
-					}
+				// Wait for participant to actually leave (up to 2 seconds)
+				deadline := time.Now().Add(2 * time.Second)
+				participantRemoved := false
 
-					// Trusted Polling: Wait for participant to actually leave (up to 2 seconds)
-					// This ensures we don't return 200 OK until the room is actually ready for the new session.
-					deadline := time.Now().Add(2 * time.Second)
-					participantRemoved := false
-
-					for time.Now().Before(deadline) {
-						// Check if still there
-						participants, err := h.LiveKit.ListParticipants(call.RoomName)
-						if err != nil {
-							// If room is not found, it means it's closed and participant is gone
-							if strings.Contains(err.Error(), "room not found") || strings.Contains(err.Error(), "Room could not be found") {
-								participantRemoved = true
-								break
-							}
-							slog.Error("failed to list participants during force check", "err", err)
-							break
-						}
-
-						found := false
-						for _, p := range participants {
-							if p.Identity == participantID && p.State == livekit.ParticipantInfo_ACTIVE {
-								found = true
-								break
-							}
-						}
-
-						if !found {
+				for time.Now().Before(deadline) {
+					participants, err := h.LiveKit.ListParticipants(call.RoomName)
+					if err != nil {
+						if strings.Contains(err.Error(), "room not found") || strings.Contains(err.Error(), "Room could not be found") {
 							participantRemoved = true
 							break
 						}
+						slog.Error("failed to list participants during force check", "err", err)
+						break
+					}
 
-						time.Sleep(200 * time.Millisecond)
+					found := false
+					for _, p := range participants {
+						if p.Identity == participantID && p.State == livekit.ParticipantInfo_ACTIVE {
+							found = true
+							break
+						}
 					}
 
 					if !found {
@@ -702,13 +662,14 @@ func (h *Handler) JoinCall(c *gin.Context) {
 
 				if !participantRemoved {
 					slog.Error("timeout waiting for participant to leave", "identity", participantID)
-					// Return conflict again so frontend knows to retry or show error
 					c.JSON(http.StatusConflict, gin.H{
 						"error": "Failed to clear previous session. Please try again.",
 						"code":  "SESSION_CLEAR_TIMEOUT",
 					})
 					return
 				}
+
+				break
 			}
 		}
 	}
@@ -1998,6 +1959,9 @@ func (h *Handler) CreateRSVPsForCall(callID uuid.UUID, userIDs []string) error {
 	}
 
 	return nil
+
+}
+
 // GetTeamInviteCodeByMeetingCode godoc
 // @Summary Get team invite code for a meeting
 // @Description Returns the 4-digit team invite code for the organization that owns the meeting

@@ -44,7 +44,7 @@ func (j *MeetingMonitorJob) checkEmptyRoomTimeouts() {
 	timeout := time.Now().Add(-10 * time.Minute)
 
 	err := j.DB.Where("status = 'active' AND active_participant_count = 0 AND ((last_empty_at IS NOT NULL AND last_empty_at < ?) OR (last_empty_at IS NULL AND created_at < ?))", timeout, timeout).Find(&calls).Error
-	
+
 	if err != nil {
 		slog.Error("Job: Failed to fetch calls for timeout check", "error", err)
 		return
@@ -58,8 +58,8 @@ func (j *MeetingMonitorJob) checkEmptyRoomTimeouts() {
 		}
 
 		if !isActuallyEmpty {
-			slog.Info("Job: Room has participants, skipping closure despite DB state", 
-				"call_id", call.ID, 
+			slog.Info("Job: Room has participants, skipping closure despite DB state",
+				"call_id", call.ID,
 				"room", call.RoomName,
 				"db_count", call.ActiveParticipantCount)
 			participants, err := j.LiveKit.ListParticipants(call.RoomName)
@@ -72,14 +72,14 @@ func (j *MeetingMonitorJob) checkEmptyRoomTimeouts() {
 				}
 				j.DB.Model(&call).Updates(map[string]interface{}{
 					"active_participant_count": humanCount,
-					"last_empty_at":           nil,
+					"last_empty_at":            nil,
 				})
 			}
 			continue
 		}
 
-		slog.Info("Job: Closing empty/abandoned call", 
-			"call_id", call.ID, 
+		slog.Info("Job: Closing empty/abandoned call",
+			"call_id", call.ID,
 			"room", call.RoomName,
 			"last_empty_at", call.LastEmptyAt,
 			"created_at", call.CreatedAt)
@@ -148,7 +148,7 @@ func (j *MeetingMonitorJob) isOrganizerPresent(call *models.Call) bool {
 	if call.OrganizerUserID == nil {
 		return false
 	}
-	
+
 	participants, err := j.LiveKit.ListParticipants(call.RoomName)
 	if err != nil {
 		slog.Error("Job: Failed to list participants", "error", err)
