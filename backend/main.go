@@ -141,7 +141,9 @@ func main() {
 		&models.Call{},
 		&models.CallParticipant{},
 		&models.CallRecording{},
+		&models.UserCallRSVP{},
 		&models.ChatMessage{},
+		&models.UserLocation{},
 	); err != nil {
 		slog.Error("auto migrate", "err", err)
 		os.Exit(1)
@@ -156,6 +158,11 @@ func main() {
 
 	// Start video recovery service (runs on startup and every 30 minutes)
 	workers.StartRecoveryService(ctx, dbase)
+
+	// Promote scheduled calls to active when their start time arrives
+	callActivator := jobs.NewScheduledCallActivator(dbase)
+	callActivator.Start(ctx)
+	slog.Info("Scheduled call activator started")
 
 	// Initialize Services & Jobs
 	lkService, err := services.NewLiveKitService()

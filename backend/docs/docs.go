@@ -129,6 +129,110 @@ const docTemplate = `{
                 }
             }
         },
+        "/calls/:id/rsvp": {
+            "get": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "calls"
+                ],
+                "summary": "Get RSVP statuses for a call",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Call ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/models.UserCallRSVP"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "calls"
+                ],
+                "summary": "Update RSVP status for a call",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Call ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "RSVP status (accepted, declined, tentative, awaiting)",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "status": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/models.UserCallRSVP"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/calls/active": {
             "get": {
                 "produces": [
@@ -216,6 +320,71 @@ const docTemplate = `{
                 }
             }
         },
+        "/calls/scheduled": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "calls"
+                ],
+                "summary": "Get scheduled calls for calendar",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Start date (ISO 8601)",
+                        "name": "from",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "End date (ISO 8601)",
+                        "name": "to",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/handlers.ScheduledCallResponse"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/calls/{id}": {
             "get": {
                 "produces": [
@@ -243,6 +412,127 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "tags": [
+                    "calls"
+                ],
+                "summary": "Delete a scheduled call",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Call ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "calls"
+                ],
+                "summary": "Update a scheduled call",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Call ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Update fields",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/models.Call"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -3271,6 +3561,61 @@ const docTemplate = `{
                 }
             }
         },
+        "/users/search": {
+            "post": {
+                "description": "Search for users by username or email address (used for participant selection)",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "users"
+                ],
+                "summary": "Search for users by username or email",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Username to search for",
+                        "name": "username",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Email to search for",
+                        "name": "email",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "General search query (searches username and email)",
+                        "name": "q",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/models.User"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
         "/videos": {
             "get": {
                 "description": "Returns recent videos with optional filters.",
@@ -5131,6 +5476,35 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.CallAttendee": {
+            "type": "object",
+            "properties": {
+                "avatar": {
+                    "type": "string",
+                    "example": "https://example.com/avatar.jpg"
+                },
+                "email": {
+                    "type": "string",
+                    "example": "user@example.com"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "user-uuid"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "John Doe"
+                },
+                "role": {
+                    "type": "string",
+                    "example": "organizer"
+                },
+                "rsvpStatus": {
+                    "type": "string",
+                    "example": "accepted"
+                }
+            }
+        },
         "handlers.CaptionTrack": {
             "type": "object",
             "properties": {
@@ -5178,6 +5552,16 @@ const docTemplate = `{
                 "id": {
                     "type": "string",
                     "example": "comment-uuid"
+                },
+                "parentCommentId": {
+                    "type": "string",
+                    "example": "parent-comment-uuid"
+                },
+                "replies": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.CommentItem"
+                    }
                 },
                 "text": {
                     "type": "string",
@@ -5611,6 +5995,83 @@ const docTemplate = `{
                 "videosLimit": {
                     "type": "integer",
                     "example": 1000
+                }
+            }
+        },
+        "handlers.ScheduledCallResponse": {
+            "type": "object",
+            "properties": {
+                "attendees": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.CallAttendee"
+                    }
+                },
+                "createdAt": {
+                    "type": "string",
+                    "example": "2025-01-01T00:00:00Z"
+                },
+                "createdBy": {
+                    "type": "string",
+                    "example": "user-uuid"
+                },
+                "description": {
+                    "type": "string",
+                    "example": "Daily standup meeting"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "call-uuid"
+                },
+                "location": {
+                    "type": "string",
+                    "example": "Conference Room A"
+                },
+                "meetingCode": {
+                    "type": "string",
+                    "example": "ABC-123-XYZ"
+                },
+                "meetingType": {
+                    "type": "string",
+                    "example": "standup"
+                },
+                "organizerName": {
+                    "type": "string",
+                    "example": "Jane Smith"
+                },
+                "projectSlug": {
+                    "type": "string",
+                    "example": "project-alpha"
+                },
+                "recurrenceEndDate": {
+                    "type": "string",
+                    "example": "2025-12-31T00:00:00Z"
+                },
+                "recurrenceExceptions": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "recurrenceRule": {
+                    "type": "string",
+                    "example": "FREQ=DAILY"
+                },
+                "scheduledEndTime": {
+                    "type": "string",
+                    "example": "2025-01-01T11:00:00Z"
+                },
+                "scheduledStartTime": {
+                    "type": "string",
+                    "example": "2025-01-01T10:00:00Z"
+                },
+                "timezone": {
+                    "type": "string",
+                    "example": "America/New_York"
+                },
+                "title": {
+                    "type": "string",
+                    "example": "Team Standup"
                 }
             }
         },
@@ -6118,16 +6579,31 @@ const docTemplate = `{
                 "createdBy": {
                     "type": "string"
                 },
+                "description": {
+                    "type": "string"
+                },
                 "endedAt": {
                     "type": "string"
                 },
                 "id": {
                     "type": "string"
                 },
+                "inviteWholeTeam": {
+                    "type": "boolean"
+                },
+                "invitedUserIds": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "isRecordingActive": {
                     "type": "boolean"
                 },
                 "lastEmptyAt": {
+                    "type": "string"
+                },
+                "location": {
                     "type": "string"
                 },
                 "meetingCode": {
@@ -6136,10 +6612,25 @@ const docTemplate = `{
                 "organizerUserId": {
                     "type": "string"
                 },
+                "parentCallId": {
+                    "type": "string"
+                },
                 "projectSlug": {
                     "type": "string"
                 },
+                "recurrenceEndDate": {
+                    "type": "string"
+                },
+                "recurrenceRule": {
+                    "type": "string"
+                },
                 "roomName": {
+                    "type": "string"
+                },
+                "scheduledEndTime": {
+                    "type": "string"
+                },
+                "scheduledStartTime": {
                     "type": "string"
                 },
                 "startedAt": {
@@ -6148,7 +6639,13 @@ const docTemplate = `{
                 "status": {
                     "type": "string"
                 },
+                "timezone": {
+                    "type": "string"
+                },
                 "title": {
+                    "type": "string"
+                },
+                "updatedAt": {
                     "type": "string"
                 }
             }
@@ -6311,10 +6808,12 @@ const docTemplate = `{
         "models.NotificationType": {
             "type": "string",
             "enum": [
-                "comment"
+                "comment",
+                "mention"
             ],
             "x-enum-varnames": [
-                "NotificationTypeComment"
+                "NotificationTypeComment",
+                "NotificationTypeMention"
             ]
         },
         "models.ShareLink": {
@@ -6420,6 +6919,30 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "updatedAt": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.UserCallRSVP": {
+            "type": "object",
+            "properties": {
+                "callId": {
+                    "type": "string"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "'accepted', 'declined', 'tentative', 'awaiting'",
+                    "type": "string"
+                },
+                "updatedAt": {
+                    "type": "string"
+                },
+                "userId": {
                     "type": "string"
                 }
             }

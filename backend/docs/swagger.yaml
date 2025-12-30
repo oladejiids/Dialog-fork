@@ -132,6 +132,27 @@ definitions:
       team:
         $ref: '#/definitions/handlers.Team'
     type: object
+  handlers.CallAttendee:
+    properties:
+      avatar:
+        example: https://example.com/avatar.jpg
+        type: string
+      email:
+        example: user@example.com
+        type: string
+      id:
+        example: user-uuid
+        type: string
+      name:
+        example: John Doe
+        type: string
+      role:
+        example: organizer
+        type: string
+      rsvpStatus:
+        example: accepted
+        type: string
+    type: object
   handlers.CaptionTrack:
     properties:
       id:
@@ -165,6 +186,13 @@ definitions:
       id:
         example: comment-uuid
         type: string
+      parentCommentId:
+        example: parent-comment-uuid
+        type: string
+      replies:
+        items:
+          $ref: '#/definitions/handlers.CommentItem'
+        type: array
       text:
         example: Great video!
         type: string
@@ -469,6 +497,62 @@ definitions:
       videosLimit:
         example: 1000
         type: integer
+    type: object
+  handlers.ScheduledCallResponse:
+    properties:
+      attendees:
+        items:
+          $ref: '#/definitions/handlers.CallAttendee'
+        type: array
+      createdAt:
+        example: "2025-01-01T00:00:00Z"
+        type: string
+      createdBy:
+        example: user-uuid
+        type: string
+      description:
+        example: Daily standup meeting
+        type: string
+      id:
+        example: call-uuid
+        type: string
+      location:
+        example: Conference Room A
+        type: string
+      meetingCode:
+        example: ABC-123-XYZ
+        type: string
+      meetingType:
+        example: standup
+        type: string
+      organizerName:
+        example: Jane Smith
+        type: string
+      projectSlug:
+        example: project-alpha
+        type: string
+      recurrenceEndDate:
+        example: "2025-12-31T00:00:00Z"
+        type: string
+      recurrenceExceptions:
+        items:
+          type: string
+        type: array
+      recurrenceRule:
+        example: FREQ=DAILY
+        type: string
+      scheduledEndTime:
+        example: "2025-01-01T11:00:00Z"
+        type: string
+      scheduledStartTime:
+        example: "2025-01-01T10:00:00Z"
+        type: string
+      timezone:
+        example: America/New_York
+        type: string
+      title:
+        example: Team Standup
+        type: string
     type: object
   handlers.ShareLink:
     properties:
@@ -818,27 +902,51 @@ definitions:
         type: string
       createdBy:
         type: string
+      description:
+        type: string
       endedAt:
         type: string
       id:
         type: string
+      inviteWholeTeam:
+        type: boolean
+      invitedUserIds:
+        items:
+          type: string
+        type: array
       isRecordingActive:
         type: boolean
       lastEmptyAt:
+        type: string
+      location:
         type: string
       meetingCode:
         type: string
       organizerUserId:
         type: string
+      parentCallId:
+        type: string
       projectSlug:
         type: string
+      recurrenceEndDate:
+        type: string
+      recurrenceRule:
+        type: string
       roomName:
+        type: string
+      scheduledEndTime:
+        type: string
+      scheduledStartTime:
         type: string
       startedAt:
         type: string
       status:
         type: string
+      timezone:
+        type: string
       title:
+        type: string
+      updatedAt:
         type: string
     type: object
   models.CallParticipant:
@@ -945,9 +1053,11 @@ definitions:
   models.NotificationType:
     enum:
     - comment
+    - mention
     type: string
     x-enum-varnames:
     - NotificationTypeComment
+    - NotificationTypeMention
   models.ShareLink:
     properties:
       createdAt:
@@ -1019,6 +1129,22 @@ definitions:
       name:
         type: string
       updatedAt:
+        type: string
+    type: object
+  models.UserCallRSVP:
+    properties:
+      callId:
+        type: string
+      createdAt:
+        type: string
+      id:
+        type: string
+      status:
+        description: '''accepted'', ''declined'', ''tentative'', ''awaiting'''
+        type: string
+      updatedAt:
+        type: string
+      userId:
         type: string
     type: object
   models.Video:
@@ -1178,7 +1304,106 @@ paths:
       summary: Create a new video call
       tags:
       - calls
+  /calls/:id/rsvp:
+    get:
+      consumes:
+      - application/json
+      parameters:
+      - description: Call ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/models.UserCallRSVP'
+            type: array
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Get RSVP statuses for a call
+      tags:
+      - calls
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Call ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: RSVP status (accepted, declined, tentative, awaiting)
+        in: body
+        name: request
+        required: true
+        schema:
+          properties:
+            status:
+              type: string
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/models.UserCallRSVP'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Update RSVP status for a call
+      tags:
+      - calls
   /calls/{id}:
+    delete:
+      parameters:
+      - description: Call ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Delete a scheduled call
+      tags:
+      - calls
     get:
       parameters:
       - description: Call ID
@@ -1200,6 +1425,55 @@ paths:
               type: string
             type: object
       summary: Get call details
+      tags:
+      - calls
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Call ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Update fields
+        in: body
+        name: request
+        required: true
+        schema:
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/models.Call'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Update a scheduled call
       tags:
       - calls
   /calls/{id}/chat:
@@ -1702,6 +1976,49 @@ paths:
               type: string
             type: object
       summary: Get recording egress status
+      tags:
+      - calls
+  /calls/scheduled:
+    get:
+      parameters:
+      - description: Start date (ISO 8601)
+        in: query
+        name: from
+        required: true
+        type: string
+      - description: End date (ISO 8601)
+        in: query
+        name: to
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/handlers.ScheduledCallResponse'
+            type: array
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Get scheduled calls for calendar
       tags:
       - calls
   /health:
@@ -3241,6 +3558,43 @@ paths:
       summary: Upload a multipart part (for local storage)
       tags:
       - uploads
+  /users/search:
+    post:
+      description: Search for users by username or email address (used for participant
+        selection)
+      parameters:
+      - description: Username to search for
+        in: query
+        name: username
+        type: string
+      - description: Email to search for
+        in: query
+        name: email
+        type: string
+      - description: General search query (searches username and email)
+        in: query
+        name: q
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/models.User'
+            type: array
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Search for users by username or email
+      tags:
+      - users
   /videos:
     get:
       description: Returns recent videos with optional filters.

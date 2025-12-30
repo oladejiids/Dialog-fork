@@ -85,6 +85,10 @@ func New(db *gorm.DB) *gin.Engine {
 
 	// Me
 	protected.GET("/auth/me", h.Me)
+	protected.GET("/users/me", h.Me) // Alias for frontend compatibility
+	protected.POST("/users/search", h.SearchUsers)
+	protected.GET("/me/locations", h.ListMyLocations)
+	protected.GET("/calls/meeting-code", h.GenerateMeetingCode)
 	protected.POST("/auth/logout", func(c *gin.Context) { c.Status(http.StatusNoContent) })
 	protected.POST("/auth/complete-signup", h.CompleteSignup)
 	protected.GET("/me/quota", h.Quota)
@@ -212,15 +216,19 @@ func New(db *gorm.DB) *gin.Engine {
 	api.POST("/share/:id/watch-segments", h.ShareTrackWatchSegments)
 	api.POST("/share/:id/watch-session", h.ShareTrackSession)
 
-	// LiveKit Calls (authenticated only)
+	// LiveKit Calls
 	protected.GET("/calls/active", h.GetActiveCalls)
+	protected.GET("/calls/scheduled", h.GetScheduledCalls)
 	protected.GET("/calls", h.ListCalls)
 	protected.POST("/calls", h.CreateCall)
-	
+	protected.GET("/calls/:id", h.GetCall)
+	protected.PATCH("/calls/:id", h.UpdateCall)
+	protected.DELETE("/calls/:id", h.DeleteCall)
+	protected.GET("/calls/:id/rsvp", h.GetCallRSVP)
+	protected.PATCH("/calls/:id/rsvp", h.UpdateCallRSVP)
 	// Public endpoint to get team invite code from meeting code
 	// Must be registered before /calls/:id routes to avoid route conflict
 	api.GET("/calls/team-invite-code/:meetingCode", h.GetTeamInviteCodeByMeetingCode)
-	
 	// Public endpoint for recording bot (no auth required)
 	api.POST("/calls/:id/join-bot", h.JoinCallBot)
 	
