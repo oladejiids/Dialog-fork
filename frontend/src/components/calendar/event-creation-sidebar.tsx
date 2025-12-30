@@ -472,7 +472,7 @@ export default function EventCreationSidebar({
               <Calendar className="h-4 w-4" />
               <span className="hidden sm:inline">Meeting</span>
             </TabsTrigger>
-            <TabsTrigger value="task" className="gap-2">
+            <TabsTrigger value="task" className="gap-2" disabled>
               <CheckSquare className="h-4 w-4" />
               <span className="hidden sm:inline">Task</span>
             </TabsTrigger>
