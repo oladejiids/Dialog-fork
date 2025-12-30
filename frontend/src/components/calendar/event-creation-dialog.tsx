@@ -471,7 +471,7 @@ export default function EventCreationDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[calc(100vh-4rem)] flex flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle>{isEditingMeeting ? 'Edit Meeting' : 'Create New Event'}</DialogTitle>
           <DialogDescription>
@@ -479,7 +479,7 @@ export default function EventCreationDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <div className="space-y-4 overflow-y-auto flex-1 pr-2 -mr-2">{/* Scrollable content area */}
           {/* Event Type Tabs */}
           <Tabs
             value={eventType}
@@ -860,31 +860,31 @@ export default function EventCreationDialog({
               </div>
             </TabsContent>
           </Tabs>
+        </div>
 
-          {/* Action Buttons */}
-          <div className="flex gap-2 justify-end pt-4">
-            <Button
-              variant="outline"
-              onClick={() => handleOpenChange(false)}
-              disabled={loading}
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={handleCreate}
-              disabled={
-                !title.trim() ||
-                !startDate ||
-                loading ||
-                (eventType === 'meeting' && includeDialogMeet && !projectSlug)
-              }
-            >
-              {loading 
-                ? (isEditingMeeting ? 'Updating...' : 'Creating...') 
-                : (isEditingMeeting ? 'Update Event' : 'Create Event')
-              }
-            </Button>
-          </div>
+        {/* Action Buttons - Fixed at bottom */}
+        <div className="flex gap-2 justify-end pt-4 border-t mt-2 flex-shrink-0">
+          <Button
+            variant="outline"
+            onClick={() => handleOpenChange(false)}
+            disabled={loading}
+          >
+            Cancel
+          </Button>
+          <Button
+            onClick={handleCreate}
+            disabled={
+              !title.trim() ||
+              !startDate ||
+              loading ||
+              (eventType === 'meeting' && includeDialogMeet && !projectSlug)
+            }
+          >
+            {loading 
+              ? (isEditingMeeting ? 'Updating...' : 'Creating...') 
+              : (isEditingMeeting ? 'Update Event' : 'Create Event')
+            }
+          </Button>
         </div>
       </DialogContent>
     </Dialog>

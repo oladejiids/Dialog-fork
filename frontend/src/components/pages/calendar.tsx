@@ -96,6 +96,7 @@ export default function CalendarPage() {
   const [viewMode, setViewMode] = useState<'week' | 'month'>('week')
   const [showAllEvents, setShowAllEvents] = useState(false)
   const [currentTime, setCurrentTime] = useState(new Date())
+  const [mobileWeekIndex, setMobileWeekIndex] = useState(0) // For mobile week navigation
   const referenceNow = currentTime
   const upcomingAndOngoingEvents = events
     .filter((event) => {
@@ -119,6 +120,17 @@ export default function CalendarPage() {
   const [timezoneSearch, setTimezoneSearch] = useState('')
   const isMobile = useIsMobile()
   const weekViewScrollRef = useRef<HTMLDivElement>(null)
+
+  // Detect if screen is XL (1280px+) to determine sidebar visibility
+  const [isXL, setIsXL] = useState(false)
+  useEffect(() => {
+    const checkXL = () => {
+      setIsXL(window.innerWidth >= 1280)
+    }
+    checkXL()
+    window.addEventListener('resize', checkXL)
+    return () => window.removeEventListener('resize', checkXL)
+  }, [])
 
   const beginEdit = (event: CalendarEvent) => {
     setSelectedEvent(null)
@@ -381,43 +393,7 @@ export default function CalendarPage() {
     calendarDays.push(day)
   }
 
-  // Generate weeks for mobile view
-  const generateWeeks = () => {
-    const weeks: Array<Array<{ day: number | null; date: string | null }>> = []
-    let currentWeek: Array<{ day: number | null; date: string | null }> = []
-
-    // Add empty slots for days before the month starts
-    for (let i = 0; i < startingDayOfWeek; i++) {
-      currentWeek.push({ day: null, date: null })
-    }
-
-    // Add all days of the month
-    for (let day = 1; day <= daysInMonth; day++) {
-      const dateStr = toDateKey(new Date(year, month, day))
-      currentWeek.push({ day, date: dateStr })
-
-      // If we've completed a week (Sunday to Saturday), start a new week
-      if (currentWeek.length === 7) {
-        weeks.push(currentWeek)
-        currentWeek = []
-      }
-    }
-
-    // Add the last partial week if it exists
-    if (currentWeek.length > 0) {
-      // Fill remaining days with null
-      while (currentWeek.length < 7) {
-        currentWeek.push({ day: null, date: null })
-      }
-      weeks.push(currentWeek)
-    }
-
-    return weeks
-  }
-
-  const weeks = generateWeeks()
-
-  // Generate current week for week view
+  // Generate current week for week view (desktop)
   const getCurrentWeek = () => {
     const week: Array<{ day: number; date: string; month: number; year: number; label: string }> = []
     const startOfWeek = new Date(currentDate)
@@ -435,6 +411,31 @@ export default function CalendarPage() {
         month: date.getMonth(),
         year: date.getFullYear(),
         label: `${weekdayLabel} ${dayNum}`
+      })
+    }
+    
+    return week
+  }
+
+  // Generate week for mobile view based on current date and week offset
+  const getMobileWeek = () => {
+    const week: Array<{ day: number; date: string; month: number; year: number; dayName: string }> = []
+    const referenceDate = new Date() // Always use today as reference
+    const startOfWeek = new Date(referenceDate)
+    startOfWeek.setDate(startOfWeek.getDate() - startOfWeek.getDay() + (mobileWeekIndex * 7)) // Go to Sunday of target week
+    
+    for (let i = 0; i < 7; i++) {
+      const date = new Date(startOfWeek)
+      date.setDate(startOfWeek.getDate() + i)
+      const dateKeyTZ = toDateKeyTZ(date, selectedTimeZone)
+      const dayName = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][i]
+      const dayNum = date.getDate()
+      week.push({
+        day: dayNum,
+        date: dateKeyTZ,
+        month: date.getMonth(),
+        year: date.getFullYear(),
+        dayName
       })
     }
     
@@ -957,122 +958,111 @@ export default function CalendarPage() {
       </div>
 
       {/* Calendar Grid - Mobile Weekly View */}
-      <div className={`space-y-4 ${isMobile ? 'block' : 'hidden'}`}>
-        {loading
-          ? Array.from({ length: 5 }).map((_, weekIndex) => (
-              <div
-                key={`skeleton-week-${weekIndex}`}
-                className="rounded-lg border bg-card overflow-hidden"
-              >
-                <div className="bg-muted/50 px-4 py-2 border-b">
-                  <Skeleton className="h-5 w-32" />
-                </div>
-                <div className="p-2 space-y-2">
-                  {Array.from({ length: 7 }).map((_, dayIndex) => (
-                    <div
-                      key={`skeleton-day-${dayIndex}`}
-                      className="p-3 border rounded-lg"
-                    >
-                      <Skeleton className="h-4 w-20 mb-2" />
-                      <Skeleton className="h-16 w-full" />
+      <div className={`${isMobile ? 'block' : 'hidden'}`}>
+        {loading ? (
+          <div className="rounded-lg border bg-card overflow-hidden">
+            <div className="bg-muted/50 px-4 py-3 border-b flex items-center justify-between">
+              <Skeleton className="h-5 w-40" />
+            </div>
+            <div className="divide-y">
+              {Array.from({ length: 7 }).map((_, dayIndex) => (
+                <div key={`skeleton-day-${dayIndex}`} className="p-4">
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="space-y-1">
+                      <Skeleton className="h-4 w-20" />
+                      <Skeleton className="h-3 w-12" />
                     </div>
-                  ))}
+                    <Skeleton className="h-5 w-16" />
+                  </div>
+                  <Skeleton className="h-20 w-full" />
                 </div>
-              </div>
-            ))
-          : weeks.map((week, weekIndex) => {
-              const hasAnyDay = week.some((d) => d.day !== null)
-              if (!hasAnyDay) return null
+              ))}
+            </div>
+          </div>
+        ) : (() => {
+          const mobileWeek = getMobileWeek()
+          const firstDay = mobileWeek[0]
+          const lastDay = mobileWeek[6]
+          const weekLabel = firstDay && lastDay
+            ? `${format(new Date(firstDay.year, firstDay.month, firstDay.day), 'MMM d')} - ${format(new Date(lastDay.year, lastDay.month, lastDay.day), 'MMM d, yyyy')}`
+            : 'Current Week'
 
-              const firstValidDay = week.find((d) => d.day !== null)
-              const lastValidDay = [...week]
-                .reverse()
-                .find((d) => d.day !== null)
-
-              const weekLabel =
-                firstValidDay && lastValidDay
-                  ? firstValidDay.day === lastValidDay.day
-                    ? `Week of ${monthName.split(' ')[0]} ${firstValidDay.day}`
-                    : `${monthName.split(' ')[0]} ${firstValidDay.day} - ${lastValidDay.day}`
-                  : `Week ${weekIndex + 1}`
-
-              return (
-                <div
-                  key={`week-${weekIndex}`}
-                  className="rounded-lg border bg-card overflow-hidden"
+          return (
+            <div className="rounded-lg border bg-card overflow-hidden">
+              {/* Week header with navigation */}
+              <div className="bg-muted/50 px-3 py-3 border-b flex items-center justify-between">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setMobileWeekIndex(mobileWeekIndex - 1)}
+                  className="h-8 w-8 p-0"
                 >
-                  {/* Week header */}
-                  <div className="bg-muted/50 px-4 py-2 border-b">
-                    <div className="text-sm font-medium">{weekLabel}</div>
-                  </div>
+                  <ChevronLeft className="size-4" />
+                </Button>
+                <div className="text-sm font-medium">{weekLabel}</div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setMobileWeekIndex(mobileWeekIndex + 1)}
+                  className="h-8 w-8 p-0"
+                  disabled={mobileWeekIndex >= 0}
+                >
+                  <ChevronRight className="size-4" />
+                </Button>
+              </div>
 
-                  {/* Days in the week */}
-                  <div className="divide-y">
-                    {week.map((dayObj, dayIndex) => {
-                      const { day, date: dateStr } = dayObj
+              {/* Days in the week */}
+              <div className="divide-y">
+                {mobileWeek.map((dayObj) => {
+                  const { day, date: dateStr, dayName } = dayObj
+                  const dayEvents = eventsByDate[dateStr] || []
+                  const isToday = dateStr === today
 
-                      if (day === null || !dateStr) {
-                        return null
-                      }
-
-                      const dayEvents = eventsByDate[dateStr] || []
-                      const isToday = dateStr === today
-                      const dayName = [
-                        'Sunday',
-                        'Monday',
-                        'Tuesday',
-                        'Wednesday',
-                        'Thursday',
-                        'Friday',
-                        'Saturday',
-                      ][dayIndex]
-
-                      return (
-                        <div
-                          key={dateStr}
-                          className={`p-3 ${isToday ? 'bg-primary/5' : ''}`}
-                        >
-                          <div className="flex items-center justify-between mb-3">
-                            <div className="flex flex-col">
-                              <div
-                                className={`text-sm font-medium ${isToday ? 'text-primary' : ''}`}
-                              >
-                                {dayName}
-                              </div>
-                              <div className="text-xs text-muted-foreground">
-                                {day}
-                              </div>
-                            </div>
-                            {dayEvents.length > 0 && (
-                              <Badge variant="secondary" className="text-[10px]">
-                                {dayEvents.length} event
-                                {dayEvents.length !== 1 ? 's' : ''}
-                              </Badge>
-                            )}
+                  return (
+                    <div
+                      key={dateStr}
+                      className={`p-4 ${isToday ? 'bg-primary/5' : ''}`}
+                    >
+                      <div className="flex items-center justify-between mb-3">
+                        <div className="flex flex-col gap-0.5">
+                          <div
+                            className={`text-sm font-medium ${isToday ? 'text-primary' : ''}`}
+                          >
+                            {dayName}
                           </div>
-
-                          {dayEvents.length > 0 ? (
-                            <div className="space-y-2">
-                              {dayEvents.map((event) => (
-                                <EventCard
-                                  key={event.id}
-                                  event={event}
-                                  onSelect={setSelectedEvent}
-                                />
-                              ))}
-                            </div>
-                          ) : (
-                            <div className="text-xs text-muted-foreground py-2">
-                              No events recorded
-                            </div>
-                          )}
+                          <div className={`text-xs ${isToday ? 'text-primary/70' : 'text-muted-foreground'}`}>
+                            {format(new Date(dayObj.year, dayObj.month, day), 'MMM d')}
+                          </div>
                         </div>
-                      )
-                    })}
-                  </div>
-                </div>
-              )
-            })}
+                        {dayEvents.length > 0 && (
+                          <Badge variant="secondary" className="text-[10px] px-2">
+                            {dayEvents.length}
+                          </Badge>
+                        )}
+                      </div>
+
+                      {dayEvents.length > 0 ? (
+                        <div className="space-y-2">
+                          {dayEvents.map((event) => (
+                            <EventCard
+                              key={event.id}
+                              event={event}
+                              onSelect={setSelectedEvent}
+                            />
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="text-xs text-muted-foreground py-2">
+                          No events
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )
+        })()}
       </div>
 
       {/* Your Events - Mobile Only (shown under calendar) */}
@@ -1368,8 +1358,8 @@ export default function CalendarPage() {
         )}
       </div>
 
-      {/* Event Creation Modal - Only render on mobile to avoid double UI on desktop */}
-      {isMobile && (
+      {/* Event Creation Modal - Show on screens where sidebar is hidden (< xl) */}
+      {!isXL && (
         <EventCreationDialog
           open={isCreatingEvent}
           onOpenChange={(open) => {
