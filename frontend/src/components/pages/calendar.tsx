@@ -554,9 +554,10 @@ export default function CalendarPage() {
 
   return (
     <div className="flex flex-1 min-h-0">
+      {/* Desktop Layout - Constrained with fixed height */}
       <div
-        className="flex flex-1 gap-4 p-4 overflow-hidden min-h-0"
-        style={{ height: 'calc(100vh - 80px)', maxHeight: 'calc(100vh - 80px)' }}
+        className={`flex flex-1 gap-4 p-4 min-h-0 ${isMobile ? 'hidden' : 'overflow-hidden'}`}
+        style={!isMobile ? { height: 'calc(100vh - 80px)', maxHeight: 'calc(100vh - 80px)' } : {}}
       >
         {/* Main Calendar Area */}
         <div className="flex-1 flex flex-col gap-4 overflow-hidden min-h-0">
@@ -578,7 +579,7 @@ export default function CalendarPage() {
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm" className="gap-1">
+              <Button variant="outline" size="sm" className="gap-1 hidden sm:flex">
                 {viewMode === 'week' ? 'Week' : 'Month'}
                 <ChevronRight className="size-3 rotate-90" />
               </Button>
@@ -954,11 +955,42 @@ export default function CalendarPage() {
               )
             })
           )}
-        </div>
-      </div>
+        </div> {/* End calendar days grid (line 886) */}
+      </div> {/* End month view (line 875) */}
+      </div> {/* End views container (line 664) */}
+      </div> {/* End Main Calendar Area (line 563) */}
+      </div> {/* End Desktop Layout container (line 558) */}
 
-      {/* Calendar Grid - Mobile Weekly View */}
-      <div className={`${isMobile ? 'block' : 'hidden'}`}>
+      {/* Mobile Layout - Scrollable, not constrained */}
+      <div className={`${isMobile ? 'flex flex-col gap-4 p-4' : 'hidden'} overflow-y-auto`}>
+        {/* Mobile Header */}
+        <div className="flex items-center justify-between">
+          <div className="text-base font-medium">Calendar</div>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setEventToEdit(null)
+                setIsCreatingEvent(true)
+              }}
+              className="gap-1"
+            >
+              <Plus className="size-4" />
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={goToToday}
+              title="Go to today"
+            >
+              <CalendarDays className="size-4" />
+            </Button>
+          </div>
+        </div>
+
+        {/* Calendar Grid - Mobile Weekly View */}
+        <div className="overflow-y-auto pb-4">
         {loading ? (
           <div className="rounded-lg border bg-card overflow-hidden">
             <div className="bg-muted/50 px-4 py-3 border-b flex items-center justify-between">
@@ -1145,7 +1177,7 @@ export default function CalendarPage() {
         </div>
       )}
       </div>
-      </div>
+      {/* End Mobile Layout */}
 
       {/* Sidebar - Mini Calendar and Events - Desktop Only */}
       <div className="w-96 flex-shrink-0 space-y-4 hidden xl:block overflow-y-auto max-h-full">
@@ -1389,7 +1421,6 @@ export default function CalendarPage() {
         }}
         onEdit={beginEdit}
       />
-    </div>
     </div>
   )
 }
