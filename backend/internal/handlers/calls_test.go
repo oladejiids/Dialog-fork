@@ -137,6 +137,12 @@ func TestCreateCallWithParticipants(t *testing.T) {
 		}
 	}
 
+	// Create test project
+	project := models.Project{Slug: "test-project", Name: "Test Project", TeamID: "team-1"}
+	if err := db.Create(&project).Error; err != nil {
+		t.Fatalf("create project: %v", err)
+	}
+
 	r.POST("/calls", func(c *gin.Context) {
 		c.Set("user_id", creatorID.String())
 		h.CreateCall(c)
@@ -149,6 +155,7 @@ func TestCreateCallWithParticipants(t *testing.T) {
 		"scheduledStartTime": now,
 		"scheduledEndTime":   endTime,
 		"timezone":           "UTC",
+		"projectSlug":        "test-project",
 		"invitedUserIds":     []string{participant1ID.String(), participant2ID.String()},
 	}
 	b, _ := json.Marshal(body)
@@ -191,6 +198,12 @@ func TestCreateRecurringCall(t *testing.T) {
 		t.Fatalf("create user: %v", err)
 	}
 
+	// Create test project
+	project := models.Project{Slug: "test-project", Name: "Test Project", TeamID: "team-1"}
+	if err := db.Create(&project).Error; err != nil {
+		t.Fatalf("create project: %v", err)
+	}
+
 	r.POST("/calls", func(c *gin.Context) {
 		c.Set("user_id", userID.String())
 		h.CreateCall(c)
@@ -208,6 +221,7 @@ func TestCreateRecurringCall(t *testing.T) {
 		"scheduledStartTime": now,
 		"scheduledEndTime":   endTime,
 		"timezone":           "UTC",
+		"projectSlug":        "test-project",
 		"recurrenceRule":     rrule,
 		"recurrenceEndDate":  recurrenceEndDate,
 		"invitedUserIds":     []string{uuid.New().String()},

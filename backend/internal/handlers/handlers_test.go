@@ -18,6 +18,8 @@ import (
 func setup(t *testing.T) (*gorm.DB, *Handler, *gin.Engine) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
+	// Note: Using SQLite in-memory for fast unit test isolation only.
+	// Production only supports PostgreSQL.
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("db: %v", err)

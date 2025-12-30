@@ -132,6 +132,27 @@ definitions:
       team:
         $ref: '#/definitions/handlers.Team'
     type: object
+  handlers.CallAttendee:
+    properties:
+      avatar:
+        example: https://example.com/avatar.jpg
+        type: string
+      email:
+        example: user@example.com
+        type: string
+      id:
+        example: user-uuid
+        type: string
+      name:
+        example: John Doe
+        type: string
+      role:
+        example: organizer
+        type: string
+      rsvpStatus:
+        example: accepted
+        type: string
+    type: object
   handlers.CaptionTrack:
     properties:
       id:
@@ -476,6 +497,62 @@ definitions:
       videosLimit:
         example: 1000
         type: integer
+    type: object
+  handlers.ScheduledCallResponse:
+    properties:
+      attendees:
+        items:
+          $ref: '#/definitions/handlers.CallAttendee'
+        type: array
+      createdAt:
+        example: "2025-01-01T00:00:00Z"
+        type: string
+      createdBy:
+        example: user-uuid
+        type: string
+      description:
+        example: Daily standup meeting
+        type: string
+      id:
+        example: call-uuid
+        type: string
+      location:
+        example: Conference Room A
+        type: string
+      meetingCode:
+        example: ABC-123-XYZ
+        type: string
+      meetingType:
+        example: standup
+        type: string
+      organizerName:
+        example: Jane Smith
+        type: string
+      projectSlug:
+        example: project-alpha
+        type: string
+      recurrenceEndDate:
+        example: "2025-12-31T00:00:00Z"
+        type: string
+      recurrenceExceptions:
+        items:
+          type: string
+        type: array
+      recurrenceRule:
+        example: FREQ=DAILY
+        type: string
+      scheduledEndTime:
+        example: "2025-01-01T11:00:00Z"
+        type: string
+      scheduledStartTime:
+        example: "2025-01-01T10:00:00Z"
+        type: string
+      timezone:
+        example: America/New_York
+        type: string
+      title:
+        example: Team Standup
+        type: string
     type: object
   handlers.ShareLink:
     properties:
@@ -840,6 +917,8 @@ definitions:
       isRecordingActive:
         type: boolean
       lastEmptyAt:
+        type: string
+      location:
         type: string
       meetingCode:
         type: string
@@ -1919,7 +1998,7 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/models.Call'
+              $ref: '#/definitions/handlers.ScheduledCallResponse'
             type: array
         "400":
           description: Bad Request
@@ -3479,6 +3558,43 @@ paths:
       summary: Upload a multipart part (for local storage)
       tags:
       - uploads
+  /users/search:
+    post:
+      description: Search for users by username or email address (used for participant
+        selection)
+      parameters:
+      - description: Username to search for
+        in: query
+        name: username
+        type: string
+      - description: Email to search for
+        in: query
+        name: email
+        type: string
+      - description: General search query (searches username and email)
+        in: query
+        name: q
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/models.User'
+            type: array
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handlers.ErrorEnvelope'
+      summary: Search for users by username or email
+      tags:
+      - users
   /videos:
     get:
       description: Returns recent videos with optional filters.

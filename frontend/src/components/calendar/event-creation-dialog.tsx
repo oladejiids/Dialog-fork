@@ -38,11 +38,15 @@ import { getCurrentTimezoneInfo, STANDARD_TIMEZONES } from '@/lib/timezones'
 import type { TimezoneInfo } from '@/lib/timezones'
 import { cn } from '@/lib/utils'
 import { ProjectSelector } from '@/components/partials/project-selector'
+import type { CalendarEvent } from '@/types/calendar-event'
 
 interface EventCreationDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   onEventCreated: () => void
+  eventToEdit?: CalendarEvent | null
+  mode?: 'create' | 'edit'
+  onEventUpdated?: () => void
 }
 
 interface Participant {
@@ -64,7 +68,11 @@ export default function EventCreationDialog({
   open,
   onOpenChange,
   onEventCreated,
+  eventToEdit,
+  mode = 'create',
+  onEventUpdated,
 }: EventCreationDialogProps) {
+  const isEditingMeeting = mode === 'edit' && eventToEdit?.type === 'meeting'
   const [eventType, setEventType] = useState<'meeting' | 'task'>('meeting')
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
@@ -109,6 +117,34 @@ export default function EventCreationDialog({
   const [searchResults, setSearchResults] = useState<Participant[]>([])
   const [isSearching, setIsSearching] = useState(false)
   const [showParticipantDropdown, setShowParticipantDropdown] = useState(false)
+
+  const convertFromUtc = (date: Date, offset: string): Date => {
+    // Convert UTC timestamp to the wall-clock time for the selected timezone
+    // and return a Date whose displayed time matches that wall-clock time.
+    const match = offset.match(/UTC([+-])(\d+)(?::(\d+))?/)
+    if (!match) return new Date(date)
+
+    const sign = match[1] === '+' ? 1 : -1
+    const offsetHours = parseInt(match[2], 10)
+    const offsetMinutes = match[3] ? parseInt(match[3], 10) : 0
+    const totalOffsetMinutes = sign * (offsetHours * 60 + offsetMinutes)
+
+    // Shift the UTC timestamp into the target timezone to get its wall-clock components.
+    const localMs = date.getTime() + totalOffsetMinutes * 60_000
+    const localDate = new Date(localMs)
+
+    // Build a new Date interpreted in the browser's timezone but carrying the
+    // desired wall-clock fields so DateTimePicker shows the correct values.
+    return new Date(
+      localDate.getUTCFullYear(),
+      localDate.getUTCMonth(),
+      localDate.getUTCDate(),
+      localDate.getUTCHours(),
+      localDate.getUTCMinutes(),
+      localDate.getUTCSeconds(),
+      localDate.getUTCMilliseconds(),
+    )
+  }
 
   const convertToUtc = (date: Date, offset: string): Date => {
     // The Date picker gives us a Date object with wall-clock time in browser timezone
@@ -200,11 +236,50 @@ export default function EventCreationDialog({
 
     if (open) {
       fetchCurrentUser()
-      if (includeDialogMeet) {
+      if (includeDialogMeet && !isEditingMeeting) {
         fetchMeetingCode()
       }
     }
-  }, [fetchMeetingCode, includeDialogMeet, open])
+  }, [fetchMeetingCode, includeDialogMeet, open, isEditingMeeting])
+
+  // Load event data when editing
+  useEffect(() => {
+    if (!eventToEdit || mode !== 'edit') return
+    setEventType(eventToEdit.type === 'task' ? 'task' : 'meeting')
+    setIncludeDialogMeet(eventToEdit.type === 'meeting')
+    setTitle(eventToEdit.title || '')
+    setDescription(eventToEdit.description || '')
+    setProjectSlug(eventToEdit.projectSlug || '')
+    setAllDay(!!eventToEdit.allDay)
+    setMeetingCode(eventToEdit.meetingCode || '')
+
+    // Load the timezone first
+    let displayTimezone = selectedTimezone
+    if (eventToEdit.timezone) {
+      const tz = STANDARD_TIMEZONES.find((t) => t.value === eventToEdit.timezone)
+      if (tz) {
+        displayTimezone = tz
+        setSelectedTimezone(tz)
+      }
+    }
+
+    // Convert UTC times from server to the display timezone
+    if (eventToEdit.startTime) {
+      const utcDate = new Date(eventToEdit.startTime)
+      const localDate = convertFromUtc(utcDate, displayTimezone.offset)
+      setStartDate(localDate)
+    } else {
+      setStartDate(undefined)
+    }
+    
+    if (eventToEdit.endTime) {
+      const utcDate = new Date(eventToEdit.endTime)
+      const localDate = convertFromUtc(utcDate, displayTimezone.offset)
+      setEndDate(localDate)
+    } else {
+      setEndDate(undefined)
+    }
+  }, [eventToEdit, mode, selectedTimezone])
 
   const searchParticipants = async (query: string) => {
     setIsSearching(true)
@@ -285,17 +360,21 @@ export default function EventCreationDialog({
 
     setLoading(true)
     try {
+      const invitedUserIds = participants
+        .filter(p => p.role !== 'organizer')
+        .map(p => p.id)
+
+      const startUtc = convertToUtc(startDate, selectedTimezone.offset)
+      const endUtc = endDate ? convertToUtc(endDate, selectedTimezone.offset) : undefined
+      const recurrenceEndUtc = recurrenceEndDate ? convertToUtc(recurrenceEndDate, selectedTimezone.offset) : undefined
+
       if (eventType === 'meeting' && includeDialogMeet) {
-        const invitedUserIds = participants
-          .filter(p => p.role !== 'organizer')
-          .map(p => p.id)
-
-        const startUtc = convertToUtc(startDate, selectedTimezone.offset)
-        const endUtc = endDate ? convertToUtc(endDate, selectedTimezone.offset) : undefined
-        const recurrenceEndUtc = recurrenceEndDate ? convertToUtc(recurrenceEndDate, selectedTimezone.offset) : undefined
-
-        const response = await fetch('/api/v1/calls', {
-          method: 'POST',
+        const url = isEditingMeeting && eventToEdit?.callId
+          ? `/api/v1/calls/${eventToEdit.callId}`
+          : '/api/v1/calls'
+        
+        const response = await fetch(url, {
+          method: isEditingMeeting ? 'PUT' : 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -316,10 +395,9 @@ export default function EventCreationDialog({
 
         if (!response.ok) {
           const error = await response.json()
-          throw new Error(error.message || 'Failed to create call')
+          throw new Error(error.message || 'Failed to save call')
         }
       } else if (eventType === 'task') {
-        // TODO: Implement task creation API endpoint
         const response = await fetch('/api/v1/tasks', {
           method: 'POST',
           credentials: 'include',
@@ -337,12 +415,21 @@ export default function EventCreationDialog({
         }
       }
 
-      onEventCreated()
+      if (isEditingMeeting) {
+        onEventUpdated?.()
+      } else {
+        onEventCreated()
+      }
       window.dispatchEvent(new CustomEvent('calendar:events-changed'))
+      if (includeDialogMeet && !isEditingMeeting) {
+        setMeetingCode('')
+        setMeetingCodeLoading(false)
+        fetchMeetingCode()
+      }
       onOpenChange(false)
     } catch (error) {
-      console.error('Failed to create event:', error)
-      alert(error instanceof Error ? error.message : 'Failed to create event')
+      console.error('Failed to save event:', error)
+      alert(error instanceof Error ? error.message : 'Failed to save event')
     } finally {
       setLoading(false)
     }
@@ -386,9 +473,9 @@ export default function EventCreationDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Create New Event</DialogTitle>
+          <DialogTitle>{isEditingMeeting ? 'Edit Meeting' : 'Create New Event'}</DialogTitle>
           <DialogDescription>
-            Schedule a meeting, task, or all-day event
+            {isEditingMeeting ? 'Update meeting details' : 'Schedule a meeting, task, or all-day event'}
           </DialogDescription>
         </DialogHeader>
 
@@ -792,7 +879,10 @@ export default function EventCreationDialog({
                 (eventType === 'meeting' && includeDialogMeet && !projectSlug)
               }
             >
-              {loading ? 'Creating...' : 'Create Event'}
+              {loading 
+                ? (isEditingMeeting ? 'Updating...' : 'Creating...') 
+                : (isEditingMeeting ? 'Update Event' : 'Create Event')
+              }
             </Button>
           </div>
         </div>

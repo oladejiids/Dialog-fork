@@ -351,7 +351,7 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/models.Call"
+                                "$ref": "#/definitions/handlers.ScheduledCallResponse"
                             }
                         }
                     },
@@ -3561,6 +3561,61 @@ const docTemplate = `{
                 }
             }
         },
+        "/users/search": {
+            "post": {
+                "description": "Search for users by username or email address (used for participant selection)",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "users"
+                ],
+                "summary": "Search for users by username or email",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Username to search for",
+                        "name": "username",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Email to search for",
+                        "name": "email",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "General search query (searches username and email)",
+                        "name": "q",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/models.User"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
         "/videos": {
             "get": {
                 "description": "Returns recent videos with optional filters.",
@@ -5421,6 +5476,35 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.CallAttendee": {
+            "type": "object",
+            "properties": {
+                "avatar": {
+                    "type": "string",
+                    "example": "https://example.com/avatar.jpg"
+                },
+                "email": {
+                    "type": "string",
+                    "example": "user@example.com"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "user-uuid"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "John Doe"
+                },
+                "role": {
+                    "type": "string",
+                    "example": "organizer"
+                },
+                "rsvpStatus": {
+                    "type": "string",
+                    "example": "accepted"
+                }
+            }
+        },
         "handlers.CaptionTrack": {
             "type": "object",
             "properties": {
@@ -5911,6 +5995,83 @@ const docTemplate = `{
                 "videosLimit": {
                     "type": "integer",
                     "example": 1000
+                }
+            }
+        },
+        "handlers.ScheduledCallResponse": {
+            "type": "object",
+            "properties": {
+                "attendees": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.CallAttendee"
+                    }
+                },
+                "createdAt": {
+                    "type": "string",
+                    "example": "2025-01-01T00:00:00Z"
+                },
+                "createdBy": {
+                    "type": "string",
+                    "example": "user-uuid"
+                },
+                "description": {
+                    "type": "string",
+                    "example": "Daily standup meeting"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "call-uuid"
+                },
+                "location": {
+                    "type": "string",
+                    "example": "Conference Room A"
+                },
+                "meetingCode": {
+                    "type": "string",
+                    "example": "ABC-123-XYZ"
+                },
+                "meetingType": {
+                    "type": "string",
+                    "example": "standup"
+                },
+                "organizerName": {
+                    "type": "string",
+                    "example": "Jane Smith"
+                },
+                "projectSlug": {
+                    "type": "string",
+                    "example": "project-alpha"
+                },
+                "recurrenceEndDate": {
+                    "type": "string",
+                    "example": "2025-12-31T00:00:00Z"
+                },
+                "recurrenceExceptions": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "recurrenceRule": {
+                    "type": "string",
+                    "example": "FREQ=DAILY"
+                },
+                "scheduledEndTime": {
+                    "type": "string",
+                    "example": "2025-01-01T11:00:00Z"
+                },
+                "scheduledStartTime": {
+                    "type": "string",
+                    "example": "2025-01-01T10:00:00Z"
+                },
+                "timezone": {
+                    "type": "string",
+                    "example": "America/New_York"
+                },
+                "title": {
+                    "type": "string",
+                    "example": "Team Standup"
                 }
             }
         },
@@ -6440,6 +6601,9 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "lastEmptyAt": {
+                    "type": "string"
+                },
+                "location": {
                     "type": "string"
                 },
                 "meetingCode": {

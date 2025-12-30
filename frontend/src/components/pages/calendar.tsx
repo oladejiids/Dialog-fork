@@ -6,10 +6,6 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Badge } from '@/components/ui/badge'
 import {
-  Dialog,
-  DialogContent,
-} from '@/components/ui/dialog'
-import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -21,6 +17,7 @@ import { apiUrl, coerceArrayResponse } from '@/lib/api'
 import { useIsMobile } from '@/hooks/use-mobile'
 import type { CalendarEvent, EventAttendee, VideosByDate } from '@/types/calendar-event'
 import EventCreationSidebar from '@/components/calendar/event-creation-sidebar'
+import EventCreationDialog from '@/components/calendar/event-creation-dialog'
 import EventDetailSheet from '@/components/calendar/event-detail-sheet'
 import EventCard from '@/components/calendar/event-card'
 
@@ -1373,34 +1370,25 @@ export default function CalendarPage() {
 
       {/* Event Creation Modal - Only render on mobile to avoid double UI on desktop */}
       {isMobile && (
-        <Dialog
+        <EventCreationDialog
           open={isCreatingEvent}
           onOpenChange={(open) => {
             setIsCreatingEvent(open)
             if (!open) setEventToEdit(null)
           }}
-        >
-          <DialogContent className="max-w-2xl h-[90vh] p-0 flex flex-col [&>button]:hidden">
-            <EventCreationSidebar
-              eventToEdit={eventToEdit}
-              mode={eventToEdit ? 'edit' : 'create'}
-              onEventCreated={() => {
-                setIsCreatingEvent(false)
-                setEventToEdit(null)
-                fetchVideos()
-              }}
-              onEventUpdated={() => {
-                setIsCreatingEvent(false)
-                setEventToEdit(null)
-                fetchVideos()
-              }}
-              onCancel={() => {
-                setIsCreatingEvent(false)
-                setEventToEdit(null)
-              }}
-            />
-          </DialogContent>
-        </Dialog>
+          eventToEdit={eventToEdit}
+          mode={eventToEdit ? 'edit' : 'create'}
+          onEventCreated={() => {
+            setIsCreatingEvent(false)
+            setEventToEdit(null)
+            fetchVideos()
+          }}
+          onEventUpdated={() => {
+            setIsCreatingEvent(false)
+            setEventToEdit(null)
+            fetchVideos()
+          }}
+        />
       )}
 
       {/* Event Detail Sheet */}
