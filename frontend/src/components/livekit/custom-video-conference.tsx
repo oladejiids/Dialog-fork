@@ -23,7 +23,7 @@ interface VideoItem {
 
 export function CustomVideoConference({ participants, room }: CustomVideoConferenceProps) {
     // Track screen share changes to trigger re-renders
-    const [, setScreenShareUpdates] = useState(0);
+    const [screenShareUpdates, setScreenShareUpdates] = useState(0);
 
     useEffect(() => {
         const update = () => setScreenShareUpdates(prev => prev + 1);
@@ -67,7 +67,8 @@ export function CustomVideoConference({ participants, room }: CustomVideoConfere
             });
 
             const screenSharePub = p.getTrackPublication(Track.Source.ScreenShare);
-            if (screenSharePub && (screenSharePub.isSubscribed || p instanceof LocalParticipant)) {
+            // Show screen share if published (LiveKit auto-subscribes, so we show it even if not yet subscribed)
+            if (screenSharePub) {
                 items.push({
                     id: `${p.identity}-screen`,
                     participant: p,
@@ -77,7 +78,7 @@ export function CustomVideoConference({ participants, room }: CustomVideoConfere
         });
 
         return items;
-    }, [participants]);
+    }, [participants, screenShareUpdates]);
 
     // Calculate grid columns based on total items
     const getGridCols = () => {
