@@ -35,15 +35,6 @@ export function UploadRecordingModal({
   const [loading, setLoading] = useState(false);
   const [loadingProjects, setLoadingProjects] = useState(false);
 
-  useEffect(() => {
-    if (open) {
-      fetchProjects();
-      // Set default title from call
-      fetchCallInfo();
-    }
-  }, [open, meetingCode]);
-
-  const fetchProjects = async () => {
   const fetchProjects = useCallback(async () => {
     setLoadingProjects(true);
     try {
@@ -66,7 +57,7 @@ export function UploadRecordingModal({
     } catch (err) {
       console.error('Failed to fetch call info:', err);
     }
-  }, [callId]);
+  }, [meetingCode]);
 
   useEffect(() => {
     if (open) {

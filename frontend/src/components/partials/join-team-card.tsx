@@ -5,6 +5,7 @@ import { Label } from '@/components/ui/label'
 import { ChevronRight, Users } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { apiUrl } from '@/lib/api'
+import { ProjectQuickJoinModal } from '@/components/partials/project-quick-join-modal'
 
 interface JoinTeamCardProps {
   meetingCode?: string // Meeting code from signup flow (e.g., "638-785-234")
@@ -15,6 +16,7 @@ interface JoinTeamCardProps {
 export function JoinTeamCard({ meetingCode, teamInviteCode, onTeamJoined }: JoinTeamCardProps = {}) {
   const navigate = useNavigate()
   const [busy, setBusy] = useState(false)
+  const [showProjectModal, setShowProjectModal] = useState(false)
 
   const initialDigits = useMemo(() => {
     if (teamInviteCode && teamInviteCode.length === 4) {

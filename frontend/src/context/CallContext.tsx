@@ -263,16 +263,19 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
     } catch (err) {
-      const error = err as { message?: string; status?: number };
       console.error('Failed to join call:', err);
 
-      if (err.message && (err.message.includes("meeting has ended") || err.status === 410)) {
+      const errorObj = err as { message?: string; status?: number };
+      const errMessage = errorObj.message || (err instanceof Error ? err.message : undefined);
+      const errStatus = errorObj.status;
+
+      if (errMessage && (errMessage.includes("meeting has ended") || errStatus === 410)) {
         toast.error("This meeting has already ended");
         setMeetingCode(null);
         return false;
       }
 
-      if (err.message && err.message.includes("You are already in this call")) {
+      if (errMessage && errMessage.includes("You are already in this call")) {
         setConflictState({ meetingCode: newMeetingCode, name, mediaOptions });
         return false;
       }

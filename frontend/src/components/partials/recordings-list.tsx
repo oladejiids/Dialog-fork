@@ -35,7 +35,7 @@ export function RecordingsList({ meetingCode }: RecordingsListProps) {
     fetchCallInfo();
   }, [meetingCode]);
 
-  const fetchCallInfo = async () => {
+  const fetchCallInfo = useCallback(async () => {
     try {
       const data = await apiRequest<{ createdBy: string }>(`/calls/${meetingCode}`);
       setCall(data);
@@ -43,7 +43,7 @@ export function RecordingsList({ meetingCode }: RecordingsListProps) {
     } catch (err) {
       console.error('Failed to fetch call info:', err);
     }
-  }, [callId, profile?.id]);
+  }, [meetingCode, profile?.id]);
 
   const fetchRecordings = useCallback(async () => {
     try {
@@ -55,7 +55,7 @@ export function RecordingsList({ meetingCode }: RecordingsListProps) {
     } finally {
       setLoading(false);
     }
-  }, [callId]);
+  }, [meetingCode]);
 
   useEffect(() => {
     fetchRecordings();
