@@ -631,6 +631,50 @@ export default function LiveCall() {
     };
   }, [callId]);
 
+  // Poll for meeting start when waiting for a scheduled meeting
+  useEffect(() => {
+    if (!callId || !callInfo || hasJoined) return;
+    
+    const scheduledStart = callInfo.scheduledStartTime ? new Date(callInfo.scheduledStartTime) : null;
+    const canJoin = callInfo.status === 'active' || (scheduledStart ? scheduledStart <= new Date() : true);
+    
+    // Only poll if the meeting hasn't started yet
+    if (canJoin) return;
+    
+    let active = true;
+    const pollInterval = setInterval(async () => {
+      if (!active) return;
+      
+      try {
+        const res = await fetch(`/api/v1/calls/${encodeURIComponent(callId)}`, {
+          credentials: 'include',
+        });
+        if (res.ok) {
+          const data = await res.json() as CallMetadata;
+          if (active) {
+            setCallInfo(data);
+            
+            // Check if meeting can now be joined
+            const newScheduledStart = data.scheduledStartTime ? new Date(data.scheduledStartTime) : null;
+            const newCanJoin = data.status === 'active' || (newScheduledStart ? newScheduledStart <= new Date() : true);
+            
+            if (newCanJoin) {
+              // Meeting has started, stop polling
+              clearInterval(pollInterval);
+            }
+          }
+        }
+      } catch (err) {
+        console.error('Failed to poll call status:', err);
+      }
+    }, 5000); // Poll every 5 seconds
+    
+    return () => {
+      active = false;
+      clearInterval(pollInterval);
+    };
+  }, [callId, callInfo, hasJoined]);
+
   const scheduledStart = callInfo?.scheduledStartTime ? new Date(callInfo.scheduledStartTime) : null;
   const canJoin = !callInfo || callInfo.status === 'active' || (scheduledStart ? scheduledStart <= new Date() : true);
 
