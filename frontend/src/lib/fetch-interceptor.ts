@@ -44,17 +44,18 @@ window.fetch = async function interceptedFetch(
 
         // Skip if it's the recording bot
         if (isRecordingBot()) {
-            console.warn('[FetchInterceptor] Suppressing 401 redirect for Recording Bot');
             return response;
         }
 
         // Only dispatch the event if it's not an auth endpoint
-        // Auth endpoints are expected to return 401 in certain scenarios
+        // Auth endpoints are expected to return 401 in certain scenarios (e.g., guest users)
+        // Don't log or dispatch events for expected 401s on auth endpoints
         if (!isAuthEndpoint(url) && !logoutEventDispatched) {
             logoutEventDispatched = true;
             console.log('[FetchInterceptor] 401 detected on non-auth endpoint, dispatching logout event');
             window.dispatchEvent(new CustomEvent(LOGOUT_EVENT));
         }
+        // For auth endpoints, 401 is expected for unauthenticated users - silently return
     }
 
     return response;

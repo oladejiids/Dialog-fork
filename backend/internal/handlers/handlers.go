@@ -242,3 +242,24 @@ func (h *Handler) ensureVideoWritePermission(c *gin.Context, videoID string) (*m
 
 	return &video, true
 }
+
+func (h *Handler) getUserProjectRole(c *gin.Context, slug string) (string, error) {
+	userID := c.GetString("user.subject")
+	if userID == "" {
+		return "", errors.New("missing user")
+	}
+
+	if config.IsSuperAdmin(userID) {
+		return "owner", nil
+	}
+
+	var member models.ProjectMember
+	if err := h.DB.Select("role").First(&member, "project_slug = ? AND user_id = ?", slug, userID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", errors.New("not a project member")
+		}
+		return "", err
+	}
+
+	return strings.ToLower(member.Role), nil
+}

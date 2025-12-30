@@ -8,9 +8,13 @@ import (
 )
 
 type ChatMessage struct {
-	ID             uuid.UUID  `gorm:"type:char(36);primary_key" json:"id"`
-	CallID         uuid.UUID  `gorm:"type:char(36);not null;index" json:"callId"`
-	UserID         *uuid.UUID `gorm:"type:char(36);index" json:"userId,omitempty"`
+	ID     uuid.UUID  `gorm:"type:char(36);primary_key" json:"id"`
+	CallID uuid.UUID  `gorm:"type:char(36);not null;index" json:"callId"`
+	UserID *uuid.UUID `gorm:"type:char(36);index" json:"userId,omitempty"`
+
+	// Guest tracking (for messages before signup)
+	GuestID *string `gorm:"type:char(36);index" json:"guestId,omitempty"`
+
 	SenderName     string     `gorm:"not null" json:"senderName"`
 	SenderIdentity string     `gorm:"not null" json:"senderIdentity"`
 	Text           string     `gorm:"type:text;not null" json:"text"`

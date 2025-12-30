@@ -151,15 +151,15 @@ export default function CallsHome() {
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="space-y-2">
-                  <label htmlFor="callId" className="text-sm font-medium">
-                    Call ID
+                  <label htmlFor="meetingCode" className="text-sm font-medium">
+                    Meeting Code
                   </label>
                   <Input
-                    id="callId"
+                    id="meetingCode"
                     type="text"
                     value={meetingCode}
                     onChange={(e) => setMeetingCode(e.target.value)}
-                    placeholder="Enter meeting ID"
+                    placeholder="Enter meeting code"
                     className="font-mono"
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' && meetingCode.trim()) {

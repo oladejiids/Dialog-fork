@@ -4,9 +4,10 @@ import {
     Track,
     LocalParticipant,
     ParticipantEvent,
-    Room
+    Room,
+    RoomEvent
 } from 'livekit-client';
-import { Video, Hand, Mic, MicOff, MonitorUp } from 'lucide-react';
+import { Video, Hand, Mic, MicOff } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 
 interface CustomVideoConferenceProps {
@@ -34,6 +35,11 @@ export function CustomVideoConference({ participants, room }: CustomVideoConfere
             p.on(ParticipantEvent.TrackUnsubscribed, update);
         });
 
+        if (room) {
+            room.on(RoomEvent.LocalTrackPublished, update);
+            room.on(RoomEvent.LocalTrackUnpublished, update);
+        }
+
         return () => {
             participants.forEach(p => {
                 p.off(ParticipantEvent.TrackPublished, update);
@@ -41,8 +47,13 @@ export function CustomVideoConference({ participants, room }: CustomVideoConfere
                 p.off(ParticipantEvent.TrackSubscribed, update);
                 p.off(ParticipantEvent.TrackUnsubscribed, update);
             });
+
+            if (room) {
+                room.off(RoomEvent.LocalTrackPublished, update);
+                room.off(RoomEvent.LocalTrackUnpublished, update);
+            }
         };
-    }, [participants]);
+    }, [participants, room]);
 
     const videoItems = useMemo(() => {
         const items: VideoItem[] = [];
@@ -405,18 +416,6 @@ function ParticipantVideo({ participant, source, room, compact = false, fitConta
                 </div>
             </div>
 
-            {/* Screen Share Self-View Overlay */}
-            {isLocal && isScreenShare && (
-                <div className="absolute inset-0 bg-background/80 backdrop-blur-sm flex flex-col items-center justify-center p-4 text-center z-20">
-                    <div className="bg-primary/10 p-4 rounded-full mb-4">
-                        <MonitorUp className="size-12 text-primary animate-pulse" />
-                    </div>
-                    <h3 className="text-xl font-semibold mb-2">You are sharing your screen</h3>
-                    <p className="text-muted-foreground text-sm max-w-xs">
-                        Your screen is being visible to other participants.
-                    </p>
-                </div>
-            )}
         </div>
     );
 }

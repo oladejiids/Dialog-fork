@@ -124,7 +124,7 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 			return
 		}
 
-// Update participant count from LiveKit API (Authoritative source)
+		// Update participant count from LiveKit API (Authoritative source)
 		// This handles the "bot" check automatically by filtering them out
 		participants, err := h.LiveKit.ListParticipants(webhookData.Room.Name)
 		if err != nil {
@@ -133,7 +133,6 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 			c.JSON(http.StatusOK, gin.H{"message": "Participant event processed (failed to verify count)"})
 			return
 		}
-
 
 		// Count human participants
 		humanCount := 0
@@ -146,10 +145,10 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 			}
 		}
 
-		slog.Info("Processed participant event", 
-			"event", webhookData.Event, 
-			"room", webhookData.Room.Name, 
-			"humans", humanCount, 
+		slog.Info("Processed participant event",
+			"event", webhookData.Event,
+			"room", webhookData.Room.Name,
+			"humans", humanCount,
 			"total_lk", len(participants),
 			"identities", identities,
 		)
@@ -158,11 +157,11 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 		updates := map[string]interface{}{
 			"active_participant_count": humanCount,
 		}
-		
+
 		if humanCount == 0 {
 			now := time.Now()
 			updates["last_empty_at"] = &now
-			
+
 			// Room is empty; MeetingMonitorJob will handle deletion after 5 minutes
 			slog.Info("Room is empty of humans, setting LastEmptyAt", "room", webhookData.Room.Name)
 		} else {
@@ -185,7 +184,7 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 				}
 			}
 			// Note: participant_joined is handled by JoinCall API creating the record.
-			// If we wanted to be robust against rejoins skipping API, we could upsert here, 
+			// If we wanted to be robust against rejoins skipping API, we could upsert here,
 			// but JoinCall API is the gatekeeper.
 		}
 
@@ -218,7 +217,8 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 	}
 	slog.Info("Recording found", "recording_id", recording.ID, "video_id", recording.VideoID)
 
-	if status == "EGRESS_COMPLETE" {
+	switch status {
+	case "EGRESS_COMPLETE":
 		storagePath := ""
 		info := webhookData.EgressInfo
 
@@ -277,12 +277,12 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 		}
 
 		c.JSON(http.StatusOK, gin.H{"message": "Webhook processed"})
-	} else if status == "EGRESS_FAILED" || status == "EGRESS_ABORTED" {
+	case "EGRESS_FAILED", "EGRESS_ABORTED":
 		slog.Error("Webhook reported FAILURE", "status", status, "error", webhookData.EgressInfo.Error)
 		recording.Status = "failed"
 		h.DB.Save(&recording)
 		c.JSON(http.StatusOK, gin.H{"message": "Recording failed"})
-	} else {
+	default:
 		slog.Info("Unhandled status", "status", status)
 		c.JSON(http.StatusOK, gin.H{"message": "Unknown status"})
 	}

@@ -4,13 +4,12 @@ import { ChatOverlay } from './chat-overlay';
 import { Room } from 'livekit-client';
 
 interface LiveCallLayoutProps {
-    children: ReactNode; // Main video content
+    children: ReactNode;
     room: Room | null;
     chatOpen: boolean;
     onToggleChat: () => void;
-    callId?: string;
+    meetingCode?: string;
     isRecording?: boolean;
-    // Control bar controls could be passed here or handled by the children/context
 }
 
 export function LiveCallLayout({
@@ -18,7 +17,7 @@ export function LiveCallLayout({
     room,
     chatOpen,
     onToggleChat,
-    callId,
+    meetingCode,
     isRecording
 }: LiveCallLayoutProps) {
     return (
@@ -47,7 +46,7 @@ export function LiveCallLayout({
                         room={room}
                         show={chatOpen}
                         onClose={onToggleChat}
-                        callId={callId}
+                        meetingCode={meetingCode}
                     />
                 </div>
             </aside>

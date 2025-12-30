@@ -1,40 +1,211 @@
 import { useEffect, useState } from 'react'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
-import { ChevronLeft, ChevronRight, Sparkles, Search, BarChart3, Lightbulb, FolderKanban, PlayCircle, Users } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Sparkles, Search, BarChart3, Lightbulb, FolderKanban, PlayCircle, Users, Loader2 } from 'lucide-react'
 import { TeamCreateForm } from '@/components/partials/team-create'
 import { JoinTeamCard } from '@/components/partials/join-team-card'
 import { apiUrl } from '@/lib/api'
+import { useGuestOnboarding } from '@/hooks/useGuestOnboarding'
 
 export default function OnboardingPage() {
   const navigate = useNavigate()
   const { profile } = useAuth()
+  const [searchParams] = useSearchParams()
+  const { data: guestData, isGuest, clearAll, save: saveGuestData } = useGuestOnboarding()
+  
+  // Get meeting code from guest data or URL params
+  const meetingCode = guestData?.meetingCode || searchParams.get('invite')
+  const teamInviteCode = guestData?.teamInviteCode || searchParams.get('teamCode')
+  const projectSlug = guestData?.projectSlug
+  
+  // State for fetching invite code if missing
+  const [isFetchingInviteCode, setIsFetchingInviteCode] = useState(false)
+  const [inviteCodeError, setInviteCodeError] = useState<string | null>(null)
+
+  
+  // Project info state
+  const [projectInfo, setProjectInfo] = useState<{ name: string; description?: string } | null>(
+    guestData?.projectName ? { name: guestData.projectName } : null
+  )
+  const [loadingProjectInfo, setLoadingProjectInfo] = useState(false)
+  
+  useEffect(() => {
+    if (isGuest && meetingCode && !teamInviteCode && !isFetchingInviteCode && !inviteCodeError) {
+      setIsFetchingInviteCode(true);
+      setInviteCodeError(null);
+      
+      fetch(apiUrl(`calls/team-invite-code/${encodeURIComponent(meetingCode)}`), {
+        credentials: 'include',
+      })
+        .then(async res => {
+          if (res.ok) {
+            return res.json();
+          }
+          
+          const errorData = await res.json().catch(() => ({ error: { message: 'Unknown error' } }));
+          const errorMessage = errorData.error?.message || errorData.message || 'Failed to fetch team invite code';
+          
+          if (res.status === 400) {
+            throw new Error(errorMessage || 'This meeting is not associated with a team.');
+          } else if (res.status === 404) {
+            throw new Error('Meeting not found. Please check the meeting code.');
+          } else {
+            throw new Error(errorMessage);
+          }
+        })
+        .then(data => {
+          saveGuestData({
+            teamInviteCode: data.teamInviteCode,
+            projectName: projectInfo?.name,
+          });
+        })
+        .catch(err => {
+          setInviteCodeError(err.message || 'Failed to load team invite code');
+        })
+        .finally(() => {
+          setIsFetchingInviteCode(false);
+        });
+    }
+  }, [isGuest, meetingCode, teamInviteCode, isFetchingInviteCode, inviteCodeError, guestData, saveGuestData, projectInfo?.name])
+
+  // Fetch project info if we have projectSlug but no name
+  useEffect(() => {
+    if (projectSlug && !projectInfo && !loadingProjectInfo) {
+      setLoadingProjectInfo(true)
+      fetch(apiUrl(`projects/${projectSlug}/info`), {
+        credentials: 'include',
+      })
+        .then(res => {
+          if (res.ok) {
+            return res.json()
+          }
+          return null
+        })
+        .then(data => {
+          if (data?.projectName) {
+            setProjectInfo({ name: data.projectName })
+            // Update guest data with project name
+            if (guestData) {
+              // Use the hook's save function if available, or update directly
+            }
+          }
+        })
+        .catch(err => {
+          console.error('Failed to fetch project info:', err)
+        })
+        .finally(() => {
+          setLoadingProjectInfo(false)
+        })
+    }
+  }, [projectSlug, projectInfo, loadingProjectInfo, guestData])
 
   useEffect(() => {
-    // If user already has a team selected, go home
-    if (profile?.team) navigate('/')
-  }, [profile?.team, navigate])
+    if (profile?.team && !isGuest && !meetingCode) {
+      navigate('/')
+    }
+  }, [profile?.team, isGuest, meetingCode, navigate])
 
-  // join team inputs handled inside JoinTeamCard component
+  useEffect(() => {
+    if (meetingCode && !profile?.team && !isGuest) {
+      fetch(apiUrl('/teams'), { credentials: 'include' })
+        .then(res => res.ok ? res.json() : [])
+        .then(teams => {
+          if (teams.length > 0) {
+            const firstTeam = teams[0]
+            fetch(apiUrl('teams/switch'), {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              credentials: 'include',
+              body: JSON.stringify({ teamId: firstTeam.id }),
+            }).then(() => {
+              navigate(`/live-call/${meetingCode}`)
+            })
+          }
+        })
+        .catch(() => {})
+    }
+  }, [meetingCode, profile?.team, isGuest, navigate])
 
   const steps = [
     { key: 'intro', title: 'Intro' },
     { key: 'projects', title: 'Projects' },
     { key: 'videos', title: 'Videos' },
     { key: 'team', title: 'Team' },
+    { key: 'project-join', title: 'Join Project' },
   ] as const
-  const [stepIndex, setStepIndex] = useState(0)
+  
+  const [stepIndex, setStepIndex] = useState(() => {
+    const isGuestFromUrl = searchParams.get('guest') === 'true'
+    const actualIsGuest = isGuest || isGuestFromUrl
+    const actualMeetingCode = meetingCode || searchParams.get('invite')
+    
+    if (actualIsGuest && actualMeetingCode) {
+      const projectJoinIndex = steps.findIndex(s => s.key === 'project-join')
+      if (projectJoinIndex >= 0) {
+        return projectJoinIndex
+      }
+      const teamStepIndex = steps.findIndex(s => s.key === 'team')
+      return teamStepIndex
+    } else if (actualMeetingCode) {
+      const teamStepIndex = steps.findIndex(s => s.key === 'team')
+      return teamStepIndex
+    }
+    return 0
+  })
+
+  useEffect(() => {
+    const isGuestFromUrl = searchParams.get('guest') === 'true'
+    const actualIsGuest = isGuest || isGuestFromUrl
+    const actualMeetingCode = meetingCode || searchParams.get('invite')
+    
+    if (actualIsGuest && actualMeetingCode) {
+      const projectJoinIndex = steps.findIndex(s => s.key === 'project-join')
+      if (projectJoinIndex >= 0 && stepIndex !== projectJoinIndex) {
+        setStepIndex(projectJoinIndex)
+      }
+    } else if (actualMeetingCode && !actualIsGuest) {
+      const teamStepIndex = steps.findIndex(s => s.key === 'team')
+      if (stepIndex !== teamStepIndex) {
+        setStepIndex(teamStepIndex)
+      }
+    }
+  }, [meetingCode, isGuest, stepIndex, searchParams])
 
   const onTeamCreated = async (team: { id: string }) => {
-  await fetch(apiUrl('teams/switch'), {
+    await fetch(apiUrl('teams/switch'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
       body: JSON.stringify({ teamId: team.id }),
     })
-    navigate('/')
+    // If there's a meeting code, navigate to the meeting screen instead of home
+    if (meetingCode) {
+      navigate(`/live-call/${meetingCode}`)
+    } else {
+      navigate('/')
+    }
+  }
+
+  const onProjectJoined = async (team: { id: string }) => {
+    // Switch to team
+    await fetch(apiUrl('teams/switch'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ teamId: team.id }),
+    })
+    
+    // Clear ALL guest data (comprehensive cleanup)
+    clearAll()
+    
+    // Redirect to dashboard with meeting code
+    if (meetingCode) {
+      navigate(`/?meeting=${meetingCode}`)
+    } else {
+      navigate('/')
+    }
   }
 
   // joining handled inside JoinTeamCard
@@ -151,16 +322,99 @@ export default function OnboardingPage() {
             </div>
           </Card>
         )}
-        {steps[stepIndex].key === 'team' && (
-      <div className="grid md:grid-cols-2 gap-6 lg:gap-8 items-start">
-    <Card className="p-6 md:p-8 space-y-4 h-[24rem]">
-              <div>
-                <h3 className="text-lg font-medium">Create a new team</h3>
-                <p className="text-muted-foreground text-sm">You’ll be the owner. You can invite others later.</p>
+        {steps[stepIndex].key === 'project-join' && (
+          <div className="max-w-2xl mx-auto space-y-6">
+            {/* Project Information (just text, no button) */}
+            {projectInfo && (
+              <div className="text-center space-y-2">
+                <h2 className="text-2xl font-semibold">Join {projectInfo.name}</h2>
+                {projectInfo.description && (
+                  <p className="text-muted-foreground">{projectInfo.description}</p>
+                )}
               </div>
-              <TeamCreateForm onCreated={onTeamCreated} />
-            </Card>
-  <JoinTeamCard />
+            )}
+            
+            {meetingCode && (
+              <div className="text-sm text-muted-foreground p-4 bg-muted/50 rounded-lg text-center">
+                <p>Enter the 4-digit team invite code below to join.</p>
+              </div>
+            )}
+
+            {/* Join Team Card - this is the only action */}
+            {isFetchingInviteCode ? (
+              <Card className="p-6 md:p-8 space-y-4 h-[24rem] flex items-center justify-center">
+                <div className="text-center space-y-2">
+                  <Loader2 className="size-8 animate-spin text-primary mx-auto" />
+                  <p className="text-sm text-muted-foreground">Loading team invite code...</p>
+                </div>
+              </Card>
+            ) : inviteCodeError ? (
+              <Card className="p-6 md:p-8 space-y-4 h-[24rem]">
+                <div className="text-center space-y-2">
+                  <p className="text-destructive font-medium">Failed to load invite code</p>
+                  <p className="text-sm text-muted-foreground">{inviteCodeError}</p>
+                  <Button 
+                    variant="outline" 
+                    onClick={() => {
+                      setInviteCodeError(null)
+                      setIsFetchingInviteCode(false)
+                    }}
+                  >
+                    Retry
+                  </Button>
+                </div>
+              </Card>
+            ) : !teamInviteCode ? (
+              <Card className="p-6 md:p-8 space-y-4 h-[24rem]">
+                <div className="text-center space-y-2">
+                  <p className="text-destructive font-medium">Team invite code is missing</p>
+                  <p className="text-sm text-muted-foreground">
+                    The invite code should have been loaded automatically. Please contact the meeting organizer.
+                  </p>
+                </div>
+              </Card>
+            ) : (
+              <JoinTeamCard 
+                meetingCode={meetingCode || undefined}
+                teamInviteCode={teamInviteCode}
+                onTeamJoined={onProjectJoined}
+              />
+            )}
+          </div>
+        )}
+        {steps[stepIndex].key === 'team' && (
+          <div className={`grid ${(meetingCode || isGuest) ? 'md:grid-cols-1' : 'md:grid-cols-2'} gap-6 lg:gap-8 items-start`}>
+            {!meetingCode && !isGuest && searchParams.get('guest') !== 'true' ? (
+              <Card className="p-6 md:p-8 space-y-4 h-[24rem]">
+                <div>
+                  <h3 className="text-lg font-medium">Create a new team</h3>
+                  <p className="text-muted-foreground text-sm">You'll be the owner. You can invite others later.</p>
+                </div>
+                <TeamCreateForm onCreated={onTeamCreated} />
+              </Card>
+            ) : (meetingCode || isGuest) ? (
+              <div className="text-sm text-muted-foreground p-4 bg-muted/50 rounded-lg">
+                <p>Please use the 4-digit team invite code below to complete your team membership.</p>
+              </div>
+            ) : null}
+            {/* Always show "Join a team" card */}
+            <JoinTeamCard 
+              meetingCode={meetingCode || undefined}
+              teamInviteCode={teamInviteCode || undefined}
+              onTeamJoined={() => {
+                // Clear all guest data first
+                clearAll()
+                
+                // After joining team, navigate to meeting if guest, otherwise dashboard
+                if (meetingCode && isGuest) {
+                  navigate(`/live-call/${meetingCode}`)
+                } else if (meetingCode) {
+                  navigate(`/live-call/${meetingCode}`)
+                } else {
+                  navigate('/')
+                }
+              }}
+            />
           </div>
         )}
     </div>
