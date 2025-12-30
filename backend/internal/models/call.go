@@ -15,12 +15,18 @@ type OrganizerAssignment struct {
 }
 
 type Call struct {
-	ID                      uuid.UUID                                `gorm:"type:char(36);primary_key" json:"id"`
-	ProjectSlug             string                                   `gorm:"index;not null" json:"projectSlug"`
-	RoomName                string                                   `gorm:"unique;not null" json:"roomName"`
-	MeetingCode             string                                   `gorm:"unique;index;size:20" json:"meetingCode"`
-	Title                   string                                   `gorm:"not null" json:"title"`
-	Status                  string                                   `gorm:"default:'scheduled';index" json:"status"`
+	ID          uuid.UUID `gorm:"type:char(36);primary_key" json:"id"`
+	ProjectSlug string    `gorm:"index;not null" json:"projectSlug"`
+	RoomName    string    `gorm:"unique;not null" json:"roomName"`
+	MeetingCode string    `gorm:"unique;index;size:20" json:"meetingCode"`
+	Title       string    `gorm:"not null" json:"title"`
+	Status      string    `gorm:"default:'scheduled';index" json:"status"`
+
+	// Guest access controls
+	GuestsAllowed bool       `gorm:"default:false" json:"guestsAllowed"`
+	Visibility    string     `gorm:"default:'team';size:20" json:"visibility"` // "public", "team", "private"
+	TeamID        *uuid.UUID `gorm:"type:char(36);index" json:"teamId,omitempty"`
+
 	StartedAt               *time.Time                               `json:"startedAt,omitempty"`
 	EndedAt                 *time.Time                               `json:"endedAt,omitempty"`
 	CreatedBy               *uuid.UUID                               `gorm:"type:char(36)" json:"createdBy"`

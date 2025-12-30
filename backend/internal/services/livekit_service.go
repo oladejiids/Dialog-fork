@@ -212,7 +212,7 @@ func (s *LiveKitService) startRoomCompositeEgress(roomName string, layout string
 	return info.EgressId, nil
 }
 
-func (s *LiveKitService) startWebEgress(url string, roomName string, teamID string, videoID string) (string, error) {
+func (s *LiveKitService) startWebEgress(url string, _ string, teamID string, videoID string) (string, error) {
 	bucketName := strings.TrimSpace(os.Getenv("GCP_BUCKET"))
 	if bucketName == "" {
 		return "", errors.New("GCP_BUCKET env var is not set")
@@ -392,4 +392,3 @@ func (s *LiveKitService) RemoveParticipant(roomName, identity string) error {
 	}
 	return nil
 }
-

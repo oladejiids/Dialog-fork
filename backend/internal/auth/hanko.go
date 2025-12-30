@@ -123,3 +123,51 @@ func Middleware(validator SessionValidator) gin.HandlerFunc {
 		c.Next()
 	}
 }
+
+// OptionalMiddleware allows both authenticated users and guests.
+// If hanko cookie exists and is valid → sets user context
+// If hanko cookie missing or invalid → continues as guest (no user context)
+func OptionalMiddleware(validator SessionValidator) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		cookie, err := c.Request.Cookie("hanko")
+		
+		// No cookie or empty → Continue as guest
+		if err != nil || cookie == nil || cookie.Value == "" {
+			c.Next()
+			return
+		}
+		
+		// Validate session
+		ok, claims, err := validator.ValidateSession(cookie.Value)
+		
+		// Invalid session or error → Log but continue as guest
+		if err != nil || !ok {
+			c.Next()
+			return
+		}
+		
+		// Valid session → Set user context (same as Middleware)
+		c.Set("auth", true)
+		if claims != nil {
+			c.Set("user.subject", claims.Subject)
+			if claims.Email != nil {
+				c.Set("user.email", claims.Email.Address)
+				c.Set("user.email_verified", claims.Email.IsVerified)
+			}
+			displayName := ""
+			if claims.Username != "" {
+				displayName = claims.Username
+			} else if claims.PreferredUsername != "" {
+				displayName = claims.PreferredUsername
+			} else if claims.Name != "" {
+				displayName = claims.Name
+			}
+			if displayName != "" {
+				c.Set("user.name", displayName)
+			}
+			c.Set("user.session_id", claims.SessionID)
+		}
+		
+		c.Next()
+	}
+}

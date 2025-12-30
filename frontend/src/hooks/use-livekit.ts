@@ -5,7 +5,7 @@ interface JoinCallResponse {
   token: string;
   serverUrl: string;
   roomName: string;
-  callId: string;
+  meetingCode: string;
 }
 
 interface UseLiveKitReturn {
@@ -17,7 +17,7 @@ interface UseLiveKitReturn {
 }
 
 export function useLiveKit(
-  callId: string | undefined,
+  meetingCode: string | undefined,
   displayName: string,
   isRecordingBot: boolean = false
 ): UseLiveKitReturn {
@@ -28,7 +28,7 @@ export function useLiveKit(
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!callId || !displayName) {
+    if (!meetingCode || !displayName) {
       setIsConnecting(false);
       return;
     }
@@ -38,19 +38,16 @@ export function useLiveKit(
         setIsConnecting(true);
         setError(null);
 
-        // Use different endpoint for recording bot (no auth required)
         const endpoint = isRecordingBot 
-          ? `/calls/${callId}/join-bot`
-          : `/calls/${callId}/join`;
+          ? `/calls/${meetingCode}/join-bot`
+          : `/calls/${meetingCode}/join`;
 
-        // For recording bot, use fetch without credentials
-        // For regular users, use apiRequest which includes credentials
         let response: JoinCallResponse;
         if (isRecordingBot) {
           const url = apiUrl(endpoint);
           const fetchResponse = await fetch(url, {
             method: 'POST',
-            credentials: 'omit', // Don't send cookies for recording bot
+            credentials: 'omit',
             headers: {
               'Content-Type': 'application/json',
             },
@@ -93,7 +90,7 @@ export function useLiveKit(
     }
 
     joinCall();
-  }, [callId, displayName, isRecordingBot]);
+  }, [meetingCode, displayName, isRecordingBot]);
 
   return { token, serverUrl, roomName, isConnecting, error };
 }

@@ -1,8 +1,10 @@
 package handlers
 
 import (
+	"crypto/rand"
 	"fmt"
 	"log/slog"
+	"math/big"
 	"net/http"
 	"strings"
 	"time"
@@ -74,12 +76,13 @@ func (h *Handler) CreateCall(c *gin.Context) {
 	}
 
 	call := &models.Call{
-		ProjectSlug: req.ProjectSlug,
-		RoomName:    uuid.New().String(),
-		MeetingCode: meetingCode,
-		Title:       req.Title,
-		Status:      "scheduled",
-		CreatedBy:   &userID,
+		ProjectSlug:   req.ProjectSlug,
+		RoomName:      uuid.New().String(),
+		MeetingCode:   meetingCode,
+		Title:         req.Title,
+		Status:        "scheduled",
+		GuestsAllowed: true, // Allow guests by default
+		CreatedBy:     &userID,
 	}
 
 	if err := h.DB.Create(call).Error; err != nil {
@@ -87,12 +90,12 @@ func (h *Handler) CreateCall(c *gin.Context) {
 		return
 	}
 
-	// Ensure UUID is properly serialized as string with hyphens
+	// Return meeting code as primary identifier, UUID for backward compatibility
 	response := gin.H{
-		"id":          call.ID.String(),
+		"meetingCode": call.MeetingCode, // Primary identifier
+		"id":          call.ID.String(), // Keep for backward compatibility
 		"projectSlug": call.ProjectSlug,
 		"roomName":    call.RoomName,
-		"meetingCode": call.MeetingCode,
 		"title":       call.Title,
 		"status":      call.Status,
 		"createdBy":   utils.UUIDPtrToString(call.CreatedBy),
@@ -108,30 +111,19 @@ func (h *Handler) CreateCall(c *gin.Context) {
 	c.JSON(http.StatusCreated, response)
 }
 
-// GetCall retrieves a call by ID
+// GetCall retrieves a call by identifier (meeting code or UUID)
 // @Summary Get call details
+// @Description Accepts either a meeting code (primary identifier, e.g., "113-375-485") or UUID (for backward compatibility)
 // @Tags calls
 // @Produce json
-// @Param id path string true "Call ID"
+// @Param id path string true "Call identifier (meeting code or UUID)"
 // @Success 200 {object} models.Call
 // @Failure 404 {object} map[string]string
 // @Router /calls/{id} [get]
 func (h *Handler) GetCall(c *gin.Context) {
 	callID := c.Param("id")
 
-	var call models.Call
-	var err error
-
-	// Try parsing as UUID first
-	if callUUID, parseErr := uuid.Parse(callID); parseErr == nil {
-		err = h.DB.Where("id = ?", callUUID).First(&call).Error
-	} else {
-		// If not UUID, try as Meeting Code
-		// Strip dashes for loose comparison if strictly numeric in DB, but we store with dashes (xxx-xxx-xxx) 
-		// based on utils implementation.
-		err = h.DB.Where("meeting_code = ?", callID).First(&call).Error
-	}
-
+	call, err := resolveCallID(h.DB, callID)
 	if err != nil {
 		if err == gorm.ErrRecordNotFound {
 			respondError(c, http.StatusNotFound, "Call not found")
@@ -142,6 +134,23 @@ func (h *Handler) GetCall(c *gin.Context) {
 		return
 	}
 
+	// Check if user is authenticated
+	_, isAuthenticated := c.Get("user.subject")
+
+	if !isAuthenticated {
+		// Guest user → Return minimal data only
+		c.JSON(http.StatusOK, gin.H{
+			"meetingCode":   call.MeetingCode, // Primary identifier
+			"id":            call.ID.String(), // UUID for backward compatibility
+			"title":         call.Title,
+			"status":        call.Status,
+			"roomName":      call.RoomName,
+			"guestsAllowed": call.GuestsAllowed,
+		})
+		return
+	}
+
+	// Authenticated user → Return full data with recording status
 	if call.Status == "ended" || call.Status == "completed" {
 		c.JSON(http.StatusOK, call)
 		return
@@ -179,17 +188,7 @@ func (h *Handler) JoinCallBot(c *gin.Context) {
 
 	callID := c.Param("id")
 
-	var call models.Call
-	var err error
-
-	// Try parsing as UUID first
-	if callUUID, parseErr := uuid.Parse(callID); parseErr == nil {
-		err = h.DB.Where("id = ?", callUUID).First(&call).Error
-	} else {
-		// Try as Meeting Code
-		err = h.DB.Where("meeting_code = ?", callID).First(&call).Error
-	}
-
+	call, err := resolveCallID(h.DB, callID)
 	if err != nil {
 		if err == gorm.ErrRecordNotFound {
 			respondError(c, http.StatusNotFound, "Call not found")
@@ -224,10 +223,11 @@ func (h *Handler) JoinCallBot(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"token":     token,
-		"serverUrl": h.LiveKit.GetServerURL(),
-		"roomName":  call.RoomName,
-		"callId":    call.ID,
+		"token":       token,
+		"serverUrl":   h.LiveKit.GetServerURL(),
+		"roomName":    call.RoomName,
+		"meetingCode": call.MeetingCode,
+		"callIdUuid":  call.ID.String(),
 	})
 }
 
@@ -244,7 +244,7 @@ func (h *Handler) JoinCallBot(c *gin.Context) {
 // @Failure 500 {object} map[string]string
 // @Router /calls/{id}/join [post]
 func (h *Handler) JoinCall(c *gin.Context) {
-    var req struct {
+	var req struct {
 		DisplayName string `json:"displayName"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -253,17 +253,7 @@ func (h *Handler) JoinCall(c *gin.Context) {
 
 	callID := c.Param("id")
 
-	var call models.Call
-	var err error
-
-	// Try parsing as UUID first
-	if callUUID, parseErr := uuid.Parse(callID); parseErr == nil {
-		err = h.DB.Where("id = ?", callUUID).First(&call).Error
-	} else {
-		// Try as Meeting Code
-		err = h.DB.Where("meeting_code = ?", callID).First(&call).Error
-	}
-
+	call, err := resolveCallID(h.DB, callID)
 	if err != nil {
 		if err == gorm.ErrRecordNotFound {
 			respondError(c, http.StatusNotFound, "Call not found")
@@ -277,6 +267,39 @@ func (h *Handler) JoinCall(c *gin.Context) {
 	if call.Status == "ended" || call.Status == "completed" {
 		respondError(c, http.StatusGone, "This meeting has ended")
 		return
+	}
+
+	// Check authentication status
+	userIDStr, isAuthenticated := c.Get("user.subject")
+
+	// Always require authentication
+	if !isAuthenticated {
+		respondError(c, http.StatusUnauthorized,
+			"Authentication required. Please sign in to join.")
+		return
+	}
+
+	// Check project membership (guest, member, or owner role)
+	userID, err := uuid.Parse(userIDStr.(string))
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "Invalid user ID")
+		return
+	}
+
+	var projectMember models.ProjectMember
+	err = h.DB.Where("project_slug = ? AND user_id = ?", call.ProjectSlug, userID.String()).
+		First(&projectMember).Error
+
+	if err != nil {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusForbidden,
+				"You are not a member of this project. Please join the project first.")
+			return
+		} else {
+			slog.Error("failed to check project membership", "err", err, "projectSlug", call.ProjectSlug, "userId", userID)
+			respondError(c, http.StatusInternalServerError, "Failed to check project membership")
+			return
+		}
 	}
 
 	if call.Status == "scheduled" {
@@ -294,87 +317,67 @@ func (h *Handler) JoinCall(c *gin.Context) {
 		return
 	}
 
-	// 1. Extract UserID if logged in (Stable Identity)
-	userID := uuid.New()
-	var userIDPtr *uuid.UUID
-	var participantID string
+	participantID := userID.String()
 
-	if userIDStr, exists := c.Get("user.subject"); exists {
-		if parsed, err := uuid.Parse(userIDStr.(string)); err == nil {
-			userID = parsed
-			userIDPtr = &userID
-			// Use stable identity for authenticated users to manage sessions
-			participantID = parsed.String()
-		}
-	}
+	if participants, err := h.LiveKit.ListParticipants(call.RoomName); err == nil {
+		for _, p := range participants {
+			if p.Identity == participantID && p.State == livekit.ParticipantInfo_ACTIVE {
+				// User already in call
+				if c.Query("force") != "true" {
+					c.JSON(http.StatusConflict, gin.H{
+						"error": "You are already in this call in another tab or device",
+						"code":  "USER_ALREADY_IN_CALL",
+					})
+					return
+				}
+				// If force=true, ensure the old session is removed
+				slog.Info("forcing new session for user", "user_id", userID, "call_id", callID)
+				if err := h.LiveKit.RemoveParticipant(call.RoomName, participantID); err != nil {
+					slog.Warn("failed to remove existing participant", "err", err, "participant_id", participantID)
+				}
 
-	// Fallback for guests (random identity)
-	if participantID == "" {
-		participantID = uuid.New().String()
-	}
+				// Trusted Polling: Wait for participant to actually leave (up to 2 seconds)
+				// This ensures we don't return 200 OK until the room is actually ready for the new session.
+				deadline := time.Now().Add(2 * time.Second)
+				participantRemoved := false
 
-	// 2. Check for existing session (Conflict Detection) for authenticated users
-	if userIDPtr != nil {
-		if participants, err := h.LiveKit.ListParticipants(call.RoomName); err == nil {
-			for _, p := range participants {
-				if p.Identity == participantID && p.State == livekit.ParticipantInfo_ACTIVE {
-					// User already in call
-					if c.Query("force") != "true" {
-						c.JSON(http.StatusConflict, gin.H{
-							"error": "You are already in this call in another tab or device",
-							"code":  "USER_ALREADY_IN_CALL",
-						})
-						return
-					}
-					// If force=true, ensure the old session is removed
-					slog.Info("forcing new session for user", "user_id", userID, "call_id", callID)
-					if err := h.LiveKit.RemoveParticipant(call.RoomName, participantID); err != nil {
-						slog.Warn("failed to remove existing participant", "err", err, "participant_id", participantID)
-					}
-					
-					// Trusted Polling: Wait for participant to actually leave (up to 2 seconds)
-					// This ensures we don't return 200 OK until the room is actually ready for the new session.
-					deadline := time.Now().Add(2 * time.Second)
-					participantRemoved := false
-					
-					for time.Now().Before(deadline) {
-						// Check if still there
-						participants, err := h.LiveKit.ListParticipants(call.RoomName)
-						if err != nil {
-							// If room is not found, it means it's closed and participant is gone
-							if strings.Contains(err.Error(), "room not found") || strings.Contains(err.Error(), "Room could not be found") {
-								participantRemoved = true
-								break
-							}
-							slog.Error("failed to list participants during force check", "err", err)
-							break
-						}
-						
-						found := false
-						for _, p := range participants {
-							if p.Identity == participantID && p.State == livekit.ParticipantInfo_ACTIVE {
-								found = true
-								break
-							}
-						}
-						
-						if !found {
+				for time.Now().Before(deadline) {
+					// Check if still there
+					participants, err := h.LiveKit.ListParticipants(call.RoomName)
+					if err != nil {
+						// If room is not found, it means it's closed and participant is gone
+						if strings.Contains(err.Error(), "room not found") || strings.Contains(err.Error(), "Room could not be found") {
 							participantRemoved = true
 							break
 						}
-						
-						time.Sleep(200 * time.Millisecond)
+						slog.Error("failed to list participants during force check", "err", err)
+						break
 					}
 
-					if !participantRemoved {
-						slog.Error("timeout waiting for participant to leave", "identity", participantID)
-						// Return conflict again so frontend knows to retry or show error
-						c.JSON(http.StatusConflict, gin.H{
-							"error": "Failed to clear previous session. Please try again.",
-							"code":  "SESSION_CLEAR_TIMEOUT",
-						})
-						return
+					found := false
+					for _, p := range participants {
+						if p.Identity == participantID && p.State == livekit.ParticipantInfo_ACTIVE {
+							found = true
+							break
+						}
 					}
+
+					if !found {
+						participantRemoved = true
+						break
+					}
+
+					time.Sleep(200 * time.Millisecond)
+				}
+
+				if !participantRemoved {
+					slog.Error("timeout waiting for participant to leave", "identity", participantID)
+					// Return conflict again so frontend knows to retry or show error
+					c.JSON(http.StatusConflict, gin.H{
+						"error": "Failed to clear previous session. Please try again.",
+						"code":  "SESSION_CLEAR_TIMEOUT",
+					})
+					return
 				}
 			}
 		}
@@ -394,7 +397,7 @@ func (h *Handler) JoinCall(c *gin.Context) {
 		CallID:              call.ID,
 		ParticipantIdentity: participantID,
 		DisplayName:         req.DisplayName,
-		UserID:              userIDPtr,
+		UserID:              &userID,
 	}
 	if err := h.DB.Create(participant).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "Failed to create participant")
@@ -402,10 +405,12 @@ func (h *Handler) JoinCall(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"token":     token,
-		"serverUrl": h.LiveKit.GetServerURL(),
-		"roomName":  call.RoomName,
-		"callId":    call.ID,
+		"token":         token,
+		"serverUrl":     h.LiveKit.GetServerURL(),
+		"roomName":      call.RoomName,
+		"meetingCode":   call.MeetingCode,
+		"callIdUuid":    call.ID.String(),
+		"participantId": participantID,
 	})
 }
 
@@ -420,32 +425,19 @@ func (h *Handler) JoinCall(c *gin.Context) {
 func (h *Handler) EndCall(c *gin.Context) {
 	callID := c.Param("id")
 
-	var call models.Call
-	if callUUID, parseErr := uuid.Parse(callID); parseErr == nil {
-		if err := h.DB.Where("id = ?", callUUID).First(&call).Error; err != nil {
-			if err == gorm.ErrRecordNotFound {
-				respondError(c, http.StatusNotFound, "Call not found")
-			} else {
-				slog.Error("failed to fetch call", "err", err, "callID", callID)
-				respondError(c, http.StatusInternalServerError, "Failed to fetch call")
-			}
-			return
+	call, err := resolveCallID(h.DB, callID)
+	if err != nil {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusNotFound, "Call not found")
+		} else {
+			slog.Error("failed to fetch call", "err", err, "callID", callID)
+			respondError(c, http.StatusInternalServerError, "Failed to fetch call")
 		}
-	} else {
-		// Try by Meeting Code
-		if err := h.DB.Where("meeting_code = ?", callID).First(&call).Error; err != nil {
-			if err == gorm.ErrRecordNotFound {
-				respondError(c, http.StatusNotFound, "Call not found")
-			} else {
-				slog.Error("failed to fetch call", "err", err, "callID", callID)
-				respondError(c, http.StatusInternalServerError, "Failed to fetch call")
-			}
-			return
-		}
+		return
 	}
 
 	// Use terminateCall helper which handles everything
-	if err := h.terminateCall(&call); err != nil {
+	if err := h.terminateCall(call); err != nil {
 		slog.Error("failed to terminate call", "err", err)
 		// We still return success as the user intent is fulfilled (call is marked ended)
 	}
@@ -469,27 +461,15 @@ func (h *Handler) EndCall(c *gin.Context) {
 func (h *Handler) StartRecording(c *gin.Context) {
 	callID := c.Param("id")
 
-	var call models.Call
-	if callUUID, parseErr := uuid.Parse(callID); parseErr == nil {
-		if err := h.DB.Where("id = ?", callUUID).First(&call).Error; err != nil {
-			if err == gorm.ErrRecordNotFound {
-				respondError(c, http.StatusNotFound, "Call not found")
-			} else {
-				slog.Error("failed to fetch call", "err", err, "callID", callID)
-				respondError(c, http.StatusInternalServerError, "Failed to fetch call")
-			}
-			return
+	call, err := resolveCallID(h.DB, callID)
+	if err != nil {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusNotFound, "Call not found")
+		} else {
+			slog.Error("failed to fetch call", "err", err, "callID", callID)
+			respondError(c, http.StatusInternalServerError, "Failed to fetch call")
 		}
-	} else {
-		if err := h.DB.Where("meeting_code = ?", callID).First(&call).Error; err != nil {
-			if err == gorm.ErrRecordNotFound {
-				respondError(c, http.StatusNotFound, "Call not found")
-			} else {
-				slog.Error("failed to fetch call", "err", err, "callID", callID)
-				respondError(c, http.StatusInternalServerError, "Failed to fetch call")
-			}
-			return
-		}
+		return
 	}
 	callUUID := call.ID
 
@@ -558,7 +538,7 @@ func (h *Handler) StartRecording(c *gin.Context) {
 	}
 
 	// Use MeetingCode for the bot URL if available, otherwise fallback to ID
-    // The user requested that the bot link should use the meeting code.
+	// The user requested that the bot link should use the meeting code.
 	botCallID := call.MeetingCode
 	if botCallID == "" {
 		botCallID = call.ID.String()
@@ -615,27 +595,15 @@ func (h *Handler) StartRecording(c *gin.Context) {
 func (h *Handler) StopRecording(c *gin.Context) {
 	callID := c.Param("id")
 
-	var call models.Call
-	if callUUID, parseErr := uuid.Parse(callID); parseErr == nil {
-		if err := h.DB.Where("id = ?", callUUID).First(&call).Error; err != nil {
-			if err == gorm.ErrRecordNotFound {
-				respondError(c, http.StatusNotFound, "Call not found")
-			} else {
-				slog.Error("failed to fetch call", "err", err, "callID", callID)
-				respondError(c, http.StatusInternalServerError, "Failed to fetch call")
-			}
-			return
+	call, err := resolveCallID(h.DB, callID)
+	if err != nil {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusNotFound, "Call not found")
+		} else {
+			slog.Error("failed to fetch call", "err", err, "callID", callID)
+			respondError(c, http.StatusInternalServerError, "Failed to fetch call")
 		}
-	} else {
-		if err := h.DB.Where("meeting_code = ?", callID).First(&call).Error; err != nil {
-			if err == gorm.ErrRecordNotFound {
-				respondError(c, http.StatusNotFound, "Call not found")
-			} else {
-				slog.Error("failed to fetch call", "err", err, "callID", callID)
-				respondError(c, http.StatusInternalServerError, "Failed to fetch call")
-			}
-			return
-		}
+		return
 	}
 	callUUID := call.ID
 
@@ -660,6 +628,8 @@ func (h *Handler) StopRecording(c *gin.Context) {
 		return
 	}
 
+	// Find the specific recording for this call (scoped by both egress_id AND call_id)
+	// This ensures we only stop recordings belonging to this call, not other active calls
 	var recording models.CallRecording
 	if err := h.DB.Where("egress_id = ? AND call_id = ?", egressID, callUUID).First(&recording).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
@@ -676,7 +646,7 @@ func (h *Handler) StopRecording(c *gin.Context) {
 	}
 
 	// Stop recording immediately
-	// Note: We proceed even if this fails, because terminateCall below provides a fallback 
+	// Note: We proceed even if this fails, because terminateCall below provides a fallback
 	// (deleting the room forces recording stop)
 	if err := h.LiveKit.StopRecording(egressID); err != nil {
 		slog.Error("failed to stop recording (will attempt to terminate call anyway)", "err", err, "call_id", callID, "egress_id", egressID)
@@ -690,7 +660,7 @@ func (h *Handler) StopRecording(c *gin.Context) {
 
 	// Terminate the call logic, since stopping recording should end the meeting
 	// This will delete the room, which guarantees the recording stops if the API call above timed out.
-	if err := h.terminateCall(&call); err != nil {
+	if err := h.terminateCall(call); err != nil {
 		slog.Error("failed to terminate call after stopping recording", "err", err)
 	}
 
@@ -716,17 +686,12 @@ func (h *Handler) StopRecording(c *gin.Context) {
 func (h *Handler) GetCallParticipants(c *gin.Context) {
 	callID := c.Param("id")
 
-	var callUUID uuid.UUID
-	var call models.Call
-	if parsedUUID, parseErr := uuid.Parse(callID); parseErr == nil {
-		callUUID = parsedUUID
-	} else {
-		if err := h.DB.Select("id").First(&call, "meeting_code = ?", callID).Error; err != nil {
-			respondError(c, http.StatusNotFound, "Call not found")
-			return
-		}
-		callUUID = call.ID
+	call, err := resolveCallID(h.DB, callID)
+	if err != nil {
+		respondError(c, http.StatusNotFound, "Call not found")
+		return
 	}
+	callUUID := call.ID
 
 	var participants []models.CallParticipant
 	if err := h.DB.Where("call_id = ?", callUUID).Find(&participants).Error; err != nil {
@@ -831,29 +796,17 @@ func (h *Handler) GetActiveCalls(c *gin.Context) {
 func (h *Handler) CreateCallShare(c *gin.Context) {
 	callID := c.Param("id")
 
-	var call models.Call
-	if callUUID, parseErr := uuid.Parse(callID); parseErr == nil {
-		if err := h.DB.Where("id = ?", callUUID).First(&call).Error; err != nil {
-			if err == gorm.ErrRecordNotFound {
-				respondError(c, http.StatusNotFound, "Call not found")
-			} else {
-				slog.Error("failed to fetch call", "err", err, "callID", callID)
-				respondError(c, http.StatusInternalServerError, "Failed to fetch call")
-			}
-			return
+	call, err := resolveCallID(h.DB, callID)
+	if err != nil {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusNotFound, "Call not found")
+		} else {
+			slog.Error("failed to fetch call", "err", err, "callID", callID)
+			respondError(c, http.StatusInternalServerError, "Failed to fetch call")
 		}
-	} else {
-		if err := h.DB.Where("meeting_code = ?", callID).First(&call).Error; err != nil {
-			if err == gorm.ErrRecordNotFound {
-				respondError(c, http.StatusNotFound, "Call not found")
-			} else {
-				slog.Error("failed to fetch call", "err", err, "callID", callID)
-				respondError(c, http.StatusInternalServerError, "Failed to fetch call")
-			}
-			return
-		}
+		return
 	}
-	
+
 	teamID := c.GetString("team.id")
 	if teamID == "" {
 		respondError(c, http.StatusUnauthorized, "team not found")
@@ -927,12 +880,13 @@ func (h *Handler) GetCallShareInfo(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"callId":    call.ID,
-		"title":     call.Title,
-		"status":    call.Status,
-		"createdAt": call.CreatedAt,
-		"startedAt": call.StartedAt,
-		"endedAt":   call.EndedAt,
+		"meetingCode": call.MeetingCode,
+		"id":          call.ID.String(),
+		"title":       call.Title,
+		"status":      call.Status,
+		"createdAt":   call.CreatedAt,
+		"startedAt":   call.StartedAt,
+		"endedAt":     call.EndedAt,
 	})
 }
 
@@ -947,27 +901,15 @@ func (h *Handler) GetCallShareInfo(c *gin.Context) {
 func (h *Handler) GetCallRecordings(c *gin.Context) {
 	callID := c.Param("id")
 
-	var call models.Call
-	if callUUID, parseErr := uuid.Parse(callID); parseErr == nil {
-		if err := h.DB.Where("id = ?", callUUID).First(&call).Error; err != nil {
-			if err == gorm.ErrRecordNotFound {
-				respondError(c, http.StatusNotFound, "Call not found")
-			} else {
-				slog.Error("failed to fetch call", "err", err, "callID", callID)
-				respondError(c, http.StatusInternalServerError, "Failed to fetch call")
-			}
-			return
+	call, err := resolveCallID(h.DB, callID)
+	if err != nil {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusNotFound, "Call not found")
+		} else {
+			slog.Error("failed to fetch call", "err", err, "callID", callID)
+			respondError(c, http.StatusInternalServerError, "Failed to fetch call")
 		}
-	} else {
-		if err := h.DB.Where("meeting_code = ?", callID).First(&call).Error; err != nil {
-			if err == gorm.ErrRecordNotFound {
-				respondError(c, http.StatusNotFound, "Call not found")
-			} else {
-				slog.Error("failed to fetch call", "err", err, "callID", callID)
-				respondError(c, http.StatusInternalServerError, "Failed to fetch call")
-			}
-			return
-		}
+		return
 	}
 	callUUID := call.ID
 
@@ -1034,27 +976,15 @@ func (h *Handler) GetRecordingStream(c *gin.Context) {
 	callID := c.Param("id")
 	recordingID := c.Param("recordingId")
 
-	var call models.Call
-	if callUUID, parseErr := uuid.Parse(callID); parseErr == nil {
-		if err := h.DB.Where("id = ?", callUUID).First(&call).Error; err != nil {
-			if err == gorm.ErrRecordNotFound {
-				respondError(c, http.StatusNotFound, "Call not found")
-			} else {
-				slog.Error("failed to fetch call", "err", err, "callID", callID)
-				respondError(c, http.StatusInternalServerError, "Failed to fetch call")
-			}
-			return
+	call, err := resolveCallID(h.DB, callID)
+	if err != nil {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusNotFound, "Call not found")
+		} else {
+			slog.Error("failed to fetch call", "err", err, "callID", callID)
+			respondError(c, http.StatusInternalServerError, "Failed to fetch call")
 		}
-	} else {
-		if err := h.DB.Where("meeting_code = ?", callID).First(&call).Error; err != nil {
-			if err == gorm.ErrRecordNotFound {
-				respondError(c, http.StatusNotFound, "Call not found")
-			} else {
-				slog.Error("failed to fetch call", "err", err, "callID", callID)
-				respondError(c, http.StatusInternalServerError, "Failed to fetch call")
-			}
-			return
-		}
+		return
 	}
 	callUUID := call.ID
 
@@ -1078,8 +1008,6 @@ func (h *Handler) GetRecordingStream(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "Recording is not ready yet")
 		return
 	}
-
-
 
 	recordingKey := recording.StoragePath
 	if recordingKey == "" {
@@ -1117,27 +1045,15 @@ func (h *Handler) UploadRecordingToProject(c *gin.Context) {
 	callID := c.Param("id")
 	recordingID := c.Param("recordingId")
 
-	var call models.Call
-	if callUUID, parseErr := uuid.Parse(callID); parseErr == nil {
-		if err := h.DB.Where("id = ?", callUUID).First(&call).Error; err != nil {
-			if err == gorm.ErrRecordNotFound {
-				respondError(c, http.StatusNotFound, "Call not found")
-			} else {
-				slog.Error("failed to fetch call", "err", err, "callID", callID)
-				respondError(c, http.StatusInternalServerError, "Failed to fetch call")
-			}
-			return
+	call, err := resolveCallID(h.DB, callID)
+	if err != nil {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusNotFound, "Call not found")
+		} else {
+			slog.Error("failed to fetch call", "err", err, "callID", callID)
+			respondError(c, http.StatusInternalServerError, "Failed to fetch call")
 		}
-	} else {
-		if err := h.DB.Where("meeting_code = ?", callID).First(&call).Error; err != nil {
-			if err == gorm.ErrRecordNotFound {
-				respondError(c, http.StatusNotFound, "Call not found")
-			} else {
-				slog.Error("failed to fetch call", "err", err, "callID", callID)
-				respondError(c, http.StatusInternalServerError, "Failed to fetch call")
-			}
-			return
-		}
+		return
 	}
 	callUUID := call.ID
 
@@ -1167,8 +1083,6 @@ func (h *Handler) UploadRecordingToProject(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, err.Error())
 		return
 	}
-
-
 
 	if call.CreatedBy == nil || *call.CreatedBy != userID {
 		respondError(c, http.StatusForbidden, "Only the call organizer can upload recording")
@@ -1273,16 +1187,10 @@ func (h *Handler) terminateCall(call *models.Call) error {
 	}
 
 	if h.LiveKit != nil {
-		// Find active recordings first to get videoId for redirect
-		var activeRecordings []models.CallRecording
-		var videoID string
-		if err := h.DB.Where("call_id = ? AND status = ?", call.ID, "processing").Find(&activeRecordings).Error; err == nil && len(activeRecordings) > 0 {
-			// specific recording logic: use the first active recording ID as the video ID
-			videoID = activeRecordings[0].ID.String()
-		}
-
 		// Broadcast "call_ended" event to all participants
-		payload := []byte(fmt.Sprintf(`{"type": "call_ended", "reason": "host_ended", "videoId": "%s"}`, videoID))
+		// Note: We don't send videoId as videos may not be ready yet or may not exist
+		// Frontend will redirect to video listing page (/all) instead
+		payload := []byte(`{"type": "call_ended", "reason": "host_ended"}`)
 		if err := h.LiveKit.PublishData(call.RoomName, payload); err != nil {
 			slog.Error("failed to broadcast call_ended event", "err", err, "room", call.RoomName)
 		}
@@ -1300,9 +1208,11 @@ func (h *Handler) terminateCall(call *models.Call) error {
 			}
 		}
 
-		// Cleanup active recordings (mark as processing)
+		// Cleanup active recordings for THIS call only (scoped by call_id)
 		// We do this after kicking users so they don't wait for Egress API
-		if len(activeRecordings) > 0 {
+		// Note: This only affects recordings for the current call, not other active calls
+		var activeRecordings []models.CallRecording
+		if err := h.DB.Where("call_id = ? AND status = ?", call.ID, "processing").Find(&activeRecordings).Error; err == nil && len(activeRecordings) > 0 {
 			for _, recording := range activeRecordings {
 				// We attempt to stop them explicitly, but deleting the room should have triggered it.
 				// We run this to ensure we get the correct status/cleanup.
@@ -1311,7 +1221,7 @@ func (h *Handler) terminateCall(call *models.Call) error {
 						slog.Error("failed to explicit-stop recording on call end", "err", err, "egress_id", rec.EgressID)
 					}
 				}(recording)
-				
+
 				// Update DB status immediately
 				recording.Status = "processing"
 				h.DB.Save(&recording)
@@ -1319,4 +1229,104 @@ func (h *Handler) terminateCall(call *models.Call) error {
 		}
 	}
 	return nil
+}
+
+// GetTeamInviteCodeByMeetingCode godoc
+// @Summary Get team invite code for a meeting
+// @Description Returns the 4-digit team invite code for the organization that owns the meeting
+// @Tags calls
+// @Produce json
+// @Param meetingCode path string true "Meeting code (e.g., 123-456-789)"
+// @Success 200 {object} map[string]string
+// @Failure 404 {object} ErrorEnvelope
+// @Failure 400 {object} ErrorEnvelope
+// @Failure 500 {object} ErrorEnvelope
+// @Router /calls/team-invite-code/{meetingCode} [get]
+func (h *Handler) GetTeamInviteCodeByMeetingCode(c *gin.Context) {
+	meetingCode := c.Param("meetingCode")
+
+	var call models.Call
+	if err := h.DB.Where("meeting_code = ?", meetingCode).First(&call).Error; err != nil {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusNotFound, "Meeting not found")
+		} else {
+			slog.Error("failed to find meeting", "err", err, "meetingCode", meetingCode)
+			respondError(c, http.StatusInternalServerError, "Failed to find meeting")
+		}
+		return
+	}
+
+	// Get team from project (call is linked to project, project is linked to team)
+	if call.ProjectSlug == "" {
+		respondError(c, http.StatusBadRequest, "Meeting not associated with a project")
+		return
+	}
+
+	var project models.Project
+	if err := h.DB.Where("slug = ?", call.ProjectSlug).First(&project).Error; err != nil {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusNotFound, "Project not found")
+		} else {
+			slog.Error("failed to find project", "err", err, "projectSlug", call.ProjectSlug)
+			respondError(c, http.StatusInternalServerError, "Failed to find project")
+		}
+		return
+	}
+
+	teamID := project.TeamID
+	if teamID == "" {
+		respondError(c, http.StatusBadRequest, "Project not associated with a team")
+		return
+	}
+
+	var invite models.TeamInvite
+	err := h.DB.Where("team_id = ? AND expires_at > ?", teamID, time.Now().UTC()).
+		Order("created_at DESC").
+		First(&invite).Error
+
+	if err != nil {
+		if err == gorm.ErrRecordNotFound {
+			token := generate4DigitCode(h.DB)
+			invite = models.TeamInvite{
+				ID:        uuid.NewString(),
+				TeamID:    teamID,
+				Token:     token,
+				Email:     "",
+				Role:      "",
+				InvitedBy: nil,
+				CreatedAt: time.Now().UTC(),
+				ExpiresAt: time.Now().UTC().Add(24 * time.Hour),
+			}
+			if err := h.DB.Create(&invite).Error; err != nil {
+				slog.Error("failed to generate invite code", "err", err, "teamId", teamID)
+				respondError(c, http.StatusInternalServerError, "Failed to generate invite code")
+				return
+			}
+		} else {
+			slog.Error("failed to get invite code", "err", err, "teamId", teamID)
+			respondError(c, http.StatusInternalServerError, "Failed to get invite code")
+			return
+		}
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"teamInviteCode": invite.Token,
+		"teamId":         teamID,
+		"projectSlug":    call.ProjectSlug,
+	})
+}
+
+func generate4DigitCode(db *gorm.DB) string {
+	var token string
+	for i := 0; i < 10; i++ {
+		n, _ := rand.Int(rand.Reader, big.NewInt(10000))
+		token = fmt.Sprintf("%04d", n.Int64())
+		var cnt int64
+		if err := db.Model(&models.TeamInvite{}).
+			Where("token = ? AND expires_at > ?", token, time.Now().UTC()).
+			Count(&cnt).Error; err == nil && cnt == 0 {
+			break
+		}
+	}
+	return token
 }

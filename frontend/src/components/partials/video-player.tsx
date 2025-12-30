@@ -860,8 +860,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
                   setDuration(playerRef.current.state.duration)
                 }
               }}
-              onError={(event) => {
-                console.error('[VideoPlayer] Playback error:', event)
+              onError={(detail: unknown, nativeEvent: Event) => {
+                console.error('[VideoPlayer] Playback error:', detail, nativeEvent)
                 console.error('[VideoPlayer] Player state:', playerRef.current?.state)
                 setPlaybackError("We couldn't play this video. Try downloading the file instead.")
                 onError?.()
@@ -880,7 +880,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
                   
                   playerRef.current.currentTime = time
                   if (shouldPlay) {
-                    playerRef.current.play().catch((err) => {
+                    playerRef.current.play().catch((err: unknown) => {
                       console.error('[VideoPlayer] Failed to resume playback:', err)
                     })
                   }
@@ -904,7 +904,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
                   }
                 }
               }}
-              onTimeUpdate={(detail) => {
+              onTimeUpdate={(detail: { currentTime: number }) => {
                 setCurrentTime(detail.currentTime)
                 onTimeUpdate?.(detail.currentTime)
               }}
