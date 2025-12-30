@@ -7,16 +7,48 @@ import { useNavigate } from 'react-router-dom'
 import { apiUrl } from '@/lib/api'
 import { ProjectQuickJoinModal } from '@/components/partials/project-quick-join-modal'
 
-export function JoinTeamCard() {
+interface JoinTeamCardProps {
+  meetingCode?: string // Meeting code from signup flow (e.g., "638-785-234")
+  teamInviteCode?: string // Explicit team invite code (4-digit)
+  onTeamJoined?: (team: { id: string }) => void // Callback when team is joined
+}
+
+export function JoinTeamCard({ meetingCode, teamInviteCode, onTeamJoined }: JoinTeamCardProps = {}) {
   const navigate = useNavigate()
   const [busy, setBusy] = useState(false)
   const [showProjectModal, setShowProjectModal] = useState(false)
 
-  // 4-digit OTP-style invite code inputs
-  const [inviteDigits, setInviteDigits] = useState<[string, string, string, string]>(['', '', '', ''])
+  const initialDigits = useMemo(() => {
+    if (teamInviteCode && teamInviteCode.length === 4) {
+      const digits = teamInviteCode.split('');
+      return [
+        digits[0] || '',
+        digits[1] || '',
+        digits[2] || '',
+        digits[3] || '',
+      ] as [string, string, string, string];
+    }
+    return ['', '', '', ''] as [string, string, string, string];
+  }, [teamInviteCode])
+
+  const [inviteDigits, setInviteDigits] = useState<[string, string, string, string]>(initialDigits)
   const [teamPreview, setTeamPreview] = useState<{ name: string; type: string } | null>(null)
   const [previewError, setPreviewError] = useState<string | null>(null)
   const inputRefs = useRef<Array<HTMLInputElement | null>>([])
+
+  useEffect(() => {
+    if (teamInviteCode && teamInviteCode.length === 4) {
+      const digits = teamInviteCode.split('');
+      setInviteDigits([
+        digits[0] || '',
+        digits[1] || '',
+        digits[2] || '',
+        digits[3] || '',
+      ]);
+    } else if (!teamInviteCode) {
+      setInviteDigits(['', '', '', '']);
+    }
+  }, [teamInviteCode])
 
   const focusIndex = (i: number) => {
     const el = inputRefs.current[i]
@@ -111,20 +143,30 @@ export function JoinTeamCard() {
     setBusy(true)
     try {
       const code = inviteDigits.join('')
-  const resp = await fetch(apiUrl(`teams/join/${code}`), {
+      const body: { meetingCode?: string } = {}
+      if (meetingCode) {
+        body.meetingCode = meetingCode
+      }
+      
+      const resp = await fetch(apiUrl(`teams/join/${code}`), {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
+        body: JSON.stringify(body),
       })
       if (resp.ok) {
         const team = await resp.json()
-  await fetch(apiUrl('teams/switch'), {
+        await fetch(apiUrl('teams/switch'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
           body: JSON.stringify({ teamId: team.id }),
         })
-        // Show quick project join modal before leaving onboarding
-        setShowProjectModal(true)
+        if (onTeamJoined) {
+          onTeamJoined(team)
+        } else {
+          navigate('/')
+        }
       }
     } finally {
       setBusy(false)

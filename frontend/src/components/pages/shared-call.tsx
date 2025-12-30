@@ -22,7 +22,7 @@ const formatDate = (date: Date): string => {
 };
 
 interface CallInfo {
-  callId: string;
+  meetingCode: string;
   title: string;
   status: string;
   createdAt: string;
@@ -73,6 +73,7 @@ export default function SharedCall() {
         }
 
         const data: CallInfo = await response.json();
+        console.log('Fetched call info:', data);
         setCallInfo(data);
         setLoading(false);
       } catch (err) {
@@ -85,34 +86,29 @@ export default function SharedCall() {
     fetchCallInfo();
   }, [shareId, allowBypass]);
 
-  // Auto-navigate to live-call if recording bot (bypass authentication)
   useEffect(() => {
     if (allowBypass && callInfo && !loading && !authLoading) {
-      // Recording bot: auto-navigate to live-call with recordingBot parameter
-      navigate(`/live-call/${callInfo.callId}?recordingBot=true`, { replace: true });
+      navigate(`/live-call/${callInfo.meetingCode}?recordingBot=true`, { replace: true });
     }
   }, [allowBypass, callInfo, loading, authLoading, navigate]);
 
   const handleJoinCall = () => {
-    // If recording bot bypass is allowed, navigate directly
-    if (allowBypass && callInfo) {
-      navigate(`/live-call/${callInfo.callId}?recordingBot=true`);
+    if (!callInfo || !callInfo.meetingCode) {
+      console.error('Cannot join: callInfo or meetingCode is missing', { callInfo });
       return;
     }
 
-    if (!isAuthenticated) {
-      // Redirect to login with returnTo parameter (preserve recordingBot if present)
-      const returnTo = encodeURIComponent(
-        `/shared/call/${shareId}${isRecordingBot ? '?recordingBot=true' : ''}`
-      );
-      navigate(`/login?returnTo=${returnTo}`);
+    if (allowBypass) {
+      navigate(`/live-call/${callInfo.meetingCode}?recordingBot=true`);
       return;
     }
 
-    // If authenticated, navigate to the call (preserve recordingBot if present)
-    if (callInfo) {
-      const url = `/live-call/${callInfo.callId}${isRecordingBot ? '?recordingBot=true' : ''}`;
+    if (isAuthenticated) {
+      const url = `/live-call/${callInfo.meetingCode}${isRecordingBot ? '?recordingBot=true' : ''}`;
       navigate(url);
+    } else {
+      const returnTo = encodeURIComponent(`/live-call/${callInfo.meetingCode}`);
+      navigate(`/signup?invite=${callInfo.meetingCode}&guest=true&returnTo=${returnTo}`);
     }
   };
 
@@ -229,11 +225,11 @@ export default function SharedCall() {
             ) : !isAuthenticated ? (
               <>
                 <p className="text-center text-sm text-muted-foreground">
-                  Please sign in to join this call
+                  Join this call as a guest or sign up
                 </p>
                 <Button onClick={handleJoinCall} className="w-full" size="lg">
                   <Video className="mr-2 size-4" />
-                  Sign In to Join Call
+                  Join Call
                 </Button>
               </>
             ) : (

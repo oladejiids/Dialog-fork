@@ -4,9 +4,9 @@ import { apiRequest } from '@/lib/api';
 interface UseCallControlsReturn {
   isRecording: boolean;
   egressId: string | null;
-  startRecording: (callId: string) => Promise<void>;
-  stopRecording: (callId: string, egressId: string) => Promise<void>;
-  endCall: (callId: string) => Promise<void>;
+  startRecording: (meetingCode: string) => Promise<void>;
+  stopRecording: (meetingCode: string, egressId: string) => Promise<void>;
+  endCall: (meetingCode: string) => Promise<void>;
   isLoading: boolean;
   error: string | null;
   setRecordingState: (isRecording: boolean, egressId: string | null) => void;
@@ -18,13 +18,13 @@ export function useCallControls(initialEgressId: string | null = null, initialIs
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const startRecording = useCallback(async (callId: string) => {
+  const startRecording = useCallback(async (meetingCode: string) => {
     try {
       setIsLoading(true);
       setError(null);
 
       const response = await apiRequest<{ egressId: string; recordingId: string }>(
-        `/calls/${callId}/recording/start`,
+        `/calls/${meetingCode}/recording/start`,
         { method: 'POST' }
       );
 
@@ -46,7 +46,7 @@ export function useCallControls(initialEgressId: string | null = null, initialIs
   }, []);
 
   const stopRecording = useCallback(
-    async (callId: string, recordingEgressId: string) => {
+    async (meetingCode: string, recordingEgressId: string) => {
       if (!recordingEgressId) {
         const errorMsg = 'Egress ID is required to stop recording';
         setError(errorMsg);
@@ -58,7 +58,7 @@ export function useCallControls(initialEgressId: string | null = null, initialIs
         setIsLoading(true);
         setError(null);
 
-        const url = `/calls/${callId}/recording/stop?egressId=${encodeURIComponent(recordingEgressId)}`;
+        const url = `/calls/${meetingCode}/recording/stop?egressId=${encodeURIComponent(recordingEgressId)}`;
         await apiRequest(url, { method: 'POST' });
 
         setIsRecording(false);
@@ -75,12 +75,12 @@ export function useCallControls(initialEgressId: string | null = null, initialIs
     []
   );
 
-  const endCall = useCallback(async (callId: string) => {
+  const endCall = useCallback(async (meetingCode: string) => {
     try {
       setIsLoading(true);
       setError(null);
 
-      await apiRequest(`/calls/${callId}/end`, { method: 'POST' });
+      await apiRequest(`/calls/${meetingCode}/end`, { method: 'POST' });
     } catch (err) {
       console.error('Failed to end call:', err);
       setError(err instanceof Error ? err.message : 'Failed to end call');

@@ -31,6 +31,12 @@ type Call struct {
 	ParentCallID            *uuid.UUID                               `gorm:"type:char(36);index" json:"parentCallId,omitempty"`
 	InvitedUserIDs          datatypes.JSONSlice[string]              `gorm:"type:text" json:"invitedUserIds,omitempty" swaggertype:"array,string"`
 	InviteWholeTeam         bool                                     `gorm:"default:false" json:"inviteWholeTeam"`
+
+	// Guest access controls
+	GuestsAllowed bool       `gorm:"default:false" json:"guestsAllowed"`
+	Visibility    string     `gorm:"default:'team';size:20" json:"visibility"` // "public", "team", "private"
+	TeamID        *uuid.UUID `gorm:"type:char(36);index" json:"teamId,omitempty"`
+
 	StartedAt               *time.Time                               `json:"startedAt,omitempty"`
 	EndedAt                 *time.Time                               `json:"endedAt,omitempty"`
 	CreatedBy               *uuid.UUID                               `gorm:"type:char(36)" json:"createdBy"`

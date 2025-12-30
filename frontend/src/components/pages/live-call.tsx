@@ -447,9 +447,9 @@ function PreJoinLobby({
 }
 
 export default function LiveCall() {
-  const { callId: rawCallId } = useParams<{ callId: string }>();
+  const { meetingCode: rawMeetingCode } = useParams<{ meetingCode: string }>();
   const [searchParams] = useSearchParams();
-  const callId = rawCallId ? decodeURIComponent(rawCallId).replace(/\s+/g, '-') : undefined;
+  const meetingCode = rawMeetingCode ? decodeURIComponent(rawMeetingCode).replace(/\s+/g, '-') : undefined;
   const { profile, isAuthenticated, loading: authLoading } = useAuth();
   const navigate = useNavigate();
 
@@ -471,6 +471,7 @@ export default function LiveCall() {
 
   const [isChatOpen, setIsChatOpen] = useState(false);
 
+
   // Inactivity State
   const [showInactivityWarning, setShowInactivityWarning] = useState(false);
   const [showEndCallDialog, setShowEndCallDialog] = useState(false);
@@ -483,20 +484,28 @@ export default function LiveCall() {
 
   // -- Effects --
 
-  // Auth redirect
   useEffect(() => {
-    if (!allowBypass && !authLoading && !isAuthenticated) {
-      const returnTo = encodeURIComponent(`/live-call/${callId}`);
-      navigate(`/login?returnTo=${returnTo}`, { replace: true });
+    if (!isAuthenticated && !allowBypass && !authLoading && meetingCode) {
+      const returnTo = encodeURIComponent(`/live-call/${meetingCode}`);
+      navigate(`/signup?invite=${meetingCode}&guest=true&returnTo=${returnTo}`, { replace: true });
     }
-  }, [isAuthenticated, authLoading, callId, navigate, allowBypass]);
+  }, [isAuthenticated, allowBypass, authLoading, meetingCode, navigate, searchParams]);
 
-  // Auto-join for recording bot
   useEffect(() => {
-    if (allowBypass && !hasJoined && callId) {
-      joinCall(callId, 'Recording Bot');
+    if (allowBypass && !hasJoined && meetingCode) {
+      joinCall(meetingCode, 'Recording Bot');
     }
-  }, [allowBypass, hasJoined, callId, joinCall]);
+  }, [allowBypass, hasJoined, meetingCode, joinCall]);
+
+  useEffect(() => {
+    if (hasJoined && meetingCode) {
+      const storedMeetingCode = localStorage.getItem('onboarding_meeting_code');
+      if (storedMeetingCode && (storedMeetingCode === meetingCode || storedMeetingCode === rawMeetingCode)) {
+        console.log('[LiveCall] User successfully joined meeting, clearing onboarding meeting code from localStorage');
+        localStorage.removeItem('onboarding_meeting_code');
+      }
+    }
+  }, [hasJoined, meetingCode, rawMeetingCode]);
 
 
   // Show recording status changes
@@ -559,11 +568,33 @@ export default function LiveCall() {
   // -- Handlers --
 
   const handleJoin = async (micEnabled: boolean, camEnabled: boolean) => {
-    if (!callId) return;
+    if (!meetingCode) return;
+    
+    if (isConnecting || hasJoined) {
+      console.log('Already joining or joined, skipping duplicate join');
+      return;
+    }
+    
     try {
-      await joinCall(callId, profile?.name || 'Guest', { audio: micEnabled, video: camEnabled });
+      const name = profile?.name || 'Participant';
+      console.log('Joining call with display name:', name);
+      
+      const success = await joinCall(meetingCode, name, { audio: micEnabled, video: camEnabled });
+      
+      if (!success) {
+        // joinCall failed - error is already set in CallContext and shown via callError
+        // Don't reset guest state - allow user to retry
+        console.error('Join call returned false - check callError for details');
+        // The error will be displayed via the callError render check below
+        return;
+      }
+      
+      console.log('Successfully joined call');
     } catch (err) {
+      // This should rarely happen since joinCall returns boolean, but handle it just in case
+      console.error('Unexpected error joining call:', err);
       toast.error(err instanceof Error ? err.message : 'Failed to join call');
+      // Don't reset guest state on error - allow retry
     }
   };
 
@@ -576,9 +607,9 @@ export default function LiveCall() {
   };
 
   const handleShare = async () => {
-    if (!callId) return;
+    if (!meetingCode) return;
     try {
-      const response = await fetch(`/api/v1/calls/${callId}/sharelinks`, {
+      const response = await fetch(`/api/v1/calls/${meetingCode}/sharelinks`, {
         method: 'POST',
         credentials: 'include',
       });
@@ -686,9 +717,9 @@ export default function LiveCall() {
   };
 
   const handleEndMeeting = async () => {
-    if (!callId) return;
+    if (!meetingCode) return;
     try {
-      await apiRequest(`/calls/${callId}/end`, { method: 'POST' });
+      await apiRequest(`/calls/${meetingCode}/end`, { method: 'POST' });
       toast.success('Meeting ended for everyone');
     } catch (err) {
       console.error('Failed to end meeting:', err);
@@ -703,6 +734,7 @@ export default function LiveCall() {
     minimizeCall();
     navigate('/');
   };
+
 
   // -- Renders --
 
@@ -760,7 +792,16 @@ export default function LiveCall() {
           <h2 className="text-xl font-bold text-destructive">Connection Error</h2>
           <p className="text-muted-foreground max-w-md mx-auto break-words">{callError}</p>
           <div className="flex gap-2 justify-center">
-            <Button onClick={() => window.location.reload()} variant="outline">Retry</Button>
+            <Button 
+              onClick={() => {
+                // Clear error and allow retry - don't reset guest state
+                // Reload to reset error state
+                window.location.reload();
+              }} 
+              variant="outline"
+            >
+              Retry
+            </Button>
             <Button onClick={() => navigate('/')}>Go Home</Button>
           </div>
         </div>
@@ -768,7 +809,8 @@ export default function LiveCall() {
     );
   }
 
-  if (!hasJoined) {
+  // Show PreJoinLobby for authenticated users
+  if (!hasJoined && !callError) {
     return (
       <PreJoinLobby
         displayName={profile?.name || ''}
@@ -781,12 +823,14 @@ export default function LiveCall() {
     );
   }
 
+
+  // Authenticated Layout (full UI with sidebar)
   return (
     <LiveCallLayout
       room={room}
       chatOpen={isChatOpen}
       onToggleChat={() => setIsChatOpen(!isChatOpen)}
-      callId={callId}
+      meetingCode={meetingCode}
       isRecording={isRecording}
     >
       <div className="w-full h-full flex flex-col bg-background">

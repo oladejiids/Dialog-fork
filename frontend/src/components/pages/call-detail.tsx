@@ -16,26 +16,26 @@ interface Call {
 }
 
 export default function CallDetail() {
-  const { callId } = useParams<{ callId: string }>();
+  const { meetingCode } = useParams<{ meetingCode: string }>();
   const [call, setCall] = useState<Call | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const fetchCall = async () => {
-      try {
-        const data = await apiRequest<Call>(`/calls/${callId}`);
-        setCall(data);
-      } catch (err) {
-        console.error('Failed to fetch call:', err);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    if (callId) {
+    if (meetingCode) {
       fetchCall();
     }
-  }, [callId]);
+  }, [meetingCode]);
+
+  const fetchCall = async () => {
+    try {
+      const data = await apiRequest<Call>(`/calls/${meetingCode}`);
+      setCall(data);
+    } catch (err) {
+      console.error('Failed to fetch call:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -76,10 +76,9 @@ export default function CallDetail() {
             )}
           </div>
 
-          {/* Recordings Section */}
           <div>
             <h3 className="text-lg font-semibold mb-4">Recordings</h3>
-            <RecordingsList callId={callId!} />
+            <RecordingsList meetingCode={meetingCode!} />
           </div>
         </CardContent>
       </Card>

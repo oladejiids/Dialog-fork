@@ -153,13 +153,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                     return true;
                 }
                 if (meResp.status === 401) {
+                    // 401 is expected for unauthenticated users (guests) - not an error
                     setProfile(null);
                     persistProfile(null);
+                    setLoading(false);
+                    return false;
                 }
                 setLoading(false);
                 return false;
             } catch (err) {
-                if (!skipLoading) {
+                // Only set error for actual network failures, not expected 401s
+                if (!skipLoading && !(err instanceof Error && err.message.includes('401'))) {
                     setError(err instanceof Error ? err.message : 'Failed to load profile');
                 }
                 setLoading(false);

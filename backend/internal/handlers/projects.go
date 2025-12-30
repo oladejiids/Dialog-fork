@@ -257,8 +257,10 @@ func (h *Handler) GetProjectInfo(c *gin.Context) {
 		if userTeamIDs[p.TeamID] {
 			slog.Info("[GetProjectInfo] User IS member", "teamID", p.TeamID, "projectSlug", p.Slug)
 			c.JSON(http.StatusOK, ProjectInfoResponse{
-				TeamID:   p.TeamID,
-				IsMember: true,
+				TeamID:      p.TeamID,
+				ProjectSlug: p.Slug,
+				ProjectName: p.Name,
+				IsMember:    true,
 			})
 			return
 		}
@@ -269,8 +271,10 @@ func (h *Handler) GetProjectInfo(c *gin.Context) {
 	p := projects[0]
 	slog.Info("[GetProjectInfo] User is NOT member", "teamID", p.TeamID, "projectSlug", p.Slug)
 	c.JSON(http.StatusOK, ProjectInfoResponse{
-		TeamID:   p.TeamID,
-		IsMember: false,
+		TeamID:      p.TeamID,
+		ProjectSlug: p.Slug,
+		ProjectName: p.Name,
+		IsMember:    false,
 	})
 }
 

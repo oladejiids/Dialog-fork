@@ -13,6 +13,7 @@ import (
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
@@ -470,13 +471,15 @@ func (h *Handler) SwitchTeam(c *gin.Context) {
 //
 //	@Summary	Join a team using 4-digit code
 //	@Tags		teams
+//	@Accept		json
 //	@Produce	json
-//	@Param		code	path		string	true	"4-digit invite code"
-//	@Success	200		{object}	JoinTeamResponse
-//	@Failure	400		{object}	ErrorEnvelope
-//	@Failure	404		{object}	ErrorEnvelope
-//	@Failure	409		{object}	ErrorEnvelope
-//	@Failure	410		{object}	ErrorEnvelope
+//	@Param		code		path		string	true	"4-digit invite code"
+//	@Param		meetingCode	body		string	false	"Optional meeting code to auto-join project"
+//	@Success	200			{object}	JoinTeamResponse
+//	@Failure	400			{object}	ErrorEnvelope
+//	@Failure	404			{object}	ErrorEnvelope
+//	@Failure	409			{object}	ErrorEnvelope
+//	@Failure	410			{object}	ErrorEnvelope
 //	@Router		/teams/join/{code} [post]
 func (h *Handler) JoinTeam(c *gin.Context) {
 	code := strings.TrimSpace(c.Param("code"))
@@ -490,6 +493,14 @@ func (h *Handler) JoinTeam(c *gin.Context) {
 			return
 		}
 	}
+
+	var reqBody struct {
+		MeetingCode string `json:"meetingCode"`
+	}
+	if err := c.ShouldBindJSON(&reqBody); err != nil {
+		reqBody.MeetingCode = ""
+	}
+
 	// Cleanup expired invites opportunistically
 	_ = h.DB.Where("expires_at < ?", time.Now().UTC()).Delete(&models.TeamInvite{}).Error
 
@@ -535,6 +546,44 @@ func (h *Handler) JoinTeam(c *gin.Context) {
 		"team_id", inv.TeamID,
 		"invite_code", code,
 	)
+
+	// Auto-join project if meeting code provided (for guest users)
+	if reqBody.MeetingCode != "" {
+		var call models.Call
+		if err := h.DB.Where("meeting_code = ?", reqBody.MeetingCode).First(&call).Error; err == nil {
+			if call.ProjectSlug != "" {
+				var existingPM models.ProjectMember
+				err := h.DB.Where("project_slug = ? AND user_id = ?", call.ProjectSlug, uid).First(&existingPM).Error
+
+				if err == gorm.ErrRecordNotFound {
+					pm := models.ProjectMember{
+						ProjectSlug: call.ProjectSlug,
+						UserID:      uid,
+						Email:       email,
+						Name:        name,
+						Role:        "guest",
+					}
+					if err := h.DB.Create(&pm).Error; err != nil {
+						slog.Warn("failed to auto-join project",
+							"err", err,
+							"projectSlug", call.ProjectSlug,
+							"userId", uid,
+							"meetingCode", reqBody.MeetingCode)
+					} else {
+						slog.Info("auto-joined user to project",
+							"userId", uid,
+							"projectSlug", call.ProjectSlug,
+							"meetingCode", reqBody.MeetingCode,
+							"role", "guest")
+					}
+				}
+			}
+		} else {
+			slog.Warn("meeting code not found for auto-join",
+				"meetingCode", reqBody.MeetingCode,
+				"userId", uid)
+		}
+	}
 
 	// Load full team to return
 	var team models.Team

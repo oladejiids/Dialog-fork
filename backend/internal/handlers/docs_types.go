@@ -349,8 +349,10 @@ type TeamInfoResponse struct {
 
 // ProjectInfoResponse represents project ownership and membership info
 type ProjectInfoResponse struct {
-	TeamID   string `json:"teamId" example:"team-uuid"`
-	IsMember bool   `json:"isMember" example:"true"`
+	TeamID      string `json:"teamId" example:"team-uuid"`
+	ProjectSlug string `json:"projectSlug,omitempty" example:"my-project"`
+	ProjectName string `json:"projectName,omitempty" example:"My Project"`
+	IsMember    bool   `json:"isMember" example:"true"`
 }
 
 // ProjectMemberAddedItem represents a successfully added project member
