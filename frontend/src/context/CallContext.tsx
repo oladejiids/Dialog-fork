@@ -65,6 +65,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const navigate = useNavigate();
   const location = useLocation();
   const { profile, isAuthenticated } = useAuth();
+  const isNavigatingRef = useRef(false);
 
   const [meetingCode, setMeetingCode] = useState<string | null>(null);
   const [callIdUuid, setCallIdUuid] = useState<string | null>(null);
@@ -209,6 +210,8 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setHasJoined(false);
         setMeetingCode(null);
         setIsMinimized(false);
+        // Reset navigation flag when disconnected
+        isNavigatingRef.current = false;
       });
 
       newRoom.on(RoomEvent.TrackMuted, () => {
@@ -318,6 +321,9 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const leaveCall = useCallback(async () => {
+    // Set flag to prevent duplicate navigation from call_ended handler
+    isNavigatingRef.current = true;
+    
     if (roomRef.current) {
       await roomRef.current.disconnect();
     }
@@ -424,16 +430,25 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (message.type === 'recording' && message.status) {
           setIsRecording(message.status === 'started');
         } else if (message.type === 'call_ended') {
+          if (isNavigatingRef.current) {
+            leaveCall();
+            return;
+          }
+
           toast.info('Meeting ended by host', { duration: 3000 });
+          isNavigatingRef.current = true;
           leaveCall();
 
-          if (!isAuthenticated) {
-            const code = meetingCode || null;
-            const signupUrl = code ? `/signup?invite=${code}` : '/signup';
-            navigate(signupUrl);
-          } else {
-            navigate('/all');
-          }
+          // Delay redirect to allow backend webhook handler time to check file existence and transition video state
+          setTimeout(() => {
+            if (!isAuthenticated) {
+              const code = meetingCode || null;
+              const signupUrl = code ? `/signup?invite=${code}` : '/signup';
+              navigate(signupUrl);
+            } else {
+              navigate('/all');
+            }
+          }, 2000);
         }
       } catch (err) {
         console.error('Failed to parse data message:', err);

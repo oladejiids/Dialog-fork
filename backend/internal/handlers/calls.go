@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"math/big"
@@ -728,7 +729,7 @@ func (h *Handler) EndCall(c *gin.Context) {
 	}
 
 	// Use terminateCall helper which handles everything
-	if err := h.terminateCall(call); err != nil {
+	if err := h.terminateCall(call, "", ""); err != nil {
 		slog.Error("failed to terminate call", "err", err)
 		// We still return success as the user intent is fulfilled (call is marked ended)
 	}
@@ -949,15 +950,30 @@ func (h *Handler) StopRecording(c *gin.Context) {
 		}
 	}
 
-	// Terminate the call logic, since stopping recording should end the meeting
-	// This will delete the room, which guarantees the recording stops if the API call above timed out.
-	if err := h.terminateCall(call); err != nil {
+	videoID := ""
+	projectSlug := ""
+	if recording.VideoID != nil && *recording.VideoID != "" {
+		videoID = *recording.VideoID
+		var video models.Video
+		if err := h.DB.First(&video, "id = ?", videoID).Error; err == nil {
+			projectSlug = video.ProjectSlug
+		}
+	}
+
+	// Deleting the room guarantees recording stops even if StopRecording API call timed out
+	if err := h.terminateCall(call, videoID, projectSlug); err != nil {
 		slog.Error("failed to terminate call after stopping recording", "err", err)
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Recording stopped and meeting ended"})
+	response := gin.H{"message": "Recording stopped and meeting ended"}
+	if videoID != "" {
+		response["videoId"] = videoID
+		if projectSlug != "" {
+			response["projectSlug"] = projectSlug
+		}
+	}
+	c.JSON(http.StatusOK, response)
 
-	// Broadcast recording stopped event
 	if h.LiveKit != nil {
 		payload := []byte(`{"type": "recording", "status": "stopped"}`)
 		if err := h.LiveKit.PublishData(call.RoomName, payload); err != nil {
@@ -1624,7 +1640,7 @@ func (h *Handler) UploadRecordingToProject(c *gin.Context) {
 // 1. Updates DB status to "ended"
 // 2. Deletes the room (kicking all participants) - this effectively stops recordings too
 // 3. Explicitly cleans up recordings in DB/LiveKit for correctness
-func (h *Handler) terminateCall(call *models.Call) error {
+func (h *Handler) terminateCall(call *models.Call, videoID string, projectSlug string) error {
 	now := time.Now()
 	call.Status = "ended"
 	call.EndedAt = &now
@@ -1634,9 +1650,22 @@ func (h *Handler) terminateCall(call *models.Call) error {
 
 	if h.LiveKit != nil {
 		// Broadcast "call_ended" event to all participants
-		// Note: We don't send videoId as videos may not be ready yet or may not exist
-		// Frontend will redirect to video listing page (/all) instead
-		payload := []byte(`{"type": "call_ended", "reason": "host_ended"}`)
+		// Include videoId and projectSlug if available so frontend can navigate to the project
+		callEndedData := map[string]interface{}{
+			"type":   "call_ended",
+			"reason": "host_ended",
+		}
+		if videoID != "" {
+			callEndedData["videoId"] = videoID
+		}
+		if projectSlug != "" {
+			callEndedData["projectSlug"] = projectSlug
+		}
+		payload, err := json.Marshal(callEndedData)
+		if err != nil {
+			slog.Error("failed to marshal call_ended payload", "err", err)
+			payload = []byte(`{"type": "call_ended", "reason": "host_ended"}`)
+		}
 		if err := h.LiveKit.PublishData(call.RoomName, payload); err != nil {
 			slog.Error("failed to broadcast call_ended event", "err", err, "room", call.RoomName)
 		}

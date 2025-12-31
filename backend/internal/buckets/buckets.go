@@ -31,6 +31,7 @@ type ObjectStore interface {
 	Delete(ctx context.Context, key string) error
 	GetObjectSize(ctx context.Context, key string) (int64, error)
 	Copy(ctx context.Context, sourceKey, destKey string) error
+	FileExists(ctx context.Context, key string) (bool, error)
 	InitiateMultipartUpload(ctx context.Context, key string) (string, error)
 	GetMultipartUploadParts(ctx context.Context, key, uploadID string, parts []int) ([]PartURL, error)
 	CompleteMultipartUpload(ctx context.Context, key, uploadID string, parts []PartInfo) error
@@ -239,6 +240,18 @@ func (l *LocalStore) Copy(ctx context.Context, sourceKey, destKey string) error 
 	return err
 }
 
+func (l *LocalStore) FileExists(ctx context.Context, key string) (bool, error) {
+	fullPath := path.Join(l.Root, key)
+	_, err := os.Stat(fullPath)
+	if err == nil {
+		return true, nil
+	}
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	return false, err
+}
+
 // s3Store implements ObjectStore using an S3-compatible API via minio-go.
 type s3Store struct {
 	client    *minio.Client
@@ -339,6 +352,18 @@ func (s *s3Store) Copy(ctx context.Context, sourceKey, destKey string) error {
 	return err
 }
 
+func (s *s3Store) FileExists(ctx context.Context, key string) (bool, error) {
+	_, err := s.client.StatObject(ctx, s.bucket, key, minio.StatObjectOptions{})
+	if err != nil {
+		errResp := minio.ToErrorResponse(err)
+		if errResp.Code == "NoSuchKey" || errResp.Code == "404" {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
 // gcsStore implements ObjectStore using Google Cloud Storage.
 type gcsStore struct {
 	client *storage.Client
@@ -422,6 +447,18 @@ func (g *gcsStore) Copy(ctx context.Context, sourceKey, destKey string) error {
 
 	_, err := dstObj.CopierFrom(srcObj).Run(ctx)
 	return err
+}
+
+func (g *gcsStore) FileExists(ctx context.Context, key string) (bool, error) {
+	obj := g.client.Bucket(g.bucket).Object(key)
+	_, err := obj.Attrs(ctx)
+	if err == storage.ErrObjectNotExist {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (g *gcsStore) InitiateMultipartUpload(ctx context.Context, key string) (string, error) {

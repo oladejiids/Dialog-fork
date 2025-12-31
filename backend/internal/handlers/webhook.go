@@ -2,12 +2,15 @@ package handlers
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -223,9 +226,19 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 		info := webhookData.EgressInfo
 
 		if info.File != nil && info.File.Location != "" {
-			storagePath = extractPathFromGCSURI(info.File.Location)
+			originalLocation := info.File.Location
+			storagePath = extractPathFromGCSURI(originalLocation)
+			slog.Info("Extracted storage path from webhook",
+				"original_location", originalLocation,
+				"extracted_path", storagePath,
+				"recording_id", recording.ID)
 		} else if len(info.Segments) > 0 && info.Segments[0].Location != "" {
-			storagePath = extractPathFromGCSURI(info.Segments[0].Location)
+			originalLocation := info.Segments[0].Location
+			storagePath = extractPathFromGCSURI(originalLocation)
+			slog.Info("Extracted storage path from webhook segment",
+				"original_location", originalLocation,
+				"extracted_path", storagePath,
+				"recording_id", recording.ID)
 		} else {
 			slog.Warn("No file/segment location found in webhook")
 		}
@@ -255,8 +268,7 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 			if err := h.DB.First(&video, "id = ?", *recording.VideoID).Error; err != nil {
 				slog.Error("Failed to find video record", "error", err, "video_id", *recording.VideoID)
 			} else {
-				video.State = models.VideoStateProcessing
-
+				// Update video metadata but keep state as "recording" until file is confirmed to exist
 				if info.File != nil {
 					size := info.File.Size
 					video.FileSizeBytes = &size
@@ -269,9 +281,106 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 				}
 
 				if err := h.DB.Save(&video).Error; err != nil {
-					slog.Error("Failed to update video state", "error", err)
+					slog.Error("Failed to update video metadata", "error", err)
 				} else {
-					h.VideoWorker.ProcessVideo(video.ID, recording.TeamID)
+					fileSize := int64(0)
+					if info.File != nil {
+						fileSize = info.File.Size
+					}
+
+					// Check file existence immediately - if exists, process immediately (no delay)
+					// If not exists, calculate delay and retry
+					startedAt := info.StartedAt
+					endedAt := info.EndedAt
+					go func(videoID, teamID, storagePath string, fileSize int64, startedAt, endedAt int64) {
+						startTime := time.Now()
+						ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+						defer cancel()
+
+						slog.Info("Checking if video file is available before processing",
+							"video_id", videoID,
+							"file_size_mb", float64(fileSize)/(1024*1024),
+							"storage_path", storagePath)
+
+						exists, err := h.Store.FileExists(ctx, storagePath)
+						if err != nil {
+							slog.Warn("Failed to check file existence, will wait and retry",
+								"error", err,
+								"video_id", videoID,
+								"storage_path", storagePath)
+							exists = false
+						}
+
+						if exists {
+							// File exists - process immediately (no delay)
+							slog.Info("File already available, updating state to processing and starting immediately",
+								"video_id", videoID,
+								"elapsed_seconds", time.Since(startTime).Seconds())
+
+							// Update state to "processing" and start processing immediately
+							if err := h.DB.Model(&models.Video{}).
+								Where("id = ?", videoID).
+								Update("state", models.VideoStateProcessing).Error; err != nil {
+								slog.Error("Failed to update video state to processing", "error", err, "video_id", videoID)
+								return
+							}
+
+							h.VideoWorker.ProcessVideo(videoID, teamID)
+							return
+						}
+
+						// File doesn't exist - calculate delay and wait
+						processingDelay := calculateProcessingDelay(fileSize, startedAt, endedAt)
+						slog.Info("File not yet available, waiting for LiveKit upload",
+							"video_id", videoID,
+							"delay_seconds", processingDelay.Seconds(),
+							"storage_path", storagePath)
+
+						time.Sleep(processingDelay)
+
+						// After delay, check again with retries
+						exists, err = h.waitForFileExists(ctx, storagePath, 5*time.Minute)
+						if err != nil {
+							slog.Error("File not found after delay and retries",
+								"error", err,
+								"video_id", videoID,
+								"storage_path", storagePath,
+								"delay_seconds", processingDelay.Seconds(),
+								"total_elapsed_seconds", time.Since(startTime).Seconds())
+
+							h.DB.Model(&models.Video{}).
+								Where("id = ?", videoID).
+								Update("state", models.VideoStateFailed)
+							return
+						}
+
+						if !exists {
+							slog.Error("File does not exist after delay",
+								"video_id", videoID,
+								"storage_path", storagePath,
+								"total_elapsed_seconds", time.Since(startTime).Seconds())
+
+							h.DB.Model(&models.Video{}).
+								Where("id = ?", videoID).
+								Update("state", models.VideoStateFailed)
+							return
+						}
+
+						// File became available after delay
+						slog.Info("File became available after delay, updating state to processing",
+							"video_id", videoID,
+							"total_elapsed_seconds", time.Since(startTime).Seconds())
+
+						// Update state to "processing" and start processing
+						if err := h.DB.Model(&models.Video{}).
+							Where("id = ?", videoID).
+							Update("state", models.VideoStateProcessing).Error; err != nil {
+							slog.Error("Failed to update video state to processing", "error", err, "video_id", videoID)
+							return
+						}
+
+						h.VideoWorker.ProcessVideo(videoID, teamID)
+					}(video.ID, recording.TeamID, storagePath, fileSize, startedAt, endedAt)
 				}
 			}
 		}
@@ -301,5 +410,64 @@ func extractPathFromGCSURI(uri string) string {
 			return parts[1]
 		}
 	}
+	if strings.HasPrefix(uri, "https://") || strings.HasPrefix(uri, "http://") {
+		parsedURL, err := url.Parse(uri)
+		if err == nil {
+			path := strings.TrimPrefix(parsedURL.Path, "/")
+			if path != "" {
+				return path
+			}
+		}
+	}
 	return uri
+}
+
+func calculateProcessingDelay(fileSize int64, startedAt, endedAt int64) time.Duration {
+	baseDelay := 30 * time.Second
+	if envDelay := os.Getenv("RECORDING_PROCESSING_DELAY_SECONDS"); envDelay != "" {
+		if parsed, err := strconv.Atoi(envDelay); err == nil && parsed > 0 {
+			baseDelay = time.Duration(parsed) * time.Second
+		}
+	}
+
+	if fileSize > 0 && endedAt > startedAt {
+		recordingDuration := float64(endedAt-startedAt) / 1e9
+		sizeBasedDelay := time.Duration(recordingDuration) * time.Second
+		if sizeBasedDelay > baseDelay {
+			baseDelay = sizeBasedDelay
+		}
+	}
+
+	return baseDelay
+}
+
+func (h *Handler) waitForFileExists(ctx context.Context, storagePath string, maxWait time.Duration) (bool, error) {
+	startTime := time.Now()
+	retryDelay := 5 * time.Second
+	maxRetries := 10
+
+	for attempt := 1; attempt <= maxRetries; attempt++ {
+		if time.Since(startTime) > maxWait {
+			return false, fmt.Errorf("file not found after %v", maxWait)
+		}
+
+		exists, err := h.Store.FileExists(ctx, storagePath)
+		if err != nil {
+			slog.Warn("Failed to check file existence", "error", err, "path", storagePath, "attempt", attempt)
+		} else if exists {
+			slog.Info("File exists in storage", "path", storagePath, "attempt", attempt, "elapsed", time.Since(startTime))
+			return true, nil
+		}
+
+		if attempt < maxRetries {
+			select {
+			case <-ctx.Done():
+				return false, ctx.Err()
+			case <-time.After(retryDelay):
+				retryDelay = time.Duration(float64(retryDelay) * 1.5)
+			}
+		}
+	}
+
+	return false, fmt.Errorf("file not found after %d attempts", maxRetries)
 }

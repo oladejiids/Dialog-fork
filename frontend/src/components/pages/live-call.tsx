@@ -713,18 +713,34 @@ export default function LiveCall() {
     setShowInactivityWarning(false);
     setShowEndCallDialog(false);
     await leaveCall();
-    navigate('/');
+    setTimeout(() => {
+      if (window.location.pathname.startsWith('/live-call/')) {
+        navigate('/');
+      }
+    }, 100);
   };
 
   const handleEndMeeting = async () => {
     if (!meetingCode) return;
+    
     try {
       await apiRequest(`/calls/${meetingCode}/end`, { method: 'POST' });
-      toast.success('Meeting ended for everyone');
     } catch (err) {
-      console.error('Failed to end meeting:', err);
-      // Even if it fails (e.g. already ended), we leave locally
-      toast.error('Failed to end meeting for everyone, leaving locally');
+      // Backend deletes LiveKit room immediately, closing connection before response
+      // This causes ERR_CONNECTION_CLOSED which is expected behavior
+      const errorMessage = err instanceof Error ? err.message : String(err);
+      const isConnectionClosed = 
+        errorMessage.includes('Failed to fetch') ||
+        errorMessage.includes('ERR_CONNECTION_CLOSED') ||
+        errorMessage.includes('Connection closed') ||
+        errorMessage.includes('network error');
+      
+      if (isConnectionClosed) {
+        console.log('Connection closed while ending meeting (expected)');
+      } else {
+        console.error('Failed to end meeting:', err);
+        toast.error('Failed to end meeting for everyone, leaving locally');
+      }
     } finally {
       handleLeave();
     }
