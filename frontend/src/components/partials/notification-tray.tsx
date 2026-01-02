@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { apiUrl } from '@/lib/api'
 import { useNavigate } from 'react-router-dom'
+import { useBrowserNotifications } from '@/hooks/use-browser-notifications'
 
 type Notification = {
   id: string
@@ -68,12 +69,20 @@ export function NotificationTray() {
     }
   }, [])
 
+  // Use browser notifications hook to show system notifications
+  useBrowserNotifications(notifications)
+
   useEffect(() => {
     fetchUnreadCount()
+    // Also fetch notifications in the background to detect new ones for system notifications
+    fetchNotifications()
     // Poll for new notifications every 2 minutes (120 seconds)
-    const interval = setInterval(fetchUnreadCount, 120000)
+    const interval = setInterval(() => {
+      fetchUnreadCount()
+      fetchNotifications() // Also fetch full notifications to detect new ones
+    }, 120000)
     return () => clearInterval(interval)
-  }, [fetchUnreadCount])
+  }, [fetchUnreadCount, fetchNotifications])
 
   useEffect(() => {
     if (open) {
