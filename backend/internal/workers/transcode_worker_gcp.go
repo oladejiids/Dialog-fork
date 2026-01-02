@@ -200,6 +200,7 @@ func handleJobCompletion(job *transcoderpb.Job, jobName string) (*transcoderpb.J
 func (w *VideoWorker) collectGCPRenditions(ctx context.Context, teamID, videoID string, qualities []string, completedAt time.Time) (map[string]models.TranscodedVersion, int64, error) {
 	versions := make(map[string]models.TranscodedVersion)
 	var total int64
+	createdAt := completedAt.Format(time.RFC3339)
 
 	for _, quality := range qualities {
 		key := path.Join("transcoded_videos", teamID, videoID, fmt.Sprintf("%s.mp4", quality))
@@ -216,6 +217,7 @@ func (w *VideoWorker) collectGCPRenditions(ctx context.Context, teamID, videoID 
 			Height:        height,
 			Bitrate:       bitrate,
 			FileSizeBytes: size,
+			CreatedAt:     createdAt,
 		}
 		total += size
 	}

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"math/big"
@@ -727,8 +728,31 @@ func (h *Handler) EndCall(c *gin.Context) {
 		return
 	}
 
+	// Stop any active recordings BEFORE terminating the call
+	// This ensures recording stops before "meeting ended" screen appears
+	var activeRecording models.CallRecording
+	if err := h.DB.Where("call_id = ? AND status = ?", call.ID, "processing").First(&activeRecording).Error; err == nil {
+		if h.LiveKit != nil && activeRecording.EgressID != "" {
+			if err := h.LiveKit.StopRecording(activeRecording.EgressID); err != nil {
+				slog.Error("failed to stop recording before ending call", "err", err, "egress_id", activeRecording.EgressID)
+			} else {
+				// Wait for recording to fully stop
+				time.Sleep(2 * time.Second)
+
+				// Broadcast recording stopped event
+				payload := []byte(`{"type": "recording", "status": "stopped"}`)
+				if err := h.LiveKit.PublishData(call.RoomName, payload); err != nil {
+					slog.Error("failed to broadcast recording stopped event", "err", err, "room_name", call.RoomName)
+				}
+
+				// Give clients time to receive the message
+				time.Sleep(1 * time.Second)
+			}
+		}
+	}
+
 	// Use terminateCall helper which handles everything
-	if err := h.terminateCall(call); err != nil {
+	if err := h.terminateCall(call, "", ""); err != nil {
 		slog.Error("failed to terminate call", "err", err)
 		// We still return success as the user intent is fulfilled (call is marked ended)
 	}
@@ -936,34 +960,51 @@ func (h *Handler) StopRecording(c *gin.Context) {
 		return
 	}
 
-	// Stop recording immediately
-	// Note: We proceed even if this fails, because terminateCall below provides a fallback
-	// (deleting the room forces recording stop)
+	// Stop recording before terminating call to prevent "meeting ended" screen from being recorded
 	if err := h.LiveKit.StopRecording(egressID); err != nil {
 		slog.Error("failed to stop recording (will attempt to terminate call anyway)", "err", err, "call_id", callID, "egress_id", egressID)
 	} else {
-		// Only update status if successful call, otherwise rely on terminateCall or webhooks
 		recording.Status = "processing"
 		if err := h.DB.Save(&recording).Error; err != nil {
 			slog.Error("failed to update recording status", "err", err)
 		}
+
+		time.Sleep(2 * time.Second)
 	}
 
-	// Terminate the call logic, since stopping recording should end the meeting
-	// This will delete the room, which guarantees the recording stops if the API call above timed out.
-	if err := h.terminateCall(call); err != nil {
-		slog.Error("failed to terminate call after stopping recording", "err", err)
+	videoID := ""
+	projectSlug := ""
+	if recording.VideoID != nil && *recording.VideoID != "" {
+		videoID = *recording.VideoID
+		var video models.Video
+		if err := h.DB.First(&video, "id = ?", videoID).Error; err == nil {
+			projectSlug = video.ProjectSlug
+		}
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Recording stopped and meeting ended"})
-
-	// Broadcast recording stopped event
+	// Broadcast recording stopped event so bot can clean up before seeing "meeting ended" screen
 	if h.LiveKit != nil {
 		payload := []byte(`{"type": "recording", "status": "stopped"}`)
 		if err := h.LiveKit.PublishData(call.RoomName, payload); err != nil {
 			slog.Error("failed to broadcast recording stopped event", "err", err, "room_name", call.RoomName)
 		}
+
+		time.Sleep(1 * time.Second)
 	}
+
+	// Terminate call after recording stops - room deletion guarantees recording stops even if API call timed out
+	if err := h.terminateCall(call, videoID, projectSlug); err != nil {
+		slog.Error("failed to terminate call after stopping recording", "err", err)
+	}
+
+	response := gin.H{"message": "Recording stopped and meeting ended"}
+	if videoID != "" {
+		response["videoId"] = videoID
+		if projectSlug != "" {
+			response["projectSlug"] = projectSlug
+		}
+	}
+	c.JSON(http.StatusOK, response)
 }
 
 // GetCallParticipants retrieves all participants for a call
@@ -1624,7 +1665,7 @@ func (h *Handler) UploadRecordingToProject(c *gin.Context) {
 // 1. Updates DB status to "ended"
 // 2. Deletes the room (kicking all participants) - this effectively stops recordings too
 // 3. Explicitly cleans up recordings in DB/LiveKit for correctness
-func (h *Handler) terminateCall(call *models.Call) error {
+func (h *Handler) terminateCall(call *models.Call, videoID string, projectSlug string) error {
 	now := time.Now()
 	call.Status = "ended"
 	call.EndedAt = &now
@@ -1634,9 +1675,22 @@ func (h *Handler) terminateCall(call *models.Call) error {
 
 	if h.LiveKit != nil {
 		// Broadcast "call_ended" event to all participants
-		// Note: We don't send videoId as videos may not be ready yet or may not exist
-		// Frontend will redirect to video listing page (/all) instead
-		payload := []byte(`{"type": "call_ended", "reason": "host_ended"}`)
+		// Include videoId and projectSlug if available so frontend can navigate to the project
+		callEndedData := map[string]interface{}{
+			"type":   "call_ended",
+			"reason": "host_ended",
+		}
+		if videoID != "" {
+			callEndedData["videoId"] = videoID
+		}
+		if projectSlug != "" {
+			callEndedData["projectSlug"] = projectSlug
+		}
+		payload, err := json.Marshal(callEndedData)
+		if err != nil {
+			slog.Error("failed to marshal call_ended payload", "err", err)
+			payload = []byte(`{"type": "call_ended", "reason": "host_ended"}`)
+		}
 		if err := h.LiveKit.PublishData(call.RoomName, payload); err != nil {
 			slog.Error("failed to broadcast call_ended event", "err", err, "room", call.RoomName)
 		}

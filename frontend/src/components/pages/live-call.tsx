@@ -7,6 +7,7 @@ import { Loader2, Video, VideoOff, Mic, MicOff, CalendarDays, Clock } from 'luci
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { RoomEvent, RemoteParticipant } from 'livekit-client';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -446,9 +447,19 @@ function PreJoinLobby({
   );
 }
 
+import LiveCallBot from './live-call-bot';
+
 export default function LiveCall() {
-  const { meetingCode: rawMeetingCode } = useParams<{ meetingCode: string }>();
   const [searchParams] = useSearchParams();
+  const isRecordingBot = searchParams.get('recordingBot') === 'true';
+
+  // Route to bot component if recording bot
+  if (isRecordingBot) {
+    return <LiveCallBot />;
+  }
+
+  // Otherwise, continue with user component (existing code below)
+  const { meetingCode: rawMeetingCode } = useParams<{ meetingCode: string }>();
   const meetingCode = rawMeetingCode ? decodeURIComponent(rawMeetingCode).replace(/\s+/g, '-') : undefined;
   const { profile, isAuthenticated, loading: authLoading } = useAuth();
   const navigate = useNavigate();
@@ -470,32 +481,22 @@ export default function LiveCall() {
   } = useCall();
 
   const [isChatOpen, setIsChatOpen] = useState(false);
-
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const seenMessageIds = useRef<Set<string>>(new Set());
 
   // Inactivity State
   const [showInactivityWarning, setShowInactivityWarning] = useState(false);
   const [showEndCallDialog, setShowEndCallDialog] = useState(false);
   const inactivityTimerRef = useRef<NodeJS.Timeout>(null);
 
-  // Recording bot handling
-  const isRecordingBot = searchParams.get('recordingBot') === 'true';
-  const recordingBotBypassEnabled = import.meta.env.VITE_DISABLE_LIVE_CALL_AUTH === 'true';
-  const allowBypass = isRecordingBot && recordingBotBypassEnabled;
-
   // -- Effects --
 
   useEffect(() => {
-    if (!isAuthenticated && !allowBypass && !authLoading && meetingCode) {
+    if (!isAuthenticated && !authLoading && meetingCode) {
       const returnTo = encodeURIComponent(`/live-call/${meetingCode}`);
       navigate(`/signup?invite=${meetingCode}&guest=true&returnTo=${returnTo}`, { replace: true });
     }
-  }, [isAuthenticated, allowBypass, authLoading, meetingCode, navigate, searchParams]);
-
-  useEffect(() => {
-    if (allowBypass && !hasJoined && meetingCode) {
-      joinCall(meetingCode, 'Recording Bot');
-    }
-  }, [allowBypass, hasJoined, meetingCode, joinCall]);
+  }, [isAuthenticated, authLoading, meetingCode, navigate]);
 
   useEffect(() => {
     if (hasJoined && meetingCode) {
@@ -544,6 +545,64 @@ export default function LiveCall() {
     return () => { room.off('dataReceived', handleDataReceived); };
   }, [room, profile?.id]);
 
+  // Track unread chat messages
+  useEffect(() => {
+    if (!room || !hasJoined || !meetingCode) return;
+
+    const handleDataReceived = (payload: Uint8Array, participant?: RemoteParticipant) => {
+      try {
+        const decoder = new TextDecoder();
+        const strData = decoder.decode(payload);
+        const json = JSON.parse(strData);
+
+        if (json.type === 'chat') {
+          // Skip bot messages
+          if (json.isBot) return;
+
+          // Skip if already seen
+          const messageId = json.id || Math.random().toString();
+          if (seenMessageIds.current.has(messageId)) return;
+          seenMessageIds.current.add(messageId);
+
+          // Skip if message is from current user
+          const isFromCurrentUser = 
+            participant?.identity === profile?.id || 
+            room.localParticipant.identity === participant?.identity ||
+            json.senderIdentity === profile?.id;
+
+          // Only count if chat is closed and message is from another user
+          if (!isChatOpen && !isFromCurrentUser) {
+            setUnreadChatCount(prev => prev + 1);
+          }
+        }
+      } catch (error) {
+        console.error('Failed to parse chat message for unread tracking:', error);
+      }
+    };
+
+    room.on(RoomEvent.DataReceived, handleDataReceived);
+    return () => {
+      room.off(RoomEvent.DataReceived, handleDataReceived);
+    };
+  }, [room, hasJoined, meetingCode, isChatOpen, profile?.id]);
+
+  // Clear unread count when chat opens
+  useEffect(() => {
+    if (isChatOpen) {
+      setUnreadChatCount(0);
+      seenMessageIds.current.clear();
+    }
+  }, [isChatOpen]);
+
+  // Reset unread count when leaving call
+  useEffect(() => {
+    if (!hasJoined) {
+      setUnreadChatCount(0);
+      seenMessageIds.current.clear();
+    }
+  }, [hasJoined]);
+
+
   // Inactivity Timer
   useEffect(() => {
     if (inactivityTimerRef.current) {
@@ -551,8 +610,7 @@ export default function LiveCall() {
     }
 
     // Only start timer if joined, active room, and exactly 1 participant (self)
-    // and not a recording bot
-    if (room && room.state === 'connected' && participants.length === 1 && !isRecordingBot) {
+    if (room && room.state === 'connected' && participants.length === 1) {
       inactivityTimerRef.current = setTimeout(() => {
         setShowInactivityWarning(true);
       }, 10 * 60 * 1000); // 10 minutes
@@ -563,7 +621,7 @@ export default function LiveCall() {
         clearTimeout(inactivityTimerRef.current);
       }
     };
-  }, [room, room?.state, participants.length, isRecordingBot]);
+  }, [room, room?.state, participants.length]);
 
   // -- Handlers --
 
@@ -713,18 +771,34 @@ export default function LiveCall() {
     setShowInactivityWarning(false);
     setShowEndCallDialog(false);
     await leaveCall();
-    navigate('/');
+    setTimeout(() => {
+      if (window.location.pathname.startsWith('/live-call/')) {
+        navigate('/');
+      }
+    }, 100);
   };
 
   const handleEndMeeting = async () => {
     if (!meetingCode) return;
+    
     try {
       await apiRequest(`/calls/${meetingCode}/end`, { method: 'POST' });
-      toast.success('Meeting ended for everyone');
     } catch (err) {
-      console.error('Failed to end meeting:', err);
-      // Even if it fails (e.g. already ended), we leave locally
-      toast.error('Failed to end meeting for everyone, leaving locally');
+      // Backend deletes LiveKit room immediately, closing connection before response
+      // This causes ERR_CONNECTION_CLOSED which is expected behavior
+      const errorMessage = err instanceof Error ? err.message : String(err);
+      const isConnectionClosed = 
+        errorMessage.includes('Failed to fetch') ||
+        errorMessage.includes('ERR_CONNECTION_CLOSED') ||
+        errorMessage.includes('Connection closed') ||
+        errorMessage.includes('network error');
+      
+      if (isConnectionClosed) {
+        console.log('Connection closed while ending meeting (expected)');
+      } else {
+        console.error('Failed to end meeting:', err);
+        toast.error('Failed to end meeting for everyone, leaving locally');
+      }
     } finally {
       handleLeave();
     }
@@ -844,14 +918,14 @@ export default function LiveCall() {
         )}
 
         {/* Controls Bar - Static Footer */}
-        {!isRecordingBot && (
-          <div className="w-full flex justify-center py-4 px-4 bg-background z-40 shrink-0">
+        <div className="w-full flex justify-center py-4 px-4 bg-background z-40 shrink-0">
             <CustomControlBar
               room={room}
               onLeave={() => setShowEndCallDialog(true)}
               onMinimize={handleMinimize}
               onToggleChat={() => setIsChatOpen(!isChatOpen)}
               isChatOpen={isChatOpen}
+              unreadChatCount={unreadChatCount}
               onShare={handleShare}
               isRecording={isRecording}
               onToggleRecording={handleToggleRecording}
@@ -860,7 +934,6 @@ export default function LiveCall() {
               onDisconnect={handleLeave}
             />
           </div>
-        )}
 
         <AlertDialog open={showInactivityWarning} onOpenChange={setShowInactivityWarning}>
           <AlertDialogContent>
