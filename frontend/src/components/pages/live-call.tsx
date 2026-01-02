@@ -7,6 +7,7 @@ import { Loader2, Video, VideoOff, Mic, MicOff, CalendarDays, Clock } from 'luci
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { RoomEvent, RemoteParticipant } from 'livekit-client';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -470,7 +471,8 @@ export default function LiveCall() {
   } = useCall();
 
   const [isChatOpen, setIsChatOpen] = useState(false);
-
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const seenMessageIds = useRef<Set<string>>(new Set());
 
   // Inactivity State
   const [showInactivityWarning, setShowInactivityWarning] = useState(false);
@@ -543,6 +545,63 @@ export default function LiveCall() {
     room.on('dataReceived', handleDataReceived);
     return () => { room.off('dataReceived', handleDataReceived); };
   }, [room, profile?.id]);
+
+  // Track unread chat messages
+  useEffect(() => {
+    if (!room || !hasJoined || !meetingCode) return;
+
+    const handleDataReceived = (payload: Uint8Array, participant?: RemoteParticipant) => {
+      try {
+        const decoder = new TextDecoder();
+        const strData = decoder.decode(payload);
+        const json = JSON.parse(strData);
+
+        if (json.type === 'chat') {
+          // Skip bot messages
+          if (json.isBot) return;
+
+          // Skip if already seen
+          const messageId = json.id || Math.random().toString();
+          if (seenMessageIds.current.has(messageId)) return;
+          seenMessageIds.current.add(messageId);
+
+          // Skip if message is from current user
+          const isFromCurrentUser = 
+            participant?.identity === profile?.id || 
+            room.localParticipant.identity === participant?.identity ||
+            json.senderIdentity === profile?.id;
+
+          // Only count if chat is closed and message is from another user
+          if (!isChatOpen && !isFromCurrentUser) {
+            setUnreadChatCount(prev => prev + 1);
+          }
+        }
+      } catch (error) {
+        console.error('Failed to parse chat message for unread tracking:', error);
+      }
+    };
+
+    room.on(RoomEvent.DataReceived, handleDataReceived);
+    return () => {
+      room.off(RoomEvent.DataReceived, handleDataReceived);
+    };
+  }, [room, hasJoined, meetingCode, isChatOpen, profile?.id]);
+
+  // Clear unread count when chat opens
+  useEffect(() => {
+    if (isChatOpen) {
+      setUnreadChatCount(0);
+      seenMessageIds.current.clear();
+    }
+  }, [isChatOpen]);
+
+  // Reset unread count when leaving call
+  useEffect(() => {
+    if (!hasJoined) {
+      setUnreadChatCount(0);
+      seenMessageIds.current.clear();
+    }
+  }, [hasJoined]);
 
   // Inactivity Timer
   useEffect(() => {
@@ -849,13 +908,16 @@ export default function LiveCall() {
       meetingCode={meetingCode}
       isRecording={isRecording}
     >
-      <div className="w-full h-full flex flex-col bg-background">
+      <div className={cn(
+        "w-full h-full flex flex-col",
+        !isRecordingBot && "bg-background"
+      )}>
         <div className="flex-1 w-full min-h-0 relative">
           <CustomVideoConference participants={participants} room={room} />
         </div>
 
         {/* Auto-collapse sidebar on join (only for authenticated users who have sidebar) */}
-        {isAuthenticated && (
+        {isAuthenticated && !isRecordingBot && (
           <SidebarHandler hasJoined={hasJoined} isMinimized={isMinimized} />
         )}
 
@@ -868,6 +930,7 @@ export default function LiveCall() {
               onMinimize={handleMinimize}
               onToggleChat={() => setIsChatOpen(!isChatOpen)}
               isChatOpen={isChatOpen}
+              unreadChatCount={unreadChatCount}
               onShare={handleShare}
               isRecording={isRecording}
               onToggleRecording={handleToggleRecording}
