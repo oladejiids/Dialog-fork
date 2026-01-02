@@ -18,25 +18,8 @@ type Notification = {
 export function useBrowserNotifications(notifications: Notification[]) {
   const navigate = useNavigate()
   const shownNotificationIds = useRef<Set<string>>(new Set())
-  const permissionRequested = useRef(false)
   const initialLoadComplete = useRef(false)
   const previousNotificationIds = useRef<Set<string>>(new Set())
-
-  // Request notification permission on mount
-  useEffect(() => {
-    if (permissionRequested.current) return
-    permissionRequested.current = true
-
-    if ('Notification' in window && Notification.permission === 'default') {
-      Notification.requestPermission().then((permission) => {
-        if (permission === 'granted') {
-          console.log('Browser notification permission granted')
-        } else {
-          console.log('Browser notification permission denied')
-        }
-      })
-    }
-  }, [])
 
   // Mark initial load as complete after first render
   useEffect(() => {
