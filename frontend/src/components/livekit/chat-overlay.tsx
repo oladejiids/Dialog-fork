@@ -14,6 +14,7 @@ interface ChatOverlayProps {
     onClose: () => void;
     meetingCode?: string;
     displayName?: string;
+    isRecordingBot?: boolean;
 }
 
 interface ChatMessage {
@@ -35,7 +36,7 @@ interface ChatMessage {
     avatarUrl?: string;
 }
 
-export function ChatOverlay({ room, show, onClose, meetingCode, displayName }: ChatOverlayProps) {
+export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isRecordingBot = false }: ChatOverlayProps) {
     const { profile } = useAuth();
     // Use provided displayName (for guests) or profile name (for authenticated users)
     const senderName = displayName || profile?.name || 'Guest';
@@ -195,9 +196,11 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName }: C
         <div className="flex flex-col h-full bg-card border-l border-border hover:bg-card">
             <div className="flex items-center justify-between p-4 border-b border-border shrink-0">
                 <h3 className="font-semibold text-lg">Chat</h3>
-                <Button variant="ghost" size="icon" onClick={onClose} title="Close Chat">
-                    <X className="size-4" />
-                </Button>
+                {!isRecordingBot && (
+                    <Button variant="ghost" size="icon" onClick={onClose} title="Close Chat">
+                        <X className="size-4" />
+                    </Button>
+                )}
             </div>
 
             <div className="flex-1 overflow-y-auto p-4">
@@ -263,38 +266,40 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName }: C
                 </div>
             </div>
 
-            {/* Input area - stop propagation to prevent chat close on click */}
-            <div
-                className="p-4 border-t border-border mt-auto shrink-0 bg-background"
-                onClick={(e) => e.stopPropagation()}
-            >
-                {replyingTo && (
-                    <div className="flex items-center justify-between bg-muted/30 p-2 mb-2 rounded border-l-4 border-primary text-xs">
-                        <div>
-                            <span className="font-bold text-primary">Replying to {replyingTo.senderName}</span>
-                            <div className="text-muted-foreground truncate max-w-[200px]">{replyingTo.text}</div>
+            {/* Input area - hide for bot */}
+            {!isRecordingBot && (
+                <div
+                    className="p-4 border-t border-border mt-auto shrink-0 bg-background"
+                    onClick={(e) => e.stopPropagation()}
+                >
+                    {replyingTo && (
+                        <div className="flex items-center justify-between bg-muted/30 p-2 mb-2 rounded border-l-4 border-primary text-xs">
+                            <div>
+                                <span className="font-bold text-primary">Replying to {replyingTo.senderName}</span>
+                                <div className="text-muted-foreground truncate max-w-[200px]">{replyingTo.text}</div>
+                            </div>
+                            <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => setReplyingTo(null)}>
+                                <X className="size-3" />
+                            </Button>
                         </div>
-                        <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => setReplyingTo(null)}>
-                            <X className="size-3" />
-                        </Button>
-                    </div>
-                )}
+                    )}
 
-                <form onSubmit={handleSendMessage} className="flex gap-2">
-                    <Input
-                        ref={inputRef}
-                        value={newMessage}
-                        onChange={(e) => setNewMessage(e.target.value)}
-                        placeholder="Type a message..."
-                        disabled={isSending}
-                        className="flex-1"
-                        autoFocus={true}
-                    />
-                    <Button type="submit" size="icon" disabled={!newMessage.trim() || isSending}>
-                        {isSending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
-                    </Button>
-                </form>
-            </div>
+                    <form onSubmit={handleSendMessage} className="flex gap-2">
+                        <Input
+                            ref={inputRef}
+                            value={newMessage}
+                            onChange={(e) => setNewMessage(e.target.value)}
+                            placeholder="Type a message..."
+                            disabled={isSending}
+                            className="flex-1"
+                            autoFocus={true}
+                        />
+                        <Button type="submit" size="icon" disabled={!newMessage.trim() || isSending}>
+                            {isSending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+                        </Button>
+                    </form>
+                </div>
+            )}
         </div>
     );
 }

@@ -447,9 +447,19 @@ function PreJoinLobby({
   );
 }
 
+import LiveCallBot from './live-call-bot';
+
 export default function LiveCall() {
-  const { meetingCode: rawMeetingCode } = useParams<{ meetingCode: string }>();
   const [searchParams] = useSearchParams();
+  const isRecordingBot = searchParams.get('recordingBot') === 'true';
+
+  // Route to bot component if recording bot
+  if (isRecordingBot) {
+    return <LiveCallBot />;
+  }
+
+  // Otherwise, continue with user component (existing code below)
+  const { meetingCode: rawMeetingCode } = useParams<{ meetingCode: string }>();
   const meetingCode = rawMeetingCode ? decodeURIComponent(rawMeetingCode).replace(/\s+/g, '-') : undefined;
   const { profile, isAuthenticated, loading: authLoading } = useAuth();
   const navigate = useNavigate();
@@ -479,25 +489,14 @@ export default function LiveCall() {
   const [showEndCallDialog, setShowEndCallDialog] = useState(false);
   const inactivityTimerRef = useRef<NodeJS.Timeout>(null);
 
-  // Recording bot handling
-  const isRecordingBot = searchParams.get('recordingBot') === 'true';
-  const recordingBotBypassEnabled = import.meta.env.VITE_DISABLE_LIVE_CALL_AUTH === 'true';
-  const allowBypass = isRecordingBot && recordingBotBypassEnabled;
-
   // -- Effects --
 
   useEffect(() => {
-    if (!isAuthenticated && !allowBypass && !authLoading && meetingCode) {
+    if (!isAuthenticated && !authLoading && meetingCode) {
       const returnTo = encodeURIComponent(`/live-call/${meetingCode}`);
       navigate(`/signup?invite=${meetingCode}&guest=true&returnTo=${returnTo}`, { replace: true });
     }
-  }, [isAuthenticated, allowBypass, authLoading, meetingCode, navigate, searchParams]);
-
-  useEffect(() => {
-    if (allowBypass && !hasJoined && meetingCode) {
-      joinCall(meetingCode, 'Recording Bot');
-    }
-  }, [allowBypass, hasJoined, meetingCode, joinCall]);
+  }, [isAuthenticated, authLoading, meetingCode, navigate]);
 
   useEffect(() => {
     if (hasJoined && meetingCode) {
@@ -603,6 +602,7 @@ export default function LiveCall() {
     }
   }, [hasJoined]);
 
+
   // Inactivity Timer
   useEffect(() => {
     if (inactivityTimerRef.current) {
@@ -610,8 +610,7 @@ export default function LiveCall() {
     }
 
     // Only start timer if joined, active room, and exactly 1 participant (self)
-    // and not a recording bot
-    if (room && room.state === 'connected' && participants.length === 1 && !isRecordingBot) {
+    if (room && room.state === 'connected' && participants.length === 1) {
       inactivityTimerRef.current = setTimeout(() => {
         setShowInactivityWarning(true);
       }, 10 * 60 * 1000); // 10 minutes
@@ -622,7 +621,7 @@ export default function LiveCall() {
         clearTimeout(inactivityTimerRef.current);
       }
     };
-  }, [room, room?.state, participants.length, isRecordingBot]);
+  }, [room, room?.state, participants.length]);
 
   // -- Handlers --
 
@@ -908,22 +907,18 @@ export default function LiveCall() {
       meetingCode={meetingCode}
       isRecording={isRecording}
     >
-      <div className={cn(
-        "w-full h-full flex flex-col",
-        !isRecordingBot && "bg-background"
-      )}>
+      <div className="w-full h-full flex flex-col bg-background">
         <div className="flex-1 w-full min-h-0 relative">
           <CustomVideoConference participants={participants} room={room} />
         </div>
 
         {/* Auto-collapse sidebar on join (only for authenticated users who have sidebar) */}
-        {isAuthenticated && !isRecordingBot && (
+        {isAuthenticated && (
           <SidebarHandler hasJoined={hasJoined} isMinimized={isMinimized} />
         )}
 
         {/* Controls Bar - Static Footer */}
-        {!isRecordingBot && (
-          <div className="w-full flex justify-center py-4 px-4 bg-background z-40 shrink-0">
+        <div className="w-full flex justify-center py-4 px-4 bg-background z-40 shrink-0">
             <CustomControlBar
               room={room}
               onLeave={() => setShowEndCallDialog(true)}
@@ -939,7 +934,6 @@ export default function LiveCall() {
               onDisconnect={handleLeave}
             />
           </div>
-        )}
 
         <AlertDialog open={showInactivityWarning} onOpenChange={setShowInactivityWarning}>
           <AlertDialogContent>
