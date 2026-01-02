@@ -16,7 +16,7 @@ interface Project {
 interface UploadRecordingModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  callId: string;
+  meetingCode: string;
   recordingId: string;
   onSuccess?: () => void;
 }
@@ -24,7 +24,7 @@ interface UploadRecordingModalProps {
 export function UploadRecordingModal({
   open,
   onOpenChange,
-  callId,
+  meetingCode,
   recordingId,
   onSuccess
 }: UploadRecordingModalProps) {
@@ -52,12 +52,12 @@ export function UploadRecordingModal({
 
   const fetchCallInfo = useCallback(async () => {
     try {
-      const call = await apiRequest<{ title: string }>(`/calls/${callId}`);
+      const call = await apiRequest<{ title: string }>(`/calls/${meetingCode}`);
       setTitle(`${call.title} - Recording`);
     } catch (err) {
       console.error('Failed to fetch call info:', err);
     }
-  }, [callId]);
+  }, [meetingCode]);
 
   useEffect(() => {
     if (open) {
@@ -76,7 +76,7 @@ export function UploadRecordingModal({
     setLoading(true);
     try {
       await apiRequest<{ videoId: string; state: string }>(
-        `/calls/${callId}/recordings/${recordingId}/upload`,
+        `/calls/${meetingCode}/recordings/${recordingId}/upload`,
         {
           method: 'POST',
           body: JSON.stringify({

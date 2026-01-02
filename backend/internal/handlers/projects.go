@@ -36,20 +36,20 @@ func (h *Handler) ListProjects(c *gin.Context) {
 	offset := parseOffset(c)
 	q := strings.TrimSpace(c.Query("q"))
 	teamID := c.GetString("team.id")
-	
+
 	// Build base query for counting
 	countTx := h.DB.Model(&models.Project{}).Where("team_id = ?", teamID)
 	if q != "" {
 		countTx = countTx.Where("LOWER(name) LIKE ? OR LOWER(description) LIKE ?", "%"+strings.ToLower(q)+"%", "%"+strings.ToLower(q)+"%")
 	}
-	
+
 	// Get total count
 	var total int64
 	if err := countTx.Count(&total).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
-	
+
 	// Build query with pagination
 	tx := h.DB.Where("team_id = ?", teamID).Order("created_at DESC")
 	if limit > 0 {
@@ -257,8 +257,10 @@ func (h *Handler) GetProjectInfo(c *gin.Context) {
 		if userTeamIDs[p.TeamID] {
 			slog.Info("[GetProjectInfo] User IS member", "teamID", p.TeamID, "projectSlug", p.Slug)
 			c.JSON(http.StatusOK, ProjectInfoResponse{
-				TeamID:   p.TeamID,
-				IsMember: true,
+				TeamID:      p.TeamID,
+				ProjectSlug: p.Slug,
+				ProjectName: p.Name,
+				IsMember:    true,
 			})
 			return
 		}
@@ -269,8 +271,10 @@ func (h *Handler) GetProjectInfo(c *gin.Context) {
 	p := projects[0]
 	slog.Info("[GetProjectInfo] User is NOT member", "teamID", p.TeamID, "projectSlug", p.Slug)
 	c.JSON(http.StatusOK, ProjectInfoResponse{
-		TeamID:   p.TeamID,
-		IsMember: false,
+		TeamID:      p.TeamID,
+		ProjectSlug: p.Slug,
+		ProjectName: p.Name,
+		IsMember:    false,
 	})
 }
 

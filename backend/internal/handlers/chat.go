@@ -1,7 +1,6 @@
 package handlers
 
 import (
-
 	"net/http"
 	"time"
 
@@ -29,17 +28,10 @@ func (h *Handler) GetCallChat(c *gin.Context) {
 	}
 
 	// Verify call exists and resolve ID
-	var call models.Call
-	if callUUID, parseErr := uuid.Parse(callID); parseErr == nil {
-		if err := h.DB.First(&call, "id = ?", callUUID).Error; err != nil {
-			respondError(c, http.StatusNotFound, "call not found")
-			return
-		}
-	} else {
-		if err := h.DB.First(&call, "meeting_code = ?", callID).Error; err != nil {
-			respondError(c, http.StatusNotFound, "call not found")
-			return
-		}
+	call, err := resolveCallID(h.DB, callID)
+	if err != nil {
+		respondError(c, http.StatusNotFound, "call not found")
+		return
 	}
 	// Use resolved UUID for message query
 	callID = call.ID.String()
@@ -92,45 +84,47 @@ func (h *Handler) PostCallChatMessage(c *gin.Context) {
 		return
 	}
 
-	userIDStr := currentUserID(c)
-	var userID *uuid.UUID
-	senderName := "Guest"
-	senderIdentity := "guest"
+	userIDStr, isAuthenticated := c.Get("user.subject")
+	if !isAuthenticated {
+		respondError(c, http.StatusUnauthorized, "Authentication required")
+		return
+	}
 
-	if userIDStr != "00000000-0000-0000-0000-000000000000" {
-		uID, err := uuid.Parse(userIDStr)
+	if len(req.Text) > 1000 {
+		respondError(c, http.StatusBadRequest, "Message too long (max 1000 characters)")
+		return
+	}
+
+	var userID *uuid.UUID
+	var senderName string
+	var senderIdentity string
+
+	if userIDStrVal, ok := userIDStr.(string); ok {
+		uID, err := uuid.Parse(userIDStrVal)
 		if err == nil {
 			userID = &uID
 			var user models.User
 			if err := h.DB.First(&user, "id = ?", uID).Error; err == nil {
 				senderName = user.Name
 				senderIdentity = user.ID
+			} else {
+				senderName = "User"
+				senderIdentity = uID.String()
 			}
 		}
-	} else if req.SenderNameOverride != "" {
-		senderName = req.SenderNameOverride
-		senderIdentity = "guest_" + uuid.New().String()
 	}
 
-	var parsedCallID uuid.UUID
-	
-	// Resolve call ID
-	var call models.Call
-	if callUUID, parseErr := uuid.Parse(callID); parseErr == nil {
-		// Verify existence if UUID
-		if err := h.DB.Select("id").First(&call, "id = ?", callUUID).Error; err != nil {
-			respondError(c, http.StatusNotFound, "call not found")
-			return
-		}
-		parsedCallID = call.ID
-	} else {
-		// Look up by meeting code
-		if err := h.DB.Select("id").First(&call, "meeting_code = ?", callID).Error; err != nil {
-			respondError(c, http.StatusNotFound, "call not found")
-			return
-		}
-		parsedCallID = call.ID
+	if req.SenderNameOverride != "" {
+		senderName = req.SenderNameOverride
 	}
+
+	// Resolve call ID
+	call, err := resolveCallID(h.DB, callID)
+	if err != nil {
+		respondError(c, http.StatusNotFound, "call not found")
+		return
+	}
+	parsedCallID := call.ID
 
 	var messageID uuid.UUID
 	if req.ID != "" {
@@ -138,7 +132,7 @@ func (h *Handler) PostCallChatMessage(c *gin.Context) {
 			messageID = parsedID
 		}
 	}
-	
+
 	msg := models.ChatMessage{
 		CallID:         parsedCallID,
 		UserID:         userID,
@@ -148,16 +142,14 @@ func (h *Handler) PostCallChatMessage(c *gin.Context) {
 		ReplyToID:      req.ReplyToID,
 		CreatedAt:      time.Now(),
 	}
-    if messageID != uuid.Nil {
-        msg.ID = messageID
-    }
+	if messageID != uuid.Nil {
+		msg.ID = messageID
+	}
 
 	if err := h.DB.Create(&msg).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "failed to save message")
 		return
 	}
-
-	// Note: Broadcasting disabled - P2P handles live delivery
 
 	c.JSON(http.StatusOK, msg)
 }

@@ -4,11 +4,14 @@ import (
 	"crypto/md5"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -91,7 +94,7 @@ func (h *Handler) upsertUserProfile(id, email, name string, avatar *string) (*mo
 		user.AvatarURL = avatar
 		dirty = true
 	}
-	
+
 	if dirty {
 		if err := h.DB.Save(&user).Error; err != nil {
 			return nil, err
@@ -100,7 +103,7 @@ func (h *Handler) upsertUserProfile(id, email, name string, avatar *string) (*mo
 	return &user, nil
 }
 
-func attachTeam(c *gin.Context, db *gorm.DB, teamID string, resp gin.H) {
+func attachTeam(_ *gin.Context, db *gorm.DB, teamID string, resp gin.H) {
 	var team models.Team
 	if err := db.First(&team, "id = ?", teamID).Error; err == nil {
 		resp["team"] = gin.H{
@@ -187,4 +190,288 @@ func contextBool(c *gin.Context, key string) (bool, bool) {
 		}
 	}
 	return false, false
+}
+
+// CompleteSignup handles the final step of user signup after Hanko authentication
+// At this point, the user is already authenticated via Hanko (has session cookie)
+// We just need to create their User record in our DB and add them to the team
+//
+// @Summary Complete user signup with meeting invite
+// @Tags auth
+// @Accept json
+// @Produce json
+// @Param request body object true "Signup completion details"
+// @Success 201 {object} map[string]interface{}
+// @Failure 400 {object} map[string]interface{}
+// @Failure 401 {object} map[string]interface{} "Not authenticated with Hanko"
+// @Failure 410 {object} map[string]interface{} "Meeting ended - invalid invite"
+// @Router /auth/complete-signup [post]
+func (h *Handler) CompleteSignup(c *gin.Context) {
+	var req struct {
+		InviteCode     string  `json:"inviteCode" binding:"required"` // Meeting code
+		IsGuest        *bool   `json:"isGuest,omitempty"`             // Optional flag for analytics
+		GuestSessionID *string `json:"guestSessionId,omitempty"`      // For data migration
+	}
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	// Get Hanko User ID from Context (set by auth.Middleware)
+	userIDStr, exists := c.Get("user.subject")
+	if !exists {
+		respondError(c, http.StatusUnauthorized,
+			"Not authenticated. Please complete Hanko signup first.")
+		return
+	}
+
+	hankoUserID, err := uuid.Parse(userIDStr.(string))
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "Invalid user ID from Hanko")
+		return
+	}
+
+	// Get email and name from Hanko claims
+	emailStr, _ := c.Get("user.email")
+	email := emailStr.(string)
+
+	nameStr, _ := c.Get("user.name")
+	name, _ := nameStr.(string)
+	if name == "" {
+		name = email // Fallback to email if name not provided
+	}
+
+	isGuest := req.IsGuest != nil && *req.IsGuest
+	slog.Info("complete signup", "hankoUserId", hankoUserID, "email", email, "inviteCode", req.InviteCode, "isGuest", isGuest)
+
+	// Validate Meeting Invite Code
+	var call models.Call
+	err = h.DB.Where("meeting_code = ?", req.InviteCode).First(&call).Error
+	if err != nil {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusBadRequest, "Invalid invite code")
+		} else {
+			slog.Error("failed to validate invite", "err", err)
+			respondError(c, http.StatusInternalServerError, "Failed to validate invite")
+		}
+		return
+	}
+
+	// Check if meeting is still active (MVP requirement)
+	if call.Status == "ended" || call.Status == "completed" {
+		respondError(c, http.StatusGone,
+			"This invite code is no longer valid. The meeting has ended.")
+		return
+	}
+
+	// Check if TeamID is set
+	if call.TeamID == nil {
+		slog.Error("call has no team_id", "callId", call.ID)
+		respondError(c, http.StatusInternalServerError, "Call not associated with a team")
+		return
+	}
+
+	// Check if User Already Exists
+	var existingUser models.User
+	err = h.DB.Where("id = ?", hankoUserID).First(&existingUser).Error
+
+	if err == nil {
+		// User already exists - just add to team if not already member
+		slog.Info("user already exists, checking team membership", "userId", hankoUserID)
+
+		var membership models.TeamMember
+		err = h.DB.Where("user_id = ? AND team_id = ?", hankoUserID.String(), call.TeamID.String()).
+			First(&membership).Error
+
+		if err == gorm.ErrRecordNotFound {
+			// Add to team
+			now := time.Now()
+			membership = models.TeamMember{
+				UserID:  hankoUserID.String(),
+				TeamID:  call.TeamID.String(),
+				Email:   email,
+				Name:    name,
+				Role:    "member",
+				AddedAt: now,
+			}
+			if err := h.DB.Create(&membership).Error; err != nil {
+				slog.Error("failed to add existing user to team", "err", err)
+				respondError(c, http.StatusInternalServerError, "Failed to add to team")
+				return
+			}
+			slog.Info("added existing user to team", "userId", hankoUserID, "teamId", call.TeamID)
+		}
+
+		// Add User to Project with "guest" role (for existing users too)
+		if call.ProjectSlug != "" {
+			var existingProjectMember models.ProjectMember
+			err = h.DB.Where("project_slug = ? AND user_id = ?", call.ProjectSlug, hankoUserID.String()).
+				First(&existingProjectMember).Error
+
+			if err != nil {
+				if err == gorm.ErrRecordNotFound {
+					projectMember := models.ProjectMember{
+						ProjectSlug: call.ProjectSlug,
+						UserID:      hankoUserID.String(),
+						Email:       email,
+						Name:        name,
+						Role:        "guest",
+					}
+
+					if err := h.DB.Create(&projectMember).Error; err != nil {
+						slog.Warn("failed to add existing user to project", "err", err,
+							"projectSlug", call.ProjectSlug, "userId", hankoUserID)
+					} else {
+						slog.Info("added existing user to project as guest",
+							"userId", hankoUserID,
+							"projectSlug", call.ProjectSlug,
+							"role", "guest")
+					}
+				} else {
+					slog.Warn("failed to check project membership", "err", err)
+				}
+			} else {
+				if existingProjectMember.Role != "guest" {
+					existingProjectMember.Role = "guest"
+					if err := h.DB.Save(&existingProjectMember).Error; err != nil {
+						slog.Warn("failed to update project member role", "err", err)
+					}
+				}
+			}
+		}
+
+		c.JSON(http.StatusOK, gin.H{
+			"userId":      existingUser.ID,
+			"teamId":      call.TeamID.String(),
+			"projectSlug": call.ProjectSlug,
+			"role":        "guest",
+			"message":     "Added to team and project successfully",
+		})
+		return
+	}
+
+	// Create New User Record
+	if err != gorm.ErrRecordNotFound {
+		slog.Error("failed to check user existence", "err", err)
+		respondError(c, http.StatusInternalServerError, "Database error")
+		return
+	}
+
+	slog.Info("creating new user record", "hankoUserId", hankoUserID)
+
+	now := time.Now()
+	user := models.User{
+		ID:           hankoUserID.String(),
+		Email:        email,
+		Name:         name,
+		LastAuthedAt: &now,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+
+	if err := h.DB.Create(&user).Error; err != nil {
+		slog.Error("failed to create user", "err", err)
+		respondError(c, http.StatusInternalServerError, "Failed to create user")
+		return
+	}
+
+	// Add User to Team
+	membership := models.TeamMember{
+		UserID:  hankoUserID.String(),
+		TeamID:  call.TeamID.String(),
+		Email:   email,
+		Name:    name,
+		Role:    "member",
+		AddedAt: now,
+	}
+
+	if err := h.DB.Create(&membership).Error; err != nil {
+		slog.Error("failed to add user to team", "err", err)
+		respondError(c, http.StatusInternalServerError, "Failed to join team")
+		return
+	}
+
+	slog.Info("added new user to team", "userId", hankoUserID, "teamId", call.TeamID)
+
+	// Add User to Project with "guest" role
+	if call.ProjectSlug != "" {
+		var existingProjectMember models.ProjectMember
+		err = h.DB.Where("project_slug = ? AND user_id = ?", call.ProjectSlug, hankoUserID.String()).
+			First(&existingProjectMember).Error
+
+		if err != nil {
+			if err == gorm.ErrRecordNotFound {
+				projectMember := models.ProjectMember{
+					ProjectSlug: call.ProjectSlug,
+					UserID:      hankoUserID.String(),
+					Email:       email,
+					Name:        name,
+					Role:        "guest",
+				}
+
+				if err := h.DB.Create(&projectMember).Error; err != nil {
+					slog.Warn("failed to add user to project", "err", err,
+						"projectSlug", call.ProjectSlug, "userId", hankoUserID)
+				} else {
+					slog.Info("added user to project as guest",
+						"userId", hankoUserID,
+						"projectSlug", call.ProjectSlug,
+						"role", "guest")
+				}
+			} else {
+				slog.Warn("failed to check project membership", "err", err)
+			}
+		} else {
+			if existingProjectMember.Role != "guest" {
+				existingProjectMember.Role = "guest"
+				if err := h.DB.Save(&existingProjectMember).Error; err != nil {
+					slog.Warn("failed to update project member role", "err", err)
+				}
+			}
+		}
+	}
+
+	// Migrate Guest Data (if provided)
+	if req.GuestSessionID != nil && *req.GuestSessionID != "" {
+		slog.Info("migrating guest data", "guestId", *req.GuestSessionID, "userId", hankoUserID)
+
+		// Migrate chat messages
+		err := h.DB.Model(&models.ChatMessage{}).
+			Where("guest_id = ?", *req.GuestSessionID).
+			Updates(map[string]interface{}{
+				"user_id":  hankoUserID.String(),
+				"guest_id": nil,
+			}).Error
+
+		if err != nil {
+			slog.Warn("failed to migrate chat messages", "err", err, "guestId", *req.GuestSessionID)
+			// Don't fail signup - just log warning
+		}
+
+		// Migrate video views
+		err = h.DB.Model(&models.VideoView{}).
+			Where("guest_id = ?", *req.GuestSessionID).
+			Updates(map[string]interface{}{
+				"user_id":  hankoUserID.String(),
+				"guest_id": nil,
+			}).Error
+
+		if err != nil {
+			slog.Warn("failed to migrate video views", "err", err, "guestId", *req.GuestSessionID)
+		}
+
+		slog.Info("guest data migration complete",
+			"guestId", *req.GuestSessionID,
+			"userId", hankoUserID.String())
+	}
+
+	// Success Response
+	c.JSON(http.StatusCreated, gin.H{
+		"userId":      user.ID,
+		"teamId":      call.TeamID.String(),
+		"projectSlug": call.ProjectSlug,
+		"role":        "guest",
+		"message":     "Account created and joined team and project successfully",
+	})
 }

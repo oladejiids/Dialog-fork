@@ -112,6 +112,18 @@ func (w *VideoWorker) generateTranscriptOpenAI(ctx context.Context, videoID, tea
 	captionID := uuid.New().String()
 	languageLabel := w.getLanguageLabel(resp.Language)
 
+	// Verify the video still exists before inserting caption track
+	// (video might have been deleted during processing)
+	var videoExists bool
+	if err := w.db.Model(&models.Video{}).Select("1").Where("id = ? AND team_id = ?", videoID, teamID).Limit(1).Row().Scan(&videoExists); err != nil {
+		slog.Warn("Failed to verify video exists before inserting caption", "video_id", videoID, "error", err)
+		return fmt.Errorf("failed to verify video exists: %w", err)
+	}
+	if !videoExists {
+		slog.Info("Video was deleted during caption generation, skipping caption track insert", "video_id", videoID)
+		return nil // Don't error out - this is expected if user deletes video during processing
+	}
+
 	caption := models.CaptionTrack{
 		ID:       captionID,
 		VideoID:  videoID,

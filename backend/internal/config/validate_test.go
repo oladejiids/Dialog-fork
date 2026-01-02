@@ -28,7 +28,7 @@ func TestValidateConfig_GCPTranscoderMissingCredentials(t *testing.T) {
 	os.Setenv("GCP_CREDENTIALS_FILE", "")
 	os.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "")
 	os.Setenv("GCP_BUCKET", "test-bucket")
-	os.Setenv("DATABASE_URL", "sqlite://test.db")
+	os.Setenv("DATABASE_URL", "postgres://user:pass@localhost:5432/testdb")
 	os.Setenv("HANKO_API_URL", "https://test.hanko.io")
 	os.Setenv("STORAGE_PROVIDER", "local")
 	os.Setenv("TRANSCRIPT_PROVIDER", "skip")

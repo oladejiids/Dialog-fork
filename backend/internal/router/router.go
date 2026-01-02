@@ -11,6 +11,7 @@ import (
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/auth"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/config"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/handlers"
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/middleware"
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -84,7 +85,12 @@ func New(db *gorm.DB) *gin.Engine {
 
 	// Me
 	protected.GET("/auth/me", h.Me)
+	protected.GET("/users/me", h.Me) // Alias for frontend compatibility
+	protected.POST("/users/search", h.SearchUsers)
+	protected.GET("/me/locations", h.ListMyLocations)
+	protected.GET("/calls/meeting-code", h.GenerateMeetingCode)
 	protected.POST("/auth/logout", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+	protected.POST("/auth/complete-signup", h.CompleteSignup)
 	protected.GET("/me/quota", h.Quota)
 	protected.GET("/me/projects", h.MyProjects)
 	protected.GET("/me/activity-heatmap", h.ActivityHeatmap)
@@ -211,12 +217,21 @@ func New(db *gorm.DB) *gin.Engine {
 	api.POST("/share/:id/watch-session", h.ShareTrackSession)
 
 	// LiveKit Calls
-    protected.GET("/calls/active", h.GetActiveCalls)
+	protected.GET("/calls/active", h.GetActiveCalls)
+	protected.GET("/calls/scheduled", h.GetScheduledCalls)
 	protected.GET("/calls", h.ListCalls)
 	protected.POST("/calls", h.CreateCall)
-	protected.GET("/calls/:id", h.GetCall)
+	protected.PATCH("/calls/:id", h.UpdateCall)
+	protected.DELETE("/calls/:id", h.DeleteCall)
+	protected.GET("/calls/:id/rsvp", h.GetCallRSVP)
+	protected.PATCH("/calls/:id/rsvp", h.UpdateCallRSVP)
+	// Public endpoint to get team invite code from meeting code
+	// Must be registered before /calls/:id routes to avoid route conflict
+	api.GET("/calls/team-invite-code/:meetingCode", h.GetTeamInviteCodeByMeetingCode)
 	// Public endpoint for recording bot (no auth required)
 	api.POST("/calls/:id/join-bot", h.JoinCallBot)
+
+	// Call management (authenticated only)
 	protected.POST("/calls/:id/join", h.JoinCall)
 	protected.POST("/calls/:id/end", h.EndCall)
 	protected.POST("/calls/:id/recording/start", h.StartRecording)
@@ -227,6 +242,18 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.POST("/calls/:id/recordings/:recordingId/upload", h.UploadRecordingToProject)
 	protected.GET("/calls/:id/participants", h.GetCallParticipants)
 	protected.POST("/calls/:id/sharelinks", h.CreateCallShare)
+
+	// Optional auth routes (allow both authenticated users and guests)
+	rateLimiter := middleware.NewRateLimiter()
+	optionalAuth := api.Group("")
+	optionalAuth.Use(auth.OptionalMiddleware(validator))
+	optionalAuth.Use(rateLimiter.GuestRateLimitMiddleware(60)) // 60 req/min for guests
+	optionalAuth.Use(middleware.GuestActivityTracking())
+
+	// Routes that allow guests (before signup) to view basic call info
+	optionalAuth.GET("/calls/:id", h.GetCall)
+
+	// Chat endpoints (authenticated only)
 	protected.GET("/calls/:id/chat", h.GetCallChat)
 	protected.POST("/calls/:id/chat", h.PostCallChatMessage)
 

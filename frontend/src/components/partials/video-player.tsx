@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState, forwardRef, useImperativeHandle } from 'react'
-import type { CSSProperties } from 'react'
 import {
   MediaPlayer,
   MediaProvider,
@@ -24,11 +23,14 @@ import {
 import Hls from 'hls.js'
 import dashjs from 'dashjs'
 
-type WindowWithMediaLibs = Window & { Hls?: typeof Hls; dashjs?: typeof dashjs }
+interface WindowWithMediaLibs extends Window {
+  Hls?: typeof Hls
+  dashjs?: typeof dashjs
+}
 
 // Make them available on window for vidstack
 if (typeof window !== 'undefined') {
-  const w = window as WindowWithMediaLibs
+  const w = window as unknown as WindowWithMediaLibs
   w.Hls = Hls
   w.dashjs = dashjs
 }
@@ -858,8 +860,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
                   setDuration(playerRef.current.state.duration)
                 }
               }}
-              onError={(event) => {
-                console.error('[VideoPlayer] Playback error:', event)
+              onError={(detail: unknown, nativeEvent: Event) => {
+                console.error('[VideoPlayer] Playback error:', detail, nativeEvent)
                 console.error('[VideoPlayer] Player state:', playerRef.current?.state)
                 setPlaybackError("We couldn't play this video. Try downloading the file instead.")
                 onError?.()
@@ -878,7 +880,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
                   
                   playerRef.current.currentTime = time
                   if (shouldPlay) {
-                    playerRef.current.play().catch((err) => {
+                    playerRef.current.play().catch((err: unknown) => {
                       console.error('[VideoPlayer] Failed to resume playback:', err)
                     })
                   }
@@ -902,7 +904,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
                   }
                 }
               }}
-              onTimeUpdate={(detail) => {
+              onTimeUpdate={(detail: { currentTime: number }) => {
                 setCurrentTime(detail.currentTime)
                 onTimeUpdate?.(detail.currentTime)
               }}
@@ -929,9 +931,9 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
                 <VidstackCaptions 
                   className="absolute bottom-16 left-0 right-0 z-10 flex justify-center px-4 select-none [&>div]:bg-black/80 [&>div]:px-3 [&>div]:py-1.5 [&>div]:rounded [&>div]:text-white [&>div]:font-medium [&>div]:max-w-[80%] [&>div]:text-center [&>div]:transition-all"
                   style={{
-                    '--caption-size': `${captionSize}rem`,
+                    '--caption-font-size': `${captionSize}rem`,
                     fontSize: `${captionSize}rem`
-                  } as CSSProperties & { '--caption-size'?: string }}
+                  }}
                 />
               )}
 

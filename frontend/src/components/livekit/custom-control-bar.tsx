@@ -41,6 +41,7 @@ interface CustomControlBarProps {
     onMinimize?: () => void;
     onToggleChat: () => void;
     isChatOpen: boolean;
+    unreadChatCount?: number;
     onShare?: () => void;
     isRecording?: boolean;
     onToggleRecording?: () => Promise<void> | void;
@@ -55,6 +56,7 @@ export function CustomControlBar({
     onMinimize,
     onToggleChat,
     isChatOpen,
+    unreadChatCount = 0,
     onShare,
     isRecording,
     onToggleRecording,
@@ -411,12 +413,17 @@ export function CustomControlBar({
                             variant="ghost"
                             size="icon"
                             className={cn(
-                                "rounded-full size-10 hover:bg-muted transition-colors",
+                                "rounded-full size-10 hover:bg-muted transition-colors relative",
                                 isChatOpen && "bg-primary text-primary-foreground hover:bg-primary/90"
                             )}
                             title="Chat"
                         >
                             <MessageSquare className="size-5" />
+                            {unreadChatCount > 0 && !isChatOpen && (
+                                <span className="absolute -top-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-destructive text-[10px] font-bold text-destructive-foreground">
+                                    {unreadChatCount > 9 ? '9+' : unreadChatCount}
+                                </span>
+                            )}
                         </Button>
 
                         <div className="w-px h-8 bg-border mx-1" />

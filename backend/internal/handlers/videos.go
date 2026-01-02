@@ -78,10 +78,32 @@ func (h *Handler) ListVideos(c *gin.Context) {
 		haveDateFilter = true
 	}
 
+	projectSlug := strings.TrimSpace(c.Query("projectSlug"))
+	userID := c.GetString("user.subject")
+
+	var isGuest bool
+	if projectSlug != "" && userID != "" {
+		role, err := h.getUserProjectRole(c, projectSlug)
+		if err == nil {
+			isGuest = role == "guest"
+		}
+	}
+
 	// Build base query for counting
 	countTx := h.DB.Model(&models.Video{}).Where("team_id = ?", teamID).Where("state != ?", models.VideoStateRecording)
-	if ps := strings.TrimSpace(c.Query("projectSlug")); ps != "" {
-		countTx = countTx.Where("project_slug = ?", ps)
+
+	if projectSlug != "" {
+		if isGuest {
+			countTx = countTx.
+				Joins("INNER JOIN call_recordings cr ON videos.id = cr.video_id").
+				Joins("INNER JOIN calls c ON cr.call_id = c.id").
+				Joins("INNER JOIN call_participants cp ON c.id = cp.call_id").
+				Where("videos.project_slug = ?", projectSlug).
+				Where("cp.user_id = ? AND cp.user_id IS NOT NULL", userID).
+				Where("videos.source = ?", models.VideoSourceRecording)
+		} else {
+			countTx = countTx.Where("project_slug = ?", projectSlug)
+		}
 	}
 	if uploadedByID != "" {
 		countTx = countTx.Where("uploaded_by_id = ?", uploadedByID)
@@ -114,12 +136,24 @@ func (h *Handler) ListVideos(c *gin.Context) {
 	}
 
 	// Build query with pagination
-	tx := h.DB.Where("team_id = ?", teamID).Where("state != ?", models.VideoStateRecording).Order("created_at DESC")
+	tx := h.DB.Model(&models.Video{}).Where("team_id = ?", teamID).Where("state != ?", models.VideoStateRecording).Order("created_at DESC")
 	if limit > 0 {
 		tx = tx.Limit(limit).Offset(offset)
 	}
-	if ps := strings.TrimSpace(c.Query("projectSlug")); ps != "" {
-		tx = tx.Where("project_slug = ?", ps)
+
+	if projectSlug != "" {
+		if isGuest {
+			tx = tx.
+				Joins("INNER JOIN call_recordings cr ON videos.id = cr.video_id").
+				Joins("INNER JOIN calls c ON cr.call_id = c.id").
+				Joins("INNER JOIN call_participants cp ON c.id = cp.call_id").
+				Where("videos.project_slug = ?", projectSlug).
+				Where("cp.user_id = ? AND cp.user_id IS NOT NULL", userID).
+				Where("videos.source = ?", models.VideoSourceRecording).
+				Distinct()
+		} else {
+			tx = tx.Where("project_slug = ?", projectSlug)
+		}
 	}
 	if uploadedByID != "" {
 		tx = tx.Where("uploaded_by_id = ?", uploadedByID)
@@ -1057,10 +1091,11 @@ func (h *Handler) VideoStatus(c *gin.Context) {
 	var progress float64
 	var stage string
 
-	if v.State == models.VideoStateReady {
+	switch v.State {
+	case models.VideoStateReady:
 		progress = 100.0
 		stage = "completed"
-	} else if v.State == models.VideoStateProcessing {
+	case models.VideoStateProcessing:
 		// Simple simulation: progress increases over time
 		elapsed := time.Since(v.CreatedAt)
 		if elapsed < time.Minute {
@@ -1078,7 +1113,7 @@ func (h *Handler) VideoStatus(c *gin.Context) {
 			progress = 100.0
 			stage = "completed"
 		}
-	} else {
+	default:
 		progress = 0.0
 		stage = "queued"
 	}
