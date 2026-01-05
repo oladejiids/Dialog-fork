@@ -14,6 +14,12 @@ interface ProjectSelectorProps {
     disabled?: boolean;
     className?: string;
     placeholder?: string;
+    /**
+     * If true, only shows projects the user has access to (uses /me/projects).
+     * If false, shows all projects in the team (uses /projects).
+     * @default true - safer default to prevent access errors
+     */
+    filterToAccessible?: boolean;
 }
 
 export function ProjectSelector({
@@ -22,6 +28,7 @@ export function ProjectSelector({
     disabled,
     className,
     placeholder = "Select a project",
+    filterToAccessible = true,
 }: ProjectSelectorProps) {
     const [projects, setProjects] = useState<Project[]>([]);
     const [isLoading, setIsLoading] = useState(false);
@@ -30,10 +37,19 @@ export function ProjectSelector({
         const fetchProjects = async () => {
             try {
                 setIsLoading(true);
-                // Assuming the API returns { items: Project[] }
-                const response = await apiRequest<{ items: Project[] }>('/projects?limit=100');
-                if (response && Array.isArray(response.items)) {
-                    setProjects(response.items);
+                
+                if (filterToAccessible) {
+                    // Use /me/projects to only get projects user has access to
+                    const response = await apiRequest<Project[]>('/me/projects');
+                    if (response && Array.isArray(response)) {
+                        setProjects(response);
+                    }
+                } else {
+                    // Use /projects to get all projects in the team
+                    const response = await apiRequest<{ items: Project[] }>('/projects?limit=100');
+                    if (response && Array.isArray(response.items)) {
+                        setProjects(response.items);
+                    }
                 }
             } catch (err) {
                 console.error('Failed to fetch projects:', err);
@@ -43,7 +59,7 @@ export function ProjectSelector({
             }
         };
         fetchProjects();
-    }, []);
+    }, [filterToAccessible]);
 
     return (
         <Select value={value} onValueChange={onValueChange} disabled={isLoading || disabled}>

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { apiRequest, apiUrl } from '@/lib/api';
+import { extractErrorMessage } from '@/lib/error-handler';
 
 interface JoinCallResponse {
   token: string;
@@ -57,8 +58,14 @@ export function useLiveKit(
           });
 
           if (!fetchResponse.ok) {
-            const errorText = await fetchResponse.text().catch(() => 'Unknown error');
-            throw new Error(errorText || `Request failed with status ${fetchResponse.status}`);
+            let errorData;
+            try {
+              errorData = await fetchResponse.json();
+            } catch {
+              throw new Error(`Request failed: ${fetchResponse.statusText || fetchResponse.status}`);
+            }
+            const message = extractErrorMessage(errorData);
+            throw new Error(message);
           }
 
           response = await fetchResponse.json();
@@ -80,11 +87,8 @@ export function useLiveKit(
         setIsConnecting(false);
       } catch (err) {
         console.error('Failed to join call:', err);
-        setError(
-          err instanceof Error
-            ? err.message
-            : 'Failed to join call. Please check the call ID and try again.'
-        );
+        const message = extractErrorMessage(err);
+        setError(message || 'Failed to join call. Please check the call ID and try again.');
         setIsConnecting(false);
       }
     }

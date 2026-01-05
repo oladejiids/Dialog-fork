@@ -47,6 +47,7 @@ interface CustomControlBarProps {
     onToggleRecording?: () => Promise<void> | void;
     isRecordingLoading?: boolean;
     isOrganizer?: boolean;
+    canRecord?: boolean;
     onDisconnect?: () => void;
 }
 
@@ -61,7 +62,8 @@ export function CustomControlBar({
     isRecording,
     onToggleRecording,
     isRecordingLoading,
-    isOrganizer,
+    isOrganizer: _isOrganizer,
+    canRecord,
     onDisconnect
 }: CustomControlBarProps) {
     const [isMuted, setIsMuted] = useState(false);
@@ -73,6 +75,7 @@ export function CustomControlBar({
     const isMobile = useIsMobile();
     const localParticipant = room?.localParticipant;
     const [showStopRecordingDialog, setShowStopRecordingDialog] = useState(false);
+    const [showStartRecordingDialog, setShowStartRecordingDialog] = useState(false);
 
     useEffect(() => {
         if (!localParticipant) return;
@@ -257,7 +260,14 @@ export function CustomControlBar({
         if (isRecording) {
             setShowStopRecordingDialog(true);
         } else {
-            onToggleRecording();
+            setShowStartRecordingDialog(true);
+        }
+    };
+
+    const handleConfirmStartRecording = async () => {
+        setShowStartRecordingDialog(false);
+        if (onToggleRecording) {
+            await onToggleRecording();
         }
     };
 
@@ -372,7 +382,7 @@ export function CustomControlBar({
                             <Smile className="size-5" />
                         </Button>
 
-                        {isOrganizer && onToggleRecording && (
+                        {canRecord && onToggleRecording && (
                             <Button
                                 onClick={handleRecordingClick}
                                 disabled={isRecordingLoading}
@@ -452,6 +462,23 @@ export function CustomControlBar({
                     </>
                 )}
             </div>
+
+            <AlertDialog open={showStartRecordingDialog} onOpenChange={setShowStartRecordingDialog}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>Start Recording?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                            This will start recording the meeting. All participants will be notified that recording is in progress.
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction onClick={handleConfirmStartRecording}>
+                            Start Recording
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
 
             <AlertDialog open={showStopRecordingDialog} onOpenChange={setShowStopRecordingDialog}>
                 <AlertDialogContent>

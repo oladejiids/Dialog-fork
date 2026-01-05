@@ -472,6 +472,7 @@ export default function LiveCall() {
     isConnecting,
     isRecording,
     isOrganizer,
+    canRecord,
     isMinimized,
     error: callError,
     joinCall,
@@ -931,6 +932,7 @@ export default function LiveCall() {
               onToggleRecording={handleToggleRecording}
               isRecordingLoading={false}
               isOrganizer={isOrganizer}
+              canRecord={canRecord}
               onDisconnect={handleLeave}
             />
           </div>
