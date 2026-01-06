@@ -31,6 +31,7 @@ import { useSidebar } from '@/components/ui/sidebar';
 import { LiveCallLayout } from '@/components/livekit/live-call-layout';
 import { CustomVideoConference } from '@/components/livekit/custom-video-conference';
 import { CustomControlBar } from '@/components/livekit/custom-control-bar';
+import { DeviceSettings } from '@/components/partials/device-settings';
 
 // Minimal call metadata used for pre-join state
 type CallMetadata = {
@@ -89,6 +90,7 @@ function PreJoinLobby({
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [micError, setMicError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [videoStreamReady, setVideoStreamReady] = useState(false);
 
   // Request camera permission
   const startCamera = useCallback(async () => {
@@ -109,14 +111,27 @@ function PreJoinLobby({
         return;
       }
 
-      // Request the stream (will prompt if state is 'prompt')
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      const selectedVideoDeviceId = sessionStorage.getItem('selectedVideoInputId');
+      const videoConstraints: MediaTrackConstraints | boolean = selectedVideoDeviceId
+        ? {
+            deviceId: { exact: selectedVideoDeviceId },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            frameRate: { ideal: 30 }
+          }
+        : {
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            frameRate: { ideal: 30 }
+          };
+      
+      const stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints });
       videoStreamRef.current = stream;
       setHasCameraPermission(true);
       setCameraError(null);
       setIsCameraOn(true);
+      setVideoStreamReady(prev => !prev);
     } catch (err) {
-      console.warn('Camera access denied:', err);
       setHasCameraPermission(false);
       setIsCameraOn(false);
       if (err instanceof Error) {
@@ -126,6 +141,7 @@ function PreJoinLobby({
           setCameraError('No camera found');
         } else {
           setCameraError('Camera unavailable');
+          console.warn('Camera access error:', err);
         }
       }
     }
@@ -154,8 +170,21 @@ function PreJoinLobby({
         return;
       }
 
-      // Request the stream (will prompt if state is 'prompt')
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const selectedAudioDeviceId = sessionStorage.getItem('selectedAudioInputId');
+      const audioConstraints: MediaTrackConstraints | boolean = selectedAudioDeviceId
+        ? {
+            deviceId: { exact: selectedAudioDeviceId },
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true
+          }
+        : {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true
+          };
+      
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
       audioStreamRef.current = stream;
       setHasMicPermission(true);
       setMicError(null);
@@ -180,7 +209,6 @@ function PreJoinLobby({
       };
       checkAudioLevel();
     } catch (err) {
-      console.warn('Microphone access denied:', err);
       setHasMicPermission(false);
       setIsMicOn(false);
       if (err instanceof Error) {
@@ -190,6 +218,7 @@ function PreJoinLobby({
           setMicError('No microphone found');
         } else {
           setMicError('Microphone unavailable');
+          console.warn('Microphone access error:', err);
         }
       }
     }
@@ -221,10 +250,20 @@ function PreJoinLobby({
 
   // Attach video stream to video element when both are ready
   useEffect(() => {
-    if (videoRef.current && videoStreamRef.current && hasCameraPermission && isCameraOn) {
-      videoRef.current.srcObject = videoStreamRef.current;
+    const videoElement = videoRef.current;
+    const stream = videoStreamRef.current;
+    
+    if (videoElement && stream && hasCameraPermission && isCameraOn) {
+      if (videoElement.srcObject !== stream) {
+        videoElement.srcObject = stream;
+        videoElement.play().catch(err => {
+          console.warn('Video play failed:', err);
+        });
+      }
+    } else if (videoElement && !isCameraOn) {
+      videoElement.srcObject = null;
     }
-  }, [hasCameraPermission, isCameraOn]);  
+  }, [hasCameraPermission, isCameraOn, videoStreamReady]);  
 
   // Toggle camera
   const toggleCamera = useCallback(async () => {
@@ -376,6 +415,8 @@ function PreJoinLobby({
               <VideoOff className="size-5 text-white" />
             )}
           </button>
+
+          <DeviceSettings room={null} />
         </div>
       </div>
 
@@ -909,7 +950,10 @@ export default function LiveCall() {
       isRecording={isRecording}
     >
       <div className="w-full h-full flex flex-col bg-background">
-        <div className="flex-1 w-full min-h-0 relative">
+        <div className={cn(
+          "flex-1 w-full min-h-0 relative",
+          "overflow-hidden"
+        )}>
           <CustomVideoConference participants={participants} room={room} />
         </div>
 
@@ -919,7 +963,11 @@ export default function LiveCall() {
         )}
 
         {/* Controls Bar - Static Footer */}
-        <div className="w-full flex justify-center py-4 px-4 bg-background z-40 shrink-0">
+        <div className={cn(
+            "w-full flex justify-center bg-background z-40 shrink-0",
+            "py-4 px-4",
+            "pb-[calc(1rem+env(safe-area-inset-bottom,0px))]"
+        )}>
             <CustomControlBar
               room={room}
               onLeave={() => setShowEndCallDialog(true)}
@@ -958,7 +1006,7 @@ export default function LiveCall() {
         </AlertDialog>
 
         <Dialog open={showEndCallDialog} onOpenChange={setShowEndCallDialog}>
-          <DialogContent className="sm:max-w-lg border-border bg-background/95 backdrop-blur-xl">
+          <DialogContent mobileAsSheet={true} className="sm:max-w-lg border-border bg-background/95 backdrop-blur-xl">
             <DialogHeader>
               <DialogTitle>{isOrganizer ? "End the call or just leave?" : "Leave the call?"}</DialogTitle>
               <DialogDescription className="text-muted-foreground">
@@ -967,23 +1015,48 @@ export default function LiveCall() {
                   : "Are you sure you want to leave the meeting?"}
               </DialogDescription>
             </DialogHeader>
-            <DialogFooter className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
-              <Button variant="ghost" onClick={() => setShowEndCallDialog(false)} className="mt-2 sm:mt-0">
-                Cancel
-              </Button>
+            <DialogFooter className="flex flex-col gap-3 sm:flex-row sm:justify-end pt-2">
               {isOrganizer ? (
                 <>
-                  <Button variant="outline" onClick={handleLeave}>
+                  <Button 
+                    variant="destructive" 
+                    onClick={handleEndMeeting} 
+                    className="w-full sm:w-auto order-1 h-12 sm:h-9 text-base sm:text-sm font-semibold rounded-xl sm:rounded-md shadow-sm active:scale-[0.98] transition-transform touch-manipulation"
+                  >
+                    End call for everyone
+                  </Button>
+                  <Button 
+                    variant="outline" 
+                    onClick={handleLeave} 
+                    className="w-full sm:w-auto order-2 h-12 sm:h-9 text-base sm:text-sm font-medium rounded-xl sm:rounded-md active:scale-[0.98] transition-transform touch-manipulation border-2 bg-background hover:bg-accent"
+                  >
                     Just leave the call
                   </Button>
-                  <Button variant="destructive" onClick={handleEndMeeting}>
-                    End call for everyone
+                  <Button 
+                    variant="ghost" 
+                    onClick={() => setShowEndCallDialog(false)} 
+                    className="w-full sm:w-auto order-3 h-12 sm:h-9 text-base sm:text-sm rounded-xl sm:rounded-md active:scale-[0.98] transition-transform touch-manipulation text-muted-foreground hover:text-foreground"
+                  >
+                    Cancel
                   </Button>
                 </>
               ) : (
-                <Button variant="destructive" onClick={handleLeave}>
-                  Leave Call
-                </Button>
+                <>
+                  <Button 
+                    variant="destructive" 
+                    onClick={handleLeave} 
+                    className="w-full sm:w-auto order-1 h-12 sm:h-9 text-base sm:text-sm font-semibold rounded-xl sm:rounded-md shadow-sm active:scale-[0.98] transition-transform touch-manipulation"
+                  >
+                    Leave Call
+                  </Button>
+                  <Button 
+                    variant="ghost" 
+                    onClick={() => setShowEndCallDialog(false)} 
+                    className="w-full sm:w-auto order-2 h-12 sm:h-9 text-base sm:text-sm rounded-xl sm:rounded-md active:scale-[0.98] transition-transform touch-manipulation text-muted-foreground hover:text-foreground"
+                  >
+                    Cancel
+                  </Button>
+                </>
               )}
             </DialogFooter>
           </DialogContent>
