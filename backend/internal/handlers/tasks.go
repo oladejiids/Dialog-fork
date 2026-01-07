@@ -622,14 +622,23 @@ func (h *Handler) UpdateTaskByNumber(c *gin.Context) {
 
 	var parentNumber *int64
 	if body.ParentTaskNumber != nil {
-		var parent models.Task
-		if err := h.DB.First(&parent, "team_id = ? AND project_slug = ? AND number = ?", teamID, projectSlug, *body.ParentTaskNumber).Error; err != nil {
-			respondError(c, http.StatusBadRequest, "invalid parent task")
-			return
+		if *body.ParentTaskNumber == 0 {
+			task.ParentTaskID = nil
+			updates["parent_task_id"] = nil
+		} else {
+			var parent models.Task
+			if err := h.DB.First(&parent, "team_id = ? AND project_slug = ? AND number = ?", teamID, projectSlug, *body.ParentTaskNumber).Error; err != nil {
+				respondError(c, http.StatusBadRequest, "invalid parent task number")
+				return
+			}
+			if parent.ID == task.ID {
+				respondError(c, http.StatusBadRequest, "task cannot be its own parent")
+				return
+			}
+			task.ParentTaskID = &parent.ID
+			updates["parent_task_id"] = parent.ID
+			parentNumber = &parent.Number
 		}
-		task.ParentTaskID = &parent.ID
-		updates["parent_task_id"] = parent.ID
-		parentNumber = &parent.Number
 	}
 	if body.ParentTaskID != nil && body.ParentTaskNumber == nil {
 		if *body.ParentTaskID == 0 {
@@ -638,11 +647,15 @@ func (h *Handler) UpdateTaskByNumber(c *gin.Context) {
 		} else {
 			var parent models.Task
 			if err := h.DB.Select("id, number, project_slug, team_id").First(&parent, "id = ?", *body.ParentTaskID).Error; err != nil {
-				respondError(c, http.StatusBadRequest, "invalid parent task")
+				respondError(c, http.StatusBadRequest, "invalid parent task id")
 				return
 			}
 			if parent.TeamID != teamID || parent.ProjectSlug != projectSlug {
 				respondError(c, http.StatusBadRequest, "parent must be in same project")
+				return
+			}
+			if parent.ID == task.ID {
+				respondError(c, http.StatusBadRequest, "task cannot be its own parent")
 				return
 			}
 			task.ParentTaskID = &parent.ID
