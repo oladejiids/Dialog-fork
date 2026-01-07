@@ -420,6 +420,29 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const localParticipant = room.localParticipant;
       const currentMuted = !localParticipant.isMicrophoneEnabled;
+      const isTryingToUnmute = currentMuted;
+      
+      if (isTryingToUnmute) {
+        const microphonePublication = localParticipant.getTrackPublication(Track.Source.Microphone);
+        const hasMicrophoneTrack = !!microphonePublication?.track;
+        
+        if (!hasMicrophoneTrack) {
+          try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            stream.getTracks().forEach(track => track.stop());
+          } catch (permErr) {
+            console.error('[CallContext] toggleMute - Microphone permission error', permErr);
+            if (permErr instanceof Error && 
+                (permErr.name === 'NotAllowedError' || 
+                 permErr.name === 'PermissionDeniedError' ||
+                 permErr.message.toLowerCase().includes('permission'))) {
+              throw new Error('Microphone permission denied');
+            }
+            throw permErr;
+          }
+        }
+      }
+      
       await localParticipant.setMicrophoneEnabled(currentMuted);
       
       await new Promise(resolve => setTimeout(resolve, 50));
@@ -451,7 +474,10 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
             stream.getTracks().forEach(track => track.stop());
           } catch (permErr) {
             console.error('[CallContext] toggleVideo - Camera permission error', permErr);
-            if (permErr instanceof Error && permErr.name === 'NotAllowedError') {
+            if (permErr instanceof Error && 
+                (permErr.name === 'NotAllowedError' || 
+                 permErr.name === 'PermissionDeniedError' ||
+                 permErr.message.toLowerCase().includes('permission'))) {
               throw new Error('Camera permission denied');
             }
             throw permErr;

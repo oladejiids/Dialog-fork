@@ -93,7 +93,7 @@ function PreJoinLobby({
   const [videoStreamReady, setVideoStreamReady] = useState(false);
 
   // Request camera permission
-  const startCamera = useCallback(async () => {
+  const startCamera = useCallback(async (showToast = false) => {
     // Stop any existing stream first
     if (videoStreamRef.current) {
       videoStreamRef.current.getTracks().forEach(track => track.stop());
@@ -102,13 +102,20 @@ function PreJoinLobby({
 
     try {
       // Check permission state first
-      const permissionStatus = await navigator.permissions.query({ name: 'camera' as PermissionName });
+      try {
+        const permissionStatus = await navigator.permissions.query({ name: 'camera' as PermissionName });
 
-      if (permissionStatus.state === 'denied') {
-        setHasCameraPermission(false);
-        setIsCameraOn(false);
-        setCameraError('Camera blocked');
-        return;
+        if (permissionStatus.state === 'denied') {
+          setHasCameraPermission(false);
+          setIsCameraOn(false);
+          setCameraError('Camera access required');
+          if (showToast) {
+            toast.error('Camera permission denied. Please enable camera access in your browser settings and refresh the page.');
+          }
+          return;
+        }
+      } catch (permQueryErr) {
+        // Permission query not supported, continue with getUserMedia
       }
 
       const selectedVideoDeviceId = sessionStorage.getItem('selectedVideoInputId');
@@ -126,29 +133,55 @@ function PreJoinLobby({
           };
       
       const stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints });
+      
       videoStreamRef.current = stream;
       setHasCameraPermission(true);
       setCameraError(null);
       setIsCameraOn(true);
       setVideoStreamReady(prev => !prev);
     } catch (err) {
+      console.error('[PreJoinLobby] startCamera - Error occurred:', err);
       setHasCameraPermission(false);
       setIsCameraOn(false);
+      
       if (err instanceof Error) {
-        if (err.name === 'NotAllowedError') {
-          setCameraError('Camera blocked');
-        } else if (err.name === 'NotFoundError') {
+        const errorName = err.name;
+        const errorMessage = err.message.toLowerCase();
+        const isPermissionError = 
+          errorName === 'NotAllowedError' ||
+          errorName === 'PermissionDeniedError' ||
+          errorMessage.includes('permission') ||
+          errorMessage.includes('not allowed') ||
+          errorMessage.includes('denied');
+        
+        if (isPermissionError) {
+          setCameraError('Camera access required');
+          if (showToast) {
+            toast.error('Camera permission denied. Please enable camera access in your browser settings and refresh the page.');
+          }
+        } else if (errorName === 'NotFoundError') {
           setCameraError('No camera found');
+          if (showToast) {
+            toast.error('No camera found. Please connect a camera device.');
+          }
         } else {
           setCameraError('Camera unavailable');
-          console.warn('Camera access error:', err);
+          if (showToast) {
+            toast.error('Failed to access camera. Please check your device settings.');
+          }
+          console.error('[PreJoinLobby] Camera access error:', err);
+        }
+      } else {
+        setCameraError('Camera unavailable');
+        if (showToast) {
+          toast.error('Failed to access camera. Please check your device settings.');
         }
       }
     }
   }, []);
 
   // Request mic permission
-  const startMic = useCallback(async () => {
+  const startMic = useCallback(async (showToast = false) => {
     // Stop any existing stream first
     if (audioStreamRef.current) {
       audioStreamRef.current.getTracks().forEach(track => track.stop());
@@ -161,13 +194,20 @@ function PreJoinLobby({
 
     try {
       // Check permission state first
-      const permissionStatus = await navigator.permissions.query({ name: 'microphone' as PermissionName });
+      try {
+        const permissionStatus = await navigator.permissions.query({ name: 'microphone' as PermissionName });
 
-      if (permissionStatus.state === 'denied') {
-        setHasMicPermission(false);
-        setIsMicOn(false);
-        setMicError('Microphone blocked');
-        return;
+        if (permissionStatus.state === 'denied') {
+          setHasMicPermission(false);
+          setIsMicOn(false);
+          setMicError('Microphone access required');
+          if (showToast) {
+            toast.error('Microphone permission denied. Please enable microphone access in your browser settings and refresh the page.');
+          }
+          return;
+        }
+      } catch (permQueryErr) {
+        // Permission query not supported, continue with getUserMedia
       }
 
       const selectedAudioDeviceId = sessionStorage.getItem('selectedAudioInputId');
@@ -185,6 +225,7 @@ function PreJoinLobby({
           };
       
       const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
+      
       audioStreamRef.current = stream;
       setHasMicPermission(true);
       setMicError(null);
@@ -209,16 +250,41 @@ function PreJoinLobby({
       };
       checkAudioLevel();
     } catch (err) {
+      console.error('[PreJoinLobby] startMic - Error occurred:', err);
       setHasMicPermission(false);
       setIsMicOn(false);
+      
       if (err instanceof Error) {
-        if (err.name === 'NotAllowedError') {
-          setMicError('Microphone blocked');
-        } else if (err.name === 'NotFoundError') {
+        const errorName = err.name;
+        const errorMessage = err.message.toLowerCase();
+        const isPermissionError = 
+          errorName === 'NotAllowedError' ||
+          errorName === 'PermissionDeniedError' ||
+          errorMessage.includes('permission') ||
+          errorMessage.includes('not allowed') ||
+          errorMessage.includes('denied');
+        
+        if (isPermissionError) {
+          setMicError('Microphone access required');
+          if (showToast) {
+            toast.error('Microphone permission denied. Please enable microphone access in your browser settings and refresh the page.');
+          }
+        } else if (errorName === 'NotFoundError') {
           setMicError('No microphone found');
+          if (showToast) {
+            toast.error('No microphone found. Please connect a microphone device.');
+          }
         } else {
           setMicError('Microphone unavailable');
-          console.warn('Microphone access error:', err);
+          if (showToast) {
+            toast.error('Failed to access microphone. Please check your device settings.');
+          }
+          console.error('[PreJoinLobby] Microphone access error:', err);
+        }
+      } else {
+        setMicError('Microphone unavailable');
+        if (showToast) {
+          toast.error('Failed to access microphone. Please check your device settings.');
         }
       }
     }
@@ -256,8 +322,8 @@ function PreJoinLobby({
     if (videoElement && stream && hasCameraPermission && isCameraOn) {
       if (videoElement.srcObject !== stream) {
         videoElement.srcObject = stream;
-        videoElement.play().catch(err => {
-          console.warn('Video play failed:', err);
+        videoElement.play().catch(() => {
+          // Video play failed
         });
       }
     } else if (videoElement && !isCameraOn) {
@@ -273,8 +339,8 @@ function PreJoinLobby({
       if (videoTrack) videoTrack.enabled = false;
       setIsCameraOn(false);
     } else {
-      // Turn on - request fresh stream
-      await startCamera();
+      // Turn on - request fresh stream (user-initiated, show toast on error)
+      await startCamera(true);
     }
   }, [isCameraOn, startCamera]);
 
@@ -287,8 +353,8 @@ function PreJoinLobby({
       setIsMicOn(false);
       setAudioLevel(0);
     } else {
-      // Turn on - request fresh stream
-      await startMic();
+      // Turn on - request fresh stream (user-initiated, show toast on error)
+      await startMic(true);
     }
   }, [isMicOn, startMic]);
 
@@ -544,7 +610,6 @@ export default function LiveCall() {
     if (hasJoined && meetingCode) {
       const storedMeetingCode = localStorage.getItem('onboarding_meeting_code');
       if (storedMeetingCode && (storedMeetingCode === meetingCode || storedMeetingCode === rawMeetingCode)) {
-        console.log('[LiveCall] User successfully joined meeting, clearing onboarding meeting code from localStorage');
         localStorage.removeItem('onboarding_meeting_code');
       }
     }
@@ -562,7 +627,9 @@ export default function LiveCall() {
           if (message.status === 'started') toast.info('Recording started');
           else toast.info('Recording stopped');
         }
-      } catch (err) { console.error(err); }
+      } catch (err) { 
+        console.error(err);
+      }
     };
     room.on('dataReceived', handleDataReceived);
     return () => { room.off('dataReceived', handleDataReceived); };
@@ -581,7 +648,9 @@ export default function LiveCall() {
             toast.success("You are now the meeting organizer");
           }
         }
-      } catch (err) { console.error(err); }
+      } catch (err) { 
+        console.error(err);
+      }
     };
     room.on('dataReceived', handleDataReceived);
     return () => { room.off('dataReceived', handleDataReceived); };
@@ -617,7 +686,7 @@ export default function LiveCall() {
             setUnreadChatCount(prev => prev + 1);
           }
         }
-      } catch (error) {
+        } catch (error) {
         console.error('Failed to parse chat message for unread tracking:', error);
       }
     };
@@ -671,25 +740,19 @@ export default function LiveCall() {
     if (!meetingCode) return;
     
     if (isConnecting || hasJoined) {
-      console.log('Already joining or joined, skipping duplicate join');
       return;
     }
     
     try {
       const name = profile?.name || 'Participant';
-      console.log('Joining call with display name:', name);
       
       const success = await joinCall(meetingCode, name, { audio: micEnabled, video: camEnabled });
       
       if (!success) {
         // joinCall failed - error is already set in CallContext and shown via callError
         // Don't reset guest state - allow user to retry
-        console.error('Join call returned false - check callError for details');
-        // The error will be displayed via the callError render check below
         return;
       }
-      
-      console.log('Successfully joined call');
     } catch (err) {
       // This should rarely happen since joinCall returns boolean, but handle it just in case
       console.error('Unexpected error joining call:', err);
@@ -836,7 +899,7 @@ export default function LiveCall() {
         errorMessage.includes('network error');
       
       if (isConnectionClosed) {
-        console.log('Connection closed while ending meeting (expected)');
+        // Connection closed while ending meeting (expected)
       } else {
         console.error('Failed to end meeting:', err);
         toast.error('Failed to end meeting for everyone, leaving locally');
