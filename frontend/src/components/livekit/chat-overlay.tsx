@@ -7,6 +7,8 @@ import { useAuth } from '@/context/AuthContext';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { apiUrl } from '@/lib/api';
 import { toast } from 'sonner';
+import { useIsMobile } from '@/hooks/use-mobile';
+import { cn } from '@/lib/utils';
 
 interface ChatOverlayProps {
     room: Room | null;
@@ -38,7 +40,7 @@ interface ChatMessage {
 
 export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isRecordingBot = false }: ChatOverlayProps) {
     const { profile } = useAuth();
-    // Use provided displayName (for guests) or profile name (for authenticated users)
+    const isMobile = useIsMobile();
     const senderName = displayName || profile?.name || 'Guest';
     const [messages, setMessages] = useState<ChatMessage[]>([]);
     const [newMessage, setNewMessage] = useState('');
@@ -49,9 +51,25 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
 
     useEffect(() => {
         if (scrollRef.current) {
-            scrollRef.current.scrollIntoView({ behavior: 'smooth' });
+            setTimeout(() => {
+                scrollRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+            }, 100);
         }
     }, [messages, show, replyingTo]);
+
+    useEffect(() => {
+        if (show && isMobile && inputRef.current) {
+            const handleFocus = () => {
+                setTimeout(() => {
+                    scrollRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+                }, 300);
+            };
+            inputRef.current.addEventListener('focus', handleFocus);
+            return () => {
+                inputRef.current?.removeEventListener('focus', handleFocus);
+            };
+        }
+    }, [show, isMobile]);
 
     useEffect(() => {
         if (!meetingCode) return;
@@ -193,17 +211,31 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
     };
 
     return (
-        <div className="flex flex-col h-full bg-card border-l border-border hover:bg-card">
-            <div className="flex items-center justify-between p-4 border-b border-border shrink-0">
-                <h3 className="font-semibold text-lg">Chat</h3>
-                {!isRecordingBot && (
-                    <Button variant="ghost" size="icon" onClick={onClose} title="Close Chat">
+        <div className={cn(
+            "flex flex-col h-full bg-card",
+            !isMobile && "border-l border-border hover:bg-card"
+        )}>
+            <div className={cn(
+                "flex items-center justify-between border-b border-border shrink-0",
+                isMobile ? "p-3" : "p-4"
+            )}>
+                <h3 className={cn("font-semibold", isMobile ? "text-base" : "text-lg")}>Chat</h3>
+                {!isRecordingBot && !isMobile && (
+                    <Button 
+                        variant="ghost" 
+                        size="icon" 
+                        onClick={onClose} 
+                        title="Close Chat"
+                    >
                         <X className="size-4" />
                     </Button>
                 )}
             </div>
 
-            <div className="flex-1 overflow-y-auto p-4">
+            <div className={cn(
+                "flex-1 overflow-y-auto",
+                isMobile ? "p-3" : "p-4"
+            )}>
                 <div className="space-y-4">
                     {messages.length === 0 && (
                         <div className="flex flex-col items-center justify-center h-48 text-muted-foreground text-center">
@@ -216,45 +248,73 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                         return (
                             <div
                                 key={msg.id}
-                                className={`group flex gap-3 ${me ? 'flex-row-reverse' : ''}`}
+                                className={cn(
+                                    "group flex",
+                                    isMobile ? "gap-2" : "gap-3",
+                                    me ? 'flex-row-reverse' : ''
+                                )}
                             >
-                                <Avatar className="size-8 mt-1 shrink-0">
+                                <Avatar className={cn(
+                                    "mt-1 shrink-0",
+                                    isMobile ? "size-7" : "size-8"
+                                )}>
                                     <AvatarFallback>{msg.senderName?.[0]?.toUpperCase()}</AvatarFallback>
                                 </Avatar>
 
-                                <div className={`flex flex-col max-w-[80%] ${me ? 'items-end' : 'items-start'}`}>
-                                    <div className="flex items-center gap-2 mb-1">
-                                        <span className="text-xs font-medium text-muted-foreground">
+                                <div className={cn(
+                                    "flex flex-col",
+                                    isMobile ? "max-w-[75%]" : "max-w-[80%]",
+                                    me ? 'items-end' : 'items-start'
+                                )}>
+                                    <div className={cn(
+                                        "flex items-center mb-1",
+                                        isMobile ? "gap-1.5" : "gap-2"
+                                    )}>
+                                        <span className={cn(
+                                            "font-medium text-muted-foreground",
+                                            isMobile ? "text-[11px]" : "text-xs"
+                                        )}>
                                             {msg.senderName}
                                         </span>
-                                        <span className="text-[10px] text-muted-foreground/70">
+                                        <span className={cn(
+                                            "text-muted-foreground/70",
+                                            isMobile ? "text-[9px]" : "text-[10px]"
+                                        )}>
                                             {new Date(msg.createdAt || msg.timestamp || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                                         </span>
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-4 w-4 opacity-0 group-hover:opacity-100 transition-opacity p-0"
-                                            onClick={() => {
-                                                setReplyingTo(msg);
-                                                inputRef.current?.focus();
-                                            }}
-                                            title="Reply"
-                                        >
-                                            <Reply className="size-3" />
-                                        </Button>
+                                        {!isMobile && (
+                                            <Button
+                                                variant="ghost"
+                                                size="icon"
+                                                className="h-4 w-4 opacity-0 group-hover:opacity-100 transition-opacity p-0"
+                                                onClick={() => {
+                                                    setReplyingTo(msg);
+                                                    inputRef.current?.focus();
+                                                }}
+                                                title="Reply"
+                                            >
+                                                <Reply className="size-3" />
+                                            </Button>
+                                        )}
                                     </div>
 
                                     {msg.replyTo && (
-                                        <div className="mb-1 text-xs bg-muted/50 p-2 rounded border-l-2 border-primary/50 text-muted-foreground truncate w-full">
+                                        <div className={cn(
+                                            "mb-1 bg-muted/50 rounded border-l-2 border-primary/50 text-muted-foreground truncate w-full",
+                                            isMobile ? "text-[10px] p-1.5" : "text-xs p-2"
+                                        )}>
                                             <span className="font-semibold text-primary/80">{msg.replyTo.senderName}</span>: {msg.replyTo.text}
                                         </div>
                                     )}
 
                                     <div
-                                        className={`px-3 py-2 rounded-lg text-sm ${me
-                                            ? 'bg-primary text-primary-foreground'
-                                            : 'bg-muted'
-                                            }`}
+                                        className={cn(
+                                            "rounded-lg",
+                                            isMobile ? "px-2.5 py-1.5 text-sm" : "px-3 py-2 text-sm",
+                                            me
+                                                ? 'bg-primary text-primary-foreground'
+                                                : 'bg-muted'
+                                        )}
                                     >
                                         {msg.text}
                                     </div>
@@ -266,36 +326,58 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                 </div>
             </div>
 
-            {/* Input area - hide for bot */}
             {!isRecordingBot && (
                 <div
-                    className="p-4 border-t border-border mt-auto shrink-0 bg-background"
+                    className={cn(
+                        "border-t border-border mt-auto shrink-0 bg-background",
+                        isMobile ? "p-3" : "p-4"
+                    )}
                     onClick={(e) => e.stopPropagation()}
                 >
                     {replyingTo && (
-                        <div className="flex items-center justify-between bg-muted/30 p-2 mb-2 rounded border-l-4 border-primary text-xs">
-                            <div>
+                        <div className={cn(
+                            "flex items-center justify-between bg-muted/30 rounded border-l-4 border-primary text-xs mb-2",
+                            isMobile ? "p-1.5" : "p-2"
+                        )}>
+                            <div className="flex-1 min-w-0">
                                 <span className="font-bold text-primary">Replying to {replyingTo.senderName}</span>
-                                <div className="text-muted-foreground truncate max-w-[200px]">{replyingTo.text}</div>
+                                <div className={cn(
+                                    "text-muted-foreground truncate",
+                                    isMobile ? "max-w-[180px]" : "max-w-[200px]"
+                                )}>{replyingTo.text}</div>
                             </div>
-                            <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => setReplyingTo(null)}>
-                                <X className="size-3" />
+                            <Button 
+                                variant="ghost" 
+                                size="icon" 
+                                className={cn(isMobile ? "h-7 w-7 ml-2 shrink-0" : "h-6 w-6")} 
+                                onClick={() => setReplyingTo(null)}
+                            >
+                                <X className={cn(isMobile ? "size-3.5" : "size-3")} />
                             </Button>
                         </div>
                     )}
 
-                    <form onSubmit={handleSendMessage} className="flex gap-2">
+                    <form onSubmit={handleSendMessage} className={cn("flex gap-2", isMobile && "gap-2")}>
                         <Input
                             ref={inputRef}
                             value={newMessage}
                             onChange={(e) => setNewMessage(e.target.value)}
                             placeholder="Type a message..."
                             disabled={isSending}
-                            className="flex-1"
-                            autoFocus={true}
+                            className={cn("flex-1", isMobile && "text-base")}
+                            autoFocus={!isMobile}
                         />
-                        <Button type="submit" size="icon" disabled={!newMessage.trim() || isSending}>
-                            {isSending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+                        <Button 
+                            type="submit" 
+                            size="icon" 
+                            disabled={!newMessage.trim() || isSending}
+                            className={cn(isMobile && "size-10")}
+                        >
+                            {isSending ? (
+                                <Loader2 className={cn(isMobile ? "size-5" : "size-4", "animate-spin")} />
+                            ) : (
+                                <Send className={cn(isMobile ? "size-5" : "size-4")} />
+                            )}
                         </Button>
                     </form>
                 </div>

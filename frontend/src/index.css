@@ -278,3 +278,32 @@ hanko-profile {
   border: 5px solid transparent;
   border-top-color: var(--popover);
 }
+
+/* Hide scrollbar utility */
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}
+
+/* Safe area insets for mobile devices */
+@supports (padding: max(0px)) {
+  .pb-safe {
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+  
+  .pt-safe {
+    padding-top: max(1rem, env(safe-area-inset-top));
+  }
+  
+  .top-safe {
+    top: max(1rem, env(safe-area-inset-top));
+  }
+  
+  .bottom-safe {
+    bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+}
