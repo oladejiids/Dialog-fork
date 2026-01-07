@@ -19,6 +19,8 @@ export interface DeviceManagerState {
   currentFacingMode: 'user' | 'environment';
   isLoading: boolean;
   error: string | null;
+  cameraPermissionDenied: boolean;
+  microphonePermissionDenied: boolean;
 }
 
 export interface UseDeviceManagerOptions {
@@ -42,6 +44,8 @@ export function useDeviceManager({
     currentFacingMode: 'user',
     isLoading: true,
     error: null,
+    cameraPermissionDenied: false,
+    microphonePermissionDenied: false,
   });
 
   const permissionRequested = useRef(false);
@@ -56,6 +60,32 @@ export function useDeviceManager({
       isEnumeratingRef.current = true;
       setState(prev => ({ ...prev, isLoading: true, error: null }));
 
+      let cameraPermissionDenied = false;
+      let microphonePermissionDenied = false;
+
+      // Check permission states
+      try {
+        if ('permissions' in navigator) {
+          try {
+            const cameraPermission = await navigator.permissions.query({ name: 'camera' as PermissionName });
+            cameraPermissionDenied = cameraPermission.state === 'denied';
+            console.log('[useDeviceManager] Camera permission state:', cameraPermission.state);
+          } catch (err) {
+            console.warn('[useDeviceManager] Could not query camera permission:', err);
+          }
+
+          try {
+            const micPermission = await navigator.permissions.query({ name: 'microphone' as PermissionName });
+            microphonePermissionDenied = micPermission.state === 'denied';
+            console.log('[useDeviceManager] Microphone permission state:', micPermission.state);
+          } catch (err) {
+            console.warn('[useDeviceManager] Could not query microphone permission:', err);
+          }
+        }
+      } catch (permQueryErr) {
+        console.warn('[useDeviceManager] Permission query failed:', permQueryErr);
+      }
+
       if (!permissionRequested.current) {
         try {
           const stream = await navigator.mediaDevices.getUserMedia({ 
@@ -66,8 +96,42 @@ export function useDeviceManager({
           permissionRequested.current = true;
         } catch (permErr) {
           permissionRequested.current = true;
-          if (permErr instanceof Error && permErr.name !== 'NotAllowedError') {
-            console.warn('Permission request failed:', permErr);
+          if (permErr instanceof Error) {
+            const errorName = permErr.name;
+            const errorMessage = permErr.message.toLowerCase();
+            const isPermissionError = 
+              errorName === 'NotAllowedError' ||
+              errorName === 'PermissionDeniedError' ||
+              errorMessage.includes('permission') ||
+              errorMessage.includes('not allowed') ||
+              errorMessage.includes('denied');
+            
+            if (isPermissionError) {
+              // Try to determine which permission was denied
+              try {
+                const videoStream = await navigator.mediaDevices.getUserMedia({ video: true });
+                videoStream.getTracks().forEach(track => track.stop());
+              } catch (videoErr) {
+                if (videoErr instanceof Error && 
+                    (videoErr.name === 'NotAllowedError' || videoErr.name === 'PermissionDeniedError')) {
+                  cameraPermissionDenied = true;
+                }
+              }
+              
+              try {
+                const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                audioStream.getTracks().forEach(track => track.stop());
+              } catch (audioErr) {
+                if (audioErr instanceof Error && 
+                    (audioErr.name === 'NotAllowedError' || audioErr.name === 'PermissionDeniedError')) {
+                  microphonePermissionDenied = true;
+                }
+              }
+            }
+            
+            if (!isPermissionError) {
+              console.warn('[useDeviceManager] Permission request failed:', permErr);
+            }
           }
         }
       }
@@ -190,6 +254,8 @@ export function useDeviceManager({
         currentFacingMode: persistedFacingMode || 'user',
         isLoading: false,
         error: null,
+        cameraPermissionDenied,
+        microphonePermissionDenied,
       });
     } catch (err) {
       console.error('Failed to enumerate devices:', err);

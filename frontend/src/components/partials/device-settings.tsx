@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Settings, Mic, Video, Volume2, Loader2, Check, RotateCw } from 'lucide-react';
+import { Settings, Mic, Video, Volume2, Loader2, Check, RotateCw, AlertCircle } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -44,6 +44,8 @@ export function DeviceSettings({ room, trigger }: DeviceSettingsProps) {
     currentFacingMode,
     isLoading,
     error,
+    cameraPermissionDenied,
+    microphonePermissionDenied,
     switchAudioInput,
     switchAudioOutput,
     switchVideoInput,
@@ -283,6 +285,13 @@ export function DeviceSettings({ room, trigger }: DeviceSettingsProps) {
                 <Loader2 className="size-4 animate-spin" />
                 Loading devices...
               </div>
+            ) : microphonePermissionDenied ? (
+              <div className="flex items-center gap-2 rounded-md border border-yellow-500/30 bg-yellow-500/5 px-3 py-2 text-sm">
+                <AlertCircle className="h-4 w-4 text-yellow-600 dark:text-yellow-400 shrink-0" />
+                <span className="text-yellow-700 dark:text-yellow-300">
+                  Microphone permission denied. Enable access in browser settings.
+                </span>
+              </div>
             ) : audioInputDevices.length === 0 ? (
               <div className="text-sm text-muted-foreground">
                 No microphones found
@@ -382,6 +391,13 @@ export function DeviceSettings({ room, trigger }: DeviceSettingsProps) {
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Loader2 className="size-4 animate-spin" />
                 Loading devices...
+              </div>
+            ) : cameraPermissionDenied ? (
+              <div className="flex items-center gap-2 rounded-md border border-yellow-500/30 bg-yellow-500/5 px-3 py-2 text-sm">
+                <AlertCircle className="h-4 w-4 text-yellow-600 dark:text-yellow-400 shrink-0" />
+                <span className="text-yellow-700 dark:text-yellow-300">
+                  Camera permission denied. Enable access in browser settings.
+                </span>
               </div>
             ) : videoInputDevices.length === 0 ? (
               <div className="text-sm text-muted-foreground">

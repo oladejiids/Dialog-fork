@@ -153,6 +153,36 @@ export function CustomControlBar({
         };
     }, [localParticipant, room]);
 
+    const isPermissionError = (err: unknown): boolean => {
+        if (!(err instanceof Error)) return false;
+        const errorName = err.name;
+        const errorMessage = err.message.toLowerCase();
+        return (
+            errorName === 'NotAllowedError' ||
+            errorName === 'PermissionDeniedError' ||
+            errorMessage.includes('permission') ||
+            errorMessage.includes('not allowed') ||
+            errorMessage.includes('denied') ||
+            errorMessage.includes('camera permission denied') ||
+            errorMessage.includes('microphone permission denied')
+        );
+    };
+
+    const checkDevicePermission = async (type: 'microphone' | 'camera'): Promise<boolean> => {
+        try {
+            if ('permissions' in navigator) {
+                const permissionName = type === 'microphone' ? 'microphone' : 'camera';
+                const permissionStatus = await navigator.permissions.query({ 
+                    name: permissionName as PermissionName 
+                });
+                return permissionStatus.state !== 'denied';
+            }
+            return true;
+        } catch {
+            return true;
+        }
+    };
+
     const toggleMute = async () => {
         if (!localParticipant || isToggling.mic) return;
         
@@ -161,18 +191,30 @@ export function CustomControlBar({
         try {
             await contextToggleMute();
         } catch (err) {
-            if (!isMuted && err instanceof Error &&
-                (err.name === 'NotAllowedError' || err.message.includes('permission'))) {
-                try {
-                    toast.info('Please allow microphone access to unmute');
-                    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-                    stream.getTracks().forEach(track => track.stop());
-                    await localParticipant.setMicrophoneEnabled(true);
-                    toast.success('Microphone enabled');
-                } catch (permErr) {
-                    console.error('Microphone permission denied:', permErr);
-                    toast.error('Microphone access denied. Please enable it in your browser settings.');
+            const isTryingToUnmute = !isMuted;
+            
+            if (isTryingToUnmute && isPermissionError(err)) {
+                const hasPermission = await checkDevicePermission('microphone');
+                if (!hasPermission) {
+                    toast.error('Microphone permission denied. Please enable microphone access in your browser settings and refresh the page.');
+                } else {
+                    try {
+                        toast.info('Please allow microphone access to unmute');
+                        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                        stream.getTracks().forEach(track => track.stop());
+                        await localParticipant.setMicrophoneEnabled(true);
+                        toast.success('Microphone enabled');
+                    } catch (permErr) {
+                        console.error('Microphone permission denied:', permErr);
+                        if (isPermissionError(permErr)) {
+                            toast.error('Microphone permission denied. Please enable microphone access in your browser settings and refresh the page.');
+                        } else {
+                            toast.error('Failed to access microphone. Please check your device settings.');
+                        }
+                    }
                 }
+            } else if (isPermissionError(err)) {
+                toast.error('Microphone permission denied. Please enable microphone access in your browser settings and refresh the page.');
             } else {
                 console.error('Failed to toggle microphone:', err);
                 toast.error('Failed to toggle microphone');
@@ -194,18 +236,30 @@ export function CustomControlBar({
             await new Promise(resolve => setTimeout(resolve, 150));
         } catch (err) {
             const currentVideoOff = !localParticipant.isCameraEnabled;
-            if (!currentVideoOff && err instanceof Error &&
-                (err.name === 'NotAllowedError' || err.message.includes('permission'))) {
-                try {
-                    toast.info('Please allow camera access to enable video');
-                    const stream = await navigator.mediaDevices.getUserMedia({ video: true });
-                    stream.getTracks().forEach(track => track.stop());
-                    await localParticipant.setCameraEnabled(true);
-                    toast.success('Camera enabled');
-                } catch (permErr) {
-                    console.error('[CustomControlBar] Camera permission denied:', permErr);
-                    toast.error('Camera access denied. Please enable it in your browser settings.');
+            const isTryingToEnable = currentVideoOff;
+            
+            if (isTryingToEnable && isPermissionError(err)) {
+                const hasPermission = await checkDevicePermission('camera');
+                if (!hasPermission) {
+                    toast.error('Camera permission denied. Please enable camera access in your browser settings and refresh the page.');
+                } else {
+                    try {
+                        toast.info('Please allow camera access to enable video');
+                        const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+                        stream.getTracks().forEach(track => track.stop());
+                        await localParticipant.setCameraEnabled(true);
+                        toast.success('Camera enabled');
+                    } catch (permErr) {
+                        console.error('[CustomControlBar] Camera permission denied:', permErr);
+                        if (isPermissionError(permErr)) {
+                            toast.error('Camera permission denied. Please enable camera access in your browser settings and refresh the page.');
+                        } else {
+                            toast.error('Failed to access camera. Please check your device settings.');
+                        }
+                    }
                 }
+            } else if (isPermissionError(err)) {
+                toast.error('Camera permission denied. Please enable camera access in your browser settings and refresh the page.');
             } else {
                 console.error('[CustomControlBar] Failed to toggle camera:', err);
                 toast.error('Failed to toggle camera');
