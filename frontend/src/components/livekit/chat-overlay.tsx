@@ -2,9 +2,9 @@ import { RemoteParticipant, Room, RoomEvent } from 'livekit-client';
 import { Button } from '@/components/ui/button';
 import { Loader2, X, Send, Reply } from 'lucide-react';
 import { Input } from '@/components/ui/input';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useAuth } from '@/context/AuthContext';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { apiUrl } from '@/lib/api';
 import { toast } from 'sonner';
 import { useIsMobile } from '@/hooks/use-mobile';
@@ -46,6 +46,10 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
     const [newMessage, setNewMessage] = useState('');
     const [isSending, setIsSending] = useState(false);
     const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
+    const [mentionableUsers, setMentionableUsers] = useState<Array<{ id: string; name: string; email?: string; avatarUrl?: string }>>([]);
+    const [mentionQuery, setMentionQuery] = useState<string | null>(null);
+    const [mentionTriggerIndex, setMentionTriggerIndex] = useState<number | null>(null);
+    const [mentionIndex, setMentionIndex] = useState(0);
     const scrollRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
 
@@ -78,8 +82,22 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
             try {
                 const res = await fetch(apiUrl(`calls/${meetingCode}/chat`), { credentials: 'include' });
                 if (!res.ok) throw new Error('Failed to load chat');
-                const data = await res.json();
-                setMessages(data);
+                const comments = await res.json();
+                
+                // Convert Comments to ChatMessage format for display
+                const chatMessages: ChatMessage[] = comments.map((comment: any) => ({
+                    id: comment.id,
+                    senderName: comment.author?.name || comment.author || 'Unknown',
+                    senderIdentity: comment.authorId || comment.author?.id || '',
+                    text: comment.text,
+                    isBot: false,
+                    replyToId: comment.parentCommentId,
+                    createdAt: comment.createdAt,
+                    timestamp: comment.timestampSec,
+                    avatarUrl: comment.author?.avatarUrl,
+                }));
+                
+                setMessages(chatMessages);
             } catch (err) {
                 console.error("Failed to fetch chat history", err);
             }
@@ -87,6 +105,60 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
 
         fetchHistory();
     }, [meetingCode]);
+
+    // Fetch team members for mentions
+    useEffect(() => {
+        const fetchTeamMembers = async () => {
+            if (!profile?.team?.id) return;
+            try {
+                const res = await fetch(apiUrl(`teams/${profile.team.id}/members`), { credentials: 'include' });
+                if (!res.ok) return;
+                const data: Array<{ userId: string; name: string; email: string; avatarUrl?: string }> = await res.json();
+                setMentionableUsers(data.map(m => ({ id: m.userId, name: m.name, email: m.email, avatarUrl: m.avatarUrl })));
+            } catch (err) {
+                console.error('Failed to fetch team members for mentions', err);
+            }
+        };
+
+        fetchTeamMembers();
+    }, [profile?.team?.id]);
+
+    const mentionSuggestions = useMemo(() => {
+        if (mentionQuery === null) return [];
+        const q = mentionQuery.toLowerCase();
+        const filtered = q
+            ? mentionableUsers.filter(u => u.name.toLowerCase().includes(q) || (u.email?.toLowerCase().includes(q)))
+            : mentionableUsers;
+        return filtered.slice(0, 8);
+    }, [mentionQuery, mentionableUsers]);
+
+    useEffect(() => {
+        if (mentionIndex >= mentionSuggestions.length) {
+            setMentionIndex(0);
+        }
+    }, [mentionIndex, mentionSuggestions]);
+
+    const insertMention = useCallback((user: { id: string; name: string }) => {
+        if (mentionTriggerIndex === null || !inputRef.current) return;
+        const value = newMessage;
+        const before = value.slice(0, mentionTriggerIndex);
+        const queryLen = (mentionQuery ?? '').length;
+        const after = value.slice(mentionTriggerIndex + 1 + queryLen);
+        const mentionText = `@${user.name} `;
+        const nextValue = `${before}${mentionText}${after}`;
+        setNewMessage(nextValue);
+        setMentionQuery(null);
+        setMentionTriggerIndex(null);
+        setMentionIndex(0);
+
+        requestAnimationFrame(() => {
+            if (inputRef.current) {
+                const caretPos = (before + mentionText).length;
+                inputRef.current.focus();
+                inputRef.current.setSelectionRange(caretPos, caretPos);
+            }
+        });
+    }, [mentionTriggerIndex, mentionQuery, newMessage]);
 
 
     // Listen for P2P chat messages
@@ -188,10 +260,23 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                 body: JSON.stringify({
                     id: msgID,
                     text: text,
-                    replyToId: replyingTo?.id,
-                    senderName: senderName
+                    replyToId: replyingTo?.id ? replyingTo.id : undefined
                 })
-            }).catch(err => console.error("Background save failed:", err));
+            })
+            .then(async (res) => {
+                if (res.ok) {
+                    const comment = await res.json();
+                    // Update the optimistic message with the actual comment data
+                    setMessages(prev => prev.map(msg => 
+                        msg.id === msgID ? {
+                            ...msg,
+                            id: comment.id,
+                            timestamp: comment.timestampSec,
+                        } : msg
+                    ));
+                }
+            })
+            .catch(err => console.error("Background save failed:", err));
 
         } catch (error) {
             console.error('Failed to send message:', error);
@@ -358,15 +443,87 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                     )}
 
                     <form onSubmit={handleSendMessage} className={cn("flex gap-2", isMobile && "gap-2")}>
-                        <Input
-                            ref={inputRef}
-                            value={newMessage}
-                            onChange={(e) => setNewMessage(e.target.value)}
-                            placeholder="Type a message..."
-                            disabled={isSending}
-                            className={cn("flex-1", isMobile && "text-base")}
-                            autoFocus={!isMobile}
-                        />
+                        <div className="relative flex-1">
+                            <Input
+                                ref={inputRef}
+                                value={newMessage}
+                                onChange={(e) => {
+                                    const value = e.target.value;
+                                    const caret = e.target.selectionStart ?? value.length;
+                                    const pre = value.slice(0, caret);
+                                    const match = pre.match(/@([\w.\-_]{0,32})$/);
+                                    if (match) {
+                                        setMentionQuery(match[1]);
+                                        setMentionTriggerIndex(caret - match[0].length);
+                                        setMentionIndex(0);
+                                    } else {
+                                        setMentionQuery(null);
+                                        setMentionTriggerIndex(null);
+                                        setMentionIndex(0);
+                                    }
+                                    setNewMessage(value);
+                                }}
+                                onKeyDown={(e) => {
+                                    if (mentionQuery !== null && mentionSuggestions.length > 0) {
+                                        if (e.key === 'ArrowDown') {
+                                            e.preventDefault();
+                                            setMentionIndex(prev => (prev + 1) % mentionSuggestions.length);
+                                            return;
+                                        }
+                                        if (e.key === 'ArrowUp') {
+                                            e.preventDefault();
+                                            setMentionIndex(prev => (prev - 1 + mentionSuggestions.length) % mentionSuggestions.length);
+                                            return;
+                                        }
+                                        if (e.key === 'Enter' && !e.shiftKey) {
+                                            e.preventDefault();
+                                            const selected = mentionSuggestions[mentionIndex] ?? mentionSuggestions[0];
+                                            if (selected) {
+                                                insertMention(selected);
+                                                return;
+                                            }
+                                        }
+                                        if (e.key === 'Escape') {
+                                            setMentionQuery(null);
+                                            setMentionTriggerIndex(null);
+                                            setMentionIndex(0);
+                                            return;
+                                        }
+                                    }
+                                }}
+                                placeholder="Type a message..."
+                                disabled={isSending}
+                                className={cn("flex-1", isMobile && "text-base")}
+                                autoFocus={!isMobile}
+                            />
+                            {mentionQuery !== null && mentionSuggestions.length > 0 && (
+                                <div className="absolute bottom-full left-0 right-0 z-20 mb-1 rounded-md border bg-popover shadow-md max-h-60 overflow-y-auto">
+                                    {mentionSuggestions.map((user, idx) => {
+                                        const isActive = idx === mentionIndex;
+                                        return (
+                                            <button
+                                                key={user.id}
+                                                type="button"
+                                                className={cn(
+                                                    "w-full flex items-center gap-2 px-2 py-1.5 text-left text-sm hover:bg-muted",
+                                                    isActive && "bg-muted"
+                                                )}
+                                                onClick={() => insertMention(user)}
+                                            >
+                                                <Avatar className="h-6 w-6">
+                                                    <AvatarImage src={user.avatarUrl} alt={user.name} />
+                                                    <AvatarFallback>{(user.name?.[0] || 'U').toUpperCase()}</AvatarFallback>
+                                                </Avatar>
+                                                <div className="flex-1 min-w-0">
+                                                    <div className="font-medium truncate">{user.name}</div>
+                                                    {user.email && <div className="text-xs text-muted-foreground truncate">{user.email}</div>}
+                                                </div>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </div>
                         <Button 
                             type="submit" 
                             size="icon" 

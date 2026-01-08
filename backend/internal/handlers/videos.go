@@ -1560,8 +1560,19 @@ func (h *Handler) ListComments(c *gin.Context) {
 	if _, ok := h.ensureVideoPermission(c, c.Param("id"), false); !ok {
 		return
 	}
+	videoID := c.Param("id")
+	commentType := c.Query("type")
+
+	query := h.DB.Preload("Author").Where("video_id = ?", videoID)
+
+	if commentType != "" && commentType != "all" {
+		query = query.Where("comment_type = ?", commentType)
+	} else {
+		query = query.Where("comment_type IN (?, ?)", "user", "chat")
+	}
+
 	var comments []models.Comment
-	if err := h.DB.Preload("Author").Where("video_id = ?", c.Param("id")).Order("created_at ASC").Find(&comments).Error; err != nil {
+	if err := query.Order("created_at ASC").Find(&comments).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
@@ -1646,6 +1657,7 @@ func (h *Handler) AddComment(c *gin.Context) {
 		Text:            strings.TrimSpace(req.Text),
 		TimestampSec:    req.TimestampSec,
 		ParentCommentID: req.ParentCommentID,
+		CommentType:     "user",
 		CreatedAt:       time.Now().UTC(),
 	}
 	if err := h.DB.Create(&cm).Error; err != nil {

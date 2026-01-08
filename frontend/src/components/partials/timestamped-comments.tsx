@@ -299,8 +299,10 @@ export function TimestampedCommentsPanel({
     setForceOpenIds(ancestors)
   }, [highlightedCommentId, allComments])
 
-  // Filter to only top-level comments
-  const topLevelComments = comments.filter(c => !c.parentCommentId)
+  // Filter to only top-level comments and exclude system comments
+  const topLevelComments = comments.filter(c => 
+    !c.parentCommentId && c.commentType !== 'system'
+  )
 
   // Sort comments: timestamped first (by timestamp), then general (by createdAt)
   const sortedComments = [...topLevelComments].sort((a, b) => {

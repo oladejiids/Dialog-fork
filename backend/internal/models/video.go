@@ -85,6 +85,7 @@ type Comment struct {
 	TimestampSec    *float64  `gorm:"type:decimal(10,3)" json:"timestampSec,omitempty"`
 	ParentCommentID *string   `gorm:"type:char(36);index" json:"parentCommentId,omitempty"`
 	ParentComment   *Comment  `gorm:"foreignKey:ParentCommentID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
+	CommentType     string    `gorm:"size:32;default:'user';index:idx_comments_type_video" json:"commentType"`
 	CreatedAt       time.Time `json:"createdAt"`
 }
 

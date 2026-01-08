@@ -9,14 +9,14 @@ import (
 	"github.com/google/uuid"
 )
 
-// GetCallChat returns the chat history for a specific call
+// GetCallChat returns the chat history for a specific call as Comments
 // @Summary      Get Chat History
-// @Description  Retrieves all chat messages for a call
+// @Description  Retrieves all chat messages for a call as Comments with commentType='chat'
 // @Tags         Chat
 // @Accept       json
 // @Produce      json
 // @Param        id   path      string  true  "Call ID"
-// @Success      200  {array}   models.ChatMessage
+// @Success      200  {array}   models.Comment
 // @Failure      400  {object}  map[string]interface{}
 // @Failure      404  {object}  map[string]interface{}
 // @Router       /calls/{id}/chat [get]
@@ -27,37 +27,48 @@ func (h *Handler) GetCallChat(c *gin.Context) {
 		return
 	}
 
-	// Verify call exists and resolve ID
 	call, err := resolveCallID(h.DB, callID)
 	if err != nil {
 		respondError(c, http.StatusNotFound, "call not found")
 		return
 	}
-	// Use resolved UUID for message query
-	callID = call.ID.String()
 
-	// Fetch messages with preloaded ReplyTo
-	var messages []models.ChatMessage
-	if err := h.DB.Where("call_id = ?", callID).
-		Preload("ReplyTo").
-		Order("created_at asc").
-		Find(&messages).Error; err != nil {
+	var recording models.CallRecording
+	if err := h.DB.Where("call_id = ?", call.ID).
+		Where("video_id IS NOT NULL").
+		First(&recording).Error; err != nil {
+		c.JSON(http.StatusOK, []models.Comment{})
+		return
+	}
+
+	if recording.VideoID == nil {
+		c.JSON(http.StatusOK, []models.Comment{})
+		return
+	}
+
+	var comments []models.Comment
+	if err := h.DB.Where("video_id = ?", *recording.VideoID).
+		Where("comment_type = ?", "chat").
+		Preload("Author").
+		Preload("ParentComment").
+		Order("created_at ASC").
+		Find(&comments).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "failed to fetch chat history")
 		return
 	}
 
-	c.JSON(http.StatusOK, messages)
+	c.JSON(http.StatusOK, comments)
 }
 
-// PostCallChatMessage saves a new chat message
+// PostCallChatMessage saves a new chat message as a Comment
 // @Summary      Send Chat Message
-// @Description  Saves a chat message to the database
+// @Description  Saves a chat message to the database as a Comment with commentType='chat'
 // @Tags         Chat
 // @Accept       json
 // @Produce      json
 // @Param        id    path      string  true  "Call ID"
 // @Param        body  body      object  true  "Message Content"
-// @Success      200   {object}  models.ChatMessage
+// @Success      200   {object}  models.Comment
 // @Failure      400   {object}  map[string]interface{}
 // @Router       /calls/{id}/chat [post]
 func (h *Handler) PostCallChatMessage(c *gin.Context) {
@@ -68,10 +79,9 @@ func (h *Handler) PostCallChatMessage(c *gin.Context) {
 	}
 
 	var req struct {
-		ID                 string     `json:"id"`
-		Text               string     `json:"text"`
-		ReplyToID          *uuid.UUID `json:"replyToId"`
-		SenderNameOverride string     `json:"senderName"`
+		ID        string     `json:"id"`
+		Text      string     `json:"text"`
+		ReplyToID *uuid.UUID `json:"replyToId"`
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -84,72 +94,87 @@ func (h *Handler) PostCallChatMessage(c *gin.Context) {
 		return
 	}
 
+	if len(req.Text) > 1000 {
+		respondError(c, http.StatusBadRequest, "Message too long (max 1000 characters)")
+		return
+	}
+
 	userIDStr, isAuthenticated := c.Get("user.subject")
 	if !isAuthenticated {
 		respondError(c, http.StatusUnauthorized, "Authentication required")
 		return
 	}
 
-	if len(req.Text) > 1000 {
-		respondError(c, http.StatusBadRequest, "Message too long (max 1000 characters)")
+	userID, err := uuid.Parse(userIDStr.(string))
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "Invalid user ID")
 		return
 	}
 
-	var userID *uuid.UUID
-	var senderName string
-	var senderIdentity string
-
-	if userIDStrVal, ok := userIDStr.(string); ok {
-		uID, err := uuid.Parse(userIDStrVal)
-		if err == nil {
-			userID = &uID
-			var user models.User
-			if err := h.DB.First(&user, "id = ?", uID).Error; err == nil {
-				senderName = user.Name
-				senderIdentity = user.ID
-			} else {
-				senderName = "User"
-				senderIdentity = uID.String()
-			}
-		}
-	}
-
-	if req.SenderNameOverride != "" {
-		senderName = req.SenderNameOverride
-	}
-
-	// Resolve call ID
 	call, err := resolveCallID(h.DB, callID)
 	if err != nil {
 		respondError(c, http.StatusNotFound, "call not found")
 		return
 	}
-	parsedCallID := call.ID
 
-	var messageID uuid.UUID
-	if req.ID != "" {
-		if parsedID, err := uuid.Parse(req.ID); err == nil {
-			messageID = parsedID
-		}
-	}
+	var recording models.CallRecording
+	recordingErr := h.DB.Where("call_id = ? AND status IN (?, ?)", call.ID, "processing", "completed").
+		First(&recording).Error
 
-	msg := models.ChatMessage{
-		CallID:         parsedCallID,
-		UserID:         userID,
-		SenderName:     senderName,
-		SenderIdentity: senderIdentity,
-		Text:           req.Text,
-		ReplyToID:      req.ReplyToID,
-		CreatedAt:      time.Now(),
-	}
-	if messageID != uuid.Nil {
-		msg.ID = messageID
-	}
-
-	if err := h.DB.Create(&msg).Error; err != nil {
-		respondError(c, http.StatusInternalServerError, "failed to save message")
+	if recordingErr != nil {
+		c.JSON(http.StatusOK, gin.H{
+			"message": "Chat not saved - recording not active",
+			"saved":   false,
+		})
 		return
 	}
 
-	c.JSON(http.StatusOK, msg)
+	if recording.VideoID == nil {
+		respondError(c, http.StatusBadRequest, "Recording has no video ID")
+		return
+	}
+
+	var videoTimestampSec *float64
+
+	if recording.Status == "processing" {
+		recordingStartTime := recording.CreatedAt
+		secs := time.Since(recordingStartTime).Seconds()
+		videoTimestampSec = &secs
+	} else {
+		videoTimestampSec = nil
+	}
+
+	commentID := uuid.New().String()
+	if req.ID != "" {
+		if parsedID, err := uuid.Parse(req.ID); err == nil {
+			commentID = parsedID.String()
+		}
+	}
+
+	comment := models.Comment{
+		ID:           commentID,
+		VideoID:      *recording.VideoID,
+		AuthorID:     userID.String(),
+		Text:         req.Text,
+		TimestampSec: videoTimestampSec,
+		CommentType:  "chat",
+		CreatedAt:    time.Now().UTC(),
+	}
+
+	if req.ReplyToID != nil {
+		replyIDStr := req.ReplyToID.String()
+		comment.ParentCommentID = &replyIDStr
+	}
+
+	if err := h.DB.Create(&comment).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "failed to save comment")
+		return
+	}
+
+	if err := h.DB.Preload("Author").First(&comment, "id = ?", comment.ID).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "failed to load comment")
+		return
+	}
+
+	c.JSON(http.StatusOK, comment)
 }
