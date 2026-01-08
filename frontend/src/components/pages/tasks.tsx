@@ -99,6 +99,7 @@ import {
   fetchProjectMembers,
   fetchTasks,
   updateTask,
+  type CreateTaskPayload,
 } from "@/lib/tasks-api";
 import type { ApiTask, ProjectMember } from "@/types/tasks";
 
@@ -168,6 +169,15 @@ type TaskFormState = {
   parentTaskNumber: number | null;
   dueDate: string | null;
   dependencies: number[];
+  subTasks: LocalSubTask[];
+};
+
+type LocalSubTask = {
+  title: string;
+  description: string;
+  priority: string;
+  label: string;
+  assignees: string[];
 };
 
 // --- Constants ---
@@ -1413,16 +1423,43 @@ export default function TasksPage() {
       <TaskDialog
         open={isCreateOpen}
         onOpenChange={setIsCreateOpen}
-        onSubmit={async (v: any) => {
-          const payload = {
-            ...v,
-            tags: composeTags(v.label, v.priority, v.otherTags),
-            dependencies: v.dependencies,
-          };
-          await createTask(payload);
-          setIsCreateOpen(false);
-          setRefreshNonce((n) => n + 1);
-          toast.success("Task created");
+        onSubmit={async (v: TaskFormState) => {
+          try {
+            const payload: CreateTaskPayload = {
+              title: v.title,
+              description: v.description,
+              projectSlug: v.projectSlug,
+              state: v.state,
+              progress: v.progress,
+              tags: composeTags(v.label, v.priority, v.otherTags),
+              dependencies: v.dependencies,
+              dueDate: v.dueDate,
+              parentTaskNumber: v.parentTaskNumber,
+            };
+
+            const parentTask = await createTask(payload);
+
+            if (v.subTasks && v.subTasks.length > 0) {
+              for (const st of v.subTasks) {
+                await createTask({
+                  title: st.title,
+                  description: st.description,
+                  projectSlug: v.projectSlug,
+                  state: "Todo",
+                  progress: 0,
+                  tags: composeTags(st.label, st.priority, []),
+                  assignees: st.assignees,
+                  parentTaskNumber: parentTask.number,
+                });
+              }
+            }
+
+            setIsCreateOpen(false);
+            setRefreshNonce((n) => n + 1);
+            toast.success("Task created");
+          } catch (err: any) {
+            toast.error(err.message || "Failed to create task");
+          }
         }}
         projectOptions={projects}
         ensureMembers={ensureMembers}
@@ -1566,6 +1603,16 @@ function TaskDialog({
     parentTaskNumber: null,
     dueDate: null,
     dependencies: [],
+    subTasks: [],
+  });
+
+  const [showSubTaskForm, setShowSubTaskForm] = useState(false);
+  const [subTaskInput, setSubTaskInput] = useState<LocalSubTask>({
+    title: "",
+    description: "",
+    priority: "medium",
+    label: "feature",
+    assignees: [],
   });
 
   useEffect(() => {
@@ -1583,6 +1630,15 @@ function TaskDialog({
         parentTaskNumber: null,
         dueDate: null,
         dependencies: [],
+        subTasks: [],
+      });
+      setShowSubTaskForm(false);
+      setSubTaskInput({
+        title: "",
+        description: "",
+        priority: "medium",
+        label: "feature",
+        assignees: [],
       });
     }
   }, [open]);
@@ -1973,7 +2029,11 @@ function TaskDialog({
                   </DropdownMenuSub>
 
                   <DropdownMenuSeparator className="bg-white/[0.06] my-1.5" />
-                  <DropdownMenuItem className="flex items-center gap-2.5 text-[#e4e4e7] focus:bg-white/[0.08] rounded-md px-2 py-2 cursor-pointer transition-colors group">
+                  <DropdownMenuItem
+                    onClick={() => setShowSubTaskForm(true)}
+                    className="flex items-center gap-2.5 text-[#e4e4e7] focus:bg-white/[0.08] rounded-md px-2 py-2 cursor-pointer transition-colors group"
+                  >
+                    {" "}
                     <Tags className="h-3.5 w-3.5 text-[#a1a1aa] group-hover:text-white transition-colors" />
                     <span className="text-[13px] font-medium">
                       Add sub tasks
@@ -1983,6 +2043,296 @@ function TaskDialog({
               </DropdownMenu>
             </div>
           </div>
+
+          {/* Sub-tasks Section */}
+          {(form.subTasks.length > 0 || showSubTaskForm) && (
+            <div className="bg-white/[0.01] border-t border-white/[0.04]">
+              {/* Existing Sub-tasks List */}
+              {form.subTasks.length > 0 && (
+                <div className="px-5 py-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#DCD8FE90]">
+                      Sub-tasks
+                    </h3>
+                    {!showSubTaskForm && (
+                      <button
+                        onClick={() => setShowSubTaskForm(true)}
+                        className="p-1 hover:bg-white/5 rounded text-slate-400 hover:text-slate-200 transition-colors"
+                      >
+                        <Plus className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                  <div className="space-y-1">
+                    {form.subTasks.map((st, idx) => (
+                      <div
+                        key={idx}
+                        className="flex items-center justify-between py-2 group/st"
+                      >
+                        <div className="flex items-center gap-3">
+                          <Circle className="h-3.5 w-3.5 text-slate-600" />
+                          <span className="text-[13px] text-slate-200">
+                            {st.title}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          {st.label && (
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] uppercase font-bold bg-white/5 border-white/10 text-slate-400"
+                            >
+                              {st.label}
+                            </Badge>
+                          )}
+                          <div className="flex -space-x-1">
+                            {st.assignees.map((aId) => {
+                              const members =
+                                projectMembers[form.projectSlug] || [];
+                              const m = members.find((m) => m.userId === aId);
+                              return (
+                                <Avatar
+                                  key={aId}
+                                  className="h-5 w-5 border border-[#1a1b26]"
+                                >
+                                  <AvatarImage src={m?.avatarUrl} />
+                                  <AvatarFallback className="text-[8px] bg-slate-800 text-slate-400">
+                                    {initialsFromName(
+                                      m?.name || m?.email || "?"
+                                    )}
+                                  </AvatarFallback>
+                                </Avatar>
+                              );
+                            })}
+                          </div>
+                          <button
+                            onClick={() =>
+                              setForm((f) => ({
+                                ...f,
+                                subTasks: f.subTasks.filter(
+                                  (_, i) => i !== idx
+                                ),
+                              }))
+                            }
+                            className="p-1 opacity-0 group-hover/st:opacity-100 hover:bg-white/5 rounded text-slate-500 hover:text-slate-300 transition-all"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Create Sub-task Form */}
+              {showSubTaskForm && (
+                <div className="px-5 py-4 border-t border-white/[0.04] bg-white/[0.02]">
+                  <div className="flex items-center gap-2 mb-2">
+                    <h3 className="text-[11px] font-bold tracking-wider text-[#DCD8FE90]">
+                      Create sub-tasks
+                    </h3>
+                  </div>
+                  <div className="space-y-4">
+                    <div className="flex items-start gap-3">
+                      <Circle className="h-4 w-4 text-[#DCD8FE50] mt-2.5" />
+                      <div className="flex-1 space-y-1">
+                        <input
+                          autoFocus
+                          placeholder="Issue title"
+                          value={subTaskInput.title}
+                          onChange={(e) =>
+                            setSubTaskInput((prev) => ({
+                              ...prev,
+                              title: e.target.value,
+                            }))
+                          }
+                          className="w-full bg-transparent border-none outline-none text-[15px] text-slate-200 placeholder:text-[#DCD8FE50] font-medium"
+                        />
+                        <textarea
+                          placeholder="Add description..."
+                          value={subTaskInput.description}
+                          onChange={(e) =>
+                            setSubTaskInput((prev) => ({
+                              ...prev,
+                              description: e.target.value,
+                            }))
+                          }
+                          className="w-full bg-transparent border-none outline-none text-[13px] text-slate-400 placeholder:[#DCD8FE50] resize-none min-h-[60px]"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        {/* Priority */}
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <button className="h-7 flex items-center gap-1.5 px-2 rounded-lg bg-white/[0.03] border border-white/[0.08] hover:bg-white/[0.06] transition-colors text-[11px] font-medium text-slate-400">
+                              <Flag
+                                className={cn(
+                                  "h-3 w-3",
+                                  PRIORITY_OPTIONS.find(
+                                    (p) => p.value === subTaskInput.priority
+                                  )?.color || "text-[#D2D3E0]"
+                                )}
+                              />
+                              {PRIORITY_OPTIONS.find(
+                                (p) => p.value === subTaskInput.priority
+                              )?.label || "Priority"}
+                            </button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent className="bg-[#0c0c0e] border-[#1f1f23]">
+                            {PRIORITY_OPTIONS.map((p) => (
+                              <DropdownMenuItem
+                                key={p.value}
+                                onSelect={() =>
+                                  setSubTaskInput((prev) => ({
+                                    ...prev,
+                                    priority: p.value,
+                                  }))
+                                }
+                                className="text-[11px]"
+                              >
+                                {p.label}
+                              </DropdownMenuItem>
+                            ))}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+
+                        {/* Assignee */}
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <button className="h-7 flex items-center gap-1.5 px-2 rounded-lg bg-white/[0.03] border border-white/[0.08] hover:bg-white/[0.06] transition-colors text-[11px] font-medium text-slate-400">
+                              <User className="h-3 w-3" />
+                              {subTaskInput.assignees.length === 0
+                                ? "Assignee"
+                                : `${subTaskInput.assignees.length} selected`}
+                            </button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent className="bg-[#0c0c0e] border-[#1f1f23] max-h-[300px] overflow-y-auto">
+                            {(projectMembers[form.projectSlug] || []).map(
+                              (m) => (
+                                <DropdownMenuItem
+                                  key={m.userId}
+                                  onSelect={(e) => {
+                                    e.preventDefault();
+                                    setSubTaskInput((prev) => ({
+                                      ...prev,
+                                      assignees: prev.assignees.includes(
+                                        m.userId
+                                      )
+                                        ? prev.assignees.filter(
+                                            (id) => id !== m.userId
+                                          )
+                                        : [...prev.assignees, m.userId],
+                                    }));
+                                  }}
+                                  className="flex items-center gap-2 px-2 py-1.5"
+                                >
+                                  <div
+                                    className={cn(
+                                      "h-3 w-3 border rounded-sm flex items-center justify-center",
+                                      subTaskInput.assignees.includes(m.userId)
+                                        ? "bg-slate-200 border-slate-200"
+                                        : "border-white/20"
+                                    )}
+                                  >
+                                    {subTaskInput.assignees.includes(
+                                      m.userId
+                                    ) && (
+                                      <Check className="h-2 w-2 text-black" />
+                                    )}
+                                  </div>
+                                  <Avatar className="h-5 w-5">
+                                    <AvatarImage src={m.avatarUrl} />
+                                    <AvatarFallback className="text-[8px]">
+                                      {initialsFromName(
+                                        m.name || m.email || "?"
+                                      )}
+                                    </AvatarFallback>
+                                  </Avatar>
+                                  <span className="text-[11px] text-slate-300">
+                                    {m.name || m.email}
+                                  </span>
+                                </DropdownMenuItem>
+                              )
+                            )}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+
+                        {/* Label */}
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <button className="h-7 flex items-center gap-1.5 px-2 rounded-lg bg-white/[0.03] border border-white/[0.08] hover:bg-white/[0.06] transition-colors text-[11px] font-medium text-slate-400">
+                              <Tag className="h-3 w-3" />
+                              {LABEL_OPTIONS.find(
+                                (l) => l.value === subTaskInput.label
+                              )?.label || "Label"}
+                            </button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent className="bg-[#0c0c0e] border-[#1f1f23]">
+                            {LABEL_OPTIONS.map((l) => (
+                              <DropdownMenuItem
+                                key={l.value}
+                                onSelect={() =>
+                                  setSubTaskInput((prev) => ({
+                                    ...prev,
+                                    label: l.value,
+                                  }))
+                                }
+                                className="text-[11px]"
+                              >
+                                {l.label}
+                              </DropdownMenuItem>
+                            ))}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
+
+                      <div className="flex items-center gap-3">
+                        <button
+                          onClick={() => {
+                            setShowSubTaskForm(false);
+                            setSubTaskInput({
+                              title: "",
+                              description: "",
+                              priority: "medium",
+                              label: "feature",
+                              assignees: [],
+                            });
+                          }}
+                          className="text-[11px] font-bold text-slate-400 hover:text-slate-200"
+                        >
+                          Cancel
+                        </button>
+                        <Button
+                          onClick={() => {
+                            if (!subTaskInput.title.trim()) return;
+                            setForm((f) => ({
+                              ...f,
+                              subTasks: [...f.subTasks, subTaskInput],
+                            }));
+                            setSubTaskInput({
+                              title: "",
+                              description: "",
+                              priority: "medium",
+                              label: "feature",
+                              assignees: [],
+                            });
+                            setShowSubTaskForm(false);
+                          }}
+                          className="h-7 px-4 bg-white text-black hover:bg-slate-200 text-[11px] font-bold rounded-md"
+                          disabled={!subTaskInput.title.trim()}
+                        >
+                          Add sub-issue
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="h-[1px] bg-white/[0.04]" />
 
