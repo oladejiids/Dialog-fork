@@ -681,24 +681,34 @@ function TaskActionsDropdown({
           <MoreHorizontal className="h-4 w-4" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem onSelect={onView}>
-          <Eye className="h-3.5 w-3.5 mr-2" /> View
+      <DropdownMenuContent
+        align="end"
+        className="w-48 bg-[#1C1C1C] border-[#2D2D2D] p-1 shadow-2xl"
+      >
+        <DropdownMenuItem
+          onSelect={onView}
+          className="text-[#E2E2E2] focus:bg-white/5 focus:text-white px-3 py-2.5 cursor-pointer text-[14px] leading-tight font-medium"
+        >
+          View details
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={onEdit}>
-          <Pencil className="h-3.5 w-3.5 mr-2" /> Edit
+        <DropdownMenuItem
+          onSelect={onEdit}
+          className="text-[#E2E2E2] focus:bg-white/5 focus:text-white px-3 py-2.5 cursor-pointer text-[14px] leading-tight font-medium"
+        >
+          Edit task
         </DropdownMenuItem>
-        {canHaveSubtask && (
-          <DropdownMenuItem onSelect={onCreateSubtask}>
-            <Plus className="h-3.5 w-3.5 mr-2" /> Add subtask
-          </DropdownMenuItem>
-        )}
-        <DropdownMenuItem onSelect={onDuplicate}>
-          <Copy className="h-3.5 w-3.5 mr-2" /> Duplicate
+        <DropdownMenuItem
+          onSelect={onDuplicate}
+          className="text-[#E2E2E2] focus:bg-white/5 focus:text-white px-3 py-2.5 cursor-pointer text-[14px] leading-tight font-medium"
+        >
+          Duplicate
         </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={onDelete} className="text-rose-500">
-          <Trash2 className="h-3.5 w-3.5 mr-2" /> Delete
+        <DropdownMenuSeparator className="bg-[#2D2D2D] -mx-1 my-1" />
+        <DropdownMenuItem
+          onSelect={onDelete}
+          className="text-[#F87171] focus:bg-white/5 focus:text-[#F87171] px-3 py-2.5 cursor-pointer text-[14px] leading-tight font-medium"
+        >
+          Delete Task
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -758,8 +768,8 @@ function StatusGroup({
   });
 
   return (
-    <div className="space-y-1 bg-[#191919] p-1">
-      <div className="flex items-center justify-between group/status px-4 py-3 bg-[#1D1D1D]">
+    <div className="space-y-1 bg-[#191919] p-1 rounded-lg">
+      <div className="flex items-center justify-between group/status px-4 py-3 bg-[#1D1D1D] rounded-lg">
         <div className="flex items-center gap-2">
           <TaskStatusIcon stateSlug={toStateSlug(status)} className="h-4 w-4" />
           <h3 className="text-sm font-semibold text-[#D9D9D9]">{status}</h3>
@@ -1127,6 +1137,17 @@ export default function TasksPage() {
     }
   };
 
+  const handleDuplicate = async (task: TaskView) => {
+    const tid = toast.loading("Duplicating task...");
+    try {
+      await duplicateTaskTree(task, task.raw.parentNumber || null, true);
+      toast.success("Task duplicated", { id: tid });
+      setRefreshNonce((n) => n + 1);
+    } catch (err: any) {
+      toast.error(err.message || "Duplicate failed", { id: tid });
+    }
+  };
+
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor)
@@ -1386,7 +1407,7 @@ export default function TasksPage() {
                               onViewTask={(task) => {
                                 setActiveTaskId(task.id);
                               }}
-                              onDuplicateTask={(task) => duplicateTask(task)}
+                              onDuplicateTask={(task) => handleDuplicate(task)}
                               onCreateSubtask={() => {
                                 /* handle subtask */
                               }}
@@ -1522,22 +1543,31 @@ function findTaskById(list: TaskView[], id: number): TaskView | null {
   return null;
 }
 
-async function duplicateTask(task: TaskView) {
-  try {
-    const { priority, label, otherTags } = parseTagMetadata(task.raw.tags);
-    const payload = {
-      title: `${task.title} (copy)`,
-      projectSlug: task.projectSlug,
-      state: task.state,
-      progress: task.progress,
-      tags: composeTags(label, priority, otherTags),
-      assignees: task.assigneeIds,
-    };
-    await createTask(payload);
-    toast.success("Duplicated");
-    window.location.reload(); // lazy refresh
-  } catch (e) {
-    toast.error("Duplicate failed");
+async function duplicateTaskTree(
+  task: TaskView,
+  parentNumber: number | null,
+  isRoot: boolean
+) {
+  const { priority, label, otherTags } = parseTagMetadata(task.raw.tags);
+  const payload: CreateTaskPayload = {
+    title: isRoot ? `${task.title} (copy)` : task.title,
+    description: task.description,
+    projectSlug: task.projectSlug,
+    state: task.state,
+    progress: task.progress,
+    tags: composeTags(label, priority, otherTags),
+    assignees: task.assigneeIds,
+    dueDate: task.dueDate,
+    dependencies: task.dependencies,
+    parentTaskNumber: parentNumber,
+  };
+
+  const newTask = await createTask(payload);
+
+  if (task.children && task.children.length > 0) {
+    for (const child of task.children) {
+      await duplicateTaskTree(child, newTask.number, false);
+    }
   }
 }
 
