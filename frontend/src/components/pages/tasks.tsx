@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode, useRef } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+  useRef,
+} from "react";
 import {
   DndContext,
   DragOverlay,
@@ -11,7 +18,7 @@ import {
   useSensor,
   useSensors,
   pointerWithin,
-} from "@dnd-kit/core"
+} from "@dnd-kit/core";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -31,14 +38,14 @@ import {
   Trash2,
   UserPlus,
   Check,
-} from "lucide-react"
-import { toast } from "sonner"
-import { format } from "date-fns"
-import { motion } from "framer-motion"
+} from "lucide-react";
+import { toast } from "sonner";
+import { format } from "date-fns";
+import { motion } from "framer-motion";
 
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -46,114 +53,122 @@ import {
   DialogHeader,
   DialogTitle,
   DialogFooter,
-} from "@/components/ui/dialog"
+} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select"
+} from "@/components/ui/select";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-} from "@/components/ui/popover"
-import { cn } from "@/lib/utils"
-import { apiUrl } from "@/lib/api"
+} from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
+import { apiUrl } from "@/lib/api";
 import {
   createTask,
   deleteTask,
   fetchProjectMembers,
   fetchTasks,
   updateTask,
-} from "@/lib/tasks-api"
-import type { ApiTask, ProjectMember } from "@/types/tasks"
+} from "@/lib/tasks-api";
+import type { ApiTask, ProjectMember } from "@/types/tasks";
 
 // --- Types ---
 
 type ProjectOption = {
-  slug: string
-  name: string
-}
+  slug: string;
+  name: string;
+};
 
 type TaskAssigneeView = {
-  id: string
-  name: string
-  email: string
-  avatarUrl: string
-  initials: string
-}
+  id: string;
+  name: string;
+  email: string;
+  avatarUrl: string;
+  initials: string;
+};
 
 type TaskView = {
-  id: number
-  key: string
-  displayId: string
-  projectSlug: string
-  projectName: string
-  number: number
-  title: string
-  description: string
-  state: string
-  stateSlug: string
-  progress: number
-  priority: string
-  label: string
-  otherTags: string[]
-  assigneeIds: string[]
-  assignees: TaskAssigneeView[]
-  updatedAt: string
-  raw: ApiTask
-  parentTaskId: number | null
-  children: TaskView[]
-  hasChildren: boolean
-  depth: number
-}
+  id: number;
+  key: string;
+  displayId: string;
+  projectSlug: string;
+  projectName: string;
+  number: number;
+  title: string;
+  description: string;
+  state: string;
+  stateSlug: string;
+  progress: number;
+  priority: string;
+  label: string;
+  otherTags: string[];
+  assigneeIds: string[];
+  assignees: TaskAssigneeView[];
+  updatedAt: string;
+  raw: ApiTask;
+  parentTaskId: number | null;
+  children: TaskView[];
+  hasChildren: boolean;
+  depth: number;
+};
 
 type ProjectGroup = {
-  slug: string
-  name: string
-  tasks: TaskView[]
-  total: number
-  active: number
-  completed: number
-  blocked: number
-  averageProgress: number
-}
+  slug: string;
+  name: string;
+  tasks: TaskView[];
+  total: number;
+  active: number;
+  completed: number;
+  blocked: number;
+  averageProgress: number;
+};
 
 type TaskFormState = {
-  projectSlug: string
-  title: string
-  description: string
-  state: string
-  priority: string
-  label: string
-  progress: number
-  assignees: string[]
-  otherTags: string[]
-  parentTaskNumber: number | null
-}
+  projectSlug: string;
+  title: string;
+  description: string;
+  state: string;
+  priority: string;
+  label: string;
+  progress: number;
+  assignees: string[];
+  otherTags: string[];
+  parentTaskNumber: number | null;
+};
 
 // --- Constants ---
 
-const MAX_SUBTASK_DEPTH = 1
+const MAX_SUBTASK_DEPTH = 1;
 
-const STATUS_PRESETS = ["Backlog", "Todo", "In Progress", "Review", "Blocked", "Done", "Canceled"]
+const STATUS_PRESETS = [
+  "Backlog",
+  "Todo",
+  "In Progress",
+  "Review",
+  "Blocked",
+  "Done",
+  "Canceled",
+];
 
 const PRIORITY_OPTIONS = [
   { value: "high", label: "High", color: "text-rose-500" },
   { value: "medium", label: "Medium", color: "text-amber-500" },
   { value: "low", label: "Low", color: "text-slate-400" },
-]
+];
 
 const LABEL_OPTIONS = [
   { value: "feature", label: "Feature" },
@@ -165,73 +180,94 @@ const LABEL_OPTIONS = [
   { value: "design", label: "Design" },
   { value: "maintenance", label: "Maintenance" },
   { value: "cleanup", label: "Cleanup" },
-]
+];
 
-const PRIORITY_FALLBACK = "medium"
-const LABEL_FALLBACK = "feature"
+const PRIORITY_FALLBACK = "medium";
+const LABEL_FALLBACK = "feature";
 
 // --- Utilities ---
 
 function toStateSlug(value: string) {
-  return value.trim().toLowerCase().replace(/\s+/g, "-")
+  return value.trim().toLowerCase().replace(/\s+/g, "-");
 }
 
 function parseTagMetadata(tags?: string[] | null) {
-  let priority = PRIORITY_FALLBACK
-  let label = LABEL_FALLBACK
-  const otherTags: string[] = []
+  let priority = PRIORITY_FALLBACK;
+  let label = LABEL_FALLBACK;
+  const otherTags: string[] = [];
   if (tags) {
     for (const tag of tags) {
-      const low = tag.toLowerCase()
-      if (low.startsWith("priority:")) priority = low.split(":")[1] || priority
-      else if (low.startsWith("label:")) label = low.split(":")[1] || label
-      else otherTags.push(tag)
+      const low = tag.toLowerCase();
+      if (low.startsWith("priority:")) priority = low.split(":")[1] || priority;
+      else if (low.startsWith("label:")) label = low.split(":")[1] || label;
+      else otherTags.push(tag);
     }
   }
-  return { priority, label, otherTags }
+  return { priority, label, otherTags };
 }
 
 function composeTags(label: string, priority: string, otherTags: string[]) {
-  const tags = [...otherTags]
-  if (label) tags.push(`label:${label.toLowerCase()}`)
-  if (priority) tags.push(`priority:${priority.toLowerCase()}`)
-  return tags
+  const tags = [...otherTags];
+  if (label) tags.push(`label:${label.toLowerCase()}`);
+  if (priority) tags.push(`priority:${priority.toLowerCase()}`);
+  return tags;
 }
 
 function initialsFromName(name: string) {
-  const parts = name.trim().split(/\s+/).filter(Boolean)
-  if (parts.length === 0) return "?"
-  if (parts.length === 1) return parts[0][0]?.toUpperCase() ?? "?"
-  return ((parts[0][0] ?? "") + (parts[parts.length - 1][0] ?? "")).toUpperCase()
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0][0]?.toUpperCase() ?? "?";
+  return (
+    (parts[0][0] ?? "") + (parts[parts.length - 1][0] ?? "")
+  ).toUpperCase();
 }
 
 function projectCodeFromName(name: string, slug: string) {
-  const letters = name.split(/\s+/).filter(Boolean).map(p => p[0].toUpperCase()).join("")
-  if (letters.length >= 2) return letters
-  return slug.split(/[-_]/).filter(Boolean).map(p => p[0].toUpperCase()).join("") || "TASK"
+  const letters = name
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((p) => p[0].toUpperCase())
+    .join("");
+  if (letters.length >= 2) return letters;
+  return (
+    slug
+      .split(/[-_]/)
+      .filter(Boolean)
+      .map((p) => p[0].toUpperCase())
+      .join("") || "TASK"
+  );
 }
 
-function buildTaskView(task: ApiTask, projectName: string, membersMap: Record<string, ProjectMember[]>, depth = 0): TaskView {
-  const { priority, label, otherTags } = parseTagMetadata(task.tags)
-  const members = membersMap[task.projectSlug] || []
-  const memberLookup = new Map(members.map(m => [m.userId, m]))
-  
-  const assignees: TaskAssigneeView[] = (task.assignees || []).map(a => {
-    const m = memberLookup.get(a.userId)
-    const name = m?.name || a.userName || a.userId
+function buildTaskView(
+  task: ApiTask,
+  projectName: string,
+  membersMap: Record<string, ProjectMember[]>,
+  depth = 0
+): TaskView {
+  const { priority, label, otherTags } = parseTagMetadata(task.tags);
+  const members = membersMap[task.projectSlug] || [];
+  const memberLookup = new Map(members.map((m) => [m.userId, m]));
+
+  const assignees: TaskAssigneeView[] = (task.assignees || []).map((a) => {
+    const m = memberLookup.get(a.userId);
+    const name = m?.name || a.userName || a.userId;
     return {
       id: a.userId,
       name,
       email: m?.email || a.userEmail || "",
-      avatarUrl: m?.avatarUrl || `https://www.gravatar.com/avatar/${a.userId}?d=identicon`,
+      avatarUrl:
+        m?.avatarUrl ||
+        `https://www.gravatar.com/avatar/${a.userId}?d=identicon`,
       initials: initialsFromName(name),
-    }
-  })
+    };
+  });
 
   return {
     id: task.id,
     key: String(task.id),
-    displayId: `${projectCodeFromName(projectName, task.projectSlug)}-${String(task.number).padStart(3, "0")}`,
+    displayId: `${projectCodeFromName(projectName, task.projectSlug)}-${String(
+      task.number
+    ).padStart(3, "0")}`,
     projectSlug: task.projectSlug,
     projectName,
     number: task.number,
@@ -243,60 +279,81 @@ function buildTaskView(task: ApiTask, projectName: string, membersMap: Record<st
     priority,
     label,
     otherTags,
-    assigneeIds: assignees.map(a => a.id),
+    assigneeIds: assignees.map((a) => a.id),
     assignees,
     updatedAt: task.updatedAt,
     raw: task,
     parentTaskId: task.parentTaskId || null,
-    children: (task.children || []).map(c => buildTaskView(c, projectName, membersMap, depth + 1)),
+    children: (task.children || []).map((c) =>
+      buildTaskView(c, projectName, membersMap, depth + 1)
+    ),
     hasChildren: (task.children || []).length > 0,
     depth,
-  }
+  };
 }
 
 // --- Components ---
 
-function TaskStatusIcon({ stateSlug, className }: { stateSlug: string; className?: string }) {
+function TaskStatusIcon({
+  stateSlug,
+  className,
+}: {
+  stateSlug: string;
+  className?: string;
+}) {
   switch (stateSlug) {
-    case "done": return <CheckCircle2 className={cn("text-emerald-500", className)} />
-    case "canceled": return <Circle className={cn("text-muted-foreground opacity-50", className)} />
-    case "blocked": return <AlertTriangle className={cn("text-rose-500", className)} />
-    case "in-progress": return <CircleDot className={cn("text-amber-500", className)} />
-    default: return <Circle className={cn("text-slate-400", className)} />
+    case "done":
+      return <CheckCircle2 className={cn("text-emerald-500", className)} />;
+    case "canceled":
+      return (
+        <Circle className={cn("text-muted-foreground opacity-50", className)} />
+      );
+    case "blocked":
+      return <AlertTriangle className={cn("text-rose-500", className)} />;
+    case "in-progress":
+      return <CircleDot className={cn("text-amber-500", className)} />;
+    default:
+      return <Circle className={cn("text-[#E2E2E2]", className)} />;
   }
 }
 
-function InlineTitleEdit({ value, onSave }: { value: string; onSave: (val: string) => void }) {
-  const [editing, setEditing] = useState(false)
-  const [val, setVal] = useState(value)
-  const inputRef = useRef<HTMLInputElement>(null)
+function InlineTitleEdit({
+  value,
+  onSave,
+}: {
+  value: string;
+  onSave: (val: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [val, setVal] = useState(value);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (editing) inputRef.current?.focus()
-  }, [editing])
+    if (editing) inputRef.current?.focus();
+  }, [editing]);
 
   if (editing) {
     return (
       <Input
         ref={inputRef}
         value={val}
-        onChange={e => setVal(e.target.value)}
+        onChange={(e) => setVal(e.target.value)}
         onBlur={() => {
-          setEditing(false)
-          if (val !== value) onSave(val)
+          setEditing(false);
+          if (val !== value) onSave(val);
         }}
-        onKeyDown={e => {
+        onKeyDown={(e) => {
           if (e.key === "Enter") {
-            setEditing(false)
-            if (val !== value) onSave(val)
+            setEditing(false);
+            if (val !== value) onSave(val);
           } else if (e.key === "Escape") {
-            setVal(value)
-            setEditing(false)
+            setVal(value);
+            setEditing(false);
           }
         }}
         className="h-7 py-0 px-1 text-sm bg-transparent border-none focus-visible:ring-1 focus-visible:ring-primary/50"
       />
-    )
+    );
   }
 
   return (
@@ -306,22 +363,34 @@ function InlineTitleEdit({ value, onSave }: { value: string; onSave: (val: strin
     >
       {value}
     </button>
-  )
+  );
 }
 
-function InlineStatusEdit({ state, onSave }: { state: string; onSave: (val: string) => void }) {
+function InlineStatusEdit({
+  state,
+  onSave,
+}: {
+  state: string;
+  onSave: (val: string) => void;
+}) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button className="flex items-center gap-1.5 hover:bg-white/5 px-2 py-0.5 rounded transition-colors">
-          <TaskStatusIcon stateSlug={toStateSlug(state)} className="h-3.5 w-3.5" />
+          <TaskStatusIcon
+            stateSlug={toStateSlug(state)}
+            className="h-3.5 w-3.5"
+          />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">
-        {STATUS_PRESETS.map(s => (
+        {STATUS_PRESETS.map((s) => (
           <DropdownMenuItem key={s} onSelect={() => onSave(s)}>
             <div className="flex items-center gap-2">
-              <TaskStatusIcon stateSlug={toStateSlug(s)} className="h-3.5 w-3.5" />
+              <TaskStatusIcon
+                stateSlug={toStateSlug(s)}
+                className="h-3.5 w-3.5"
+              />
               <span>{s}</span>
               {s === state && <Check className="h-3.5 w-3.5 ml-auto" />}
             </div>
@@ -329,19 +398,28 @@ function InlineStatusEdit({ state, onSave }: { state: string; onSave: (val: stri
         ))}
       </DropdownMenuContent>
     </DropdownMenu>
-  )
+  );
 }
 
-function InlineLabelEdit({ label, onSave }: { label: string; onSave: (val: string) => void }) {
+function InlineLabelEdit({
+  label,
+  onSave,
+}: {
+  label: string;
+  onSave: (val: string) => void;
+}) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Badge variant="outline" className="text-[10px] uppercase font-bold tracking-tight bg-white/5 border-white/10 hover:bg-white/10 cursor-pointer">
+        <Badge
+          variant="outline"
+          className="text-xs uppercase font-bold tracking-tight bg-[#0A0A0A] border-[#404040] white/10 hover:bg-white/10 cursor-pointer rounded-md"
+        >
           {label}
         </Badge>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">
-        {LABEL_OPTIONS.map(opt => (
+        {LABEL_OPTIONS.map((opt) => (
           <DropdownMenuItem key={opt.value} onSelect={() => onSave(opt.value)}>
             {opt.label}
             {opt.value === label && <Check className="h-3.5 w-3.5 ml-auto" />}
@@ -349,29 +427,34 @@ function InlineLabelEdit({ label, onSave }: { label: string; onSave: (val: strin
         ))}
       </DropdownMenuContent>
     </DropdownMenu>
-  )
+  );
 }
 
-function InlineAssigneeEdit({ 
-  task, 
-  members, 
-  onToggle 
-}: { 
-  task: TaskView; 
-  members: ProjectMember[]; 
-  onToggle: (id: string, checked: boolean) => void 
+function InlineAssigneeEdit({
+  task,
+  members,
+  onToggle,
+}: {
+  task: TaskView;
+  members: ProjectMember[];
+  onToggle: (id: string, checked: boolean) => void;
 }) {
-  const assignedIds = new Set(task.assigneeIds)
-  
+  const assignedIds = new Set(task.assigneeIds);
+
   return (
     <Popover>
       <PopoverTrigger asChild>
         <div className="flex -space-x-1.5 cursor-pointer hover:opacity-80 transition-opacity">
           {task.assignees.length > 0 ? (
-            task.assignees.map(a => (
-              <Avatar key={a.id} className="h-5 w-5 border border-background ring-1 ring-border/50">
+            task.assignees.map((a) => (
+              <Avatar
+                key={a.id}
+                className="h-5 w-5 border border-background ring-1 ring-border/50"
+              >
                 <AvatarImage src={a.avatarUrl} />
-                <AvatarFallback className="text-[8px]">{a.initials}</AvatarFallback>
+                <AvatarFallback className="text-[8px]">
+                  {a.initials}
+                </AvatarFallback>
               </Avatar>
             ))
           ) : (
@@ -383,8 +466,10 @@ function InlineAssigneeEdit({
       </PopoverTrigger>
       <PopoverContent className="w-56 p-2" align="end">
         <div className="space-y-1">
-          <p className="text-[10px] font-bold uppercase text-muted-foreground px-2 mb-1">Assignees</p>
-          {members.map(m => (
+          <p className="text-[10px] font-bold uppercase text-muted-foreground px-2 mb-1">
+            Assignees
+          </p>
+          {members.map((m) => (
             <div
               key={m.userId}
               className="flex items-center gap-2 px-2 py-1.5 hover:bg-muted rounded-md cursor-pointer transition-colors"
@@ -392,30 +477,37 @@ function InlineAssigneeEdit({
             >
               <Avatar className="h-5 w-5">
                 <AvatarImage src={m.avatarUrl} />
-                <AvatarFallback className="text-[8px]">{initialsFromName(m.name || m.userName || m.userId)}</AvatarFallback>
+                <AvatarFallback className="text-[8px]">
+                  {initialsFromName(m.name || m.userName || m.userId)}
+                </AvatarFallback>
               </Avatar>
-              <span className="text-xs flex-1 truncate">{m.name || m.userName || m.userId}</span>
-              {assignedIds.has(m.userId) && <Check className="h-3 w-3 text-primary" />}
+              <span className="text-xs flex-1 truncate">
+                {m.name || m.userName || m.userId}
+              </span>
+              {assignedIds.has(m.userId) && (
+                <Check className="h-3 w-3 text-primary" />
+              )}
             </div>
           ))}
         </div>
       </PopoverContent>
     </Popover>
-  )
+  );
 }
 
-function DraggableTaskRow({ 
-  task, 
-  onUpdate, 
-  onDelete, 
+function DraggableTaskRow({
+  task,
+  onUpdate,
+  onDelete,
   onView,
   onDuplicate,
   onCreateSubtask,
   members,
   depth = 0,
-  activeDragTaskId 
-}: { 
-  task: TaskView; 
+  activeDragTaskId,
+  isLast,
+}: {
+  task: TaskView;
   onUpdate: (payload: Partial<UpdateTaskPayload>) => void;
   onDelete: () => void;
   onView: () => void;
@@ -424,84 +516,108 @@ function DraggableTaskRow({
   members: ProjectMember[];
   depth?: number;
   activeDragTaskId?: number | null;
+  isLast?: boolean;
 }) {
   const {
     attributes,
     listeners,
     setNodeRef: setDragRef,
     isDragging,
-  } = useDraggable({ 
+  } = useDraggable({
     id: task.id,
-    data: { type: "task", task }
-  })
+    data: { type: "task", task },
+  });
 
-  const {
-    setNodeRef: setDropRef,
-    isOver,
-  } = useDroppable({
+  const { setNodeRef: setDropRef, isOver } = useDroppable({
     id: `nest:${task.id}`,
-    disabled: (depth > 0) || (activeDragTaskId === task.id), // Only root tasks can be targets, and not itself
-    data: { type: "nest", task }
-  })
+    disabled: depth > 0 || activeDragTaskId === task.id, // Only root tasks can be targets, and not itself
+    data: { type: "nest", task },
+  });
 
   // Combine refs
   const setNodeRef = (node: HTMLElement | null) => {
-    setDragRef(node)
-    setDropRef(node)
-  }
+    setDragRef(node);
+    setDropRef(node);
+  };
 
   return (
-    <div
-      ref={setNodeRef}
-      className={cn(
-        "group flex items-center gap-4 py-2 border-b border-white/[0.03] hover:bg-white/[0.02] transition-all px-2 md:px-4 relative",
-        isDragging && "opacity-30",
-        isOver && "bg-primary/10 ring-1 ring-primary/30 rounded-lg",
-        depth > 0 && "ml-8"
-      )}
-    >
-      <div {...attributes} {...listeners} className="cursor-grab active:cursor-grabbing opacity-0 group-hover:opacity-100 transition-opacity">
-        <GripVertical className="h-4 w-4 text-muted-foreground/40" />
-      </div>
+    <div className={`${isLast ? "" : "border-b border-[#212234]"}`}>
+      <div
+        ref={setNodeRef}
+        className={cn(
+          "group flex items-center gap-3 py-2 hover:bg-white/[0.02] transition-all px-2 md:px-4 relative",
+          isDragging && "opacity-30",
+          isOver && "bg-primary/10 ring-1 ring-primary/30 rounded-lg",
+          depth > 0 && "ml-8"
+        )}
+      >
+        <div
+          {...attributes}
+          {...listeners}
+          className="cursor-grab active:cursor-grabbing opacity-0 group-hover:opacity-100 transition-opacity"
+        >
+          <GripVertical className="h-4 w-4 text-muted-foreground/40" />
+        </div>
 
-      <div className="w-12 text-[11px] font-mono text-slate-500 tabular-nums truncate">
-        {task.displayId}
-      </div>
+        <div className="w-12 text-[13px] font-mono text-[#858699] tabular-nums truncate">
+          {task.displayId}
+        </div>
 
-      <InlineStatusEdit state={task.state} onSave={val => onUpdate({ state: val })} />
-
-      <InlineLabelEdit label={task.label} onSave={val => onUpdate({ tags: composeTags(val, task.priority, task.otherTags) })} />
-
-      <div className="flex-1 min-w-0">
-        <InlineTitleEdit value={task.title} onSave={val => onSaveTitle(val, task, onUpdate)} />
-      </div>
-
-      <div className="hidden md:flex items-center gap-4">
-        <span className="text-[11px] text-slate-500 whitespace-nowrap">
-          {format(new Date(task.updatedAt), "MMM d, hh:mm aa")}
-        </span>
-        <InlineAssigneeEdit 
-          task={task} 
-          members={members} 
-          onToggle={(id, checked) => handleToggleAssignee(id, checked, task, onUpdate)} 
+        <InlineStatusEdit
+          state={task.state}
+          onSave={(val) => onUpdate({ state: val })}
         />
-        <TaskActionsDropdown 
-          onView={onView}
-          onEdit={onView} 
-          onDuplicate={onDuplicate}
-          onDelete={onDelete}
-          onCreateSubtask={onCreateSubtask}
-          canHaveSubtask={depth < MAX_SUBTASK_DEPTH}
+
+        <InlineLabelEdit
+          label={task.label}
+          onSave={(val) =>
+            onUpdate({ tags: composeTags(val, task.priority, task.otherTags) })
+          }
         />
+
+        <div className="flex-1 min-w-0">
+          <InlineTitleEdit
+            value={task.title}
+            onSave={(val) => onSaveTitle(val, task, onUpdate)}
+          />
+        </div>
+
+        <div className="hidden md:flex items-center gap-4">
+          <span className="text-[11px] text-[#858699] whitespace-nowrap">
+            {format(new Date(task.updatedAt), "MMM d, hh:mm aa")}
+          </span>
+          <InlineAssigneeEdit
+            task={task}
+            members={members}
+            onToggle={(id, checked) =>
+              handleToggleAssignee(id, checked, task, onUpdate)
+            }
+          />
+          <TaskActionsDropdown
+            onView={onView}
+            onEdit={onView}
+            onDuplicate={onDuplicate}
+            onDelete={onDelete}
+            onCreateSubtask={onCreateSubtask}
+            canHaveSubtask={depth < MAX_SUBTASK_DEPTH}
+          />
+        </div>
       </div>
     </div>
-  )
+  );
 }
 
-function TaskActionsDropdown({ onView, onEdit, onDuplicate, onDelete, onCreateSubtask, canHaveSubtask }: { 
-  onView: () => void; 
-  onEdit: () => void; 
-  onDuplicate: () => void; 
+function TaskActionsDropdown({
+  onView,
+  onEdit,
+  onDuplicate,
+  onDelete,
+  onCreateSubtask,
+  canHaveSubtask,
+}: {
+  onView: () => void;
+  onEdit: () => void;
+  onDuplicate: () => void;
   onDelete: () => void;
   onCreateSubtask: () => void;
   canHaveSubtask: boolean;
@@ -509,49 +625,74 @@ function TaskActionsDropdown({ onView, onEdit, onDuplicate, onDelete, onCreateSu
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity"
+        >
           <MoreHorizontal className="h-4 w-4" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem onSelect={onView}><Eye className="h-3.5 w-3.5 mr-2" /> View</DropdownMenuItem>
-        <DropdownMenuItem onSelect={onEdit}><Pencil className="h-3.5 w-3.5 mr-2" /> Edit</DropdownMenuItem>
-        {canHaveSubtask && <DropdownMenuItem onSelect={onCreateSubtask}><Plus className="h-3.5 w-3.5 mr-2" /> Add subtask</DropdownMenuItem>}
-        <DropdownMenuItem onSelect={onDuplicate}><Copy className="h-3.5 w-3.5 mr-2" /> Duplicate</DropdownMenuItem>
+        <DropdownMenuItem onSelect={onView}>
+          <Eye className="h-3.5 w-3.5 mr-2" /> View
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={onEdit}>
+          <Pencil className="h-3.5 w-3.5 mr-2" /> Edit
+        </DropdownMenuItem>
+        {canHaveSubtask && (
+          <DropdownMenuItem onSelect={onCreateSubtask}>
+            <Plus className="h-3.5 w-3.5 mr-2" /> Add subtask
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem onSelect={onDuplicate}>
+          <Copy className="h-3.5 w-3.5 mr-2" /> Duplicate
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={onDelete} className="text-rose-500"><Trash2 className="h-3.5 w-3.5 mr-2" /> Delete</DropdownMenuItem>
+        <DropdownMenuItem onSelect={onDelete} className="text-rose-500">
+          <Trash2 className="h-3.5 w-3.5 mr-2" /> Delete
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
-  )
+  );
 }
 
-function handleToggleAssignee(id: string, checked: boolean, task: TaskView, onUpdate: (p: Partial<UpdateTaskPayload>) => void) {
-  const nextIds = new Set(task.assigneeIds)
-  if (checked) nextIds.add(id)
-  else nextIds.delete(id)
-  onUpdate({ assignees: Array.from(nextIds) })
+function handleToggleAssignee(
+  id: string,
+  checked: boolean,
+  task: TaskView,
+  onUpdate: (p: Partial<UpdateTaskPayload>) => void
+) {
+  const nextIds = new Set(task.assigneeIds);
+  if (checked) nextIds.add(id);
+  else nextIds.delete(id);
+  onUpdate({ assignees: Array.from(nextIds) });
 }
 
-function onSaveTitle(val: string, task: TaskView, onUpdate: (p: Partial<UpdateTaskPayload>) => void) {
+function onSaveTitle(
+  val: string,
+  task: TaskView,
+  onUpdate: (p: Partial<UpdateTaskPayload>) => void
+) {
   if (val.trim() && val !== task.title) {
-    onUpdate({ title: val.trim() })
+    onUpdate({ title: val.trim() });
   }
 }
 
-function StatusGroup({ 
-  status, 
-  tasks, 
-  onUpdateTask, 
-  onDeleteTask, 
+function StatusGroup({
+  status,
+  tasks,
+  onUpdateTask,
+  onDeleteTask,
   onViewTask,
   onDuplicateTask,
   onCreateSubtask,
   onAddTask,
   members,
-  activeDragTaskId
-}: { 
-  status: string; 
-  tasks: TaskView[]; 
+  activeDragTaskId,
+}: {
+  status: string;
+  tasks: TaskView[];
   onUpdateTask: (task: TaskView, payload: Partial<UpdateTaskPayload>) => void;
   onDeleteTask: (task: TaskView) => void;
   onViewTask: (task: TaskView) => void;
@@ -563,37 +704,39 @@ function StatusGroup({
 }) {
   const { setNodeRef, isOver } = useDroppable({
     id: `status:${status}`,
-    data: { type: "status", status }
-  })
+    data: { type: "status", status },
+  });
 
   return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between py-4 group/status">
+    <div className="space-y-1 bg-[#191919] p-1">
+      <div className="flex items-center justify-between group/status px-4 py-3 bg-[#1D1D1D]">
         <div className="flex items-center gap-2">
           <TaskStatusIcon stateSlug={toStateSlug(status)} className="h-4 w-4" />
-          <h3 className="text-sm font-semibold text-slate-300">{status}</h3>
-          <span className="text-xs text-slate-500 font-mono">{tasks.length}</span>
+          <h3 className="text-sm font-semibold text-[#D9D9D9]">{status}</h3>
+          <span className="text-xs text-slate-500 font-mono">
+            {tasks.length}
+          </span>
         </div>
-        <button 
+        <button
           onClick={onAddTask}
           className="h-6 w-6 flex items-center justify-center rounded hover:bg-white/10 opacity-0 group-hover/status:opacity-100 transition-opacity"
         >
           <Plus className="h-4 w-4 text-slate-400" />
         </button>
       </div>
-      
-      <div 
+
+      <div
         ref={setNodeRef}
         className={cn(
-          "bg-[#0c0c0e]/40 rounded-xl border border-white/[0.03] overflow-hidden transition-colors min-h-[40px]",
+          "overflow-hidden transition-colors min-h-[40px]",
           isOver && "bg-primary/5 border-primary/20 ring-1 ring-primary/10"
         )}
       >
-        {tasks.map(task => (
+        {tasks.map((task, index) => (
           <div key={task.id}>
-            <DraggableTaskRow 
-              task={task} 
-              onUpdate={p => onUpdateTask(task, p)} 
+            <DraggableTaskRow
+              task={task}
+              onUpdate={(p) => onUpdateTask(task, p)}
               onDelete={() => onDeleteTask(task)}
               onView={() => onViewTask(task)}
               onDuplicate={() => onDuplicateTask(task)}
@@ -601,12 +744,13 @@ function StatusGroup({
               members={members}
               depth={0}
               activeDragTaskId={activeDragTaskId}
+              isLast={index === tasks.length - 1 && !task.hasChildren}
             />
-            {task.children.map(child => (
-              <DraggableTaskRow 
+            {task.children.map((child, childIndex) => (
+              <DraggableTaskRow
                 key={child.id}
-                task={child} 
-                onUpdate={p => onUpdateTask(child, p)} 
+                task={child}
+                onUpdate={(p) => onUpdateTask(child, p)}
                 onDelete={() => onDeleteTask(child)}
                 onView={() => onViewTask(child)}
                 onDuplicate={() => onDuplicateTask(child)}
@@ -614,6 +758,10 @@ function StatusGroup({
                 members={members}
                 depth={1}
                 activeDragTaskId={activeDragTaskId}
+                isLast={
+                  index === tasks.length - 1 &&
+                  childIndex === task.children.length - 1
+                }
               />
             ))}
           </div>
@@ -625,129 +773,197 @@ function StatusGroup({
         )}
       </div>
     </div>
-  )
+  );
 }
 
-function ProjectHeader({ group, onToggle, isCollapsed }: { group: ProjectGroup; onToggle: () => void; isCollapsed: boolean }) {
+function ProjectHeader({
+  group,
+  onToggle,
+  isCollapsed,
+}: {
+  group: ProjectGroup;
+  onToggle: () => void;
+  isCollapsed: boolean;
+}) {
   const { setNodeRef, isOver } = useDroppable({
     id: `project:${group.slug}`,
-  })
+  });
 
   return (
-    <div 
+    <div
       ref={setNodeRef}
       className={cn(
-        "flex items-center justify-between pt-8 pb-4 transition-colors",
+        "flex items-center justify-between transition-colors mb-3",
         isOver && "bg-white/[0.05] rounded-xl ring-1 ring-white/20"
       )}
     >
       <div className="flex items-center gap-6">
         <div className="flex items-center gap-2">
-          <Badge className="bg-white text-black hover:bg-white px-3 py-1 text-xs font-bold rounded-full">
+          <Badge className="bg-[#E5E5E5] text-[#171717] px-3 py-1 text-xs font-bold rounded-lg">
             {group.name}
           </Badge>
-          <div className="flex items-center gap-3 text-[11px] font-medium text-slate-500 ml-2">
-            <span>Total tasks <span className="text-slate-300">{group.total}</span></span>
+          <div className="flex items-center gap-3 text-[11px] font-medium text-[#A3A3A3] ml-2">
+            <span>
+              Total tasks <span className="text-slate-300">{group.total}</span>
+            </span>
             <span className="opacity-30">|</span>
-            <span>Active <span className="text-slate-300">{group.active}</span></span>
+            <span>
+              Active <span className="text-slate-300">{group.active}</span>
+            </span>
             <span className="opacity-30">|</span>
-            <span>Done <span className="text-slate-300">{group.completed}</span></span>
+            <span>
+              Done <span className="text-slate-300">{group.completed}</span>
+            </span>
             <span className="opacity-30">|</span>
-            <span>Blocked <span className="text-slate-300">{group.blocked}</span></span>
+            <span>
+              Blocked <span className="text-slate-300">{group.blocked}</span>
+            </span>
           </div>
         </div>
       </div>
-      
+
       <div className="flex items-center gap-4 flex-1 max-w-[300px] ml-auto mr-4">
         <div className="flex-1 bg-white/5 h-1.5 rounded-full overflow-hidden relative">
-          <motion.div 
+          <motion.div
             initial={{ width: 0 }}
             animate={{ width: `${group.averageProgress}%` }}
             className="absolute left-0 top-0 h-full bg-white rounded-full"
           />
         </div>
-        <span className="text-[11px] font-mono text-slate-400 w-8">{Math.round(group.averageProgress)}%</span>
-        <button onClick={onToggle} className="text-slate-500 hover:text-slate-300 transition-colors">
-          {isCollapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+        <span className="text-[11px] font-mono text-[#A3A3A3] w-8">
+          {Math.round(group.averageProgress)}%
+        </span>
+        <button
+          onClick={onToggle}
+          className="text-slate-500 hover:text-slate-300 transition-colors"
+        >
+          {isCollapsed ? (
+            <ChevronRight className="h-4 w-4" />
+          ) : (
+            <ChevronDown className="h-4 w-4" />
+          )}
         </button>
       </div>
     </div>
-  )
+  );
 }
 
 // --- Main Page Component ---
 
 export default function TasksPage() {
-  const [query, setQuery] = useState("")
-  const [debouncedQuery, setDebouncedQuery] = useState("")
+  const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
   useEffect(() => {
-    const handle = window.setTimeout(() => setDebouncedQuery(query), 275)
-    return () => window.clearTimeout(handle)
-  }, [query])
+    const handle = window.setTimeout(() => setDebouncedQuery(query), 275);
+    return () => window.clearTimeout(handle);
+  }, [query]);
 
-  const [filters, setFilters] = useState({ project: "all", status: "all", priority: "all" })
-  const [tasks, setTasks] = useState<ApiTask[]>([])
-  const [projects, setProjects] = useState<ProjectOption[]>([])
-  const [loading, setLoading] = useState(true)
-  const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(new Set())
-  const [activeTaskId, setActiveTaskId] = useState<number | null>(null)
-  const [isCreateOpen, setIsCreateOpen] = useState(false)
-  const [projectMembers, setProjectMembers] = useState<Record<string, ProjectMember[]>>({})
-  const [refreshNonce, setRefreshNonce] = useState(0)
+  const [filters, setFilters] = useState({
+    project: "all",
+    status: "all",
+    priority: "all",
+  });
+  const [tasks, setTasks] = useState<ApiTask[]>([]);
+  const [projects, setProjects] = useState<ProjectOption[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(
+    new Set()
+  );
+  const [activeTaskId, setActiveTaskId] = useState<number | null>(null);
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [projectMembers, setProjectMembers] = useState<
+    Record<string, ProjectMember[]>
+  >({});
+  const [refreshNonce, setRefreshNonce] = useState(0);
 
   // Fetch Projects
   useEffect(() => {
     fetch(apiUrl("projects?limit=200"), { credentials: "include" })
-      .then(r => r.json())
-      .then(d => {
-        const items = d.items || []
-        setProjects(items.map((i: any) => ({ slug: i.slug, name: i.name || i.slug })))
+      .then((r) => r.json())
+      .then((d) => {
+        const items = d.items || [];
+        setProjects(
+          items.map((i: any) => ({ slug: i.slug, name: i.name || i.slug }))
+        );
       })
-      .catch(e => console.error("Projects load failed", e))
-  }, [])
+      .catch((e) => console.error("Projects load failed", e));
+  }, []);
 
   // Fetch Tasks
   useEffect(() => {
-    setLoading(true)
+    setLoading(true);
     fetchTasks({
       projectSlug: filters.project !== "all" ? filters.project : undefined,
       state: filters.status !== "all" ? filters.status : undefined,
       search: debouncedQuery || undefined,
       includeChildren: true,
-      limit: 500
+      limit: 500,
     })
-    .then(payload => {
-      setTasks(payload.items || [])
-      setLoading(false)
-    })
-    .catch(err => {
-      toast.error(err.message || "Failed to load tasks")
-      setLoading(false)
-    })
-  }, [filters.project, filters.status, debouncedQuery, refreshNonce])
+      .then((payload) => {
+        setTasks(payload.items || []);
+        setLoading(false);
+      })
+      .catch((err) => {
+        toast.error(err.message || "Failed to load tasks");
+        setLoading(false);
+      });
+  }, [filters.project, filters.status, debouncedQuery, refreshNonce]);
 
-  const projectLookup = useMemo(() => new Map(projects.map(p => [p.slug, p.name])), [projects])
+  const projectLookup = useMemo(
+    () => new Map(projects.map((p) => [p.slug, p.name])),
+    [projects]
+  );
 
   const taskViews = useMemo(() => {
-    let filtered = tasks
+    let filtered = tasks;
     if (filters.priority !== "all") {
-      filtered = tasks.filter(t => parseTagMetadata(t.tags).priority === filters.priority)
+      filtered = tasks.filter(
+        (t) => parseTagMetadata(t.tags).priority === filters.priority
+      );
     }
-    return filtered.map(t => buildTaskView(t, projectLookup.get(t.projectSlug) || t.projectSlug, projectMembers))
-  }, [tasks, filters.priority, projectLookup, projectMembers])
+    return filtered.map((t) =>
+      buildTaskView(
+        t,
+        projectLookup.get(t.projectSlug) || t.projectSlug,
+        projectMembers
+      )
+    );
+  }, [tasks, filters.priority, projectLookup, projectMembers]);
 
   const projectGroups = useMemo(() => {
-    const groupsMap = new Map<string, TaskView[]>()
-    taskViews.forEach(t => {
-      if (!groupsMap.has(t.projectSlug)) groupsMap.set(t.projectSlug, [])
-      groupsMap.get(t.projectSlug)!.push(t)
-    })
+    const groupsMap = new Map<string, TaskView[]>();
+    taskViews.forEach((t) => {
+      if (!groupsMap.has(t.projectSlug)) groupsMap.set(t.projectSlug, []);
+      groupsMap.get(t.projectSlug)!.push(t);
+    });
 
     return Array.from(groupsMap.entries()).map(([slug, tasks]) => {
-      const total = tasks.length + tasks.reduce((acc, t) => acc + t.children.length, 0)
-      const completed = tasks.filter(t => t.stateSlug === "done").length + tasks.reduce((acc, t) => acc + t.children.filter(c => c.stateSlug === "done").length, 0)
-      const blocked = tasks.filter(t => t.stateSlug === "blocked").length + tasks.reduce((acc, t) => acc + t.children.filter(c => c.stateSlug === "blocked").length, 0)
-      const avg = total === 0 ? 0 : (tasks.reduce((sum, t) => sum + t.progress, 0) + tasks.reduce((acc, t) => acc + t.children.reduce((s, c) => s + c.progress, 0), 0)) / total
+      const total =
+        tasks.length + tasks.reduce((acc, t) => acc + t.children.length, 0);
+      const completed =
+        tasks.filter((t) => t.stateSlug === "done").length +
+        tasks.reduce(
+          (acc, t) =>
+            acc + t.children.filter((c) => c.stateSlug === "done").length,
+          0
+        );
+      const blocked =
+        tasks.filter((t) => t.stateSlug === "blocked").length +
+        tasks.reduce(
+          (acc, t) =>
+            acc + t.children.filter((c) => c.stateSlug === "blocked").length,
+          0
+        );
+      const avg =
+        total === 0
+          ? 0
+          : (tasks.reduce((sum, t) => sum + t.progress, 0) +
+              tasks.reduce(
+                (acc, t) =>
+                  acc + t.children.reduce((s, c) => s + c.progress, 0),
+                0
+              )) /
+            total;
 
       return {
         slug,
@@ -757,334 +973,436 @@ export default function TasksPage() {
         active: total - completed - blocked,
         completed,
         blocked,
-        averageProgress: avg
-      }
-    })
-  }, [taskViews, projectLookup])
+        averageProgress: avg,
+      };
+    });
+  }, [taskViews, projectLookup]);
 
-  const ensureMembers = useCallback(async (slug: string) => {
-    if (!slug || projectMembers[slug]) return
-    try {
-      const members = await fetchProjectMembers(slug)
-      setProjectMembers(prev => ({ ...prev, [slug]: members }))
-    } catch (e) {
-      console.warn("Members load failed", e)
-    }
-  }, [projectMembers])
+  const ensureMembers = useCallback(
+    async (slug: string) => {
+      if (!slug || projectMembers[slug]) return;
+      try {
+        const members = await fetchProjectMembers(slug);
+        setProjectMembers((prev) => ({ ...prev, [slug]: members }));
+      } catch (e) {
+        console.warn("Members load failed", e);
+      }
+    },
+    [projectMembers]
+  );
 
   useEffect(() => {
-    projects.forEach(p => ensureMembers(p.slug))
-  }, [projects, ensureMembers])
+    projects.forEach((p) => ensureMembers(p.slug));
+  }, [projects, ensureMembers]);
 
   // --- Handlers ---
 
-  const handleUpdateTask = async (task: TaskView, payload: Partial<UpdateTaskPayload>) => {
+  const handleUpdateTask = async (
+    task: TaskView,
+    payload: Partial<UpdateTaskPayload>
+  ) => {
     try {
       // Optimistic update
-      setTasks(prev => {
+      setTasks((prev) => {
         const updateInTree = (list: ApiTask[]): ApiTask[] => {
-          return list.map(t => {
-            if (t.id === task.id) return { ...t, ...payload } as ApiTask
-            if (t.children) return { ...t, children: updateInTree(t.children) }
-            return t
-          })
-        }
-        return updateInTree(prev)
-      })
+          return list.map((t) => {
+            if (t.id === task.id) return { ...t, ...payload } as ApiTask;
+            if (t.children) return { ...t, children: updateInTree(t.children) };
+            return t;
+          });
+        };
+        return updateInTree(prev);
+      });
 
-      await updateTask(task.projectSlug, task.number, payload)
+      await updateTask(task.projectSlug, task.number, payload);
       if (payload.title || payload.state || payload.assignees) {
-        toast.success("Task updated")
+        toast.success("Task updated");
       }
     } catch (err) {
-      toast.error("Failed to update task")
-      setRefreshNonce(n => n + 1) // Revert on failure
+      toast.error("Failed to update task");
+      setRefreshNonce((n) => n + 1); // Revert on failure
     }
-  }
+  };
 
   const handleDelete = async (task: TaskView) => {
-    if (!confirm("Are you sure?")) return
+    if (!confirm("Are you sure?")) return;
     try {
-      await deleteTask(task.projectSlug, task.number)
-      toast.success("Task deleted")
-      setRefreshNonce(n => n + 1)
+      await deleteTask(task.projectSlug, task.number);
+      toast.success("Task deleted");
+      setRefreshNonce((n) => n + 1);
     } catch (err) {
-      toast.error("Delete failed")
+      toast.error("Delete failed");
     }
-  }
+  };
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor)
-  )
+  );
 
-  const [activeDragTask, setActiveDragTask] = useState<TaskView | null>(null)
+  const [activeDragTask, setActiveDragTask] = useState<TaskView | null>(null);
 
   const handleDragStart = (e: DragStartEvent) => {
-    const t = findTaskById(taskViews, e.active.id as number)
-    if (t) setActiveDragTask(t)
-  }
+    const t = findTaskById(taskViews, e.active.id as number);
+    if (t) setActiveDragTask(t);
+  };
 
   const handleDragEnd = async (e: DragEndEvent) => {
-    const { active, over } = e
-    setActiveDragTask(null)
+    const { active, over } = e;
+    setActiveDragTask(null);
 
-    if (!over || active.id === over.id) return
+    if (!over || active.id === over.id) return;
 
-    const sourceTaskData = active.data.current?.task as TaskView
-    const overData = over.data.current
+    const sourceTaskData = active.data.current?.task as TaskView;
+    const overData = over.data.current;
 
-    if (!sourceTaskData) return
+    if (!sourceTaskData) return;
 
     // 1. Drop onto a status group (Change status or Unparent)
     if (overData?.type === "status") {
-      const targetStatus = overData.status
-      const updates: Partial<UpdateTaskPayload> = {}
-      let changed = false
+      const targetStatus = overData.status;
+      const updates: Partial<UpdateTaskPayload> = {};
+      let changed = false;
 
       // Change status if different
       if (sourceTaskData.state !== targetStatus) {
-        updates.state = targetStatus
-        changed = true
+        updates.state = targetStatus;
+        changed = true;
       }
 
       // Unparent if it has a parent
       if (sourceTaskData.parentTaskId) {
-        updates.parentTaskNumber = 0
-        changed = true
+        updates.parentTaskNumber = 0;
+        changed = true;
       }
 
       if (changed) {
         try {
-          await updateTask(sourceTaskData.projectSlug, sourceTaskData.number, updates)
-          toast.success(updates.state ? `Moved to ${targetStatus}` : "Moved to root")
-          setRefreshNonce(n => n + 1)
+          await updateTask(
+            sourceTaskData.projectSlug,
+            sourceTaskData.number,
+            updates
+          );
+          toast.success(
+            updates.state ? `Moved to ${targetStatus}` : "Moved to root"
+          );
+          setRefreshNonce((n) => n + 1);
         } catch (err) {
-          toast.error("Failed to update task")
+          toast.error("Failed to update task");
         }
       }
-      return
+      return;
     }
 
     // 2. Drop onto project header (Unparent)
-    const overId = over.id as string
+    const overId = over.id as string;
     if (overId.startsWith("project:")) {
-      const targetSlug = overId.replace("project:", "")
-      if (sourceTaskData.projectSlug === targetSlug && sourceTaskData.parentTaskId) {
+      const targetSlug = overId.replace("project:", "");
+      if (
+        sourceTaskData.projectSlug === targetSlug &&
+        sourceTaskData.parentTaskId
+      ) {
         try {
-          await updateTask(sourceTaskData.projectSlug, sourceTaskData.number, { parentTaskNumber: 0 })
-          toast.success("Moved to root")
-          setRefreshNonce(n => n + 1)
+          await updateTask(sourceTaskData.projectSlug, sourceTaskData.number, {
+            parentTaskNumber: 0,
+          });
+          toast.success("Moved to root");
+          setRefreshNonce((n) => n + 1);
         } catch (err) {
-          toast.error("Failed to move to root")
+          toast.error("Failed to move to root");
         }
       }
-      return
+      return;
     }
 
     // 3. Drop onto another task (Nesting)
     if (overData?.type === "nest") {
-      const targetTask = overData.task as TaskView
+      const targetTask = overData.task as TaskView;
       if (
-        targetTask && 
+        targetTask &&
         sourceTaskData.id !== targetTask.id && // Cannot nest into itself
-        sourceTaskData.projectSlug === targetTask.projectSlug && 
+        sourceTaskData.projectSlug === targetTask.projectSlug &&
         targetTask.depth === 0
       ) {
         try {
-          await updateTask(sourceTaskData.projectSlug, sourceTaskData.number, { parentTaskNumber: targetTask.number })
-          toast.success(`Moved to subtask of ${targetTask.title}`)
-          setRefreshNonce(n => n + 1)
+          await updateTask(sourceTaskData.projectSlug, sourceTaskData.number, {
+            parentTaskNumber: targetTask.number,
+          });
+          toast.success(`Moved to subtask of ${targetTask.title}`);
+          setRefreshNonce((n) => n + 1);
         } catch (err) {
-          toast.error("Move failed")
+          toast.error("Move failed");
         }
       }
     }
-  }
+  };
 
   return (
-    <div className="flex-1 min-h-screen bg-[#050505] text-slate-200">
-      <div className="max-w-[1200px] mx-auto px-6 py-8">
-        {/* Header Tabs & Filters */}
-        <div className="flex flex-col md:flex-row items-center justify-between gap-4 mb-8">
-          <div className="flex items-center gap-1 bg-white/[0.03] p-1 rounded-lg border border-white/[0.05]">
-            <button className="px-4 py-1.5 text-xs font-semibold rounded-md bg-white/[0.08] text-white">All tasks</button>
-            <button className="px-4 py-1.5 text-xs font-medium text-slate-500 hover:text-slate-300 transition-colors">
-              My tasks <span className="ml-1 text-[10px] bg-white text-black px-1.5 py-0.5 rounded-full font-bold">3</span>
-            </button>
-          </div>
-          
-          <div className="flex items-center gap-3">
-            <FilterSelect 
-              value={filters.project} 
-              options={[{ value: "all", label: "All projects" }, ...projects.map(p => ({ value: p.slug, label: p.name }))]} 
-              onValueChange={v => setFilters(f => ({ ...f, project: v }))}
+    <div className="flex-1 bg-[#050505] text-slate-200 flex flex-col">
+      <div className="px-6 py-5 flex flex-col flex-grow">
+        <div className="flex item-center justify-between mb-6">
+          <h1 className="text-base font-bold">Tasks</h1>
+          <div className="relative group">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#71717a] group-focus-within:text-slate-300 transition-colors" />
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search tasks"
+              className="h-9 pl-9 pr-12 w-[280px] bg-[#0a0a0a] border-[#404040] border-[1px] rounded-[10px] text-sm text-[#e5e5e5] placeholder:text-[#71717a] transition-all focus-visible:ring-1 focus-visible:ring-white/10"
             />
-            <FilterSelect 
-              value={filters.status} 
-              options={[{ value: "all", label: "Status: All" }, ...STATUS_PRESETS.map(s => ({ value: s, label: s }))]} 
-              onValueChange={v => setFilters(f => ({ ...f, status: v }))}
-              icon={<CircleDot className="h-3 w-3" />}
-            />
-            <FilterSelect 
-              value={filters.priority} 
-              options={[{ value: "all", label: "Priority: All" }, ...PRIORITY_OPTIONS.map(p => ({ value: p.value, label: p.label }))]} 
-              onValueChange={v => setFilters(f => ({ ...f, priority: v }))}
-              icon={<Flag className="h-3 w-3" />}
-            />
-            
-            <div className="relative">
-              <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-500" />
-              <Input 
-                value={query}
-                onChange={e => setQuery(e.target.value)}
-                placeholder="Search tasks..." 
-                className="h-8 pl-8 w-[200px] bg-white/[0.03] border-white/[0.05] text-xs" 
-              />
+            <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-0.5 px-2 py-1 rounded-md border border-[#27272a] bg-[#18181b] text-[11px] font-medium text-[#71717a] select-none pointer-events-none">
+              <span className="text-xs scale-90">⌘</span>
+              <span>K</span>
             </div>
-
-            <Button onClick={() => setIsCreateOpen(true)} className="h-8 bg-white text-black hover:bg-slate-200 gap-2 font-bold text-xs ring-offset-black">
-              <Plus className="h-3.5 w-3.5" /> New task <Badge className="bg-black/10 text-black/50 text-[9px] px-1 h-4">T</Badge>
-            </Button>
           </div>
         </div>
 
-        {/* Content */}
-        {loading && <div className="py-20 flex flex-col items-center justify-center gap-4 text-slate-500"><Loader2 className="h-6 w-6 animate-spin" /><p className="text-xs uppercase tracking-widest font-mono">Synchronizing tasks...</p></div>}
-        
-        {!loading && (
-          <div className="space-y-12">
-            <DndContext 
-              sensors={sensors} 
-              collisionDetection={pointerWithin} 
-              onDragStart={handleDragStart} 
-              onDragEnd={handleDragEnd}
-            >
-              {projectGroups.map(group => (
-                <div key={group.slug}>
-                  <ProjectHeader 
-                    group={group} 
-                    isCollapsed={collapsedProjects.has(group.slug)} 
-                    onToggle={() => {
-                      const next = new Set(collapsedProjects)
-                      if (next.has(group.slug)) next.delete(group.slug)
-                      else next.add(group.slug)
-                      setCollapsedProjects(next)
-                    }}
-                  />
-                  {!collapsedProjects.has(group.slug) && (
-                    <div className="space-y-6">
-                      {["Todo", "In Progress", "Done"].map(status => (
-                        <StatusGroup 
-                          key={status}
-                          status={status}
-                          tasks={group.tasks.filter(t => t.stateSlug === toStateSlug(status))}
-                          onUpdateTask={handleUpdateTask}
-                          onDeleteTask={handleDelete}
-                          onViewTask={task => { setActiveTaskId(task.id); }}
-                          onDuplicateTask={task => duplicateTask(task)}
-                          onCreateSubtask={() => { /* handle subtask */ }}
-                          onAddTask={() => { setIsCreateOpen(true); }}
-                          members={projectMembers[group.slug] || []}
-                          activeDragTaskId={activeDragTask?.id}
-                        />
-                      ))}
+        <div className="bg-[#171717] p-4 rounded-[12px] flex-grow">
+          {/* Header Tabs & Filters */}
+          <div className="flex flex-col md:flex-row items-center justify-between gap-4 mb-4">
+            <div className="flex items-center gap-1 bg-[#262626] p-1 rounded-[10px] border border-[#27272a]">
+              <button className="px-4 py-1.5 text-xs font-bold rounded-[8px] bg-[#0A0A0A] text-white">
+                All tasks
+              </button>
+              <button className="px-4 py-1.5 text-xs font-medium text-[#71717a] hover:text-slate-300 transition-colors flex items-center gap-2">
+                My tasks
+                <span className="text-[10px] text-[#71717a] font-bold">3</span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-3 justify-between flex-grow">
+              <div className="flex items-center gap-3">
+                <FilterSelect
+                  value={filters.project}
+                  options={[
+                    { value: "all", label: "All projects" },
+                    ...projects.map((p) => ({ value: p.slug, label: p.name })),
+                  ]}
+                  onValueChange={(v) =>
+                    setFilters((f) => ({ ...f, project: v }))
+                  }
+                />
+                <FilterSelect
+                  value={filters.status}
+                  options={[
+                    { value: "all", label: "Status: All" },
+                    ...STATUS_PRESETS.map((s) => ({ value: s, label: s })),
+                  ]}
+                  onValueChange={(v) =>
+                    setFilters((f) => ({ ...f, status: v }))
+                  }
+                  icon={<CircleDot className="h-3 w-3" />}
+                />
+                <FilterSelect
+                  value={filters.priority}
+                  options={[
+                    { value: "all", label: "Priority: All" },
+                    ...PRIORITY_OPTIONS.map((p) => ({
+                      value: p.value,
+                      label: p.label,
+                    })),
+                  ]}
+                  onValueChange={(v) =>
+                    setFilters((f) => ({ ...f, priority: v }))
+                  }
+                  icon={<Flag className="h-3 w-3" />}
+                />
+              </div>
+
+              <Button
+                onClick={() => setIsCreateOpen(true)}
+                className="h-9 px-4 bg-white text-black hover:bg-[#e5e5e5] rounded-[10px] flex items-center gap-2.5 font-medium text-sm transition-colors"
+              >
+                <Plus className="h-4 w-4 stroke-[3]" />
+                New task
+                <div className="flex items-center justify-center w-5 h-5 rounded-md bg-[#3F3F3F] text-[10px] font-bold text-[#71717a]">
+                  T
+                </div>
+              </Button>
+            </div>
+          </div>
+
+          {/* Content */}
+          {loading && (
+            <div className="py-20 flex flex-col items-center justify-center gap-4 text-slate-500">
+              <Loader2 className="h-6 w-6 animate-spin" />
+              <p className="text-xs uppercase tracking-widest font-mono">
+                Synchronizing tasks...
+              </p>
+            </div>
+          )}
+
+          {!loading && (
+            <div className="space-y-12">
+              <DndContext
+                sensors={sensors}
+                collisionDetection={pointerWithin}
+                onDragStart={handleDragStart}
+                onDragEnd={handleDragEnd}
+              >
+                {projectGroups.map((group) => {
+                  return (
+                    <div
+                      key={group.slug}
+                      className="ring-1 ring-[#404040] p-3 rounded-[12px]"
+                    >
+                      <ProjectHeader
+                        group={group}
+                        isCollapsed={collapsedProjects.has(group.slug)}
+                        onToggle={() => {
+                          const next = new Set(collapsedProjects);
+                          if (next.has(group.slug)) next.delete(group.slug);
+                          else next.add(group.slug);
+                          setCollapsedProjects(next);
+                        }}
+                      />
+                      {!collapsedProjects.has(group.slug) && (
+                        <div className="space-y-6">
+                          {["Todo", "In Progress", "Done"].map((status) => (
+                            <StatusGroup
+                              key={status}
+                              status={status}
+                              tasks={group.tasks.filter(
+                                (t) => t.stateSlug === toStateSlug(status)
+                              )}
+                              onUpdateTask={handleUpdateTask}
+                              onDeleteTask={handleDelete}
+                              onViewTask={(task) => {
+                                setActiveTaskId(task.id);
+                              }}
+                              onDuplicateTask={(task) => duplicateTask(task)}
+                              onCreateSubtask={() => {
+                                /* handle subtask */
+                              }}
+                              onAddTask={() => {
+                                setIsCreateOpen(true);
+                              }}
+                              members={projectMembers[group.slug] || []}
+                              activeDragTaskId={activeDragTask?.id}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+
+                <DragOverlay>
+                  {activeDragTask && (
+                    <div className="p-4 bg-[#121214] border border-white/20 rounded-xl shadow-2xl flex items-center gap-3">
+                      <TaskStatusIcon
+                        stateSlug={activeDragTask.stateSlug}
+                        className="h-4 w-4"
+                      />
+                      <span className="text-sm font-medium">
+                        {activeDragTask.title}
+                      </span>
                     </div>
                   )}
-                </div>
-              ))}
-              
-              <DragOverlay>
-                {activeDragTask && (
-                  <div className="p-4 bg-[#121214] border border-white/20 rounded-xl shadow-2xl flex items-center gap-3">
-                    <TaskStatusIcon stateSlug={activeDragTask.stateSlug} className="h-4 w-4" />
-                    <span className="text-sm font-medium">{activeDragTask.title}</span>
-                  </div>
-                )}
-              </DragOverlay>
-            </DndContext>
-          </div>
-        )}
+                </DragOverlay>
+              </DndContext>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Modals & Sheets (Reusing existing components logic but they will be updated later per user request) */}
-      <TaskDialog 
-        open={isCreateOpen} 
-        onOpenChange={setIsCreateOpen} 
+      <TaskDialog
+        open={isCreateOpen}
+        onOpenChange={setIsCreateOpen}
         onSubmit={async (v: any) => {
-          const payload = { ...v, tags: composeTags(v.label, v.priority, v.otherTags) }
-          await createTask(payload)
-          setIsCreateOpen(false)
-          setRefreshNonce(n => n + 1)
-          toast.success("Task created")
+          const payload = {
+            ...v,
+            tags: composeTags(v.label, v.priority, v.otherTags),
+          };
+          await createTask(payload);
+          setIsCreateOpen(false);
+          setRefreshNonce((n) => n + 1);
+          toast.success("Task created");
         }}
         projectOptions={projects}
         ensureMembers={ensureMembers}
       />
 
-      <TaskSheetDetail 
-        taskId={activeTaskId} 
-        onClose={() => setActiveTaskId(null)} 
+      <TaskSheetDetail
+        taskId={activeTaskId}
+        onClose={() => setActiveTaskId(null)}
       />
     </div>
-  )
+  );
 }
 
-function FilterSelect({ value, options, onValueChange, icon }: { value: string; options: any[]; onValueChange: (v: string) => void; icon?: ReactNode }) {
-  const selected = options.find(o => o.value === value)
+function FilterSelect({
+  value,
+  options,
+  onValueChange,
+  icon,
+}: {
+  value: string;
+  options: any[];
+  onValueChange: (v: string) => void;
+  icon?: ReactNode;
+}) {
+  const selected = options.find((o) => o.value === value);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button className="h-8 flex items-center gap-2 px-3 rounded-lg border border-white/[0.05] bg-white/[0.03] text-xs font-medium text-slate-400 hover:text-slate-200 transition-colors">
-          {icon}
+        <button className="h-9 flex items-center gap-2 px-3 rounded-[10px] border border-[#27272a] bg-[#212121] text-[13px] font-medium text-[#e5e5e5] hover:bg-[#171717] transition-colors whitespace-nowrap">
+          {icon && <span className="text-[#a1a1aa]">{icon}</span>}
           {selected?.label || value}
-          <ChevronDown className="h-3 w-3 opacity-50" />
+          <ChevronDown className="h-3.5 w-3.5 text-[#71717a]" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">
-        {options.map(o => (
-          <DropdownMenuItem key={o.value} onSelect={() => onValueChange(o.value)}>
+        {options.map((o) => (
+          <DropdownMenuItem
+            key={o.value}
+            onSelect={() => onValueChange(o.value)}
+          >
             {o.label}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>
     </DropdownMenu>
-  )
+  );
 }
 
 function findTaskById(list: TaskView[], id: number): TaskView | null {
   for (const t of list) {
-    if (t.id === id) return t
-    const found = findTaskById(t.children, id)
-    if (found) return found
+    if (t.id === id) return t;
+    const found = findTaskById(t.children, id);
+    if (found) return found;
   }
-  return null
+  return null;
 }
 
 async function duplicateTask(task: TaskView) {
   try {
-    const { priority, label, otherTags } = parseTagMetadata(task.raw.tags)
+    const { priority, label, otherTags } = parseTagMetadata(task.raw.tags);
     const payload = {
       title: `${task.title} (copy)`,
       projectSlug: task.projectSlug,
       state: task.state,
       progress: task.progress,
       tags: composeTags(label, priority, otherTags),
-      assignees: task.assigneeIds
-    }
-    await createTask(payload)
-    toast.success("Duplicated")
-    window.location.reload() // lazy refresh
+      assignees: task.assigneeIds,
+    };
+    await createTask(payload);
+    toast.success("Duplicated");
+    window.location.reload(); // lazy refresh
   } catch (e) {
-    toast.error("Duplicate failed")
+    toast.error("Duplicate failed");
   }
 }
 
 // --- Simplified TaskSheetDetail & TaskDialog for now ---
 // These will be fully rebuilt later when designs are provided.
 
-function TaskSheetDetail({ taskId, onClose }: { 
-  taskId: number | null; 
+function TaskSheetDetail({
+  taskId,
+  onClose,
+}: {
+  taskId: number | null;
   onClose: () => void;
 }) {
   return (
@@ -1092,20 +1410,33 @@ function TaskSheetDetail({ taskId, onClose }: {
       <DialogContent className="sm:max-w-lg bg-[#0c0c0e] border-white/10 text-slate-200">
         <DialogHeader>
           <DialogTitle>Task Details</DialogTitle>
-          <DialogDescription className="text-slate-500">View and edit task information.</DialogDescription>
+          <DialogDescription className="text-slate-500">
+            View and edit task information.
+          </DialogDescription>
         </DialogHeader>
         <div className="py-4 space-y-4">
-          <p className="text-sm text-slate-400">Task detail view is coming soon with the new design. Please use inline editing for now.</p>
+          <p className="text-sm text-slate-400">
+            Task detail view is coming soon with the new design. Please use
+            inline editing for now.
+          </p>
         </div>
         <DialogFooter>
-          <Button onClick={onClose} variant="secondary">Close</Button>
+          <Button onClick={onClose} variant="secondary">
+            Close
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  )
+  );
 }
 
-function TaskDialog({ open, onOpenChange, onSubmit, projectOptions, ensureMembers }: any) {
+function TaskDialog({
+  open,
+  onOpenChange,
+  onSubmit,
+  projectOptions,
+  ensureMembers,
+}: any) {
   const [form, setForm] = useState<TaskFormState>({
     projectSlug: projectOptions[0]?.slug || "",
     title: "",
@@ -1116,20 +1447,20 @@ function TaskDialog({ open, onOpenChange, onSubmit, projectOptions, ensureMember
     progress: 0,
     assignees: [],
     otherTags: [],
-    parentTaskNumber: null
-  })
+    parentTaskNumber: null,
+  });
 
   useEffect(() => {
     if (open && projectOptions[0] && !form.projectSlug) {
-      setForm(f => ({ ...f, projectSlug: projectOptions[0].slug }))
+      setForm((f) => ({ ...f, projectSlug: projectOptions[0].slug }));
     }
-  }, [open, projectOptions, form.projectSlug])
+  }, [open, projectOptions, form.projectSlug]);
 
   useEffect(() => {
     if (open && form.projectSlug) {
-       void ensureMembers(form.projectSlug)
+      void ensureMembers(form.projectSlug);
     }
-  }, [open, form.projectSlug, ensureMembers])
+  }, [open, form.projectSlug, ensureMembers]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -1140,53 +1471,92 @@ function TaskDialog({ open, onOpenChange, onSubmit, projectOptions, ensureMember
         <div className="grid gap-4 py-4">
           <div className="space-y-2">
             <Label>Project</Label>
-            <Select value={form.projectSlug} onValueChange={v => setForm(f => ({ ...f, projectSlug: v }))}>
-              <SelectTrigger className="bg-white/5 border-white/10"><SelectValue /></SelectTrigger>
+            <Select
+              value={form.projectSlug}
+              onValueChange={(v) => setForm((f) => ({ ...f, projectSlug: v }))}
+            >
+              <SelectTrigger className="bg-white/5 border-white/10">
+                <SelectValue />
+              </SelectTrigger>
               <SelectContent>
-                {projectOptions.map((p: any) => <SelectItem key={p.slug} value={p.slug}>{p.name}</SelectItem>)}
+                {projectOptions.map((p: any) => (
+                  <SelectItem key={p.slug} value={p.slug}>
+                    {p.name}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
           <div className="space-y-2">
             <Label>Title</Label>
-            <Input value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))} className="bg-white/5 border-white/10" placeholder="Task summary..." />
+            <Input
+              value={form.title}
+              onChange={(e) =>
+                setForm((f) => ({ ...f, title: e.target.value }))
+              }
+              className="bg-white/5 border-white/10"
+              placeholder="Task summary..."
+            />
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label>Status</Label>
-              <Select value={form.state} onValueChange={v => setForm(f => ({ ...f, state: v }))}>
-                <SelectTrigger className="bg-white/5 border-white/10"><SelectValue /></SelectTrigger>
+              <Select
+                value={form.state}
+                onValueChange={(v) => setForm((f) => ({ ...f, state: v }))}
+              >
+                <SelectTrigger className="bg-white/5 border-white/10">
+                  <SelectValue />
+                </SelectTrigger>
                 <SelectContent>
-                  {STATUS_PRESETS.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                  {STATUS_PRESETS.map((s) => (
+                    <SelectItem key={s} value={s}>
+                      {s}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
             <div className="space-y-2">
               <Label>Priority</Label>
-              <Select value={form.priority} onValueChange={v => setForm(f => ({ ...f, priority: v }))}>
-                <SelectTrigger className="bg-white/5 border-white/10"><SelectValue /></SelectTrigger>
+              <Select
+                value={form.priority}
+                onValueChange={(v) => setForm((f) => ({ ...f, priority: v }))}
+              >
+                <SelectTrigger className="bg-white/5 border-white/10">
+                  <SelectValue />
+                </SelectTrigger>
                 <SelectContent>
-                  {PRIORITY_OPTIONS.map(p => <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>)}
+                  {PRIORITY_OPTIONS.map((p) => (
+                    <SelectItem key={p.value} value={p.value}>
+                      {p.label}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
           </div>
         </div>
         <DialogFooter>
-          <Button onClick={() => onSubmit(form)} className="bg-white text-black hover:bg-slate-200">Create Task</Button>
+          <Button
+            onClick={() => onSubmit(form)}
+            className="bg-white text-black hover:bg-slate-200"
+          >
+            Create Task
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  )
+  );
 }
 type UpdateTaskPayload = {
-  title?: string
-  description?: string | null
-  state?: string
-  progress?: number
-  tags?: string[]
-  dueDate?: string | null
-  assignees?: string[]
-  subproject?: string | null
-  parentTaskNumber?: number | null
-}
+  title?: string;
+  description?: string | null;
+  state?: string;
+  progress?: number;
+  tags?: string[];
+  dueDate?: string | null;
+  assignees?: string[];
+  subproject?: string | null;
+  parentTaskNumber?: number | null;
+};
