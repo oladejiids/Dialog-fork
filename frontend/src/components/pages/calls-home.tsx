@@ -4,7 +4,7 @@ import { apiRequest } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Video, Plus, Link as LinkIcon, Loader2 } from 'lucide-react';
+import { Video, Plus, Link as LinkIcon, Loader2, Activity } from 'lucide-react';
 import { ProjectSelector } from '@/components/partials/project-selector';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { cn } from '@/lib/utils';
@@ -70,22 +70,36 @@ export default function CallsHome() {
           "mx-auto space-y-6",
           isMobile ? "max-w-full" : "max-w-4xl space-y-8"
         )}>
-          <div className={cn(
-            "space-y-2",
-            isMobile ? "text-left px-1" : "text-center"
-          )}>
-            <h1 className={cn(
-              "font-bold tracking-tight",
-              isMobile ? "text-2xl" : "text-4xl"
+          <div className="space-y-4">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <div></div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => navigate('/calls/active')}
+                className="gap-2"
+              >
+                <Activity className="size-4" />
+                View Active Meetings
+              </Button>
+            </div>
+            <div className={cn(
+              "space-y-2",
+              isMobile ? "text-left px-1" : "text-center"
             )}>
-              Video Calls
-            </h1>
-            <p className={cn(
-              "text-muted-foreground",
-              isMobile ? "text-sm" : "text-lg"
-            )}>
-              Start a new call or join an existing one
-            </p>
+              <h1 className={cn(
+                "font-bold tracking-tight",
+                isMobile ? "text-2xl" : "text-4xl"
+              )}>
+                Video Calls
+              </h1>
+              <p className={cn(
+                "text-muted-foreground",
+                isMobile ? "text-sm" : "text-lg"
+              )}>
+                Start a new call or join an existing one
+              </p>
+            </div>
           </div>
 
           <div className={cn(

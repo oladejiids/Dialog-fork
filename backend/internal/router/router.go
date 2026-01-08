@@ -241,6 +241,7 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.GET("/calls/:id/recordings/:recordingId/stream", h.GetRecordingStream)
 	protected.POST("/calls/:id/recordings/:recordingId/upload", h.UploadRecordingToProject)
 	protected.GET("/calls/:id/participants", h.GetCallParticipants)
+	protected.GET("/calls/:id/active-participants", h.GetActiveCallParticipants)
 	protected.POST("/calls/:id/sharelinks", h.CreateCallShare)
 
 	// Optional auth routes (allow both authenticated users and guests)
