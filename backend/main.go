@@ -138,6 +138,7 @@ func main() {
 		&models.TaskAssignee{},
 		&models.TaskSequence{},
 		&models.TaskStatePreset{},
+		&models.TaskDependency{},
 		&models.Call{},
 		&models.CallParticipant{},
 		&models.CallRecording{},

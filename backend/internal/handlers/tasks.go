@@ -35,6 +35,7 @@ type TaskPayload struct {
 	Permalink     string                `json:"permalink"`
 	CreatedAt     time.Time             `json:"createdAt"`
 	UpdatedAt     time.Time             `json:"updatedAt"`
+	Dependencies  []int64               `json:"dependencies,omitempty"`
 	Children      []TaskPayload         `json:"children,omitempty"`
 }
 
@@ -73,7 +74,21 @@ func (h *Handler) toTaskPayload(task models.Task, parentNumber *int64) TaskPaylo
 		Permalink:     permalink,
 		CreatedAt:     task.CreatedAt,
 		UpdatedAt:     task.UpdatedAt,
+		Dependencies:  h.fetchTaskDependencyNumbers(task.ID),
 	}
+}
+
+func (h *Handler) fetchTaskDependencyNumbers(taskID uint) []int64 {
+	var numbers []int64
+	h.DB.Table("task_dependencies").
+		Select("tasks.number").
+		Joins("JOIN tasks ON tasks.id = task_dependencies.depends_on_task_id").
+		Where("task_dependencies.task_id = ?", taskID).
+		Scan(&numbers)
+	if numbers == nil {
+		return []int64{}
+	}
+	return numbers
 }
 
 func normalizeProgress(p int) int {
@@ -375,6 +390,7 @@ func (h *Handler) CreateTask(c *gin.Context) {
 		Assignees        []string `json:"assignees"`
 		ParentTaskID     *uint    `json:"parentTaskId"`
 		ParentTaskNumber *int64   `json:"parentTaskNumber"`
+		Dependencies     []int64  `json:"dependencies"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil || strings.TrimSpace(body.Title) == "" || strings.TrimSpace(body.ProjectSlug) == "" {
 		respondError(c, http.StatusBadRequest, "invalid request")
@@ -501,6 +517,25 @@ func (h *Handler) CreateTask(c *gin.Context) {
 				return err
 			}
 		}
+
+		if len(body.Dependencies) > 0 {
+			var depTasks []models.Task
+			if err := tx.Where("team_id = ? AND project_slug = ? AND number IN ?", teamID, task.ProjectSlug, body.Dependencies).Find(&depTasks).Error; err != nil {
+				return err
+			}
+			for _, dt := range depTasks {
+				dep := models.TaskDependency{
+					TeamID:          teamID,
+					ProjectSlug:     task.ProjectSlug,
+					TaskID:          task.ID,
+					DependsOnTaskID: dt.ID,
+				}
+				if err := tx.Create(&dep).Error; err != nil {
+					return err
+				}
+			}
+		}
+
 		return nil
 	})
 
@@ -585,6 +620,7 @@ func (h *Handler) UpdateTaskByNumber(c *gin.Context) {
 		Subproject       *string  `json:"subproject"`
 		ParentTaskID     *uint    `json:"parentTaskId"`
 		ParentTaskNumber *int64   `json:"parentTaskNumber"`
+		Dependencies     []int64  `json:"dependencies"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		respondError(c, http.StatusBadRequest, "invalid request")
@@ -602,7 +638,21 @@ func (h *Handler) UpdateTaskByNumber(c *gin.Context) {
 		updates["description"] = task.Description
 	}
 	if body.State != nil {
-		task.State = strings.TrimSpace(*body.State)
+		newState := strings.TrimSpace(*body.State)
+		if newState == "Done" {
+			// Check dependencies
+			var unfinishedCount int64
+			h.DB.Table("task_dependencies").
+				Joins("JOIN tasks ON tasks.id = task_dependencies.depends_on_task_id").
+				Where("task_dependencies.task_id = ? AND tasks.state != ?", task.ID, "Done").
+				Count(&unfinishedCount)
+
+			if unfinishedCount > 0 {
+				respondError(c, http.StatusBadRequest, "cannot mark task as Done: unfinished dependencies exist")
+				return
+			}
+		}
+		task.State = newState
 		updates["state"] = task.State
 	}
 	if body.Progress != nil {
@@ -717,6 +767,36 @@ func (h *Handler) UpdateTaskByNumber(c *gin.Context) {
 		})
 		if err != nil {
 			respondError(c, http.StatusInternalServerError, "could not update assignees")
+			return
+		}
+	}
+
+	if body.Dependencies != nil {
+		err := h.DB.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Where("task_id = ?", task.ID).Delete(&models.TaskDependency{}).Error; err != nil {
+				return err
+			}
+			if len(body.Dependencies) > 0 {
+				var depTasks []models.Task
+				if err := tx.Where("team_id = ? AND project_slug = ? AND number IN ?", teamID, projectSlug, body.Dependencies).Find(&depTasks).Error; err != nil {
+					return err
+				}
+				for _, dt := range depTasks {
+					dep := models.TaskDependency{
+						TeamID:          teamID,
+						ProjectSlug:     projectSlug,
+						TaskID:          task.ID,
+						DependsOnTaskID: dt.ID,
+					}
+					if err := tx.Create(&dep).Error; err != nil {
+						return err
+					}
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			respondError(c, http.StatusInternalServerError, "could not update dependencies")
 			return
 		}
 	}

@@ -44,7 +44,7 @@ import {
   BarChart2,
   Paperclip,
   X,
-  Calendar,
+  Calendar as CalendarIcon,
   CornerDownRight,
   Tags,
   SquarePlus,
@@ -56,6 +56,7 @@ import { motion } from "framer-motion";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Calendar } from "@/components/ui/calendar";
 import {
   Dialog,
   DialogContent,
@@ -71,6 +72,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   DropdownMenuShortcut,
+  DropdownMenuSub,
+  DropdownMenuSubTrigger,
+  DropdownMenuSubContent,
+  DropdownMenuPortal,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -129,6 +134,8 @@ type TaskView = {
   otherTags: string[];
   assigneeIds: string[];
   assignees: TaskAssigneeView[];
+  dueDate: string | null;
+  dependencies: number[];
   updatedAt: string;
   raw: ApiTask;
   parentTaskId: number | null;
@@ -159,6 +166,8 @@ type TaskFormState = {
   assignees: string[];
   otherTags: string[];
   parentTaskNumber: number | null;
+  dueDate: string | null;
+  dependencies: number[];
 };
 
 // --- Constants ---
@@ -292,6 +301,8 @@ function buildTaskView(
     otherTags,
     assigneeIds: assignees.map((a) => a.id),
     assignees,
+    dueDate: task.dueDate || null,
+    dependencies: task.dependencies || [],
     updatedAt: task.updatedAt,
     raw: task,
     parentTaskId: task.parentTaskId || null,
@@ -593,7 +604,23 @@ function DraggableTaskRow({
           />
         </div>
 
-        <div className="hidden md:flex items-center gap-4">
+        <div className="hidden md:flex items-center gap-3">
+          {task.dueDate && (
+            <div className="flex items-center gap-1.5 px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-500/80 border border-amber-500/20">
+              <CalendarIcon className="h-3 w-3" />
+              <span className="text-[10px] font-medium">
+                {format(new Date(task.dueDate), "MMM d")}
+              </span>
+            </div>
+          )}
+          {task.dependencies.length > 0 && (
+            <div className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-500/80 border border-blue-500/20">
+              <CornerDownRight className="h-3 w-3" />
+              <span className="text-[10px] font-bold">
+                {task.dependencies.length}
+              </span>
+            </div>
+          )}
           <span className="text-[11px] text-[#858699] whitespace-nowrap">
             {format(new Date(task.updatedAt), "MMM d, hh:mm aa")}
           </span>
@@ -1071,8 +1098,8 @@ export default function TasksPage() {
       if (payload.title || payload.state || payload.assignees) {
         toast.success("Task updated");
       }
-    } catch (err) {
-      toast.error("Failed to update task");
+    } catch (err: any) {
+      toast.error(err.message || "Failed to update task");
       setRefreshNonce((n) => n + 1); // Revert on failure
     }
   };
@@ -1140,8 +1167,8 @@ export default function TasksPage() {
             updates.state ? `Moved to ${targetStatus}` : "Moved to root"
           );
           setRefreshNonce((n) => n + 1);
-        } catch (err) {
-          toast.error("Failed to update task");
+        } catch (err: any) {
+          toast.error(err.message || "Failed to update task");
         }
       }
       return;
@@ -1390,6 +1417,7 @@ export default function TasksPage() {
           const payload = {
             ...v,
             tags: composeTags(v.label, v.priority, v.otherTags),
+            dependencies: v.dependencies,
           };
           await createTask(payload);
           setIsCreateOpen(false);
@@ -1399,6 +1427,7 @@ export default function TasksPage() {
         projectOptions={projects}
         ensureMembers={ensureMembers}
         projectMembers={projectMembers}
+        tasks={tasks}
       />
 
       <TaskSheetDetail
@@ -1514,7 +1543,16 @@ function TaskDialog({
   projectOptions,
   ensureMembers,
   projectMembers,
-}: any) {
+  tasks,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSubmit: (payload: any) => void;
+  projectOptions: ProjectOption[];
+  ensureMembers: (slug: string) => Promise<void>;
+  projectMembers: Record<string, any[]>;
+  tasks: ApiTask[];
+}) {
   const [form, setForm] = useState<TaskFormState>({
     projectSlug: projectOptions[0]?.slug || "",
     title: "",
@@ -1526,6 +1564,8 @@ function TaskDialog({
     assignees: [],
     otherTags: [],
     parentTaskNumber: null,
+    dueDate: null,
+    dependencies: [],
   });
 
   useEffect(() => {
@@ -1541,6 +1581,8 @@ function TaskDialog({
         assignees: [],
         otherTags: [],
         parentTaskNumber: null,
+        dueDate: null,
+        dependencies: [],
       });
     }
   }, [open]);
@@ -1642,7 +1684,22 @@ function TaskDialog({
                   {STATUS_PRESETS.map((s) => (
                     <DropdownMenuItem
                       key={s}
-                      onSelect={() => setForm((f) => ({ ...f, state: s }))}
+                      onSelect={() => {
+                        if (s === "Done" && form.dependencies.length > 0) {
+                          const unfinished = tasks.filter(
+                            (t) =>
+                              form.dependencies.includes(t.number) &&
+                              t.state !== "Done"
+                          );
+                          if (unfinished.length > 0) {
+                            toast.warning(
+                              "Cannot set to Done: dependencies are unfinished"
+                            );
+                            return;
+                          }
+                        }
+                        setForm((f) => ({ ...f, state: s }));
+                      }}
                       className="text-xs flex items-center gap-2"
                     >
                       <TaskStatusIcon
@@ -1807,28 +1864,114 @@ function TaskDialog({
                       ⇧⌘P
                     </DropdownMenuShortcut>
                   </DropdownMenuItem>
-                  <DropdownMenuItem className="flex items-center justify-between text-[#e4e4e7] focus:bg-white/[0.08] rounded-md px-2 py-2 cursor-pointer transition-colors group">
-                    <div className="flex items-center gap-2.5">
-                      <Calendar className="h-3.5 w-3.5 text-[#a1a1aa] group-hover:text-white transition-colors" />
-                      <span className="text-[13px] font-medium">
-                        Set due date
-                      </span>
-                    </div>
-                    <DropdownMenuShortcut className="text-[#52525b] text-[11px] font-medium tracking-tight">
-                      ⌘B
-                    </DropdownMenuShortcut>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem className="flex items-center justify-between text-[#e4e4e7] focus:bg-white/[0.08] rounded-md px-2 py-2 cursor-pointer transition-colors group">
-                    <div className="flex items-center gap-2.5">
-                      <CornerDownRight className="h-3.5 w-3.5 text-[#a1a1aa] group-hover:text-white transition-colors" />
-                      <span className="text-[13px] font-medium">
-                        Dependency
-                      </span>
-                    </div>
-                    <DropdownMenuShortcut className="text-[#52525b] text-[11px] font-medium tracking-tight">
-                      ⌘B
-                    </DropdownMenuShortcut>
-                  </DropdownMenuItem>
+                  {/* Set Due Date Sub-menu */}
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger className="flex items-center justify-between text-[#e4e4e7] focus:bg-white/[0.08] rounded-md px-2 py-2 cursor-pointer transition-colors group">
+                      <div className="flex items-center gap-2.5">
+                        <CalendarIcon className="h-3.5 w-3.5 text-[#a1a1aa] group-hover:text-white transition-colors" />
+                        <span className="text-[13px] font-medium">
+                          {form.dueDate
+                            ? format(new Date(form.dueDate), "MMM d, yyyy")
+                            : "Set due date"}
+                        </span>
+                      </div>
+                      <DropdownMenuShortcut className="text-[#52525b] text-[11px] font-medium tracking-tight">
+                        ⌘B
+                      </DropdownMenuShortcut>
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuPortal>
+                      <DropdownMenuSubContent className="p-0 bg-[#0c0c0e] border-[#1f1f23] shadow-2xl">
+                        <Calendar
+                          mode="single"
+                          selected={
+                            form.dueDate ? new Date(form.dueDate) : undefined
+                          }
+                          onSelect={(date) =>
+                            setForm((f) => ({
+                              ...f,
+                              dueDate: date ? date.toISOString() : null,
+                            }))
+                          }
+                          initialFocus
+                        />
+                      </DropdownMenuSubContent>
+                    </DropdownMenuPortal>
+                  </DropdownMenuSub>
+
+                  {/* Dependency Sub-menu */}
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger
+                      onSelect={(e) => e.preventDefault()}
+                      className="flex items-center justify-between text-[#e4e4e7] focus:bg-white/[0.08] rounded-md px-2 py-2 cursor-pointer transition-colors group"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <CornerDownRight className="h-3.5 w-3.5 text-[#a1a1aa] group-hover:text-white transition-colors" />
+                        <span className="text-[13px] font-medium">
+                          {form.dependencies.length === 0
+                            ? "Dependency"
+                            : `${form.dependencies.length} Dependencies`}
+                        </span>
+                      </div>
+                      <DropdownMenuShortcut className="text-[#52525b] text-[11px] font-medium tracking-tight">
+                        ⌘B
+                      </DropdownMenuShortcut>
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuPortal>
+                      <DropdownMenuSubContent className="w-[300px] p-0 bg-[#0c0c0e] border-[#1f1f23] shadow-2xl">
+                        <div className="p-2 border-b border-white/[0.04]">
+                          <input
+                            autoFocus
+                            placeholder="Search tasks..."
+                            className="w-full bg-transparent border-none outline-none text-xs text-slate-300 placeholder:text-slate-600"
+                          />
+                        </div>
+                        <div className="max-h-[200px] overflow-y-auto p-1">
+                          {tasks
+                            .filter(
+                              (t: ApiTask) => t.projectSlug === form.projectSlug
+                            )
+                            .map((t: ApiTask) => (
+                              <div
+                                key={t.id}
+                                onClick={() =>
+                                  setForm((f) => ({
+                                    ...f,
+                                    dependencies: f.dependencies.includes(
+                                      t.number
+                                    )
+                                      ? f.dependencies.filter(
+                                          (n) => n !== t.number
+                                        )
+                                      : [...f.dependencies, t.number],
+                                  }))
+                                }
+                                className="flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-white/5 cursor-pointer transition-colors"
+                              >
+                                <div
+                                  className={cn(
+                                    "h-3.5 w-3.5 border rounded-sm flex items-center justify-center",
+                                    form.dependencies.includes(t.number)
+                                      ? "bg-slate-200 border-slate-200"
+                                      : "border-white/20"
+                                  )}
+                                >
+                                  {form.dependencies.includes(t.number) && (
+                                    <Check className="h-2.5 w-2.5 text-black" />
+                                  )}
+                                </div>
+                                <span className="text-[11px] text-slate-500 font-mono">
+                                  {t.projectSlug}-{t.number}
+                                </span>
+                                <span className="text-xs text-slate-300 truncate">
+                                  {t.title}
+                                </span>
+                              </div>
+                            ))}
+                        </div>
+                      </DropdownMenuSubContent>
+                    </DropdownMenuPortal>
+                  </DropdownMenuSub>
+
                   <DropdownMenuSeparator className="bg-white/[0.06] my-1.5" />
                   <DropdownMenuItem className="flex items-center gap-2.5 text-[#e4e4e7] focus:bg-white/[0.08] rounded-md px-2 py-2 cursor-pointer transition-colors group">
                     <Tags className="h-3.5 w-3.5 text-[#a1a1aa] group-hover:text-white transition-colors" />
@@ -1869,6 +2012,7 @@ type UpdateTaskPayload = {
   tags?: string[];
   dueDate?: string | null;
   assignees?: string[];
+  dependencies?: number[];
   subproject?: string | null;
   parentTaskNumber?: number | null;
 };
