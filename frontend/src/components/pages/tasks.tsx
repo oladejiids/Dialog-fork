@@ -18,7 +18,7 @@ import {
   KeyboardSensor,
   useSensor,
   useSensors,
-  pointerWithin,
+  closestCenter,
 } from "@dnd-kit/core";
 import {
   AlertTriangle,
@@ -729,6 +729,7 @@ function onSaveTitle(
 
 function StatusGroup({
   status,
+  projectSlug,
   tasks,
   onUpdateTask,
   onDeleteTask,
@@ -740,6 +741,7 @@ function StatusGroup({
   activeDragTaskId,
 }: {
   status: string;
+  projectSlug: string;
   tasks: TaskView[];
   onUpdateTask: (task: TaskView, payload: Partial<UpdateTaskPayload>) => void;
   onDeleteTask: (task: TaskView) => void;
@@ -751,7 +753,7 @@ function StatusGroup({
   activeDragTaskId?: number | null;
 }) {
   const { setNodeRef, isOver } = useDroppable({
-    id: `status:${status}`,
+    id: `status:${projectSlug}:${status}`,
     data: { type: "status", status },
   });
 
@@ -1349,7 +1351,7 @@ export default function TasksPage() {
             <div className="space-y-12">
               <DndContext
                 sensors={sensors}
-                collisionDetection={pointerWithin}
+                collisionDetection={closestCenter}
                 onDragStart={handleDragStart}
                 onDragEnd={handleDragEnd}
               >
@@ -1375,6 +1377,7 @@ export default function TasksPage() {
                             <StatusGroup
                               key={status}
                               status={status}
+                              projectSlug={group.slug}
                               tasks={group.tasks.filter(
                                 (t) => t.stateSlug === toStateSlug(status)
                               )}
