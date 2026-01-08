@@ -39,6 +39,7 @@ export interface Comment {
   createdAt: string
   timestampSec?: number
   parentCommentId?: string
+  commentType?: 'user' | 'chat' | 'system'
   replies?: Comment[]
 }
 
@@ -304,6 +305,7 @@ const normalizeCommentRecord = (input: unknown): Comment | null => {
   const createdAt = getString(input.createdAt) ?? new Date().toISOString()
   const timestampSec = typeof input.timestampSec === 'number' ? input.timestampSec : undefined
   const parentCommentId = getTrimmedString(input.parentCommentId)
+  const commentType = getString(input.commentType) as 'user' | 'chat' | 'system' | undefined
 
   // Normalize replies if present
   const replies = Array.isArray(input.replies)
@@ -321,6 +323,7 @@ const normalizeCommentRecord = (input: unknown): Comment | null => {
     createdAt,
     timestampSec,
     parentCommentId,
+    commentType,
     replies,
   }
 }
