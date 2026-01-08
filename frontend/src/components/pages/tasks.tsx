@@ -6,6 +6,7 @@ import {
   type ReactNode,
   useRef,
 } from "react";
+import { useAuth } from "@/context/AuthContext";
 import {
   DndContext,
   DragOverlay,
@@ -38,6 +39,15 @@ import {
   Trash2,
   UserPlus,
   Check,
+  Tag,
+  User,
+  BarChart2,
+  Paperclip,
+  X,
+  Calendar,
+  CornerDownRight,
+  Tags,
+  SquarePlus,
 } from "lucide-react";
 import { toast } from "sonner";
 import { format } from "date-fns";
@@ -60,6 +70,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  DropdownMenuShortcut,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -713,7 +724,7 @@ function StatusGroup({
         <div className="flex items-center gap-2">
           <TaskStatusIcon stateSlug={toStateSlug(status)} className="h-4 w-4" />
           <h3 className="text-sm font-semibold text-[#D9D9D9]">{status}</h3>
-          <span className="text-xs text-slate-500 font-mono">
+          <span className="text-xs text-[#D2D3E0] font-mono">
             {tasks.length}
           </span>
         </div>
@@ -835,7 +846,7 @@ function ProjectHeader({
         </span>
         <button
           onClick={onToggle}
-          className="text-slate-500 hover:text-slate-300 transition-colors"
+          className="text-[#D2D3E0] hover:text-slate-300 transition-colors"
         >
           {isCollapsed ? (
             <ChevronRight className="h-4 w-4" />
@@ -862,7 +873,9 @@ export default function TasksPage() {
     project: "all",
     status: "all",
     priority: "all",
+    view: "all" as "all" | "mine",
   });
+  const { profile } = useAuth();
   const [tasks, setTasks] = useState<ApiTask[]>([]);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -909,6 +922,22 @@ export default function TasksPage() {
       });
   }, [filters.project, filters.status, debouncedQuery, refreshNonce]);
 
+  const myTasksCount = useMemo(() => {
+    if (!profile?.id) return 0;
+    const countMine = (list: ApiTask[]): number => {
+      let count = 0;
+      for (const t of list) {
+        const isAssigned = (t.assignees || []).some(
+          (a) => a.userId === profile.id
+        );
+        if (isAssigned) count++;
+        if (t.children) count += countMine(t.children);
+      }
+      return count;
+    };
+    return countMine(tasks);
+  }, [tasks, profile?.id]);
+
   const projectLookup = useMemo(
     () => new Map(projects.map((p) => [p.slug, p.name])),
     [projects]
@@ -921,6 +950,23 @@ export default function TasksPage() {
         (t) => parseTagMetadata(t.tags).priority === filters.priority
       );
     }
+
+    if (filters.view === "mine" && profile?.id) {
+      const filterMine = (list: ApiTask[]): ApiTask[] => {
+        return list.reduce((acc: ApiTask[], t) => {
+          const isAssigned = (t.assignees || []).some(
+            (a) => a.userId === profile.id
+          );
+          const childTasks = t.children ? filterMine(t.children) : [];
+          if (isAssigned || childTasks.length > 0) {
+            acc.push({ ...t, children: childTasks });
+          }
+          return acc;
+        }, []);
+      };
+      filtered = filterMine(filtered);
+    }
+
     return filtered.map((t) =>
       buildTaskView(
         t,
@@ -928,7 +974,14 @@ export default function TasksPage() {
         projectMembers
       )
     );
-  }, [tasks, filters.priority, projectLookup, projectMembers]);
+  }, [
+    tasks,
+    filters.priority,
+    filters.view,
+    profile?.id,
+    projectLookup,
+    projectMembers,
+  ]);
 
   const projectGroups = useMemo(() => {
     const groupsMap = new Map<string, TaskView[]>();
@@ -1161,12 +1214,35 @@ export default function TasksPage() {
           {/* Header Tabs & Filters */}
           <div className="flex flex-col md:flex-row items-center justify-between gap-4 mb-4">
             <div className="flex items-center gap-1 bg-[#262626] p-1 rounded-[10px] border border-[#27272a]">
-              <button className="px-4 py-1.5 text-xs font-bold rounded-[8px] bg-[#0A0A0A] text-white">
+              <button
+                onClick={() => setFilters((f) => ({ ...f, view: "all" }))}
+                className={cn(
+                  "px-4 py-1.5 text-xs font-bold rounded-[8px] transition-colors",
+                  filters.view === "all"
+                    ? "bg-[#0A0A0A] text-white"
+                    : "text-[#71717a] hover:text-slate-300"
+                )}
+              >
                 All tasks
               </button>
-              <button className="px-4 py-1.5 text-xs font-medium text-[#71717a] hover:text-slate-300 transition-colors flex items-center gap-2">
+              <button
+                onClick={() => setFilters((f) => ({ ...f, view: "mine" }))}
+                className={cn(
+                  "px-4 py-1.5 text-xs font-medium transition-colors flex items-center gap-2 rounded-[8px]",
+                  filters.view === "mine"
+                    ? "bg-[#0A0A0A] text-white font-bold"
+                    : "text-[#71717a] hover:text-slate-300"
+                )}
+              >
                 My tasks
-                <span className="text-[10px] text-[#71717a] font-bold">3</span>
+                <span
+                  className={cn(
+                    "text-[10px] font-bold",
+                    filters.view === "mine" ? "text-white" : "text-[#71717a]"
+                  )}
+                >
+                  {myTasksCount}
+                </span>
               </button>
             </div>
 
@@ -1224,7 +1300,7 @@ export default function TasksPage() {
 
           {/* Content */}
           {loading && (
-            <div className="py-20 flex flex-col items-center justify-center gap-4 text-slate-500">
+            <div className="py-20 flex flex-col items-center justify-center gap-4 text-[#D2D3E0]">
               <Loader2 className="h-6 w-6 animate-spin" />
               <p className="text-xs uppercase tracking-widest font-mono">
                 Synchronizing tasks...
@@ -1322,6 +1398,7 @@ export default function TasksPage() {
         }}
         projectOptions={projects}
         ensureMembers={ensureMembers}
+        projectMembers={projectMembers}
       />
 
       <TaskSheetDetail
@@ -1410,7 +1487,7 @@ function TaskSheetDetail({
       <DialogContent className="sm:max-w-lg bg-[#0c0c0e] border-white/10 text-slate-200">
         <DialogHeader>
           <DialogTitle>Task Details</DialogTitle>
-          <DialogDescription className="text-slate-500">
+          <DialogDescription className="text-[#D2D3E0]">
             View and edit task information.
           </DialogDescription>
         </DialogHeader>
@@ -1436,6 +1513,7 @@ function TaskDialog({
   onSubmit,
   projectOptions,
   ensureMembers,
+  projectMembers,
 }: any) {
   const [form, setForm] = useState<TaskFormState>({
     projectSlug: projectOptions[0]?.slug || "",
@@ -1451,6 +1529,23 @@ function TaskDialog({
   });
 
   useEffect(() => {
+    if (open) {
+      setForm({
+        projectSlug: projectOptions[0]?.slug || "",
+        title: "",
+        description: "",
+        state: "Todo",
+        priority: "medium",
+        label: "feature",
+        progress: 0,
+        assignees: [],
+        otherTags: [],
+        parentTaskNumber: null,
+      });
+    }
+  }, [open]);
+
+  useEffect(() => {
     if (open && projectOptions[0] && !form.projectSlug) {
       setForm((f) => ({ ...f, projectSlug: projectOptions[0].slug }));
     }
@@ -1462,89 +1557,306 @@ function TaskDialog({
     }
   }, [open, form.projectSlug, ensureMembers]);
 
+  const members = projectMembers[form.projectSlug] || [];
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl bg-[#0c0c0e] border-white/10 text-slate-200">
-        <DialogHeader>
-          <DialogTitle>Create New Task</DialogTitle>
-        </DialogHeader>
-        <div className="grid gap-4 py-4">
-          <div className="space-y-2">
-            <Label>Project</Label>
-            <Select
-              value={form.projectSlug}
-              onValueChange={(v) => setForm((f) => ({ ...f, projectSlug: v }))}
+      <DialogContent className="sm:max-w-[720px] bg-[#0A0A0A] border-[#1f1f23] text-slate-200 p-0 overflow-hidden rounded-[16px] gap-0 shadow-2xl [&>button:last-child]:hidden">
+        <div className="flex flex-col">
+          {/* Header Bar */}
+          <div className="px-4 py-2.5 flex items-center justify-between border-b border-white/[0.04] bg-white/[0.01]">
+            <div className="flex items-center gap-2">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-white/[0.05] border border-white/[0.05] hover:bg-white/[0.08] transition-colors text-[12px] font-medium text-slate-300">
+                    {projectOptions.find(
+                      (p: any) => p.slug === form.projectSlug
+                    )?.name || "Select project"}
+                    <ChevronDown className="h-3 w-3 text-[#D2D3E0]" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent className="bg-[#0c0c0e] border-[#1f1f23]">
+                  {projectOptions.map((p: any) => (
+                    <DropdownMenuItem
+                      key={p.slug}
+                      onSelect={() =>
+                        setForm((f) => ({ ...f, projectSlug: p.slug }))
+                      }
+                      className="text-xs"
+                    >
+                      {p.name}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <ChevronRight className="h-3 w-3 text-[#DCD8FE90]" />
+              <span className="text-[12px] font-medium text-[#D2D3E0]">
+                New task
+              </span>
+            </div>
+            <button
+              onClick={() => onOpenChange(false)}
+              className="p-1.5 hover:bg-white/5 rounded-md text-[#D2D3E0] hover:text-slate-300 transition-colors"
             >
-              <SelectTrigger className="bg-white/5 border-white/10">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {projectOptions.map((p: any) => (
-                  <SelectItem key={p.slug} value={p.slug}>
-                    {p.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              <X className="h-4 w-4" />
+            </button>
           </div>
-          <div className="space-y-2">
-            <Label>Title</Label>
-            <Input
+
+          {/* Form Area */}
+          <div className="px-6 py-5 space-y-4">
+            <input
+              autoFocus
               value={form.title}
               onChange={(e) =>
                 setForm((f) => ({ ...f, title: e.target.value }))
               }
-              className="bg-white/5 border-white/10"
-              placeholder="Task summary..."
+              placeholder="Task title"
+              className="w-full bg-transparent border-none outline-none text-xl font-semibold placeholder:text-[#707171] text-slate-100"
             />
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>Status</Label>
-              <Select
-                value={form.state}
-                onValueChange={(v) => setForm((f) => ({ ...f, state: v }))}
-              >
-                <SelectTrigger className="bg-white/5 border-white/10">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
+
+            <div className="h-[1px] bg-white/[0.04] -mx-6" />
+
+            <textarea
+              value={form.description}
+              onChange={(e) =>
+                setForm((f) => ({ ...f, description: e.target.value }))
+              }
+              placeholder="Add description"
+              className="w-full bg-transparent border-none outline-none text-[15px] placeholder:text-[#707171] text-slate-400 resize-none min-h-[160px] leading-relaxed"
+            />
+
+            {/* Action Row */}
+            <div className="flex flex-wrap items-center gap-2 pt-2">
+              {/* Status */}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button className="h-8 flex items-center gap-2 px-2.5 rounded-lg bg-white/[0.03] border border-white/[0.08] hover:bg-white/[0.06] transition-colors text-[13px] font-medium text-slate-300">
+                    <TaskStatusIcon
+                      stateSlug={toStateSlug(form.state)}
+                      className="h-3.5 w-3.5"
+                    />
+                    {form.state}
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent className="bg-[#0c0c0e] border-[#1f1f23]">
                   {STATUS_PRESETS.map((s) => (
-                    <SelectItem key={s} value={s}>
+                    <DropdownMenuItem
+                      key={s}
+                      onSelect={() => setForm((f) => ({ ...f, state: s }))}
+                      className="text-xs flex items-center gap-2"
+                    >
+                      <TaskStatusIcon
+                        stateSlug={toStateSlug(s)}
+                        className="h-3.5 w-3.5"
+                      />
                       {s}
-                    </SelectItem>
+                    </DropdownMenuItem>
                   ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label>Priority</Label>
-              <Select
-                value={form.priority}
-                onValueChange={(v) => setForm((f) => ({ ...f, priority: v }))}
-              >
-                <SelectTrigger className="bg-white/5 border-white/10">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
+                </DropdownMenuContent>
+              </DropdownMenu>
+
+              {/* Label */}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button className="h-8 flex items-center gap-2 px-2.5 rounded-lg bg-white/[0.03] border border-white/[0.08] hover:bg-white/[0.06] transition-colors text-[13px] font-medium text-slate-300">
+                    <Tag className="h-3.5 w-3.5 text-[#D2D3E0]" />
+                    {LABEL_OPTIONS.find((l) => l.value === form.label)?.label ||
+                      "Label"}
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent className="bg-[#0c0c0e] border-[#1f1f23]">
+                  {LABEL_OPTIONS.map((l) => (
+                    <DropdownMenuItem
+                      key={l.value}
+                      onSelect={() =>
+                        setForm((f) => ({ ...f, label: l.value }))
+                      }
+                      className="text-xs"
+                    >
+                      {l.label}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+
+              {/* Priority */}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button className="h-8 flex items-center gap-2 px-2.5 rounded-lg bg-white/[0.03] border border-white/[0.08] hover:bg-white/[0.06] transition-colors text-[13px] font-medium text-slate-300">
+                    <Flag
+                      className={cn(
+                        "h-3.5 w-3.5",
+                        PRIORITY_OPTIONS.find((p) => p.value === form.priority)
+                          ?.color || "text-[#D2D3E0]"
+                      )}
+                    />
+                    {PRIORITY_OPTIONS.find((p) => p.value === form.priority)
+                      ?.label || "Priority"}
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent className="bg-[#0c0c0e] border-[#1f1f23]">
                   {PRIORITY_OPTIONS.map((p) => (
-                    <SelectItem key={p.value} value={p.value}>
+                    <DropdownMenuItem
+                      key={p.value}
+                      onSelect={() =>
+                        setForm((f) => ({ ...f, priority: p.value }))
+                      }
+                      className="text-xs flex items-center gap-2"
+                    >
+                      <Flag className={cn("h-3.5 w-3.5", p.color)} />
                       {p.label}
-                    </SelectItem>
+                    </DropdownMenuItem>
                   ))}
-                </SelectContent>
-              </Select>
+                </DropdownMenuContent>
+              </DropdownMenu>
+
+              {/* Assignee */}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button className="h-8 flex items-center gap-2 px-2.5 rounded-lg bg-white/[0.03] border border-white/[0.08] hover:bg-white/[0.06] transition-colors text-[13px] font-medium text-slate-300">
+                    <User className="h-3.5 w-3.5 text-[#D2D3E0]" />
+                    {form.assignees.length === 0
+                      ? "Assignee"
+                      : form.assignees.length === 1
+                      ? members.find((m) => m.id === form.assignees[0])?.name ||
+                        "1 Assignee"
+                      : `${form.assignees.length} Assignees`}
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent className="bg-[#0c0c0e] border-[#1f1f23] max-h-[200px] overflow-y-auto">
+                  {members.map((m: any) => (
+                    <DropdownMenuItem
+                      key={m.id}
+                      onSelect={(e) => {
+                        e.preventDefault(); // Keep open for multi-select
+                        setForm((f) => ({
+                          ...f,
+                          assignees: f.assignees.includes(m.id)
+                            ? f.assignees.filter((id) => id !== m.id)
+                            : [...f.assignees, m.id],
+                        }));
+                      }}
+                      className="text-xs flex items-center gap-2"
+                    >
+                      <Avatar className="h-5 w-5">
+                        <AvatarImage src={m.avatarUrl} />
+                        <AvatarFallback className="text-[10px] bg-white/10">
+                          {m.name.charAt(0).toUpperCase() ||
+                            m.email.charAt(0).toUpperCase()}
+                        </AvatarFallback>
+                      </Avatar>
+                      <div className="flex-1">{m.name || m.email}</div>
+                      {form.assignees.includes(m.id) && (
+                        <Check className="h-3 w-3" />
+                      )}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+
+              {/* Progress */}
+              <Popover>
+                <PopoverTrigger asChild>
+                  <button className="h-8 flex items-center gap-2 px-2.5 rounded-lg bg-white/[0.03] border border-white/[0.08] hover:bg-white/[0.06] transition-colors text-[13px] font-medium text-slate-300">
+                    <BarChart2 className="h-3.5 w-3.5 text-[#D2D3E0]" />
+                    {form.progress === 0 ? "Set progress" : `${form.progress}%`}
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent className="bg-[#0c0c0e] border-[#1f1f23] p-3 w-48">
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-medium text-slate-400">
+                        Progress
+                      </span>
+                      <span className="text-xs font-mono">
+                        {form.progress}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      value={form.progress}
+                      onChange={(e) =>
+                        setForm((f) => ({
+                          ...f,
+                          progress: parseInt(e.target.value),
+                        }))
+                      }
+                      className="w-full accent-white"
+                    />
+                  </div>
+                </PopoverContent>
+              </Popover>
+
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button className="h-8 w-8 flex items-center justify-center rounded-lg bg-white/[0.03] border border-white/[0.08] hover:bg-white/[0.06] transition-colors text-[#D2D3E0]">
+                    <MoreHorizontal className="h-4 w-4" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent className="bg-[#18181b] border-[#27272a] min-w-[200px] p-1.5 shadow-xl">
+                  <DropdownMenuItem className="flex items-center justify-between text-[#e4e4e7] focus:bg-white/[0.08] rounded-md px-2 py-2 cursor-pointer transition-colors group">
+                    <div className="flex items-center gap-2.5">
+                      <SquarePlus className="h-3.5 w-3.5 text-[#a1a1aa] group-hover:text-white transition-colors" />
+                      <span className="text-[13px] font-medium">
+                        Created from
+                      </span>
+                    </div>
+                    <DropdownMenuShortcut className="text-[#52525b] text-[11px] font-medium tracking-tight">
+                      ⇧⌘P
+                    </DropdownMenuShortcut>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem className="flex items-center justify-between text-[#e4e4e7] focus:bg-white/[0.08] rounded-md px-2 py-2 cursor-pointer transition-colors group">
+                    <div className="flex items-center gap-2.5">
+                      <Calendar className="h-3.5 w-3.5 text-[#a1a1aa] group-hover:text-white transition-colors" />
+                      <span className="text-[13px] font-medium">
+                        Set due date
+                      </span>
+                    </div>
+                    <DropdownMenuShortcut className="text-[#52525b] text-[11px] font-medium tracking-tight">
+                      ⌘B
+                    </DropdownMenuShortcut>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem className="flex items-center justify-between text-[#e4e4e7] focus:bg-white/[0.08] rounded-md px-2 py-2 cursor-pointer transition-colors group">
+                    <div className="flex items-center gap-2.5">
+                      <CornerDownRight className="h-3.5 w-3.5 text-[#a1a1aa] group-hover:text-white transition-colors" />
+                      <span className="text-[13px] font-medium">
+                        Dependency
+                      </span>
+                    </div>
+                    <DropdownMenuShortcut className="text-[#52525b] text-[11px] font-medium tracking-tight">
+                      ⌘B
+                    </DropdownMenuShortcut>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator className="bg-white/[0.06] my-1.5" />
+                  <DropdownMenuItem className="flex items-center gap-2.5 text-[#e4e4e7] focus:bg-white/[0.08] rounded-md px-2 py-2 cursor-pointer transition-colors group">
+                    <Tags className="h-3.5 w-3.5 text-[#a1a1aa] group-hover:text-white transition-colors" />
+                    <span className="text-[13px] font-medium">
+                      Add sub tasks
+                    </span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
+          </div>
+
+          <div className="h-[1px] bg-white/[0.04]" />
+
+          {/* Footer Bar */}
+          <div className="px-5 py-3.5 flex items-center justify-between bg-white/[0.01]">
+            <button className="p-2 hover:bg-white/5 rounded-lg text-[#D2D3E0] hover:text-slate-300 transition-colors">
+              <Paperclip className="h-4 w-4" />
+            </button>
+            <Button
+              onClick={() => onSubmit(form)}
+              className="bg-white text-black hover:bg-slate-200 h-9 px-6 rounded-lg font-bold text-[13px] shadow-sm transition-all active:scale-[0.98]"
+              disabled={!form.title.trim()}
+            >
+              Create task
+            </Button>
           </div>
         </div>
-        <DialogFooter>
-          <Button
-            onClick={() => onSubmit(form)}
-            className="bg-white text-black hover:bg-slate-200"
-          >
-            Create Task
-          </Button>
-        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
