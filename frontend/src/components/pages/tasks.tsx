@@ -81,7 +81,6 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-  PopoverAnchor,
 } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -269,6 +268,7 @@ function composeTags(label: string, priority: string, otherTags: string[]) {
 }
 
 function initialsFromName(name: string) {
+  if (!name) return "?";
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "?";
   if (parts.length === 1) return parts[0][0]?.toUpperCase() ?? "?";
@@ -1178,6 +1178,7 @@ export default function TasksPage() {
       await updateTask(task.projectSlug, task.number, payload);
       if (payload.title || payload.state || payload.assignees) {
         toast.success("Task updated");
+        setRefreshNonce((n) => n + 1);
       }
     } catch (err: any) {
       toast.error(err.message || "Failed to update task");

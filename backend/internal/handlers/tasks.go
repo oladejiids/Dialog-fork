@@ -179,8 +179,45 @@ func (h *Handler) ListTasks(c *gin.Context) {
 	limit := parseLimit(c, 50, 200)
 	offset := parseOffset(c)
 
+	accessibleSlugs, isUnrestricted, err := h.getUserAccessibleProjectSlugs(c)
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "permission check failed")
+		return
+	}
+
 	base := h.DB.Model(&models.Task{}).Where("team_id = ?", teamID)
-	if projectSlug != "" {
+	if !isUnrestricted {
+		if projectSlug != "" {
+			accessible := false
+			for _, s := range accessibleSlugs {
+				if s == projectSlug {
+					accessible = true
+					break
+				}
+			}
+			if !accessible {
+				c.JSON(http.StatusOK, gin.H{
+					"items":  []TaskPayload{},
+					"total":  0,
+					"limit":  limit,
+					"offset": offset,
+				})
+				return
+			}
+			base = base.Where("project_slug = ?", projectSlug)
+		} else {
+			if len(accessibleSlugs) == 0 {
+				c.JSON(http.StatusOK, gin.H{
+					"items":  []TaskPayload{},
+					"total":  0,
+					"limit":  limit,
+					"offset": offset,
+				})
+				return
+			}
+			base = base.Where("project_slug IN ?", accessibleSlugs)
+		}
+	} else if projectSlug != "" {
 		base = base.Where("project_slug = ?", projectSlug)
 	}
 	if subproject != "" {
@@ -734,7 +771,7 @@ func (h *Handler) UpdateTaskByNumber(c *gin.Context) {
 		updates["tags"] = tagsJSON
 	}
 
-	if len(body.Assignees) > 0 {
+	if body.Assignees != nil {
 		var members []models.TeamMember
 		if err := h.DB.Where("team_id = ? AND user_id IN ?", teamID, body.Assignees).Find(&members).Error; err != nil {
 			respondError(c, http.StatusInternalServerError, "db error")

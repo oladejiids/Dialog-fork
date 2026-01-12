@@ -39,6 +39,11 @@ func setup(t *testing.T) (*gorm.DB, *Handler, *gin.Engine) {
 
 func TestProjectsCRUD(t *testing.T) {
 	_, h, r := setup(t)
+	r.Use(func(c *gin.Context) {
+		c.Set("team.id", "test-team")
+		c.Set("user.subject", "test-user")
+		c.Next()
+	})
 	r.POST("/projects", h.CreateProject)
 	r.GET("/projects", h.ListProjects)
 
