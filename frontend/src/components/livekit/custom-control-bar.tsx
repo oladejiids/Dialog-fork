@@ -42,6 +42,7 @@ import { Room, RemoteParticipant, RoomEvent } from 'livekit-client';
 import { useState, useEffect } from 'react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { activityTracker } from '@/lib/activity-tracker';
 import { ReactionBar } from './reaction-bar';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { DeviceSelectorMenu } from './device-selector-menu';
@@ -79,7 +80,7 @@ export function CustomControlBar({
     canRecord,
     onDisconnect
 }: CustomControlBarProps) {
-    const { isMuted, isVideoOff, toggleMute: contextToggleMute, toggleVideo: contextToggleVideo } = useCall();
+    const { isMuted, isVideoOff, toggleMute: contextToggleMute, toggleVideo: contextToggleVideo, callIdUuid } = useCall();
     
     const localParticipant = room?.localParticipant;
     const actualVideoOff = localParticipant ? !localParticipant.isCameraEnabled : isVideoOff;
@@ -384,22 +385,50 @@ export function CustomControlBar({
         try {
             let action = '';
             let deviceName = '';
+            let oldDeviceId = '';
+            let oldDeviceName = '';
+            let deviceType = '';
 
             if (kind === 'audioinput') {
                 action = 'Switching microphone';
                 deviceName = audioInputDevices.find(d => d.deviceId === deviceId)?.label || 'microphone';
+                oldDeviceId = selectedAudioInputId || '';
+                oldDeviceName = audioInputDevices.find(d => d.deviceId === selectedAudioInputId)?.label || 'previous microphone';
+                deviceType = 'microphone';
                 await switchAudioInput(deviceId);
             } else if (kind === 'audiooutput') {
                 action = 'Switching speaker';
                 deviceName = audioOutputDevices.find(d => d.deviceId === deviceId)?.label || 'speaker';
+                oldDeviceId = selectedAudioOutputId || '';
+                oldDeviceName = audioOutputDevices.find(d => d.deviceId === selectedAudioOutputId)?.label || 'previous speaker';
+                deviceType = 'speaker';
                 await switchAudioOutput(deviceId);
             } else if (kind === 'videoinput') {
                 action = 'Switching camera';
                 deviceName = videoInputDevices.find(d => d.deviceId === deviceId)?.label || 'camera';
+                oldDeviceId = selectedVideoInputId || '';
+                oldDeviceName = videoInputDevices.find(d => d.deviceId === selectedVideoInputId)?.label || 'previous camera';
+                deviceType = 'camera';
                 await switchVideoInput(deviceId);
             }
 
             toast.success(`${action} to ${deviceName}`);
+
+            // Log device switch to backend for activity tracking
+            if (callIdUuid && oldDeviceId && oldDeviceId !== deviceId) {
+                await activityTracker.logActivity(callIdUuid, {
+                    activityType: 'device_switch',
+                    deviceType,
+                    fromDevice: {
+                        id: oldDeviceId,
+                        name: oldDeviceName,
+                    },
+                    toDevice: {
+                        id: deviceId,
+                        name: deviceName,
+                    },
+                });
+            }
         } catch (err) {
             console.error(`Failed to switch ${kind}:`, err);
             toast.error(`Failed to switch device`);
@@ -706,10 +735,23 @@ export function CustomControlBar({
                         {supportsSinkId && (
                             <div className="flex items-center gap-0 bg-muted/50 rounded-full p-0.5">
                                 <Button
-                                    onClick={() => {
+                                    onClick={async () => {
                                         const newMuted = !isSpeakerMuted;
                                         setIsSpeakerMuted(newMuted);
                                         document.querySelectorAll('audio').forEach(el => el.muted = newMuted);
+                                        
+                                        // Track speaker mute/unmute activity
+                                        if (callIdUuid) {
+                                            const deviceId = selectedAudioOutputId || 'default';
+                                            const deviceName = audioOutputDevices.find(d => d.deviceId === deviceId)?.label || 'Speaker';
+                                            
+                                            await activityTracker.logActivity(callIdUuid, {
+                                                activityType: 'speaker_toggle',
+                                                action: newMuted ? 'mute' : 'unmute',
+                                                deviceId,
+                                                deviceName,
+                                            });
+                                        }
                                     }}
                                     variant={isSpeakerMuted ? "destructive" : "ghost"}
                                     size="icon"

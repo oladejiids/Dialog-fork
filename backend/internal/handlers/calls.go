@@ -591,7 +591,7 @@ func (h *Handler) JoinCall(c *gin.Context) {
 			// User is not a project member - check team membership
 			var tm models.TeamMember
 			err := h.DB.Where("team_id = ? AND user_id = ?", call.TeamID, userID.String()).First(&tm).Error
-			
+
 			if err != nil {
 				if err == gorm.ErrRecordNotFound {
 					// User is not a team member - auto-add as guest
@@ -1165,10 +1165,10 @@ type ActiveCallResponse struct {
 	ProjectSlug  string    `json:"projectSlug"`
 	Title        string    `json:"title"`
 	StartedAt    time.Time `json:"startedAt"`
-	Participants int64     `json:"participants"`
+	Participants int       `json:"participants"`
 }
 
-// GetActiveCalls retrieves all active calls with human participants
+// GetActiveCalls retrieves all active calls with live participant counts from LiveKit
 // @Summary Get active calls
 // @Tags calls
 // @Produce json
@@ -1183,29 +1183,127 @@ func (h *Handler) GetActiveCalls(c *gin.Context) {
 		return
 	}
 
-	var results []ActiveCallResponse
-
-	// Query for active calls in the team's projects
-	// Join with participants to count only humans (exclude 'recording-bot-%')
-	// Filter for calls that are 'active' AND have at least one human participant
-	err := h.DB.Table("calls").
-		Select("calls.id, calls.meeting_code, calls.room_name, calls.project_slug, calls.title, calls.started_at, COUNT(call_participants.id) as participants").
+	var calls []models.Call
+	err := h.DB.
 		Joins("JOIN projects ON calls.project_slug = projects.slug").
-		Joins("JOIN call_participants ON call_participants.call_id = calls.id").
 		Where("projects.team_id = ?", teamID).
 		Where("calls.status = ?", "active").
-		Where("call_participants.left_at IS NULL").
-		Where("call_participants.participant_identity NOT LIKE ?", "recording-bot-%").
-		Where("call_participants.participant_identity NOT LIKE ?", "bot-%").
-		Group("calls.id").
-		Having("COUNT(call_participants.id) > 0").
 		Order("calls.started_at DESC").
-		Scan(&results).Error
+		Find(&calls).Error
 
 	if err != nil {
 		slog.Error("failed to fetch active calls", "error", err)
 		respondError(c, http.StatusInternalServerError, "Failed to fetch active calls")
 		return
+	}
+
+	var results []ActiveCallResponse
+	for _, call := range calls {
+		participants, err := h.LiveKit.ListParticipants(call.RoomName)
+		if err != nil {
+			slog.Warn("failed to get live participants from LiveKit, using DB count",
+				"call_id", call.ID,
+				"room", call.RoomName,
+				"error", err)
+			if call.ActiveParticipantCount > 0 {
+				results = append(results, ActiveCallResponse{
+					ID:           call.ID.String(),
+					MeetingCode:  call.MeetingCode,
+					RoomName:     call.RoomName,
+					ProjectSlug:  call.ProjectSlug,
+					Title:        call.Title,
+					StartedAt:    *call.StartedAt,
+					Participants: call.ActiveParticipantCount,
+				})
+			}
+			continue
+		}
+
+		humanCount := 0
+		for _, p := range participants {
+			isBot := strings.HasPrefix(p.Identity, "recording-bot-") || strings.HasPrefix(p.Identity, "bot-")
+			if !isBot {
+				humanCount++
+			}
+		}
+
+		slog.Debug("fetched live participant count",
+			"call_id", call.ID,
+			"room", call.RoomName,
+			"live_count", humanCount,
+			"db_count", call.ActiveParticipantCount)
+
+		if humanCount > 0 {
+			results = append(results, ActiveCallResponse{
+				ID:           call.ID.String(),
+				MeetingCode:  call.MeetingCode,
+				RoomName:     call.RoomName,
+				ProjectSlug:  call.ProjectSlug,
+				Title:        call.Title,
+				StartedAt:    *call.StartedAt,
+				Participants: humanCount,
+			})
+		}
+	}
+
+	c.JSON(http.StatusOK, results)
+}
+
+type ActiveParticipantResponse struct {
+	UserID      *string `json:"userId,omitempty"`
+	DisplayName string  `json:"displayName"`
+	Identity    string  `json:"identity"`
+}
+
+// GetActiveCallParticipants retrieves current participants in a call from LiveKit
+// @Summary Get active call participants
+// @Tags calls
+// @Produce json
+// @Param id path string true "Call ID or meeting code"
+// @Success 200 {array} ActiveParticipantResponse
+// @Failure 401 {object} map[string]string
+// @Failure 404 {object} map[string]string
+// @Failure 500 {object} map[string]string
+// @Router /calls/{id}/active-participants [get]
+func (h *Handler) GetActiveCallParticipants(c *gin.Context) {
+	callID := c.Param("id")
+
+	call, err := resolveCallID(h.DB, callID)
+	if err != nil {
+		respondError(c, http.StatusNotFound, "Call not found")
+		return
+	}
+
+	if call.Status != "active" {
+		respondError(c, http.StatusBadRequest, "Call is not active")
+		return
+	}
+
+	participants, err := h.LiveKit.ListParticipants(call.RoomName)
+	if err != nil {
+		slog.Error("failed to list participants from LiveKit", "error", err, "room", call.RoomName)
+		respondError(c, http.StatusInternalServerError, "Failed to fetch participants")
+		return
+	}
+
+	var results []ActiveParticipantResponse
+	for _, p := range participants {
+		isBot := strings.HasPrefix(p.Identity, "recording-bot-") || strings.HasPrefix(p.Identity, "bot-")
+		if isBot {
+			continue
+		}
+
+		result := ActiveParticipantResponse{
+			DisplayName: p.Name,
+			Identity:    p.Identity,
+		}
+
+		if p.Identity != "" {
+			userIDStr := p.Identity
+			result.UserID = &userIDStr
+		}
+
+		results = append(results, result)
 	}
 
 	c.JSON(http.StatusOK, results)
@@ -1767,6 +1865,14 @@ func (h *Handler) terminateCall(call *models.Call, videoID string, projectSlug s
 	call.EndedAt = &now
 	if err := h.DB.Save(call).Error; err != nil {
 		return fmt.Errorf("failed to update call status: %w", err)
+	}
+
+	// Queue duration calculation as a background job
+	// This prevents blocking call termination and provides retry logic
+	if h.DurationWorker != nil {
+		h.DurationWorker.QueueCalculation(call.ID)
+	} else {
+		slog.Warn("DurationWorker not initialized, skipping duration calculation", "callID", call.ID)
 	}
 
 	if h.LiveKit != nil {
