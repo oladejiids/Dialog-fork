@@ -46,3 +46,96 @@ export type ProjectMember = {
   role: string;
   avatarUrl?: string;
 };
+
+export type ProjectOption = {
+  slug: string;
+  name: string;
+};
+
+export interface TaskActivity {
+  id: string;
+  type:
+    | "task_created"
+    | "state_changed"
+    | "title_updated"
+    | "description_updated"
+    | "comment";
+  userId: string;
+  userName: string;
+  userAvatar?: string;
+  oldValue?: string;
+  newValue?: string;
+  commentBody?: string;
+  createdAt: string;
+}
+
+export type TaskAssigneeView = {
+  id: string;
+  name: string;
+  email: string;
+  avatarUrl: string;
+  initials: string;
+};
+
+export type TaskView = {
+  id: number;
+  key: string;
+  displayId: string;
+  projectSlug: string;
+  projectName: string;
+  number: number;
+  title: string;
+  description: string;
+  state: string;
+  stateSlug: string;
+  progress: number;
+  priority: string;
+  label: string;
+  otherTags: string[];
+  assigneeIds: string[];
+  assignees: TaskAssigneeView[];
+  dueDate: string | null;
+  dependencies: number[];
+  updatedAt: string;
+  raw: ApiTask;
+  parentTaskId: number | null;
+  children: TaskView[];
+  hasChildren: boolean;
+  depth: number;
+  activities?: TaskActivity[];
+};
+
+export type ProjectGroup = {
+  slug: string;
+  name: string;
+  tasks: TaskView[];
+  total: number;
+  active: number;
+  completed: number;
+  blocked: number;
+  averageProgress: number;
+};
+
+export type TaskFormState = {
+  projectSlug: string;
+  title: string;
+  description: string;
+  state: string;
+  priority: string;
+  label: string;
+  progress: number;
+  assignees: string[];
+  otherTags: string[];
+  parentTaskNumber: number | null;
+  dueDate: string | null;
+  dependencies: number[];
+  subTasks: LocalSubTask[];
+};
+
+export type LocalSubTask = {
+  title: string;
+  description: string;
+  priority: string;
+  label: string;
+  assignees: string[];
+};
