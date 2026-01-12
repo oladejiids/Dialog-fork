@@ -1202,11 +1202,16 @@ export default function TasksPage() {
     payload: Partial<UpdateTaskPayload>
   ) => {
     try {
+      const finalPayload = { ...payload };
+      if (finalPayload.state === "Done") {
+        finalPayload.progress = 100;
+      }
+
       // Optimistic update
       setTasks((prev) => {
         const updateInTree = (list: ApiTask[]): ApiTask[] => {
           return list.map((t) => {
-            if (t.id === task.id) return { ...t, ...payload } as ApiTask;
+            if (t.id === task.id) return { ...t, ...finalPayload } as ApiTask;
             if (t.children) return { ...t, children: updateInTree(t.children) };
             return t;
           });
@@ -1214,7 +1219,7 @@ export default function TasksPage() {
         return updateInTree(prev);
       });
 
-      await updateTask(task.projectSlug, task.number, payload);
+      await updateTask(task.projectSlug, task.number, finalPayload);
       if (payload.title || payload.state || payload.assignees) {
         toast.success("Task updated");
         setRefreshNonce((n) => n + 1);
@@ -1279,6 +1284,9 @@ export default function TasksPage() {
       // Change status if different
       if (sourceTaskData.state !== targetStatus) {
         updates.state = targetStatus;
+        if (targetStatus === "Done") {
+          updates.progress = 100;
+        }
         changed = true;
       }
 
@@ -2111,6 +2119,44 @@ function TaskSheetDetail({
                   </div>
                 </PropertyRow>
 
+                <PropertyRow label="Progress">
+                  <div className="flex items-center gap-3 w-full max-w-[240px]">
+                    <div className="flex-1 relative h-1.5 flex items-center group/slider">
+                      {/* Track background */}
+                      <div className="absolute inset-x-0 h-full bg-white/5 rounded-full overflow-hidden">
+                        {/* Filled part */}
+                        <div
+                          className="absolute left-0 top-0 h-full bg-white transition-all duration-150"
+                          style={{ width: `${task.progress}%` }}
+                        />
+                      </div>
+                      <input
+                        type="range"
+                        min="0"
+                        max="100"
+                        value={task.progress}
+                        onChange={(e) =>
+                          onUpdate(task, { progress: parseInt(e.target.value) })
+                        }
+                        className="relative w-full h-full bg-transparent appearance-none cursor-pointer z-10 
+                          [&::-webkit-slider-thumb]:appearance-none 
+                          [&::-webkit-slider-thumb]:w-3 
+                          [&::-webkit-slider-thumb]:h-3 
+                          [&::-webkit-slider-thumb]:rounded-full 
+                          [&::-webkit-slider-thumb]:bg-black 
+                          [&::-webkit-slider-thumb]:border-2 
+                          [&::-webkit-slider-thumb]:border-white 
+                          [&::-webkit-slider-thumb]:shadow-[0_0_0_1px_rgba(255,255,255,0.1)]
+                          [&::-webkit-slider-thumb]:transition-transform
+                          group-hover/slider:[&::-webkit-slider-thumb]:scale-110"
+                      />
+                    </div>
+                    <span className="text-[13px] font-mono text-[#858699] min-w-[36px] text-right">
+                      {task.progress}%
+                    </span>
+                  </div>
+                </PropertyRow>
+
                 <PropertyRow label="Project">
                   <span className="text-[13px] font-medium text-[#EEEFFC]">
                     {task.projectSlug.toUpperCase()}
@@ -2613,7 +2659,11 @@ function TaskDialog({
                             return;
                           }
                         }
-                        setForm((f) => ({ ...f, state: s }));
+                        const updates: Partial<TaskFormState> = { state: s };
+                        if (s === "Done") {
+                          updates.progress = 100;
+                        }
+                        setForm((f) => ({ ...f, ...updates }));
                       }}
                       className="text-xs flex items-center gap-2"
                     >

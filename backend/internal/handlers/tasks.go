@@ -509,13 +509,18 @@ func (h *Handler) CreateTask(c *gin.Context) {
 	createdByEmail := c.GetString("user.email")
 
 	task := models.Task{
-		TeamID:         teamID,
-		ProjectSlug:    strings.TrimSpace(body.ProjectSlug),
-		Subproject:     body.Subproject,
-		Title:          strings.TrimSpace(body.Title),
-		Description:    strings.TrimSpace(body.Description),
-		State:          strings.TrimSpace(body.State),
-		Progress:       normalizeProgress(body.Progress),
+		TeamID:      teamID,
+		ProjectSlug: strings.TrimSpace(body.ProjectSlug),
+		Subproject:  body.Subproject,
+		Title:       strings.TrimSpace(body.Title),
+		Description: strings.TrimSpace(body.Description),
+		State:       strings.TrimSpace(body.State),
+		Progress: func() int {
+			if strings.TrimSpace(body.State) == "Done" {
+				return 100
+			}
+			return normalizeProgress(body.Progress)
+		}(),
 		Tags:           tagsJSON,
 		DueDate:        dueTime,
 		ParentTaskID:   body.ParentTaskID,
@@ -691,6 +696,10 @@ func (h *Handler) UpdateTaskByNumber(c *gin.Context) {
 		}
 		task.State = newState
 		updates["state"] = task.State
+		if newState == "Done" {
+			task.Progress = 100
+			updates["progress"] = 100
+		}
 	}
 	if body.Progress != nil {
 		task.Progress = normalizeProgress(*body.Progress)
@@ -993,6 +1002,10 @@ func (h *Handler) BulkUpdateTasks(c *gin.Context) {
 		if body.State != nil {
 			task.State = strings.TrimSpace(*body.State)
 			updates["state"] = task.State
+			if task.State == "Done" {
+				task.Progress = 100
+				updates["progress"] = 100
+			}
 		}
 		if body.Progress != nil {
 			task.Progress = progressVal
