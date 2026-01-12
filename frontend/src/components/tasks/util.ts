@@ -1,4 +1,5 @@
 import { PRIORITY_FALLBACK, LABEL_FALLBACK } from "@/constants/tasks";
+import { createTask, type CreateTaskPayload } from "@/lib/tasks-api";
 import type {
   ApiTask,
   ProjectMember,
@@ -116,4 +117,41 @@ export function buildTaskView(
     hasChildren: (task.children || []).length > 0,
     depth,
   };
+}
+
+export function findTaskById(list: TaskView[], id: number): TaskView | null {
+  for (const t of list) {
+    if (t.id === id) return t;
+    const found = findTaskById(t.children, id);
+    if (found) return found;
+  }
+  return null;
+}
+
+export async function duplicateTaskTree(
+  task: TaskView,
+  parentNumber: number | null,
+  isRoot: boolean
+) {
+  const { priority, label, otherTags } = parseTagMetadata(task.raw.tags);
+  const payload: CreateTaskPayload = {
+    title: isRoot ? `${task.title} (copy)` : task.title,
+    description: task.description,
+    projectSlug: task.projectSlug,
+    state: task.state,
+    progress: task.progress,
+    tags: composeTags(label, priority, otherTags),
+    assignees: task.assigneeIds,
+    dueDate: task.dueDate,
+    dependencies: task.dependencies,
+    parentTaskNumber: parentNumber,
+  };
+
+  const newTask = await createTask(payload);
+
+  if (task.children && task.children.length > 0) {
+    for (const child of task.children) {
+      await duplicateTaskTree(child, newTask.number, false);
+    }
+  }
 }
