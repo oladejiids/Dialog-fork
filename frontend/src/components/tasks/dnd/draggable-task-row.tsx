@@ -101,7 +101,7 @@ export function DraggableTaskRow({
           <GripVertical className="h-4 w-4 text-muted-foreground/40" />
         </div>
 
-        <div className="w-12 text-[13px] font-mono text-[#858699] tabular-nums truncate">
+        <div title={task.displayId} className="w-16 text-[13px] font-mono text-[#858699] tabular-nums truncate">
           {task.displayId}
         </div>
 

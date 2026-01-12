@@ -56,7 +56,7 @@ export function TaskSheetDetail({
   if (!task) return null;
 
   const handleCopyLink = () => {
-    const url = `${window.location.origin}/tasks/${task.number}`;
+    const url = `${window.location.origin}/tasks/${task.projectSlug}/${task.number}`;
     navigator.clipboard.writeText(url);
     toast.success("Link copied to clipboard");
   };
@@ -85,6 +85,15 @@ export function TaskSheetDetail({
               variant="ghost"
               size="icon"
               className="h-8 w-8 text-slate-400 hover:text-white"
+              onClick={() => {
+                onClose();
+                // We don't have navigate prop here directly but can assume window.location or passed prop
+                // Actually the parent handles navigation usually, but we want to go to full page
+                // The most robust way is to use window.location.assign or use a Link if available,
+                // But since we are inside a Sheet, a full page load is acceptable or we can use the onNavigate if it supports path.
+                // However, onNavigate takes an ID.
+                window.location.href = `/tasks/${task.projectSlug}/${task.number}`;
+              }}
             >
               <Maximize2 className="h-4 w-4" />
             </Button>

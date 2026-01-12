@@ -80,6 +80,23 @@ export async function fetchTasks(
   return parseJSON<ApiTaskListResponse>(response);
 }
 
+export async function fetchTaskByNumber(
+  projectSlug: string,
+  number: string | number
+): Promise<ApiTask> {
+  const response = await fetch(
+    apiUrl(`projects/${projectSlug}/tasks/${number}`),
+    {
+      credentials: "include",
+      cache: "no-store",
+    }
+  );
+  if (!response.ok) {
+    throw new Error(`Failed to load task (${response.status})`);
+  }
+  return parseJSON<ApiTask>(response);
+}
+
 export type CreateTaskPayload = {
   title: string;
   description?: string;
