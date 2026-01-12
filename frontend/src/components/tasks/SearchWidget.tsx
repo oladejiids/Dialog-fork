@@ -17,7 +17,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { format } from "date-fns";
-import { PriorityIndicator } from "../ui/priority-indicator";
+import { PriorityIndicator } from "./priority-indicator";
 
 // We'll define a subset of types here to avoid circular imports for now,
 // or until we refactor the main tasks.tsx

@@ -104,7 +104,7 @@ import {
   type CreateTaskPayload,
 } from "@/lib/tasks-api";
 import type { ApiTask, ProjectMember } from "@/types/tasks";
-import { PriorityIndicator } from "../ui/priority-indicator";
+import { PriorityIndicator } from "../tasks/priority-indicator";
 import { UserIcon as User } from "../ui/user";
 
 // --- Types ---
