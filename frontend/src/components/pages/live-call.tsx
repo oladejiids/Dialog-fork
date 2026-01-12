@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { RoomEvent, RemoteParticipant } from 'livekit-client';
+import { showChatMessageBanner } from '@/lib/chat-notifications';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -684,6 +685,14 @@ export default function LiveCall() {
           // Only count if chat is closed and message is from another user
           if (!isChatOpen && !isFromCurrentUser) {
             setUnreadChatCount(prev => prev + 1);
+            
+            // Show chat message banner notification
+            showChatMessageBanner({
+              senderName: participant?.name || 'Someone',
+              messageText: json.text,
+              avatarUrl: json.avatarUrl,
+              onOpenChat: () => setIsChatOpen(true),
+            });
           }
         }
         } catch (error) {

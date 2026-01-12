@@ -1867,6 +1867,14 @@ func (h *Handler) terminateCall(call *models.Call, videoID string, projectSlug s
 		return fmt.Errorf("failed to update call status: %w", err)
 	}
 
+	// Queue duration calculation as a background job
+	// This prevents blocking call termination and provides retry logic
+	if h.DurationWorker != nil {
+		h.DurationWorker.QueueCalculation(call.ID)
+	} else {
+		slog.Warn("DurationWorker not initialized, skipping duration calculation", "callID", call.ID)
+	}
+
 	if h.LiveKit != nil {
 		// Broadcast "call_ended" event to all participants
 		// Include videoId and projectSlug if available so frontend can navigate to the project
