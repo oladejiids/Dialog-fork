@@ -81,6 +81,7 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
+  PopoverAnchor,
 } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -93,6 +94,10 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { cn } from "@/lib/utils";
+import {
+  SearchWidget,
+  type SearchTaskResult,
+} from "@/components/tasks/SearchWidget";
 import { apiUrl } from "@/lib/api";
 import { formatTimeAgo } from "@/lib/date";
 import {
@@ -957,6 +962,22 @@ export default function TasksPage() {
     Record<string, ProjectMember[]>
   >({});
   const [refreshNonce, setRefreshNonce] = useState(0);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [searchFilters, setSearchFilters] = useState({ project: "all" });
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // Keyboard shortcut for search
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        setIsSearchOpen(true);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
   // Fetch Projects
   useEffect(() => {
@@ -977,7 +998,6 @@ export default function TasksPage() {
     fetchTasks({
       projectSlug: filters.project !== "all" ? filters.project : undefined,
       state: filters.status !== "all" ? filters.status : undefined,
-      search: debouncedQuery || undefined,
       includeChildren: true,
       limit: 500,
     })
@@ -989,7 +1009,7 @@ export default function TasksPage() {
         toast.error(err.message || "Failed to load tasks");
         setLoading(false);
       });
-  }, [filters.project, filters.status, debouncedQuery, refreshNonce]);
+  }, [filters.project, filters.status, refreshNonce]);
 
   const myTasksCount = useMemo(() => {
     if (!profile?.id) return 0;
@@ -1110,6 +1130,31 @@ export default function TasksPage() {
   useEffect(() => {
     projects.forEach((p) => ensureMembers(p.slug));
   }, [projects, ensureMembers]);
+
+  // Search Results (independent of main task list)
+  const [searchResults, setSearchResults] = useState<TaskView[]>([]);
+  useEffect(() => {
+    if (!debouncedQuery.trim()) {
+      setSearchResults([]);
+      return;
+    }
+    fetchTasks({
+      search: debouncedQuery,
+      projectSlug:
+        searchFilters.project !== "all" ? searchFilters.project : undefined,
+      includeChildren: true,
+      limit: 200,
+    }).then((payload) => {
+      const results = (payload.items || []).map((t) =>
+        buildTaskView(
+          t,
+          projectLookup.get(t.projectSlug) || t.projectSlug,
+          projectMembers
+        )
+      );
+      setSearchResults(results);
+    });
+  }, [debouncedQuery, searchFilters.project, projectLookup, projectMembers]);
 
   // --- Handlers ---
 
@@ -1270,17 +1315,61 @@ export default function TasksPage() {
         <div className="flex item-center justify-between mb-6">
           <h1 className="text-base font-bold">Tasks</h1>
           <div className="relative group">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#71717a] group-focus-within:text-slate-300 transition-colors" />
-            <Input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search tasks"
-              className="h-9 pl-9 pr-12 w-[280px] bg-[#0a0a0a] border-[#404040] border-[1px] rounded-[10px] text-sm text-[#e5e5e5] placeholder:text-[#71717a] transition-all focus-visible:ring-1 focus-visible:ring-white/10"
-            />
-            <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-0.5 px-2 py-1 rounded-md border border-[#27272a] bg-[#18181b] text-[11px] font-medium text-[#71717a] select-none pointer-events-none">
-              <span className="text-xs scale-90">⌘</span>
-              <span>K</span>
-            </div>
+            <Popover open={isSearchOpen} onOpenChange={setIsSearchOpen}>
+              <PopoverTrigger asChild>
+                <div className="relative">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#71717a] group-focus-within:text-slate-300 transition-colors" />
+                  <Input
+                    ref={searchInputRef}
+                    value={query}
+                    onChange={(e) => {
+                      setQuery(e.target.value);
+                      if (!isSearchOpen) setIsSearchOpen(true);
+                    }}
+                    onFocus={() => setIsSearchOpen(true)}
+                    placeholder="Search tasks"
+                    className="h-9 pl-9 pr-12 w-[280px] bg-[#0a0a0a] border-[#404040] border-[1px] rounded-[10px] text-sm text-[#e5e5e5] placeholder:text-[#71717a] transition-all focus-visible:ring-1 focus-visible:ring-white/10"
+                  />
+                  <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-0.5 px-2 py-1 rounded-md border border-[#27272a] bg-[#18181b] text-[11px] font-medium text-[#71717a] select-none pointer-events-none">
+                    <span className="text-xs scale-90">⌘</span>
+                    <span>K</span>
+                  </div>
+                </div>
+              </PopoverTrigger>
+              <PopoverContent
+                side="bottom"
+                align="end"
+                sideOffset={12}
+                className="p-0 border-none bg-transparent shadow-none w-auto"
+                onOpenAutoFocus={(e) => e.preventDefault()}
+              >
+                <SearchWidget
+                  query={query}
+                  results={searchResults.map((t) => ({
+                    id: t.id,
+                    displayId: t.displayId,
+                    title: t.title,
+                    state: t.state,
+                    stateSlug: t.stateSlug,
+                    updatedAt: t.updatedAt,
+                    assignees: t.assignees.map((a) => ({
+                      id: a.id,
+                      avatarUrl: a.avatarUrl,
+                      initials: a.initials,
+                    })),
+                  }))}
+                  projects={projects}
+                  selectedProject={searchFilters.project}
+                  onSelectProject={(slug) =>
+                    setSearchFilters((f) => ({ ...f, project: slug }))
+                  }
+                  onTaskClick={(task) => {
+                    setActiveTaskId(task.id);
+                    setIsSearchOpen(false);
+                  }}
+                />
+              </PopoverContent>
+            </Popover>
           </div>
         </div>
 
@@ -1507,7 +1596,7 @@ export default function TasksPage() {
 
       <TaskSheetDetail
         taskId={activeTaskId}
-        tasks={allTaskViews}
+        tasks={[...allTaskViews, ...searchResults]}
         projectMembers={projectMembers}
         onClose={() => setActiveTaskId(null)}
         onNavigate={(id) => setActiveTaskId(id)}
