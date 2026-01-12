@@ -1068,6 +1068,12 @@ export default function TasksPage() {
 
   const projectGroups = useMemo(() => {
     const groupsMap = new Map<string, TaskView[]>();
+
+    // Ensure the specifically filtered project is always included
+    if (filters.project !== "all") {
+      groupsMap.set(filters.project, []);
+    }
+
     taskViews.forEach((t) => {
       if (!groupsMap.has(t.projectSlug)) groupsMap.set(t.projectSlug, []);
       groupsMap.get(t.projectSlug)!.push(t);
@@ -1498,7 +1504,16 @@ export default function TasksPage() {
                       />
                       {!collapsedProjects.has(group.slug) && (
                         <div className="space-y-6">
-                          {["Todo", "In Progress", "Done"].map((status) => (
+                          {(filters.status !== "all"
+                            ? [filters.status]
+                            : STATUS_PRESETS.filter(
+                                (s) =>
+                                  ["Todo", "In Progress", "Done"].includes(s) ||
+                                  group.tasks.some(
+                                    (t) => t.stateSlug === toStateSlug(s)
+                                  )
+                              )
+                          ).map((status) => (
                             <StatusGroup
                               key={status}
                               status={status}
