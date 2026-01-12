@@ -17,6 +17,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { format } from "date-fns";
+import { PriorityIndicator } from "../ui/priority-indicator";
 
 // We'll define a subset of types here to avoid circular imports for now,
 // or until we refactor the main tasks.tsx
@@ -26,6 +27,7 @@ export type SearchTaskResult = {
   title: string;
   state: string;
   stateSlug: string;
+  priority: string;
   updatedAt: string;
   assignees: {
     id: string;
@@ -155,30 +157,31 @@ export function SearchWidget({
                 </span>
 
                 <div className="flex items-center gap-3 shrink-0">
+                  <PriorityIndicator priority={task.priority} />
                   <span className="text-[12px] text-[#71717a] whitespace-nowrap">
                     {format(new Date(task.updatedAt), "MMM d")}
                   </span>
-
-                  {task.assignees.length > 0 ? (
-                    <div className="flex -space-x-2">
-                      {task.assignees.slice(0, 3).map((a) => (
-                        <Avatar
-                          key={a.id}
-                          className="h-5 w-5 border border-[#0c0c0e]"
-                        >
-                          <AvatarImage src={a.avatarUrl} />
-                          <AvatarFallback className="text-[8px] bg-[#1f1f23]">
-                            {a.initials}
-                          </AvatarFallback>
-                        </Avatar>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="h-5 w-5 rounded-full border border-dashed border-[#27272a] flex items-center justify-center">
-                      <User className="h-2.5 w-2.5 text-[#71717a]" />
-                    </div>
-                  )}
                 </div>
+
+                {task.assignees.length > 0 ? (
+                  <div className="flex -space-x-2">
+                    {task.assignees.slice(0, 3).map((a) => (
+                      <Avatar
+                        key={a.id}
+                        className="h-5 w-5 border border-[#0c0c0e]"
+                      >
+                        <AvatarImage src={a.avatarUrl} />
+                        <AvatarFallback className="text-[8px] bg-[#1f1f23]">
+                          {a.initials}
+                        </AvatarFallback>
+                      </Avatar>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="h-5 w-5 rounded-full border border-dashed border-[#27272a] flex items-center justify-center">
+                    <User className="h-2.5 w-2.5 text-[#71717a]" />
+                  </div>
+                )}
               </button>
             ))}
           </div>

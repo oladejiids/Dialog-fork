@@ -36,7 +36,6 @@ import {
   UserPlus,
   Check,
   Tag,
-  User,
   BarChart2,
   Paperclip,
   X,
@@ -93,10 +92,7 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { cn } from "@/lib/utils";
-import {
-  SearchWidget,
-  type SearchTaskResult,
-} from "@/components/tasks/SearchWidget";
+import { SearchWidget } from "@/components/tasks/SearchWidget";
 import { apiUrl } from "@/lib/api";
 import { formatTimeAgo } from "@/lib/date";
 import {
@@ -108,6 +104,8 @@ import {
   type CreateTaskPayload,
 } from "@/lib/tasks-api";
 import type { ApiTask, ProjectMember } from "@/types/tasks";
+import { PriorityIndicator } from "../ui/priority-indicator";
+import { UserIcon as User } from "../ui/user";
 
 // --- Types ---
 
@@ -487,6 +485,37 @@ function InlineLabelEdit({
   );
 }
 
+function InlinePriorityEdit({
+  priority,
+  onSave,
+}: {
+  priority: string;
+  onSave: (val: string) => void;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button className="flex items-center hover:bg-white/5 px-2 py-1 rounded transition-colors group">
+          <PriorityIndicator priority={priority} />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-32">
+        {PRIORITY_OPTIONS.map((opt) => (
+          <DropdownMenuItem
+            key={opt.value}
+            onSelect={() => onSave(opt.value)}
+            className="flex items-center gap-2"
+          >
+            <PriorityIndicator priority={opt.value} />
+            <span className="text-xs font-medium">{opt.label}</span>
+            {opt.value === priority && <Check className="h-3 w-3 ml-auto" />}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 function InlineAssigneeEdit({
   task,
   members,
@@ -515,9 +544,7 @@ function InlineAssigneeEdit({
               </Avatar>
             ))
           ) : (
-            <div className="h-5 w-5 rounded-full border border-dashed border-muted-foreground/30 flex items-center justify-center">
-              <UserPlus className="h-2.5 w-2.5 text-muted-foreground/50" />
-            </div>
+            <User className="h-4.5 w-4.5 text-muted-foreground/50" />
           )}
         </div>
       </PopoverTrigger>
@@ -656,6 +683,12 @@ function DraggableTaskRow({
               </span>
             </div>
           )}
+          <InlinePriorityEdit
+            priority={task.priority}
+            onSave={(val) =>
+              onUpdate({ tags: composeTags(task.label, val, task.otherTags) })
+            }
+          />
           <span className="text-[11px] text-[#858699] whitespace-nowrap">
             {format(new Date(task.updatedAt), "MMM d, hh:mm aa")}
           </span>
@@ -1364,6 +1397,7 @@ export default function TasksPage() {
                       avatarUrl: a.avatarUrl,
                       initials: a.initials,
                     })),
+                    priority: t.priority,
                   }))}
                   projects={projects}
                   selectedProject={searchFilters.project}
@@ -1937,43 +1971,44 @@ function TaskSheetDetail({
                 </PropertyRow>
 
                 <PropertyRow label="Priority">
-                  <Select
-                    value={priority}
-                    onValueChange={(val) =>
-                      onUpdate(task, {
-                        tags: composeTags(
-                          label,
-                          val,
-                          parseTagMetadata(task.raw.tags).otherTags
-                        ),
-                      })
-                    }
-                  >
-                    <SelectTrigger className="h-auto p-0 border-none bg-transparent focus:ring-0 shadow-none hover:bg-white/5 px-2 -ml-2 py-1 rounded-md transition-colors w-fit">
-                      <div className="flex items-center gap-2 text-[#EEEFFC]">
-                        <Flag
-                          className={cn(
-                            "h-3.5 w-3.5",
-                            PRIORITY_OPTIONS.find((o) => o.value === priority)
-                              ?.color || "text-slate-500"
-                          )}
-                        />
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <button className="flex items-center gap-2 text-[#EEEFFC] hover:bg-white/5 px-2 -ml-2 py-1 rounded-md transition-colors w-fit">
+                        <PriorityIndicator priority={priority} />
                         <span className="text-[13px] font-medium capitalize">
                           {priority || "No priority"}
                         </span>
-                      </div>
-                    </SelectTrigger>
-                    <SelectContent className="bg-[#1A1B1E] border-white/10 text-slate-200">
-                      {PRIORITY_OPTIONS.map((o) => (
-                        <SelectItem key={o.value} value={o.value}>
-                          <div className="flex items-center gap-2">
-                            <Flag className={cn("h-3.5 w-3.5", o.color)} />
-                            <span>{o.label}</span>
-                          </div>
-                        </SelectItem>
+                      </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                      align="end"
+                      className="w-32 bg-[#1A1B1E] border-white/10 text-slate-200"
+                    >
+                      {PRIORITY_OPTIONS.map((opt) => (
+                        <DropdownMenuItem
+                          key={opt.value}
+                          onSelect={() =>
+                            onUpdate(task, {
+                              tags: composeTags(
+                                label,
+                                opt.value,
+                                parseTagMetadata(task.raw.tags).otherTags
+                              ),
+                            })
+                          }
+                          className="flex items-center gap-2"
+                        >
+                          <PriorityIndicator priority={opt.value} />
+                          <span className="text-[13px] font-medium">
+                            {opt.label}
+                          </span>
+                          {opt.value === priority && (
+                            <Check className="h-3.5 w-3.5 ml-auto text-primary" />
+                          )}
+                        </DropdownMenuItem>
                       ))}
-                    </SelectContent>
-                  </Select>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 </PropertyRow>
 
                 <PropertyRow label="Assignee">
@@ -1994,9 +2029,7 @@ function TaskSheetDetail({
                           </>
                         ) : (
                           <>
-                            <div className="h-5 w-5 rounded-full border border-dashed border-[#858699] flex items-center justify-center">
-                              <User className="h-3 w-3 text-[#858699]" />
-                            </div>
+                            <User className="h-4.5 w-4.5 text-[#858699]" />
                             <span className="text-[13px] font-medium text-[#858699]">
                               Unassigned
                             </span>
@@ -2222,9 +2255,7 @@ function TaskSheetDetail({
                               </AvatarFallback>
                             </Avatar>
                           ) : (
-                            <div className="h-5 w-5 rounded-full border border-dashed border-[#0C0C0E] flex items-center justify-center bg-[#0C0C0E]">
-                              <User className="h-2.5 w-2.5 text-[#858699]" />
-                            </div>
+                            <User className="h-4.5 w-4.5 text-[#858699]" />
                           )}
                         </div>
                       </div>
@@ -2349,10 +2380,7 @@ function TaskSheetDetail({
 
                   {/* Comment Input */}
                   <div className="relative pt-4">
-                    <div className="absolute -left-[30px] top-6 h-6 w-6 rounded-full border border-white/10 overflow-hidden bg-white/5">
-                      {/* Current user avatar fallback */}
-                      <User className="h-3.5 w-3.5 m-auto mt-1 text-[#858699]" />
-                    </div>
+                    <User className="h-4.5 w-4.5 m-auto mt-1 text-[#858699]" />
                     <div className="bg-[#262626] rounded-xl border border-white/[0.04] p-3 space-y-3">
                       <textarea
                         value={commentText}
@@ -2626,19 +2654,15 @@ function TaskDialog({
               {/* Priority */}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <button className="h-8 flex items-center gap-2 px-2.5 rounded-lg bg-white/[0.03] border border-white/[0.08] hover:bg-white/[0.06] transition-colors text-[13px] font-medium text-slate-300">
-                    <Flag
-                      className={cn(
-                        "h-3.5 w-3.5",
-                        PRIORITY_OPTIONS.find((p) => p.value === form.priority)
-                          ?.color || "text-[#D2D3E0]"
-                      )}
-                    />
-                    {PRIORITY_OPTIONS.find((p) => p.value === form.priority)
-                      ?.label || "Priority"}
+                  <button className="h-8 flex items-center gap-2 px-2.5 rounded-lg bg-white/[0.03] border border-white/[0.08] hover:bg-white/[0.06] transition-colors text-[13px] font-medium">
+                    <PriorityIndicator priority={form.priority} />
+                    <span className="text-slate-300">
+                      {PRIORITY_OPTIONS.find((p) => p.value === form.priority)
+                        ?.label || "Priority"}
+                    </span>
                   </button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent className="bg-[#0c0c0e] border-[#1f1f23]">
+                <DropdownMenuContent className="bg-[#0c0c0e] border-[#1f1f23] w-32">
                   {PRIORITY_OPTIONS.map((p) => (
                     <DropdownMenuItem
                       key={p.value}
@@ -2647,8 +2671,11 @@ function TaskDialog({
                       }
                       className="text-xs flex items-center gap-2"
                     >
-                      <Flag className={cn("h-3.5 w-3.5", p.color)} />
+                      <PriorityIndicator priority={p.value} />
                       {p.label}
+                      {p.value === form.priority && (
+                        <Check className="h-3 w-3 ml-auto text-primary" />
+                      )}
                     </DropdownMenuItem>
                   ))}
                 </DropdownMenuContent>
@@ -2658,7 +2685,7 @@ function TaskDialog({
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <button className="h-8 flex items-center gap-2 px-2.5 rounded-lg bg-white/[0.03] border border-white/[0.08] hover:bg-white/[0.06] transition-colors text-[13px] font-medium text-slate-300">
-                    <User className="h-3.5 w-3.5 text-[#D2D3E0]" />
+                    <User className="h-4.5 w-4.5 text-[#D2D3E0]" />
                     {form.assignees.length === 0
                       ? "Assignee"
                       : form.assignees.length === 1
@@ -2999,21 +3026,18 @@ function TaskDialog({
                         {/* Priority */}
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
-                            <button className="h-7 flex items-center gap-1.5 px-2 rounded-lg bg-white/[0.03] border border-white/[0.08] hover:bg-white/[0.06] transition-colors text-[11px] font-medium text-slate-400">
-                              <Flag
-                                className={cn(
-                                  "h-3 w-3",
-                                  PRIORITY_OPTIONS.find(
-                                    (p) => p.value === subTaskInput.priority
-                                  )?.color || "text-[#D2D3E0]"
-                                )}
+                            <button className="h-7 flex items-center gap-2 px-2 rounded-lg bg-white/[0.03] border border-white/[0.08] hover:bg-white/[0.06] transition-colors text-[11px] font-medium">
+                              <PriorityIndicator
+                                priority={subTaskInput.priority}
                               />
-                              {PRIORITY_OPTIONS.find(
-                                (p) => p.value === subTaskInput.priority
-                              )?.label || "Priority"}
+                              <span className="text-slate-400">
+                                {PRIORITY_OPTIONS.find(
+                                  (p) => p.value === subTaskInput.priority
+                                )?.label || "Priority"}
+                              </span>
                             </button>
                           </DropdownMenuTrigger>
-                          <DropdownMenuContent className="bg-[#0c0c0e] border-[#1f1f23]">
+                          <DropdownMenuContent className="bg-[#0c0c0e] border-[#1f1f23] w-32">
                             {PRIORITY_OPTIONS.map((p) => (
                               <DropdownMenuItem
                                 key={p.value}
@@ -3023,9 +3047,13 @@ function TaskDialog({
                                     priority: p.value,
                                   }))
                                 }
-                                className="text-[11px]"
+                                className="flex items-center gap-2 text-[11px]"
                               >
+                                <PriorityIndicator priority={p.value} />
                                 {p.label}
+                                {p.value === subTaskInput.priority && (
+                                  <Check className="h-3 w-3 ml-auto" />
+                                )}
                               </DropdownMenuItem>
                             ))}
                           </DropdownMenuContent>
@@ -3035,7 +3063,7 @@ function TaskDialog({
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <button className="h-7 flex items-center gap-1.5 px-2 rounded-lg bg-white/[0.03] border border-white/[0.08] hover:bg-white/[0.06] transition-colors text-[11px] font-medium text-slate-400">
-                              <User className="h-3 w-3" />
+                              <User className="h-4.5 w-4.5" />
                               {subTaskInput.assignees.length === 0
                                 ? "Assignee"
                                 : `${subTaskInput.assignees.length} selected`}
