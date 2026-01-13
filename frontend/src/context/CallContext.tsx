@@ -1,11 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Room, RoomEvent, Participant } from 'livekit-client';
+import { Room, RoomEvent, Participant, Track } from 'livekit-client';
 import { apiRequest, apiUrl } from '@/lib/api';
 import { useAuth } from './AuthContext';
 import { SessionConflictDialog } from '@/components/partials/session-conflict-dialog';
 import { toast } from 'sonner';
 import { JOIN_SOUND_BASE64 } from '@/constants/join-sound';
+import { extractErrorMessage } from '@/lib/error-handler';
 
 
 interface JoinCallResponse {
@@ -14,6 +15,10 @@ interface JoinCallResponse {
   roomName: string;
   meetingCode: string;
   callIdUuid?: string;
+  autoJoinedProject?: boolean;
+  projectSlug?: string;
+  projectName?: string;
+  projectRole?: string;
 }
 
 interface CallMetadata {
@@ -36,6 +41,8 @@ interface CallState {
   isRecording: boolean;
   egressId: string | null;
   isOrganizer: boolean;
+  projectRole: string | null;
+  canRecord: boolean;
   error: string | null;
   isMuted: boolean;
   isVideoOff: boolean;
@@ -79,6 +86,8 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isRecording, setIsRecording] = useState(false);
   const [egressId, setEgressId] = useState<string | null>(null);
   const [isOrganizer, setIsOrganizer] = useState(false);
+  const [projectRole, setProjectRole] = useState<string | null>(null);
+  const [canRecord, setCanRecord] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [isVideoOff, setIsVideoOff] = useState(false);
   const [conflictState, setConflictState] = useState<ConflictState | null>(null);
@@ -130,8 +139,14 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
             });
 
             if (!res.ok) {
-              const errorText = await res.text().catch(() => 'Unknown error');
-              throw new Error(errorText || `Request failed with status ${res.status}`);
+              let errorData;
+              try {
+                errorData = await res.json();
+              } catch {
+                throw new Error(`Request failed: ${res.statusText || res.status}`);
+              }
+              const message = extractErrorMessage(errorData);
+              throw new Error(message);
             }
             return await res.json();
           })()
@@ -148,12 +163,22 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (isBot) {
         setCallIdUuid(response.callIdUuid || null);
         setIsOrganizer(false);
+        setProjectRole(null);
+        setCanRecord(false);
       } else {
         const callData = await fetch(apiUrl(`calls/${newMeetingCode}`), { credentials: 'include' })
           .then(res => res.json()) as CallMetadata;
 
         setCallIdUuid(callData.id);
         setIsOrganizer(callData.createdBy === profile?.id);
+
+        // Store project role and determine if user can record
+        const role = response.projectRole || null;
+        setProjectRole(role);
+        
+        // Only members and owners can record, not guests
+        const canUserRecord = role !== null && role.toLowerCase() !== 'guest';
+        setCanRecord(canUserRecord);
 
         if (callData.meetingCode && newMeetingCode !== callData.meetingCode) {
           meetingCodeForRedirect = callData.meetingCode;
@@ -164,6 +189,11 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (callData.activeRecordingEgressId) {
             setEgressId(callData.activeRecordingEgressId);
           }
+        }
+
+        // Show toast if user was auto-joined to project
+        if (response.autoJoinedProject && response.projectName) {
+          toast.success(`Joined ${response.projectName} project`);
         }
       }
 
@@ -184,6 +214,18 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const newRoom = new Room({
         adaptiveStream: true,
         dynacast: true,
+        videoCaptureDefaults: {
+          resolution: {
+            width: 1280,
+            height: 720,
+            frameRate: 30,
+          },
+        },
+        audioCaptureDefaults: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
         publishDefaults: {
           videoCodec: 'vp9',
           red: true,
@@ -214,15 +256,29 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isNavigatingRef.current = false;
       });
 
-      newRoom.on(RoomEvent.TrackMuted, () => {
+      const syncMediaState = () => {
         const localParticipant = newRoom.localParticipant;
-        setIsMuted(!localParticipant.isMicrophoneEnabled);
-        setIsVideoOff(!localParticipant.isCameraEnabled);
+        const isMicEnabled = localParticipant.isMicrophoneEnabled;
+        const isCamEnabled = localParticipant.isCameraEnabled;
+        
+        setIsMuted(!isMicEnabled);
+        setIsVideoOff(!isCamEnabled);
+      };
+
+      newRoom.on(RoomEvent.TrackMuted, () => {
+        syncMediaState();
       });
       newRoom.on(RoomEvent.TrackUnmuted, () => {
-        const localParticipant = newRoom.localParticipant;
-        setIsMuted(!localParticipant.isMicrophoneEnabled);
-        setIsVideoOff(!localParticipant.isCameraEnabled);
+        syncMediaState();
+      });
+      newRoom.on(RoomEvent.LocalTrackPublished, () => {
+        syncMediaState();
+      });
+      newRoom.on(RoomEvent.LocalTrackUnpublished, () => {
+        syncMediaState();
+      });
+      newRoom.on(RoomEvent.Connected, () => {
+        syncMediaState();
       });
 
       await newRoom.connect(response.serverUrl, response.token);
@@ -269,22 +325,29 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       console.error('Failed to join call:', err);
 
       const errorObj = err as { message?: string; status?: number };
-      const errMessage = errorObj.message || (err instanceof Error ? err.message : undefined);
       const errStatus = errorObj.status;
 
-      if (errMessage && (errMessage.includes("meeting has ended") || errStatus === 410)) {
+      if (errStatus === 410) {
         toast.error("This meeting has already ended");
         setMeetingCode(null);
         return false;
       }
 
-      if (errMessage && errMessage.includes("You are already in this call")) {
-        setConflictState({ meetingCode: newMeetingCode, name, mediaOptions });
-        return false;
-      }
-      let errorMessage = err instanceof Error ? err.message : 'Failed to join call';
+      let errorMessage = extractErrorMessage(err);
+
       if (errorMessage.trim().startsWith('<')) {
         errorMessage = 'Connection failed. The server returned an invalid response.';
+      }
+
+      if (errorMessage.includes("meeting has ended")) {
+        toast.error("This meeting has already ended");
+        setMeetingCode(null);
+        return false;
+      }
+
+      if (errorMessage.includes("You are already in this call")) {
+        setConflictState({ meetingCode: newMeetingCode, name, mediaOptions });
+        return false;
       }
 
       setError(errorMessage);
@@ -355,24 +418,87 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const toggleMute = useCallback(async () => {
     if (!room) return;
     try {
-      const newMuteState = !isMuted;
-      await room.localParticipant.setMicrophoneEnabled(!newMuteState);
-      setIsMuted(newMuteState);
+      const localParticipant = room.localParticipant;
+      const currentMuted = !localParticipant.isMicrophoneEnabled;
+      const isTryingToUnmute = currentMuted;
+      
+      if (isTryingToUnmute) {
+        const microphonePublication = localParticipant.getTrackPublication(Track.Source.Microphone);
+        const hasMicrophoneTrack = !!microphonePublication?.track;
+        
+        if (!hasMicrophoneTrack) {
+          try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            stream.getTracks().forEach(track => track.stop());
+          } catch (permErr) {
+            console.error('[CallContext] toggleMute - Microphone permission error', permErr);
+            if (permErr instanceof Error && 
+                (permErr.name === 'NotAllowedError' || 
+                 permErr.name === 'PermissionDeniedError' ||
+                 permErr.message.toLowerCase().includes('permission'))) {
+              throw new Error('Microphone permission denied');
+            }
+            throw permErr;
+          }
+        }
+      }
+      
+      await localParticipant.setMicrophoneEnabled(currentMuted);
+      
+      await new Promise(resolve => setTimeout(resolve, 50));
+      
+      const updatedLocalParticipant = room.localParticipant;
+      setIsMuted(!updatedLocalParticipant.isMicrophoneEnabled);
     } catch (err) {
       console.error('Failed to toggle mute:', err);
+      throw err;
     }
-  }, [room, isMuted]);
+  }, [room]);
 
   const toggleVideo = useCallback(async () => {
-    if (!room) return;
+    if (!room) {
+      return;
+    }
+    
     try {
-      const newVideoOffState = !isVideoOff;
-      await room.localParticipant.setCameraEnabled(!newVideoOffState);
+      const localParticipant = room.localParticipant;
+      const isCamEnabledBefore = localParticipant.isCameraEnabled;
+      const currentVideoOff = !isCamEnabledBefore;
+      const cameraPublicationBefore = localParticipant.getTrackPublication(Track.Source.Camera);
+      const hasCameraTrackBefore = !!cameraPublicationBefore?.track;
+      
+      if (currentVideoOff) {
+        if (!hasCameraTrackBefore) {
+          try {
+            const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+            stream.getTracks().forEach(track => track.stop());
+          } catch (permErr) {
+            console.error('[CallContext] toggleVideo - Camera permission error', permErr);
+            if (permErr instanceof Error && 
+                (permErr.name === 'NotAllowedError' || 
+                 permErr.name === 'PermissionDeniedError' ||
+                 permErr.message.toLowerCase().includes('permission'))) {
+              throw new Error('Camera permission denied');
+            }
+            throw permErr;
+          }
+        }
+      }
+      
+      await localParticipant.setCameraEnabled(currentVideoOff);
+      
+      await new Promise(resolve => setTimeout(resolve, 50));
+      
+      const updatedLocalParticipant = room.localParticipant;
+      const isCamEnabledAfter = updatedLocalParticipant.isCameraEnabled;
+      
+      const newVideoOffState = !isCamEnabledAfter;
       setIsVideoOff(newVideoOffState);
     } catch (err) {
-      console.error('Failed to toggle video:', err);
+      console.error('[CallContext] toggleVideo - Error occurred', err);
+      throw err;
     }
-  }, [room, isVideoOff]);
+  }, [room]);
 
   const toggleRecording = useCallback(async () => {
     if (!meetingCode || !room) return;
@@ -485,7 +611,34 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => { room.off('dataReceived', handleDataReceived); };
   }, [room, profile?.id]);
 
-  const value = useMemo<CallContextValue>(() => ({
+  const value = useMemo<CallContextValue>(() => {
+    return {
+      meetingCode,
+      callIdUuid,
+      displayName,
+      room,
+      participants,
+      isMinimized,
+      hasJoined,
+      isConnecting,
+      isRecording,
+      egressId,
+      isOrganizer,
+      projectRole,
+      canRecord,
+      error,
+      isMuted,
+      isVideoOff,
+      joinCall,
+      leaveCall,
+      minimizeCall,
+      expandCall,
+      toggleMute,
+      toggleVideo,
+      toggleRecording,
+      setDisplayName,
+    };
+  }, [
     meetingCode,
     callIdUuid,
     displayName,
@@ -497,29 +650,8 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     isRecording,
     egressId,
     isOrganizer,
-    error,
-    isMuted,
-    isVideoOff,
-    joinCall,
-    leaveCall,
-    minimizeCall,
-    expandCall,
-    toggleMute,
-    toggleVideo,
-    toggleRecording,
-    setDisplayName,
-  }), [
-    meetingCode,
-    callIdUuid,
-    displayName,
-    room,
-    participants,
-    isMinimized,
-    hasJoined,
-    isConnecting,
-    isRecording,
-    egressId,
-    isOrganizer,
+    projectRole,
+    canRecord,
     error,
     isMuted,
     isVideoOff,

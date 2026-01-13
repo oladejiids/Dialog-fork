@@ -69,7 +69,7 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 	body, err := io.ReadAll(c.Request.Body)
 	if err != nil {
 		slog.Error("Failed to read webhook body", "error", err)
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Failed to read request body"})
+		respondError(c, http.StatusBadRequest, "Failed to read request body")
 		return
 	}
 	c.Request.Body = io.NopCloser(bytes.NewBuffer(body))
@@ -81,7 +81,7 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 
 	if apiKey == "" || apiSecret == "" {
 		slog.Error("LIVEKIT_API_KEY or LIVEKIT_API_SECRET not configured")
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Server configuration error"})
+		respondError(c, http.StatusInternalServerError, "Server configuration error")
 		return
 	}
 
@@ -92,14 +92,14 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 			"error", err,
 			"ip", c.ClientIP(),
 			"auth_header_prefix", authHeader[:min(30, len(authHeader))])
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		respondError(c, http.StatusUnauthorized, "Unauthorized")
 		return
 	}
 
 	var webhookData LiveKitEgressWebhook
 	if err := json.Unmarshal(body, &webhookData); err != nil {
 		slog.Error("Failed to parse webhook payload", "error", err)
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid webhook payload"})
+		respondError(c, http.StatusBadRequest, "Invalid webhook payload")
 		return
 	}
 
@@ -116,7 +116,7 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 	if webhookData.Event == "participant_joined" || webhookData.Event == "participant_left" {
 		if webhookData.Room == nil {
 			slog.Error("Received participant event but Room is nil")
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Missing room info"})
+			respondError(c, http.StatusBadRequest, "Missing room info")
 			return
 		}
 
@@ -203,7 +203,7 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 
 	if webhookData.EgressInfo == nil {
 		slog.Error("Received egress_ended but EgressInfo is nil")
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Missing egressInfo"})
+		respondError(c, http.StatusBadRequest, "Missing egressInfo")
 		return
 	}
 
@@ -215,7 +215,7 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 			return
 		}
 		slog.Error("DB error fetching recording", "error", err, "egress_id", egressID)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch recording"})
+		respondError(c, http.StatusInternalServerError, "Failed to fetch recording")
 		return
 	}
 	slog.Info("Recording found", "recording_id", recording.ID, "video_id", recording.VideoID)
@@ -258,7 +258,7 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 
 		if err := h.DB.Save(&recording).Error; err != nil {
 			slog.Error("Failed to update recording status", "error", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update recording"})
+			respondError(c, http.StatusInternalServerError, "Failed to update recording")
 			return
 		}
 

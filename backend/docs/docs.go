@@ -651,7 +651,7 @@ const docTemplate = `{
         },
         "/calls/{id}/chat": {
             "get": {
-                "description": "Retrieves all chat messages for a call",
+                "description": "Retrieves all chat messages for a call as Comments with commentType='chat'",
                 "consumes": [
                     "application/json"
                 ],
@@ -677,7 +677,7 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/models.ChatMessage"
+                                "$ref": "#/definitions/models.Comment"
                             }
                         }
                     },
@@ -698,7 +698,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "Saves a chat message to the database",
+                "description": "Saves a chat message to the database as a Comment with commentType='chat'",
                 "consumes": [
                     "application/json"
                 ],
@@ -731,7 +731,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/models.ChatMessage"
+                            "$ref": "#/definitions/models.Comment"
                         }
                     },
                     "400": {
@@ -970,7 +970,7 @@ const docTemplate = `{
                 "tags": [
                     "calls"
                 ],
-                "summary": "Start recording a call (organizer only)",
+                "summary": "Start recording a call (members and owners only)",
                 "parameters": [
                     {
                         "type": "string",
@@ -999,7 +999,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "Only organizer can start recording",
+                        "description": "Only members and owners can start recording (guests cannot)",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -1045,7 +1045,7 @@ const docTemplate = `{
                 "tags": [
                     "calls"
                 ],
-                "summary": "Stop recording a call (organizer only)",
+                "summary": "Stop recording a call (members and owners only)",
                 "parameters": [
                     {
                         "type": "string",
@@ -1082,7 +1082,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "Only organizer can stop recording",
+                        "description": "Only members and owners can stop recording (guests cannot)",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -6836,46 +6836,34 @@ const docTemplate = `{
                 }
             }
         },
-        "models.ChatMessage": {
+        "models.Comment": {
             "type": "object",
             "properties": {
-                "callId": {
+                "author": {
+                    "$ref": "#/definitions/models.User"
+                },
+                "authorId": {
+                    "type": "string"
+                },
+                "commentType": {
                     "type": "string"
                 },
                 "createdAt": {
                     "type": "string"
                 },
-                "guestId": {
-                    "description": "Guest tracking (for messages before signup)",
-                    "type": "string"
-                },
                 "id": {
                     "type": "string"
                 },
-                "isBot": {
-                    "type": "boolean"
-                },
-                "replyTo": {
-                    "description": "Associations",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/models.ChatMessage"
-                        }
-                    ]
-                },
-                "replyToId": {
-                    "type": "string"
-                },
-                "senderIdentity": {
-                    "type": "string"
-                },
-                "senderName": {
+                "parentCommentId": {
                     "type": "string"
                 },
                 "text": {
                     "type": "string"
                 },
-                "userId": {
+                "timestampSec": {
+                    "type": "number"
+                },
+                "videoId": {
                     "type": "string"
                 }
             }

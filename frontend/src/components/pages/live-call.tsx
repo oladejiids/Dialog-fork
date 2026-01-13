@@ -31,6 +31,7 @@ import { useSidebar } from '@/components/ui/sidebar';
 import { LiveCallLayout } from '@/components/livekit/live-call-layout';
 import { CustomVideoConference } from '@/components/livekit/custom-video-conference';
 import { CustomControlBar } from '@/components/livekit/custom-control-bar';
+import { DeviceSettings } from '@/components/partials/device-settings';
 
 // Minimal call metadata used for pre-join state
 type CallMetadata = {
@@ -89,9 +90,10 @@ function PreJoinLobby({
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [micError, setMicError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [videoStreamReady, setVideoStreamReady] = useState(false);
 
   // Request camera permission
-  const startCamera = useCallback(async () => {
+  const startCamera = useCallback(async (showToast = false) => {
     // Stop any existing stream first
     if (videoStreamRef.current) {
       videoStreamRef.current.getTracks().forEach(track => track.stop());
@@ -100,39 +102,86 @@ function PreJoinLobby({
 
     try {
       // Check permission state first
-      const permissionStatus = await navigator.permissions.query({ name: 'camera' as PermissionName });
+      try {
+        const permissionStatus = await navigator.permissions.query({ name: 'camera' as PermissionName });
 
-      if (permissionStatus.state === 'denied') {
-        setHasCameraPermission(false);
-        setIsCameraOn(false);
-        setCameraError('Camera blocked');
-        return;
+        if (permissionStatus.state === 'denied') {
+          setHasCameraPermission(false);
+          setIsCameraOn(false);
+          setCameraError('Camera access required');
+          if (showToast) {
+            toast.error('Camera permission denied. Please enable camera access in your browser settings and refresh the page.');
+          }
+          return;
+        }
+      } catch (permQueryErr) {
+        // Permission query not supported, continue with getUserMedia
       }
 
-      // Request the stream (will prompt if state is 'prompt')
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      const selectedVideoDeviceId = sessionStorage.getItem('selectedVideoInputId');
+      const videoConstraints: MediaTrackConstraints | boolean = selectedVideoDeviceId
+        ? {
+            deviceId: { exact: selectedVideoDeviceId },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            frameRate: { ideal: 30 }
+          }
+        : {
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            frameRate: { ideal: 30 }
+          };
+      
+      const stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints });
+      
       videoStreamRef.current = stream;
       setHasCameraPermission(true);
       setCameraError(null);
       setIsCameraOn(true);
+      setVideoStreamReady(prev => !prev);
     } catch (err) {
-      console.warn('Camera access denied:', err);
+      console.error('[PreJoinLobby] startCamera - Error occurred:', err);
       setHasCameraPermission(false);
       setIsCameraOn(false);
+      
       if (err instanceof Error) {
-        if (err.name === 'NotAllowedError') {
-          setCameraError('Camera blocked');
-        } else if (err.name === 'NotFoundError') {
+        const errorName = err.name;
+        const errorMessage = err.message.toLowerCase();
+        const isPermissionError = 
+          errorName === 'NotAllowedError' ||
+          errorName === 'PermissionDeniedError' ||
+          errorMessage.includes('permission') ||
+          errorMessage.includes('not allowed') ||
+          errorMessage.includes('denied');
+        
+        if (isPermissionError) {
+          setCameraError('Camera access required');
+          if (showToast) {
+            toast.error('Camera permission denied. Please enable camera access in your browser settings and refresh the page.');
+          }
+        } else if (errorName === 'NotFoundError') {
           setCameraError('No camera found');
+          if (showToast) {
+            toast.error('No camera found. Please connect a camera device.');
+          }
         } else {
           setCameraError('Camera unavailable');
+          if (showToast) {
+            toast.error('Failed to access camera. Please check your device settings.');
+          }
+          console.error('[PreJoinLobby] Camera access error:', err);
+        }
+      } else {
+        setCameraError('Camera unavailable');
+        if (showToast) {
+          toast.error('Failed to access camera. Please check your device settings.');
         }
       }
     }
   }, []);
 
   // Request mic permission
-  const startMic = useCallback(async () => {
+  const startMic = useCallback(async (showToast = false) => {
     // Stop any existing stream first
     if (audioStreamRef.current) {
       audioStreamRef.current.getTracks().forEach(track => track.stop());
@@ -145,17 +194,38 @@ function PreJoinLobby({
 
     try {
       // Check permission state first
-      const permissionStatus = await navigator.permissions.query({ name: 'microphone' as PermissionName });
+      try {
+        const permissionStatus = await navigator.permissions.query({ name: 'microphone' as PermissionName });
 
-      if (permissionStatus.state === 'denied') {
-        setHasMicPermission(false);
-        setIsMicOn(false);
-        setMicError('Microphone blocked');
-        return;
+        if (permissionStatus.state === 'denied') {
+          setHasMicPermission(false);
+          setIsMicOn(false);
+          setMicError('Microphone access required');
+          if (showToast) {
+            toast.error('Microphone permission denied. Please enable microphone access in your browser settings and refresh the page.');
+          }
+          return;
+        }
+      } catch (permQueryErr) {
+        // Permission query not supported, continue with getUserMedia
       }
 
-      // Request the stream (will prompt if state is 'prompt')
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const selectedAudioDeviceId = sessionStorage.getItem('selectedAudioInputId');
+      const audioConstraints: MediaTrackConstraints | boolean = selectedAudioDeviceId
+        ? {
+            deviceId: { exact: selectedAudioDeviceId },
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true
+          }
+        : {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true
+          };
+      
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
+      
       audioStreamRef.current = stream;
       setHasMicPermission(true);
       setMicError(null);
@@ -180,16 +250,41 @@ function PreJoinLobby({
       };
       checkAudioLevel();
     } catch (err) {
-      console.warn('Microphone access denied:', err);
+      console.error('[PreJoinLobby] startMic - Error occurred:', err);
       setHasMicPermission(false);
       setIsMicOn(false);
+      
       if (err instanceof Error) {
-        if (err.name === 'NotAllowedError') {
-          setMicError('Microphone blocked');
-        } else if (err.name === 'NotFoundError') {
+        const errorName = err.name;
+        const errorMessage = err.message.toLowerCase();
+        const isPermissionError = 
+          errorName === 'NotAllowedError' ||
+          errorName === 'PermissionDeniedError' ||
+          errorMessage.includes('permission') ||
+          errorMessage.includes('not allowed') ||
+          errorMessage.includes('denied');
+        
+        if (isPermissionError) {
+          setMicError('Microphone access required');
+          if (showToast) {
+            toast.error('Microphone permission denied. Please enable microphone access in your browser settings and refresh the page.');
+          }
+        } else if (errorName === 'NotFoundError') {
           setMicError('No microphone found');
+          if (showToast) {
+            toast.error('No microphone found. Please connect a microphone device.');
+          }
         } else {
           setMicError('Microphone unavailable');
+          if (showToast) {
+            toast.error('Failed to access microphone. Please check your device settings.');
+          }
+          console.error('[PreJoinLobby] Microphone access error:', err);
+        }
+      } else {
+        setMicError('Microphone unavailable');
+        if (showToast) {
+          toast.error('Failed to access microphone. Please check your device settings.');
         }
       }
     }
@@ -221,10 +316,20 @@ function PreJoinLobby({
 
   // Attach video stream to video element when both are ready
   useEffect(() => {
-    if (videoRef.current && videoStreamRef.current && hasCameraPermission && isCameraOn) {
-      videoRef.current.srcObject = videoStreamRef.current;
+    const videoElement = videoRef.current;
+    const stream = videoStreamRef.current;
+    
+    if (videoElement && stream && hasCameraPermission && isCameraOn) {
+      if (videoElement.srcObject !== stream) {
+        videoElement.srcObject = stream;
+        videoElement.play().catch(() => {
+          // Video play failed
+        });
+      }
+    } else if (videoElement && !isCameraOn) {
+      videoElement.srcObject = null;
     }
-  }, [hasCameraPermission, isCameraOn]);  
+  }, [hasCameraPermission, isCameraOn, videoStreamReady]);  
 
   // Toggle camera
   const toggleCamera = useCallback(async () => {
@@ -234,8 +339,8 @@ function PreJoinLobby({
       if (videoTrack) videoTrack.enabled = false;
       setIsCameraOn(false);
     } else {
-      // Turn on - request fresh stream
-      await startCamera();
+      // Turn on - request fresh stream (user-initiated, show toast on error)
+      await startCamera(true);
     }
   }, [isCameraOn, startCamera]);
 
@@ -248,8 +353,8 @@ function PreJoinLobby({
       setIsMicOn(false);
       setAudioLevel(0);
     } else {
-      // Turn on - request fresh stream
-      await startMic();
+      // Turn on - request fresh stream (user-initiated, show toast on error)
+      await startMic(true);
     }
   }, [isMicOn, startMic]);
 
@@ -376,6 +481,8 @@ function PreJoinLobby({
               <VideoOff className="size-5 text-white" />
             )}
           </button>
+
+          <DeviceSettings room={null} />
         </div>
       </div>
 
@@ -472,6 +579,7 @@ export default function LiveCall() {
     isConnecting,
     isRecording,
     isOrganizer,
+    canRecord,
     isMinimized,
     error: callError,
     joinCall,
@@ -502,7 +610,6 @@ export default function LiveCall() {
     if (hasJoined && meetingCode) {
       const storedMeetingCode = localStorage.getItem('onboarding_meeting_code');
       if (storedMeetingCode && (storedMeetingCode === meetingCode || storedMeetingCode === rawMeetingCode)) {
-        console.log('[LiveCall] User successfully joined meeting, clearing onboarding meeting code from localStorage');
         localStorage.removeItem('onboarding_meeting_code');
       }
     }
@@ -520,7 +627,9 @@ export default function LiveCall() {
           if (message.status === 'started') toast.info('Recording started');
           else toast.info('Recording stopped');
         }
-      } catch (err) { console.error(err); }
+      } catch (err) { 
+        console.error(err);
+      }
     };
     room.on('dataReceived', handleDataReceived);
     return () => { room.off('dataReceived', handleDataReceived); };
@@ -539,7 +648,9 @@ export default function LiveCall() {
             toast.success("You are now the meeting organizer");
           }
         }
-      } catch (err) { console.error(err); }
+      } catch (err) { 
+        console.error(err);
+      }
     };
     room.on('dataReceived', handleDataReceived);
     return () => { room.off('dataReceived', handleDataReceived); };
@@ -575,7 +686,7 @@ export default function LiveCall() {
             setUnreadChatCount(prev => prev + 1);
           }
         }
-      } catch (error) {
+        } catch (error) {
         console.error('Failed to parse chat message for unread tracking:', error);
       }
     };
@@ -629,25 +740,19 @@ export default function LiveCall() {
     if (!meetingCode) return;
     
     if (isConnecting || hasJoined) {
-      console.log('Already joining or joined, skipping duplicate join');
       return;
     }
     
     try {
       const name = profile?.name || 'Participant';
-      console.log('Joining call with display name:', name);
       
       const success = await joinCall(meetingCode, name, { audio: micEnabled, video: camEnabled });
       
       if (!success) {
         // joinCall failed - error is already set in CallContext and shown via callError
         // Don't reset guest state - allow user to retry
-        console.error('Join call returned false - check callError for details');
-        // The error will be displayed via the callError render check below
         return;
       }
-      
-      console.log('Successfully joined call');
     } catch (err) {
       // This should rarely happen since joinCall returns boolean, but handle it just in case
       console.error('Unexpected error joining call:', err);
@@ -794,7 +899,7 @@ export default function LiveCall() {
         errorMessage.includes('network error');
       
       if (isConnectionClosed) {
-        console.log('Connection closed while ending meeting (expected)');
+        // Connection closed while ending meeting (expected)
       } else {
         console.error('Failed to end meeting:', err);
         toast.error('Failed to end meeting for everyone, leaving locally');
@@ -908,7 +1013,10 @@ export default function LiveCall() {
       isRecording={isRecording}
     >
       <div className="w-full h-full flex flex-col bg-background">
-        <div className="flex-1 w-full min-h-0 relative">
+        <div className={cn(
+          "flex-1 w-full min-h-0 relative",
+          "overflow-hidden"
+        )}>
           <CustomVideoConference participants={participants} room={room} />
         </div>
 
@@ -918,7 +1026,11 @@ export default function LiveCall() {
         )}
 
         {/* Controls Bar - Static Footer */}
-        <div className="w-full flex justify-center py-4 px-4 bg-background z-40 shrink-0">
+        <div className={cn(
+            "w-full flex justify-center bg-background z-40 shrink-0",
+            "py-4 px-4",
+            "pb-[calc(1rem+env(safe-area-inset-bottom,0px))]"
+        )}>
             <CustomControlBar
               room={room}
               onLeave={() => setShowEndCallDialog(true)}
@@ -931,6 +1043,7 @@ export default function LiveCall() {
               onToggleRecording={handleToggleRecording}
               isRecordingLoading={false}
               isOrganizer={isOrganizer}
+              canRecord={canRecord}
               onDisconnect={handleLeave}
             />
           </div>
@@ -956,7 +1069,7 @@ export default function LiveCall() {
         </AlertDialog>
 
         <Dialog open={showEndCallDialog} onOpenChange={setShowEndCallDialog}>
-          <DialogContent className="sm:max-w-lg border-border bg-background/95 backdrop-blur-xl">
+          <DialogContent mobileAsSheet={true} className="sm:max-w-lg border-border bg-background/95 backdrop-blur-xl">
             <DialogHeader>
               <DialogTitle>{isOrganizer ? "End the call or just leave?" : "Leave the call?"}</DialogTitle>
               <DialogDescription className="text-muted-foreground">
@@ -965,23 +1078,48 @@ export default function LiveCall() {
                   : "Are you sure you want to leave the meeting?"}
               </DialogDescription>
             </DialogHeader>
-            <DialogFooter className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
-              <Button variant="ghost" onClick={() => setShowEndCallDialog(false)} className="mt-2 sm:mt-0">
-                Cancel
-              </Button>
+            <DialogFooter className="flex flex-col gap-3 sm:flex-row sm:justify-end pt-2">
               {isOrganizer ? (
                 <>
-                  <Button variant="outline" onClick={handleLeave}>
+                  <Button 
+                    variant="destructive" 
+                    onClick={handleEndMeeting} 
+                    className="w-full sm:w-auto order-1 h-12 sm:h-9 text-base sm:text-sm font-semibold rounded-xl sm:rounded-md shadow-sm active:scale-[0.98] transition-transform touch-manipulation"
+                  >
+                    End call for everyone
+                  </Button>
+                  <Button 
+                    variant="outline" 
+                    onClick={handleLeave} 
+                    className="w-full sm:w-auto order-2 h-12 sm:h-9 text-base sm:text-sm font-medium rounded-xl sm:rounded-md active:scale-[0.98] transition-transform touch-manipulation border-2 bg-background hover:bg-accent"
+                  >
                     Just leave the call
                   </Button>
-                  <Button variant="destructive" onClick={handleEndMeeting}>
-                    End call for everyone
+                  <Button 
+                    variant="ghost" 
+                    onClick={() => setShowEndCallDialog(false)} 
+                    className="w-full sm:w-auto order-3 h-12 sm:h-9 text-base sm:text-sm rounded-xl sm:rounded-md active:scale-[0.98] transition-transform touch-manipulation text-muted-foreground hover:text-foreground"
+                  >
+                    Cancel
                   </Button>
                 </>
               ) : (
-                <Button variant="destructive" onClick={handleLeave}>
-                  Leave Call
-                </Button>
+                <>
+                  <Button 
+                    variant="destructive" 
+                    onClick={handleLeave} 
+                    className="w-full sm:w-auto order-1 h-12 sm:h-9 text-base sm:text-sm font-semibold rounded-xl sm:rounded-md shadow-sm active:scale-[0.98] transition-transform touch-manipulation"
+                  >
+                    Leave Call
+                  </Button>
+                  <Button 
+                    variant="ghost" 
+                    onClick={() => setShowEndCallDialog(false)} 
+                    className="w-full sm:w-auto order-2 h-12 sm:h-9 text-base sm:text-sm rounded-xl sm:rounded-md active:scale-[0.98] transition-transform touch-manipulation text-muted-foreground hover:text-foreground"
+                  >
+                    Cancel
+                  </Button>
+                </>
               )}
             </DialogFooter>
           </DialogContent>

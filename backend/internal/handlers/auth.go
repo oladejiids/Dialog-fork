@@ -436,12 +436,11 @@ func (h *Handler) CompleteSignup(c *gin.Context) {
 	if req.GuestSessionID != nil && *req.GuestSessionID != "" {
 		slog.Info("migrating guest data", "guestId", *req.GuestSessionID, "userId", hankoUserID)
 
-		// Migrate chat messages
-		err := h.DB.Model(&models.ChatMessage{}).
-			Where("guest_id = ?", *req.GuestSessionID).
+		// Migrate chat comments (chat messages are now stored as Comments)
+		err := h.DB.Model(&models.Comment{}).
+			Where("author_id = ? AND comment_type = ?", *req.GuestSessionID, "chat").
 			Updates(map[string]interface{}{
-				"user_id":  hankoUserID.String(),
-				"guest_id": nil,
+				"author_id": hankoUserID.String(),
 			}).Error
 
 		if err != nil {

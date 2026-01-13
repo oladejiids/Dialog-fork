@@ -582,14 +582,81 @@ func (h *Handler) JoinCall(c *gin.Context) {
 	}
 
 	var projectMember models.ProjectMember
+	autoJoinedProject := false
 	err = h.DB.Where("project_slug = ? AND user_id = ?", call.ProjectSlug, userID.String()).
 		First(&projectMember).Error
 
 	if err != nil {
 		if err == gorm.ErrRecordNotFound {
-			respondError(c, http.StatusForbidden,
-				"You are not a member of this project. Please join the project first.")
-			return
+			// User is not a project member - check team membership
+			var tm models.TeamMember
+			err := h.DB.Where("team_id = ? AND user_id = ?", call.TeamID, userID.String()).First(&tm).Error
+			
+			if err != nil {
+				if err == gorm.ErrRecordNotFound {
+					// User is not a team member - auto-add as guest
+					userEmail := c.GetString("user.email")
+					userName := c.GetString("user.name")
+					if userName == "" {
+						userName = userEmail
+					}
+
+					// Add to team as guest
+					tm = models.TeamMember{
+						UserID:  userID.String(),
+						TeamID:  call.TeamID.String(),
+						Email:   userEmail,
+						Name:    userName,
+						Role:    "guest",
+						AddedAt: time.Now(),
+					}
+
+					if err := h.DB.Create(&tm).Error; err != nil {
+						slog.Error("failed to auto-add user to team", "err", err, "teamId", call.TeamID, "userId", userID)
+						respondError(c, http.StatusInternalServerError, "failed to join team")
+						return
+					}
+
+					slog.Info("auto-added user to team as guest via call",
+						"userId", userID,
+						"teamId", call.TeamID,
+						"meetingCode", call.MeetingCode)
+				} else {
+					slog.Error("failed to check team membership", "err", err, "teamId", call.TeamID, "userId", userID)
+					respondError(c, http.StatusInternalServerError, "Failed to check team membership")
+					return
+				}
+			}
+
+			// Determine project role based on team role
+			projectRole := "member" // Default for team members and owners
+			if strings.ToLower(tm.Role) == "guest" {
+				projectRole = "guest"
+			}
+
+			// Create project membership automatically
+			projectMember = models.ProjectMember{
+				ProjectSlug: call.ProjectSlug,
+				UserID:      userID.String(),
+				Email:       tm.Email,
+				Name:        tm.Name,
+				Role:        projectRole,
+			}
+
+			if err := h.DB.Create(&projectMember).Error; err != nil {
+				slog.Error("failed to auto-join project", "err", err, "projectSlug", call.ProjectSlug, "userId", userID)
+				respondError(c, http.StatusInternalServerError, "failed to join project")
+				return
+			}
+
+			autoJoinedProject = true
+
+			slog.Info("auto-joined user to project via call",
+				"userId", userID,
+				"projectSlug", call.ProjectSlug,
+				"teamRole", tm.Role,
+				"projectRole", projectRole,
+				"meetingCode", call.MeetingCode)
 		} else {
 			slog.Error("failed to check project membership", "err", err, "projectSlug", call.ProjectSlug, "userId", userID)
 			respondError(c, http.StatusInternalServerError, "Failed to check project membership")
@@ -696,14 +763,27 @@ func (h *Handler) JoinCall(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
+	response := gin.H{
 		"token":         token,
 		"serverUrl":     h.LiveKit.GetServerURL(),
 		"roomName":      call.RoomName,
 		"meetingCode":   call.MeetingCode,
 		"callIdUuid":    call.ID.String(),
 		"participantId": participantID,
-	})
+		"projectRole":   projectMember.Role,
+		"projectSlug":   call.ProjectSlug,
+	}
+
+	// Include project info if user was auto-joined
+	if autoJoinedProject {
+		var project models.Project
+		if err := h.DB.Where("slug = ?", call.ProjectSlug).First(&project).Error; err == nil {
+			response["autoJoinedProject"] = true
+			response["projectName"] = project.Name
+		}
+	}
+
+	c.JSON(http.StatusOK, response)
 }
 
 // EndCall ends an active call
@@ -761,14 +841,14 @@ func (h *Handler) EndCall(c *gin.Context) {
 }
 
 // StartRecording starts recording the call
-// @Summary Start recording a call (organizer only)
+// @Summary Start recording a call (members and owners only)
 // @Tags calls
 // @Accept json
 // @Produce json
 // @Param id path string true "Call ID"
 // @Param request body StartRecordingRequest false "Recording options (optional)"
 // @Success 200 {object} map[string]string
-// @Failure 403 {object} map[string]string "Only organizer can start recording"
+// @Failure 403 {object} map[string]string "Only members and owners can start recording (guests cannot)"
 // @Failure 409 {object} map[string]string "Recording already exists"
 // @Failure 404 {object} map[string]string
 // @Failure 500 {object} map[string]string
@@ -798,8 +878,16 @@ func (h *Handler) StartRecording(c *gin.Context) {
 		return
 	}
 
-	if call.CreatedBy == nil || *call.CreatedBy != userID {
-		respondError(c, http.StatusForbidden, "Only the call organizer can start recording")
+	// Check user's project role (only members and owners can record, not guests)
+	var projectMember models.ProjectMember
+	if err := h.DB.Where("project_slug = ? AND user_id = ?", call.ProjectSlug, userID.String()).
+		First(&projectMember).Error; err != nil {
+		respondError(c, http.StatusForbidden, "You must be a project member to start recording")
+		return
+	}
+
+	if strings.ToLower(projectMember.Role) == "guest" {
+		respondError(c, http.StatusForbidden, "Guests cannot start recording")
 		return
 	}
 
@@ -897,13 +985,13 @@ func (h *Handler) StartRecording(c *gin.Context) {
 }
 
 // StopRecording stops recording the call
-// @Summary Stop recording a call (organizer only)
+// @Summary Stop recording a call (members and owners only)
 // @Tags calls
 // @Produce json
 // @Param id path string true "Call ID"
 // @Param egressId query string true "Egress ID"
 // @Success 200 {object} map[string]string
-// @Failure 403 {object} map[string]string "Only organizer can stop recording"
+// @Failure 403 {object} map[string]string "Only members and owners can stop recording (guests cannot)"
 // @Failure 400 {object} map[string]string
 // @Failure 500 {object} map[string]string
 // @Router /calls/{id}/recording/stop [post]
@@ -938,8 +1026,16 @@ func (h *Handler) StopRecording(c *gin.Context) {
 		return
 	}
 
-	if call.CreatedBy == nil || *call.CreatedBy != userID {
-		respondError(c, http.StatusForbidden, "Only the call organizer can stop recording")
+	// Check user's project role (only members and owners can stop recording, not guests)
+	var projectMember models.ProjectMember
+	if err := h.DB.Where("project_slug = ? AND user_id = ?", call.ProjectSlug, userID.String()).
+		First(&projectMember).Error; err != nil {
+		respondError(c, http.StatusForbidden, "You must be a project member to stop recording")
+		return
+	}
+
+	if strings.ToLower(projectMember.Role) == "guest" {
+		respondError(c, http.StatusForbidden, "Guests cannot stop recording")
 		return
 	}
 

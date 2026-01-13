@@ -56,12 +56,21 @@ func (w *VideoWorker) generateSummaryOpenAI(ctx context.Context, videoID, teamID
 	var callRecording models.CallRecording
 
 	if err := w.db.Where("video_id = ? AND team_id = ?", videoID, teamID).First(&callRecording).Error; err == nil {
-		var messages []models.ChatMessage
-		if err := w.db.Where("call_id = ?", callRecording.CallID).Order("created_at asc").Find(&messages).Error; err == nil && len(messages) > 0 {
-			chatHistoryBuilder.WriteString("\n\nDetailed Chat Log:\n")
-			for _, msg := range messages {
-				timestamp := msg.CreatedAt.Format("15:04")
-				chatHistoryBuilder.WriteString(fmt.Sprintf("[%s] %s: %s\n", timestamp, msg.SenderName, msg.Text))
+		if callRecording.VideoID != nil {
+			var comments []models.Comment
+			if err := w.db.Where("video_id = ? AND comment_type = ?", *callRecording.VideoID, "chat").
+				Preload("Author").
+				Order("created_at asc").
+				Find(&comments).Error; err == nil && len(comments) > 0 {
+				chatHistoryBuilder.WriteString("\n\nDetailed Chat Log:\n")
+				for _, comment := range comments {
+					timestamp := comment.CreatedAt.Format("15:04")
+					authorName := comment.Author.Name
+					if authorName == "" {
+						authorName = "Unknown"
+					}
+					chatHistoryBuilder.WriteString(fmt.Sprintf("[%s] %s: %s\n", timestamp, authorName, comment.Text))
+				}
 			}
 		}
 	}

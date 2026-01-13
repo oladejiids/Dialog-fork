@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react';
 import { apiRequest } from '@/lib/api';
+import { extractErrorMessage } from '@/lib/error-handler';
 
 interface UseCallControlsReturn {
   isRecording: boolean;
@@ -36,9 +37,8 @@ export function useCallControls(initialEgressId: string | null = null, initialIs
       setIsRecording(true);
     } catch (err) {
       console.error('Failed to start recording:', err);
-      setError(
-        err instanceof Error ? err.message : 'Failed to start recording'
-      );
+      const message = extractErrorMessage(err);
+      setError(message || 'Failed to start recording');
       throw err; // Re-throw so caller can handle it
     } finally {
       setIsLoading(false);
@@ -65,8 +65,8 @@ export function useCallControls(initialEgressId: string | null = null, initialIs
         setEgressId(null);
       } catch (err) {
         console.error('Failed to stop recording:', err);
-        const errorMsg = err instanceof Error ? err.message : 'Failed to stop recording';
-        setError(errorMsg);
+        const message = extractErrorMessage(err);
+        setError(message || 'Failed to stop recording');
         throw err; // Re-throw so caller can handle it
       } finally {
         setIsLoading(false);
@@ -83,7 +83,8 @@ export function useCallControls(initialEgressId: string | null = null, initialIs
       await apiRequest(`/calls/${meetingCode}/end`, { method: 'POST' });
     } catch (err) {
       console.error('Failed to end call:', err);
-      setError(err instanceof Error ? err.message : 'Failed to end call');
+      const message = extractErrorMessage(err);
+      setError(message || 'Failed to end call');
     } finally {
       setIsLoading(false);
     }
