@@ -615,15 +615,42 @@ func (h *Handler) GetTaskByNumber(c *gin.Context) {
 		return
 	}
 
-	var parentNumber *int64
-	if task.ParentTaskID != nil {
-		var parent models.Task
-		if err := h.DB.Select("number").First(&parent, "id = ?", *task.ParentTaskID).Error; err == nil {
-			parentNumber = &parent.Number
+	// Fetch all descendants to build the children tree
+	allTasks := []models.Task{task}
+	seen := map[uint]bool{task.ID: true}
+	if descendants, err := h.fetchDescendants(teamID, []uint{task.ID}, seen); err == nil {
+		allTasks = append(allTasks, descendants...)
+	}
+
+	// Group children by parent ID for tree building
+	childrenMap := make(map[uint][]models.Task)
+	for _, t := range allTasks {
+		if t.ParentTaskID != nil {
+			childrenMap[*t.ParentTaskID] = append(childrenMap[*t.ParentTaskID], t)
 		}
 	}
 
-	c.JSON(http.StatusOK, h.toTaskPayload(task, parentNumber))
+	var buildPayload func(t models.Task, pn *int64) TaskPayload
+	buildPayload = func(t models.Task, pn *int64) TaskPayload {
+		payload := h.toTaskPayload(t, pn)
+		if children, ok := childrenMap[t.ID]; ok {
+			for _, child := range children {
+				cp := buildPayload(child, &t.Number)
+				payload.Children = append(payload.Children, cp)
+			}
+		}
+		return payload
+	}
+
+	var rootParentNumber *int64
+	if task.ParentTaskID != nil {
+		var parent models.Task
+		if err := h.DB.Select("number").First(&parent, "id = ?", *task.ParentTaskID).Error; err == nil {
+			rootParentNumber = &parent.Number
+		}
+	}
+
+	c.JSON(http.StatusOK, buildPayload(task, rootParentNumber))
 }
 
 // UpdateTaskByNumber partially updates a task fields including state/progress.
