@@ -87,6 +87,14 @@ func (w *VideoWorker) generateSummaryOpenAI(ctx context.Context, videoID, teamID
 		model = "gpt-4o-mini"
 	}
 
+	// Build prompt dynamically based on whether chat exists
+	var chatInstruction string
+	if chatLog != "" {
+		chatInstruction = "3. **Chat Highlights:** Add a section '## 💬 Chat Highlights'. Summarize any important links, questions answered, or decisions made in the chat that aren't fully covered in the transcript. Ignore routine greetings or dropped calls.\n\n"
+	} else {
+		chatInstruction = ""
+	}
+
 	messages := []openai.ChatCompletionMessage{
 		{
 			Role:    openai.ChatMessageRoleSystem,
@@ -106,8 +114,8 @@ func (w *VideoWorker) generateSummaryOpenAI(ctx context.Context, videoID, teamID
 					"   - Attribute work to specific named speakers when mentioned in the transcript; otherwise use 'the team,' 'a developer,' or similar neutral terms\n"+
 					"   - Keep each section concise (3-5 bullets max per subsection)\n"+
 					"   - Add a horizontal rule (---) between each major section\n\n"+
-					"3. **Chat Highlights (Optional):** If chat history is provided below, add a section '## 💬 Chat Highlights'. Summarize any important links, questions answered, or decisions made in the chat that aren't fully covered in the transcript. Ignore routine greetings or dropped calls.\n\n"+
-					"4. **Formatting & Style Rules:**\n"+
+					"%s"+ // Dynamic chat instruction - only added when chat exists
+					"3. **Formatting & Style Rules:**\n"+
 					"   - The overview should NOT repeat details from the topic sections—it provides broader context and strategic direction\n"+
 					"   - Topic sections should NOT repeat information between 'Progress Made' and 'Still Needed' subsections\n"+
 					"   - Choose section titles and emojis that accurately reflect the content\n"+
@@ -117,7 +125,7 @@ func (w *VideoWorker) generateSummaryOpenAI(ctx context.Context, videoID, teamID
 					"   - Never mention 'transcript' or 'transcription'\n\n"+
 					"**Note:** This video was uploaded by %s, but they may not be the only or primary contributor. Base all attribution on the actual content of the recording, not assumptions about the uploader's role.\n\n"+
 					"Content to summarize:\n%s\n%s",
-				uploaderDisplay, inputText, chatLog,
+				chatInstruction, uploaderDisplay, inputText, chatLog,
 			),
 		},
 	}

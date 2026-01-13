@@ -16,19 +16,22 @@ import (
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/tcache"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/workers"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
 type Handler struct {
-	DB           *gorm.DB
-	ThumbCache   *tcache.Cache
-	Store        buckets.ObjectStore
-	ThumbMaxAge  string
-	StorageLimit int64
-	VideosLimit  int64
-	VideoWorker  *workers.VideoWorker
-	APIBasePath  string
-	LiveKit      *services.LiveKitService
+	DB              *gorm.DB
+	ThumbCache      *tcache.Cache
+	Store           buckets.ObjectStore
+	ThumbMaxAge     string
+	StorageLimit    int64
+	VideosLimit     int64
+	VideoWorker     *workers.VideoWorker
+	DurationWorker  *workers.DurationWorker
+	APIBasePath     string
+	LiveKit         *services.LiveKitService
+	ActivityService *services.ActivityService
 }
 
 func New(db *gorm.DB) *Handler {
@@ -74,6 +77,12 @@ func New(db *gorm.DB) *Handler {
 		panic(fmt.Sprintf("Failed to initialize LiveKit service: %v", err))
 	}
 	h.LiveKit = lkService
+
+	h.ActivityService = services.NewActivityService(db)
+
+	// Initialize and start duration calculation worker
+	h.DurationWorker = workers.NewDurationWorker(h.ActivityService, 2) // 2 concurrent workers
+	h.DurationWorker.Start()
 
 	return h
 }
@@ -306,4 +315,8 @@ func (h *Handler) getUserAccessibleProjectSlugs(c *gin.Context) ([]string, bool,
 	}
 
 	return []string{}, false, nil
+}
+
+func extractUUID(s string) (uuid.UUID, error) {
+	return uuid.Parse(s)
 }

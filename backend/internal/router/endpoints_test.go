@@ -86,6 +86,7 @@ func apiPath(p string) string {
 }
 
 func doJSON(t *testing.T, r http.Handler, method, path string, body any) *httptest.ResponseRecorder {
+	t.Helper()
 	var reader io.Reader
 	if body != nil {
 		b, _ := json.Marshal(body)
@@ -105,6 +106,7 @@ func doJSON(t *testing.T, r http.Handler, method, path string, body any) *httpte
 }
 
 func doMultipart(t *testing.T, r http.Handler, method, path string, fields map[string]string, fileField, fileName string, fileContent []byte) *httptest.ResponseRecorder {
+	t.Helper()
 	var b bytes.Buffer
 	boundary := "boundary123"
 	b.WriteString("--" + boundary + "\r\n")

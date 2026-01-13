@@ -241,7 +241,15 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.GET("/calls/:id/recordings/:recordingId/stream", h.GetRecordingStream)
 	protected.POST("/calls/:id/recordings/:recordingId/upload", h.UploadRecordingToProject)
 	protected.GET("/calls/:id/participants", h.GetCallParticipants)
+	protected.GET("/calls/:id/active-participants", h.GetActiveCallParticipants)
 	protected.POST("/calls/:id/sharelinks", h.CreateCallShare)
+
+	// Call activity tracking
+	protected.GET("/calls/:id/activities", h.GetCallActivities)
+	protected.GET("/calls/:id/participation", h.GetCallParticipationSummary)
+	protected.GET("/calls/:id/users/:user_id/activities", h.GetUserCallActivities)
+	protected.POST("/calls/:id/activities", h.LogActivityFromFrontend)
+	protected.POST("/calls/:id/activities/recalculate-durations", h.RecalculateCallDurations)
 
 	// Optional auth routes (allow both authenticated users and guests)
 	rateLimiter := middleware.NewRateLimiter()
@@ -275,8 +283,4 @@ func New(db *gorm.DB) *gin.Engine {
 // @Router /health [get]
 func HealthCheck(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
-}
-
-func notImplemented(c *gin.Context) {
-	c.JSON(http.StatusNotImplemented, gin.H{"error": gin.H{"code": "not_implemented", "message": "Endpoint stub"}})
 }

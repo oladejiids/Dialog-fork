@@ -1,11 +1,13 @@
 package handlers
 
 import (
+	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
 // ActivityHeatmap godoc
@@ -166,4 +168,284 @@ func (h *Handler) ActivityHeatmap(c *gin.Context) {
 		"month": month,
 		"users": response,
 	})
+}
+
+// GetCallActivities retrieves all activities for a call
+// @Summary Get call activities
+// @Description Retrieve all user activities for a specific call
+// @Tags Activity
+// @Accept json
+// @Produce json
+// @Param call_id path string true "Call ID"
+// @Success 200 {array} models.CallActivity
+// @Failure 400 {object} ErrorEnvelope
+// @Failure 404 {object} ErrorEnvelope
+// @Router /calls/{id}/activities [get]
+func (h *Handler) GetCallActivities(c *gin.Context) {
+	callID, err := extractUUID(c.Param("id"))
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "Invalid call ID")
+		return
+	}
+
+	activities, err := h.ActivityService.GetCallActivities(callID)
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "Failed to fetch activities")
+		return
+	}
+
+	c.JSON(http.StatusOK, activities)
+}
+
+// GetCallParticipationSummary retrieves participation summary for a call
+// @Summary Get participation summary
+// @Description Retrieve participation summary for all users in a call
+// @Tags Activity
+// @Accept json
+// @Produce json
+// @Param call_id path string true "Call ID"
+// @Success 200 {array} models.CallParticipationSummary
+// @Failure 400 {object} ErrorEnvelope
+// @Failure 404 {object} ErrorEnvelope
+// @Router /calls/{id}/participation [get]
+func (h *Handler) GetCallParticipationSummary(c *gin.Context) {
+	callID, err := extractUUID(c.Param("id"))
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "Invalid call ID")
+		return
+	}
+
+	summary, err := h.ActivityService.GetParticipationSummary(callID)
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "Failed to fetch participation summary")
+		return
+	}
+
+	c.JSON(http.StatusOK, summary)
+}
+
+// RecalculateCallDurations manually triggers duration calculation for a call
+// @Summary Recalculate device durations
+// @Description Manually trigger duration calculation for mic, camera, and screen share
+// @Tags Activity
+// @Accept json
+// @Produce json
+// @Param id path string true "Call ID"
+// @Success 200 {object} SuccessResponse
+// @Failure 400 {object} ErrorEnvelope
+// @Router /calls/{id}/activities/recalculate-durations [post]
+func (h *Handler) RecalculateCallDurations(c *gin.Context) {
+	callID, err := extractUUID(c.Param("id"))
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "Invalid call ID")
+		return
+	}
+
+	if err := h.ActivityService.CalculateCallDurations(callID); err != nil {
+		respondError(c, http.StatusInternalServerError, "Failed to calculate durations")
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Durations recalculated successfully"})
+}
+
+// GetUserCallActivities retrieves activities for a specific user in a call
+// @Summary Get user activities in call
+// @Description Retrieve all activities for a specific user in a call
+// @Tags Activity
+// @Accept json
+// @Produce json
+// @Param call_id path string true "Call ID"
+// @Param user_id path string true "User ID"
+// @Success 200 {array} models.CallActivity
+// @Failure 400 {object} ErrorEnvelope
+// @Failure 404 {object} ErrorEnvelope
+// @Router /calls/{id}/users/{user_id}/activities [get]
+func (h *Handler) GetUserCallActivities(c *gin.Context) {
+	callID, err := extractUUID(c.Param("id"))
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "Invalid call ID")
+		return
+	}
+
+	userID, err := extractUUID(c.Param("user_id"))
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "Invalid user ID")
+		return
+	}
+
+	activities, err := h.ActivityService.GetUserActivities(callID, userID)
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "Failed to fetch user activities")
+		return
+	}
+
+	c.JSON(http.StatusOK, activities)
+}
+
+// Unified activity logging request
+type LogActivityAPIRequest struct {
+	ActivityType   string          `json:"activityType" binding:"required"` // "device_switch", "speaker_toggle", "mic_toggle", "camera_toggle"
+	Action         string          `json:"action,omitempty"`                // For toggles: "mute"/"unmute", "enable"/"disable"
+	DeviceType     string          `json:"deviceType,omitempty"`            // "microphone", "speaker", "camera"
+	DeviceID       string          `json:"deviceId,omitempty"`
+	DeviceName     string          `json:"deviceName,omitempty"`
+	FromDevice     DeviceAPIObject `json:"fromDevice,omitempty"`     // For device switches
+	ToDevice       DeviceAPIObject `json:"toDevice,omitempty"`       // For device switches
+	IdempotencyKey string          `json:"idempotencyKey,omitempty"` // Prevent duplicate activities
+}
+
+type DeviceAPIObject struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// LogActivityFromFrontend handles all activity logging from frontend
+// @Summary Log user activity
+// @Description Record user activities like device switches, speaker toggles, etc.
+// @Tags Activity
+// @Accept json
+// @Produce json
+// @Param id path string true "Call ID"
+// @Param request body LogActivityAPIRequest true "Activity details"
+// @Success 200 {object} SuccessResponse
+// @Router /calls/{id}/activities [post]
+func (h *Handler) LogActivityFromFrontend(c *gin.Context) {
+	callID, err := extractUUID(c.Param("id"))
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "Invalid call ID")
+		return
+	}
+
+	userIDStr := c.GetString("user.subject")
+	userID, err := extractUUID(userIDStr)
+	if err != nil {
+		respondError(c, http.StatusUnauthorized, "Invalid user ID")
+		return
+	}
+
+	var apiReq LogActivityAPIRequest
+	if err := c.ShouldBindJSON(&apiReq); err != nil {
+		respondError(c, http.StatusBadRequest, "Invalid request")
+		return
+	}
+
+	// Check for duplicate using idempotency key
+	if apiReq.IdempotencyKey != "" {
+		var existing models.CallActivity
+		err := h.DB.Where("idempotency_key = ?", apiReq.IdempotencyKey).First(&existing).Error
+		if err == nil {
+			c.JSON(http.StatusOK, gin.H{"success": true, "duplicate": true, "activityId": existing.ID})
+			return
+		}
+	}
+
+	switch apiReq.ActivityType {
+	case "device_switch":
+		if err := h.handleDeviceSwitch(callID, userID, &apiReq); err != nil {
+			respondError(c, http.StatusInternalServerError, err.Error())
+			return
+		}
+
+	case "speaker_toggle", "mic_toggle", "camera_toggle":
+		if err := h.handleDeviceToggle(callID, userID, &apiReq); err != nil {
+			respondError(c, http.StatusInternalServerError, err.Error())
+			return
+		}
+
+	default:
+		respondError(c, http.StatusBadRequest, fmt.Sprintf("Unknown activity type: %s", apiReq.ActivityType))
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func (h *Handler) handleDeviceSwitch(callID, userID uuid.UUID, apiReq *LogActivityAPIRequest) error {
+	if apiReq.DeviceType == "" || apiReq.FromDevice.ID == "" || apiReq.ToDevice.ID == "" {
+		return fmt.Errorf("device_switch requires deviceType, fromDevice, and toDevice")
+	}
+
+	deviceType, err := parseDeviceType(apiReq.DeviceType)
+	if err != nil {
+		return fmt.Errorf("invalid device type: %w", err)
+	}
+
+	req := models.DeviceSwitchRequest{
+		CallID:     callID,
+		UserID:     userID,
+		DeviceType: deviceType,
+		FromDevice: models.Device{
+			ID:   apiReq.FromDevice.ID,
+			Name: apiReq.FromDevice.Name,
+		},
+		ToDevice: models.Device{
+			ID:   apiReq.ToDevice.ID,
+			Name: apiReq.ToDevice.Name,
+		},
+		IdempotencyKey: apiReq.IdempotencyKey,
+	}
+
+	return h.ActivityService.LogDeviceSwitchWithIdempotency(req)
+}
+
+func (h *Handler) handleDeviceToggle(callID, userID uuid.UUID, apiReq *LogActivityAPIRequest) error {
+	// Determine device type from activity type or explicit deviceType field
+	var deviceTypeStr string
+	switch apiReq.ActivityType {
+	case "speaker_toggle":
+		deviceTypeStr = "speaker"
+	case "mic_toggle":
+		deviceTypeStr = "microphone"
+	case "camera_toggle":
+		deviceTypeStr = "camera"
+	default:
+		if apiReq.DeviceType != "" {
+			deviceTypeStr = apiReq.DeviceType
+		} else {
+			return fmt.Errorf("cannot determine device type for activity: %s", apiReq.ActivityType)
+		}
+	}
+
+	deviceType, err := parseDeviceType(deviceTypeStr)
+	if err != nil {
+		return fmt.Errorf("invalid device type: %w", err)
+	}
+
+	// Parse action
+	var action models.ToggleAction
+	switch apiReq.Action {
+	case "mute", "disable":
+		action = models.ToggleActionDisable
+	case "unmute", "enable":
+		action = models.ToggleActionEnable
+	default:
+		return fmt.Errorf("invalid action: %s (must be mute/unmute or enable/disable)", apiReq.Action)
+	}
+
+	req := models.DeviceToggleRequest{
+		CallID:     callID,
+		UserID:     userID,
+		DeviceType: deviceType,
+		Action:     action,
+		Device: models.Device{
+			ID:   apiReq.DeviceID,
+			Name: apiReq.DeviceName,
+		},
+	}
+
+	return h.ActivityService.LogDeviceToggle(req)
+}
+
+func parseDeviceType(deviceType string) (models.DeviceType, error) {
+	switch deviceType {
+	case "microphone":
+		return models.DeviceTypeMicrophone, nil
+	case "speaker":
+		return models.DeviceTypeSpeaker, nil
+	case "camera":
+		return models.DeviceTypeCamera, nil
+	default:
+		return 0, fmt.Errorf("unknown device type: %s", deviceType)
+	}
 }
