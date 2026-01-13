@@ -489,14 +489,14 @@ export default function TasksPage() {
 
   return (
     <div className="flex-1 bg-[#050505] text-slate-200 flex flex-col">
-      <div className="px-6 py-5 flex flex-col flex-grow">
-        <div className="flex items-center justify-between mb-6">
+      <div className="px-4 md:px-6 py-5 flex flex-col flex-grow">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
           <h1 className="text-base font-bold">Tasks</h1>
-          <div className="flex items-center gap-3">
-            <div className="relative group">
+          <div className="flex items-center justify-between sm:justify-end gap-3 w-full sm:w-auto">
+            <div className="relative group flex-1 sm:flex-initial">
               <Popover open={isSearchOpen} onOpenChange={setIsSearchOpen}>
                 <PopoverTrigger asChild>
-                  <div className="relative">
+                  <div className="relative w-full">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#71717a] group-focus-within:text-slate-300 transition-colors" />
                     <Input
                       ref={searchInputRef}
@@ -507,9 +507,9 @@ export default function TasksPage() {
                       }}
                       onFocus={() => setIsSearchOpen(true)}
                       placeholder="Search tasks"
-                      className="h-9 pl-9 pr-12 w-[280px] bg-[#0a0a0a] border-[#404040] border-[1px] rounded-[10px] text-sm text-[#e5e5e5] placeholder:text-[#71717a] transition-all focus-visible:ring-1 focus-visible:ring-white/10"
+                      className="h-9 pl-9 pr-12 w-full sm:w-[280px] bg-[#0a0a0a] border-[#404040] border-[1px] rounded-[10px] text-sm text-[#e5e5e5] placeholder:text-[#71717a] transition-all focus-visible:ring-1 focus-visible:ring-white/10"
                     />
-                    <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-0.5 px-2 py-1 rounded-md border border-[#27272a] bg-[#18181b] text-[11px] font-medium text-[#71717a] select-none pointer-events-none">
+                    <div className="absolute right-2 top-1/2 -translate-y-1/2 hidden sm:flex items-center gap-0.5 px-2 py-1 rounded-md border border-[#27272a] bg-[#18181b] text-[11px] font-medium text-[#71717a] select-none pointer-events-none">
                       <span className="text-xs scale-90">⌘</span>
                       <span>K</span>
                     </div>
@@ -579,10 +579,10 @@ export default function TasksPage() {
           </div>
         </div>
 
-        <div className="bg-[#171717] p-4 rounded-[12px] flex-grow">
+        <div className="bg-[#171717] p-3 md:p-4 rounded-[12px] flex-grow">
           {/* Header Tabs & Filters */}
-          <div className="flex flex-col md:flex-row items-center justify-between gap-4 mb-4">
-            <div className="flex items-center gap-1 bg-[#262626] p-1 rounded-[10px] border border-[#27272a]">
+          <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4 mb-4">
+            <div className="flex items-center gap-1 bg-[#262626] p-1 rounded-[10px] border border-[#27272a] self-start">
               <button
                 onClick={() => setFilters((f) => ({ ...f, view: "all" }))}
                 className={cn(
@@ -615,8 +615,8 @@ export default function TasksPage() {
               </button>
             </div>
 
-            <div className="flex items-center gap-3 justify-between flex-grow">
-              <div className="flex items-center gap-3">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 justify-between flex-grow">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                 <FilterSelect
                   value={filters.project}
                   options={[
@@ -656,11 +656,11 @@ export default function TasksPage() {
 
               <Button
                 onClick={() => setIsCreateOpen(true)}
-                className="h-9 px-4 bg-white text-black hover:bg-[#e5e5e5] rounded-[10px] flex items-center gap-2.5 font-medium text-sm transition-colors"
+                className="h-9 px-4 bg-white text-black hover:bg-[#e5e5e5] rounded-[10px] flex items-center gap-2.5 font-medium text-sm transition-colors w-full sm:w-auto justify-center sm:justify-start mb-4 sm:mb-0"
               >
                 <Plus className="h-4 w-4 stroke-[3]" />
                 New task
-                <div className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-md border border-neutral-200 bg-[#1C1C21F2] text-[10px] font-bold text-[#D2D3E0] ml-1">
+                <div className="hidden sm:flex items-center gap-0.5 px-1.5 py-0.5 rounded-md border border-neutral-200 bg-[#1C1C21F2] text-[10px] font-bold text-[#D2D3E0] ml-1">
                   <span className="scale-90">⌥</span>
                   <span>T</span>
                 </div>
@@ -745,7 +745,7 @@ export default function TasksPage() {
                               ))}
                             </div>
                           ) : (
-                            <div className="flex gap-6 overflow-x-auto pb-6 pt-2 custom-scrollbar max-w-[calc(100vw-370px)]">
+                            <div className="flex gap-6 overflow-x-auto pb-6 pt-2 custom-scrollbar max-w-[calc(100vw-48px)] lg:max-w-[calc(100vw-370px)]">
                               {(filters.status !== "all"
                                 ? [filters.status]
                                 : ["Backlog", "Todo", "In Progress", "Done"]

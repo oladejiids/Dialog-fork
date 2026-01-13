@@ -87,40 +87,44 @@ export function DraggableTaskRow({
       <div
         ref={setNodeRef}
         className={cn(
-          "group flex items-center gap-3 py-2 hover:bg-white/[0.02] transition-all px-2 md:px-4 relative",
+          "group flex items-center gap-2 sm:gap-3 py-2.5 hover:bg-white/[0.02] transition-all px-4 relative",
           isDragging && "opacity-30",
           isOver && "bg-primary/10 ring-1 ring-primary/30 rounded-lg",
-          depth > 0 && "ml-8"
+          depth > 0 && "ml-6 sm:ml-8"
         )}
       >
         <div
           {...attributes}
           {...listeners}
-          className="cursor-grab active:cursor-grabbing opacity-0 group-hover:opacity-100 transition-opacity"
+          className="cursor-grab active:cursor-grabbing opacity-30 sm:opacity-0 group-hover:opacity-100 transition-opacity"
         >
-          <GripVertical className="h-4 w-4 text-muted-foreground/40" />
+          <GripVertical className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-muted-foreground/40" />
         </div>
 
         <div
           title={task.displayId}
-          className="w-16 text-[13px] font-mono text-[#858699] tabular-nums truncate"
+          className="w-12 sm:w-16 text-[12px] sm:text-[13px] font-mono text-[#858699] tabular-nums truncate"
         >
           {task.displayId}
         </div>
 
-        <InlineStatusEdit
-          state={task.state}
-          onSave={(val) => onUpdate({ state: val })}
-        />
+        <div className="hidden md:flex items-center gap-2">
+          <InlineStatusEdit
+            state={task.state}
+            onSave={(val) => onUpdate({ state: val })}
+          />
 
-        <InlineLabelEdit
-          label={task.label}
-          onSave={(val) =>
-            onUpdate({ tags: composeTags(val, task.priority, task.otherTags) })
-          }
-        />
+          <InlineLabelEdit
+            label={task.label}
+            onSave={(val) =>
+              onUpdate({
+                tags: composeTags(val, task.priority, task.otherTags),
+              })
+            }
+          />
+        </div>
 
-        <div className="flex-1 min-w-0">
+        <div className="flex-1 min-w-0 overflow-x-hidden">
           <InlineTitleEdit
             value={task.title}
             onSave={(val) => onSaveTitle(val, task, onUpdate)}
@@ -153,22 +157,22 @@ export function DraggableTaskRow({
           <span className="text-[11px] text-[#858699] whitespace-nowrap min-w-[100px] text-right">
             {format(new Date(task.updatedAt), "MMM d, hh:mm aa")}
           </span>
-          <InlineAssigneeEdit
-            task={task}
-            members={members}
-            onToggle={(id, checked) =>
-              handleToggleAssignee(id, checked, task, onUpdate)
-            }
-          />
-          <TaskActionsDropdown
-            onView={onView}
-            onEdit={onView}
-            onDuplicate={onDuplicate}
-            onDelete={onDelete}
-            onCreateSubtask={onCreateSubtask}
-            canHaveSubtask={depth < MAX_SUBTASK_DEPTH}
-          />
         </div>
+        <InlineAssigneeEdit
+          task={task}
+          members={members}
+          onToggle={(id, checked) =>
+            handleToggleAssignee(id, checked, task, onUpdate)
+          }
+        />
+        <TaskActionsDropdown
+          onView={onView}
+          onEdit={onView}
+          onDuplicate={onDuplicate}
+          onDelete={onDelete}
+          onCreateSubtask={onCreateSubtask}
+          canHaveSubtask={depth < MAX_SUBTASK_DEPTH}
+        />
       </div>
     </div>
   );

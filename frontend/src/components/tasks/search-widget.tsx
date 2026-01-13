@@ -83,7 +83,7 @@ export function SearchWidget({
   return (
     <div
       className={cn(
-        "w-[640px] bg-[#0c0c0e] border border-[#1f1f23] rounded-xl shadow-2xl overflow-hidden flex flex-col",
+        "w-[calc(100vw-32px)] sm:w-[640px] bg-[#0c0c0e] border border-[#1f1f23] rounded-xl shadow-2xl overflow-hidden flex flex-col",
         className
       )}
     >
@@ -140,47 +140,51 @@ export function SearchWidget({
               <button
                 key={task.id}
                 onClick={() => onTaskClick(task)}
-                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-white/[0.05] transition-colors text-left group"
+                className="w-full flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-3 px-3 py-2.5 rounded-lg hover:bg-white/[0.05] transition-colors text-left group"
               >
-                <span className="text-[13px] font-mono text-[#71717a] tabular-nums whitespace-nowrap">
-                  {task.displayId}
-                </span>
+                <div className="flex items-center gap-3 w-full sm:w-auto overflow-hidden">
+                  <span className="text-[13px] font-mono text-[#71717a] tabular-nums whitespace-nowrap">
+                    {task.displayId}
+                  </span>
 
-                <TaskStatusIcon
-                  stateSlug={task.stateSlug}
-                  className="h-4 w-4 shrink-0"
-                />
+                  <TaskStatusIcon
+                    stateSlug={task.stateSlug}
+                    className="h-4 w-4 shrink-0"
+                  />
 
-                <span className="flex-1 text-[14px] text-[#e5e5e5] font-medium truncate group-hover:text-white transition-colors">
-                  {task.title}
-                </span>
-
-                <div className="flex items-center gap-3 shrink-0">
-                  <PriorityIndicator priority={task.priority} />
-                  <span className="text-[12px] text-[#71717a] whitespace-nowrap">
-                    {format(new Date(task.updatedAt), "MMM d")}
+                  <span className="flex-1 text-[14px] text-[#e5e5e5] font-medium truncate group-hover:text-white transition-colors">
+                    {task.title}
                   </span>
                 </div>
 
-                {task.assignees.length > 0 ? (
-                  <div className="flex -space-x-2">
-                    {task.assignees.slice(0, 3).map((a) => (
-                      <Avatar
-                        key={a.id}
-                        className="h-5 w-5 border border-[#0c0c0e]"
-                      >
-                        <AvatarImage src={a.avatarUrl} />
-                        <AvatarFallback className="text-[8px] bg-[#1f1f23]">
-                          {a.initials}
-                        </AvatarFallback>
-                      </Avatar>
-                    ))}
+                <div className="flex items-center justify-between sm:justify-end gap-3 w-full sm:w-auto sm:ml-auto">
+                  <div className="flex items-center gap-3 shrink-0">
+                    <PriorityIndicator priority={task.priority} />
+                    <span className="text-[12px] text-[#71717a] whitespace-nowrap">
+                      {format(new Date(task.updatedAt), "MMM d")}
+                    </span>
                   </div>
-                ) : (
-                  <div className="h-5 w-5 rounded-full border border-dashed border-[#27272a] flex items-center justify-center">
-                    <User className="h-2.5 w-2.5 text-[#71717a]" />
-                  </div>
-                )}
+
+                  {task.assignees.length > 0 ? (
+                    <div className="flex -space-x-2">
+                      {task.assignees.slice(0, 3).map((a) => (
+                        <Avatar
+                          key={a.id}
+                          className="h-5 w-5 border border-[#0c0c0e]"
+                        >
+                          <AvatarImage src={a.avatarUrl} />
+                          <AvatarFallback className="text-[8px] bg-[#1f1f23]">
+                            {a.initials}
+                          </AvatarFallback>
+                        </Avatar>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="h-5 w-5 rounded-full border border-dashed border-[#27272a] flex items-center justify-center">
+                      <User className="h-2.5 w-2.5 text-[#71717a]" />
+                    </div>
+                  )}
+                </div>
               </button>
             ))}
           </div>

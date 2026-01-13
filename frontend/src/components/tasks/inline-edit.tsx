@@ -59,7 +59,7 @@ export function InlineTitleEdit({
             setEditing(false);
           }
         }}
-        className="h-7 py-0 px-1 text-sm bg-transparent border-none focus-visible:ring-1 focus-visible:ring-primary/50"
+        className="h-7 py-0 px-1 m-px text-sm bg-transparent border-none focus-visible:ring-1 focus-visible:ring-primary/50 w-[calc(100%-2px)]"
       />
     );
   }
