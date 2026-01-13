@@ -1,21 +1,14 @@
 import { useParams, useNavigate } from "react-router-dom";
 import {
-  Calendar,
-  CheckCircle2,
   ChevronRight,
-  Clock,
-  Copy,
   FileText,
   LinkIcon,
   Loader2,
   MoreHorizontal,
   PlusIcon,
-  Tag,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Separator } from "@/components/ui/separator";
 import { toast } from "sonner";
 import { DescriptionProperties } from "../tasks/tabs/description-properties";
 import { SubIssuesSection } from "../tasks/tabs/sub-issues-section";
@@ -29,7 +22,6 @@ import {
   type UpdateTaskPayload,
 } from "@/lib/tasks-api";
 import { buildTaskView } from "../tasks/util";
-import { format } from "date-fns";
 import { TaskActivity } from "../tasks/tabs/task-activity";
 
 export default function TaskDetail() {

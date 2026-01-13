@@ -92,10 +92,40 @@ export default function TasksPage() {
   // Keyboard shortcut for search
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      if (
+        target.tagName === "INPUT" ||
+        target.tagName === "TEXTAREA" ||
+        target.isContentEditable
+      ) {
+        return;
+      }
+
       if ((e.metaKey || e.ctrlKey) && e.key === "k") {
         e.preventDefault();
         searchInputRef.current?.focus();
         setIsSearchOpen(true);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
+
+  // Keyboard shortcut for new task
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      if (
+        target.tagName === "INPUT" ||
+        target.tagName === "TEXTAREA" ||
+        target.isContentEditable
+      ) {
+        return;
+      }
+
+      if (e.altKey && e.key.toLowerCase() === "t") {
+        e.preventDefault();
+        setIsCreateOpen(true);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -593,8 +623,9 @@ export default function TasksPage() {
               >
                 <Plus className="h-4 w-4 stroke-[3]" />
                 New task
-                <div className="flex items-center justify-center w-5 h-5 rounded-md bg-[#3F3F3F] text-[10px] font-bold text-[#71717a]">
-                  T
+                <div className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-md border border-neutral-200 bg-[#1C1C21F2] text-[10px] font-bold text-[#D2D3E0] ml-1">
+                  <span className="scale-90">⌥</span>
+                  <span>T</span>
                 </div>
               </Button>
             </div>
