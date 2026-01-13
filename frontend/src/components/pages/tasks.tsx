@@ -11,7 +11,15 @@ import {
   useSensors,
   closestCenter,
 } from "@dnd-kit/core";
-import { CircleDot, Flag, Loader2, Plus, Search } from "lucide-react";
+import {
+  CircleDot,
+  Flag,
+  Loader2,
+  Plus,
+  Search,
+  LayoutGrid,
+  List,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -81,6 +89,7 @@ export default function TasksPage() {
   );
   const [activeTaskId, setActiveTaskId] = useState<number | null>(null);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<"list" | "grid">("list");
   const [projectMembers, setProjectMembers] = useState<
     Record<string, ProjectMember[]>
   >({});
@@ -480,65 +489,92 @@ export default function TasksPage() {
   return (
     <div className="flex-1 bg-[#050505] text-slate-200 flex flex-col">
       <div className="px-6 py-5 flex flex-col flex-grow">
-        <div className="flex item-center justify-between mb-6">
+        <div className="flex items-center justify-between mb-6">
           <h1 className="text-base font-bold">Tasks</h1>
-          <div className="relative group">
-            <Popover open={isSearchOpen} onOpenChange={setIsSearchOpen}>
-              <PopoverTrigger asChild>
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#71717a] group-focus-within:text-slate-300 transition-colors" />
-                  <Input
-                    ref={searchInputRef}
-                    value={query}
-                    onChange={(e) => {
-                      setQuery(e.target.value);
-                      if (!isSearchOpen) setIsSearchOpen(true);
-                    }}
-                    onFocus={() => setIsSearchOpen(true)}
-                    placeholder="Search tasks"
-                    className="h-9 pl-9 pr-12 w-[280px] bg-[#0a0a0a] border-[#404040] border-[1px] rounded-[10px] text-sm text-[#e5e5e5] placeholder:text-[#71717a] transition-all focus-visible:ring-1 focus-visible:ring-white/10"
-                  />
-                  <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-0.5 px-2 py-1 rounded-md border border-[#27272a] bg-[#18181b] text-[11px] font-medium text-[#71717a] select-none pointer-events-none">
-                    <span className="text-xs scale-90">⌘</span>
-                    <span>K</span>
+          <div className="flex items-center gap-3">
+            <div className="relative group">
+              <Popover open={isSearchOpen} onOpenChange={setIsSearchOpen}>
+                <PopoverTrigger asChild>
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#71717a] group-focus-within:text-slate-300 transition-colors" />
+                    <Input
+                      ref={searchInputRef}
+                      value={query}
+                      onChange={(e) => {
+                        setQuery(e.target.value);
+                        if (!isSearchOpen) setIsSearchOpen(true);
+                      }}
+                      onFocus={() => setIsSearchOpen(true)}
+                      placeholder="Search tasks"
+                      className="h-9 pl-9 pr-12 w-[280px] bg-[#0a0a0a] border-[#404040] border-[1px] rounded-[10px] text-sm text-[#e5e5e5] placeholder:text-[#71717a] transition-all focus-visible:ring-1 focus-visible:ring-white/10"
+                    />
+                    <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-0.5 px-2 py-1 rounded-md border border-[#27272a] bg-[#18181b] text-[11px] font-medium text-[#71717a] select-none pointer-events-none">
+                      <span className="text-xs scale-90">⌘</span>
+                      <span>K</span>
+                    </div>
                   </div>
-                </div>
-              </PopoverTrigger>
-              <PopoverContent
-                side="bottom"
-                align="end"
-                sideOffset={12}
-                className="p-0 border-none bg-transparent shadow-none w-auto"
-                onOpenAutoFocus={(e) => e.preventDefault()}
+                </PopoverTrigger>
+                <PopoverContent
+                  side="bottom"
+                  align="end"
+                  sideOffset={12}
+                  className="p-0 border-none bg-transparent shadow-none w-auto"
+                  onOpenAutoFocus={(e) => e.preventDefault()}
+                >
+                  <SearchWidget
+                    query={query}
+                    results={searchResults.map((t) => ({
+                      id: t.id,
+                      displayId: t.displayId,
+                      title: t.title,
+                      state: t.state,
+                      stateSlug: t.stateSlug,
+                      updatedAt: t.updatedAt,
+                      assignees: t.assignees.map((a) => ({
+                        id: a.id,
+                        avatarUrl: a.avatarUrl,
+                        initials: a.initials,
+                      })),
+                      priority: t.priority,
+                    }))}
+                    projects={projects}
+                    selectedProject={searchFilters.project}
+                    onSelectProject={(slug) =>
+                      setSearchFilters((f) => ({ ...f, project: slug }))
+                    }
+                    onTaskClick={(task) => {
+                      setActiveTaskId(task.id);
+                      setIsSearchOpen(false);
+                    }}
+                  />
+                </PopoverContent>
+              </Popover>
+            </div>
+
+            <div className="flex items-center bg-[#18181b] p-1 rounded-xl border border-[#27272a] h-9">
+              <button
+                onClick={() => setViewMode("list")}
+                className={cn(
+                  "p-1.5 rounded-lg transition-all",
+                  viewMode === "list"
+                    ? "bg-[#27272a] text-white shadow-sm ring-1 ring-white/5"
+                    : "text-[#71717a] hover:text-slate-300"
+                )}
               >
-                <SearchWidget
-                  query={query}
-                  results={searchResults.map((t) => ({
-                    id: t.id,
-                    displayId: t.displayId,
-                    title: t.title,
-                    state: t.state,
-                    stateSlug: t.stateSlug,
-                    updatedAt: t.updatedAt,
-                    assignees: t.assignees.map((a) => ({
-                      id: a.id,
-                      avatarUrl: a.avatarUrl,
-                      initials: a.initials,
-                    })),
-                    priority: t.priority,
-                  }))}
-                  projects={projects}
-                  selectedProject={searchFilters.project}
-                  onSelectProject={(slug) =>
-                    setSearchFilters((f) => ({ ...f, project: slug }))
-                  }
-                  onTaskClick={(task) => {
-                    setActiveTaskId(task.id);
-                    setIsSearchOpen(false);
-                  }}
-                />
-              </PopoverContent>
-            </Popover>
+                <List className="h-4 w-4" />
+              </button>
+              <button
+                onClick={() => setViewMode("grid")}
+                className={cn(
+                  "p-1.5 rounded-lg transition-all",
+                  viewMode === "grid"
+                    ? "bg-[#27272a] text-white shadow-sm ring-1 ring-white/5"
+                    : "text-[#71717a] hover:text-slate-300"
+                )}
+              >
+                <LayoutGrid className="h-4 w-4" />
+              </button>
+            </div>
           </div>
         </div>
 
@@ -641,7 +677,7 @@ export default function TasksPage() {
             </div>
           )}
 
-          {!loading && (
+          {!loading && viewMode === "list" && (
             <div className="space-y-12">
               <DndContext
                 sensors={sensors}
@@ -722,6 +758,8 @@ export default function TasksPage() {
               </DndContext>
             </div>
           )}
+
+          {!loading && viewMode === "grid" && <>Add grid view mode here</>}
         </div>
       </div>
 
