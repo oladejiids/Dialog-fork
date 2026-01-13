@@ -59,6 +59,7 @@ import {
 import { PRIORITY_OPTIONS, STATUS_PRESETS } from "@/constants/tasks";
 import { ProjectHeader } from "../tasks/project-header";
 import { StatusGroup } from "../tasks/dnd/status-group";
+import { GridStatusColumn } from "../tasks/dnd/grid-status-column";
 import { TaskStatusIcon } from "../tasks/task-status-icon";
 import { FilterSelect } from "../tasks/filter-select";
 import { TaskDialog } from "../tasks/create-task-dialog";
@@ -677,19 +678,19 @@ export default function TasksPage() {
             </div>
           )}
 
-          {!loading && viewMode === "list" && (
-            <div className="space-y-12">
+          {!loading && (
+            <div className="flex-grow flex flex-col min-h-0">
               <DndContext
                 sensors={sensors}
                 collisionDetection={closestCenter}
                 onDragStart={handleDragStart}
                 onDragEnd={handleDragEnd}
               >
-                {projectGroups.map((group) => {
-                  return (
+                <div className="space-y-12">
+                  {projectGroups.map((group) => (
                     <div
                       key={group.slug}
-                      className="ring-1 ring-[#404040] p-3 rounded-[12px]"
+                      className="ring-1 ring-[#404040] p-3 rounded-[12px] flex flex-col"
                     >
                       <ProjectHeader
                         group={group}
@@ -702,45 +703,78 @@ export default function TasksPage() {
                         }}
                       />
                       {!collapsedProjects.has(group.slug) && (
-                        <div className="space-y-6">
-                          {(filters.status !== "all"
-                            ? [filters.status]
-                            : STATUS_PRESETS.filter(
-                                (s) =>
-                                  ["Todo", "In Progress", "Done"].includes(s) ||
-                                  group.tasks.some(
-                                    (t) => t.stateSlug === toStateSlug(s)
+                        <>
+                          {viewMode === "list" ? (
+                            <div className="space-y-6">
+                              {(filters.status !== "all"
+                                ? [filters.status]
+                                : STATUS_PRESETS.filter(
+                                    (s) =>
+                                      ["Todo", "In Progress", "Done"].includes(
+                                        s
+                                      ) ||
+                                      group.tasks.some(
+                                        (t) => t.stateSlug === toStateSlug(s)
+                                      )
                                   )
-                              )
-                          ).map((status) => (
-                            <StatusGroup
-                              key={status}
-                              status={status}
-                              projectSlug={group.slug}
-                              tasks={group.tasks.filter(
-                                (t) => t.stateSlug === toStateSlug(status)
-                              )}
-                              onUpdateTask={handleUpdateTask}
-                              onDeleteTask={handleDelete}
-                              onViewTask={(task) => {
-                                setActiveTaskId(task.id);
-                              }}
-                              onDuplicateTask={(task) => handleDuplicate(task)}
-                              onCreateSubtask={() => {
-                                /* handle subtask */
-                              }}
-                              onAddTask={() => {
-                                setIsCreateOpen(true);
-                              }}
-                              members={projectMembers[group.slug] || []}
-                              activeDragTaskId={activeDragTask?.id}
-                            />
-                          ))}
-                        </div>
+                              ).map((status) => (
+                                <StatusGroup
+                                  key={status}
+                                  status={status}
+                                  projectSlug={group.slug}
+                                  tasks={group.tasks.filter(
+                                    (t) => t.stateSlug === toStateSlug(status)
+                                  )}
+                                  onUpdateTask={handleUpdateTask}
+                                  onDeleteTask={handleDelete}
+                                  onViewTask={(task) => {
+                                    setActiveTaskId(task.id);
+                                  }}
+                                  onDuplicateTask={(task) =>
+                                    handleDuplicate(task)
+                                  }
+                                  onCreateSubtask={() => {
+                                    /* handle subtask */
+                                  }}
+                                  onAddTask={() => {
+                                    setIsCreateOpen(true);
+                                  }}
+                                  members={projectMembers[group.slug] || []}
+                                  activeDragTaskId={activeDragTask?.id}
+                                />
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="flex gap-6 overflow-x-auto pb-6 pt-2 custom-scrollbar max-w-[calc(100vw-370px)]">
+                              {(filters.status !== "all"
+                                ? [filters.status]
+                                : ["Backlog", "Todo", "In Progress", "Done"]
+                              ).map((status) => (
+                                <GridStatusColumn
+                                  key={status}
+                                  status={status}
+                                  projectSlug={group.slug}
+                                  tasks={group.tasks.filter(
+                                    (t) => t.stateSlug === toStateSlug(status)
+                                  )}
+                                  onUpdateTask={handleUpdateTask}
+                                  onViewTask={(task) => {
+                                    setActiveTaskId(task.id);
+                                  }}
+                                  onAddTask={() => {
+                                    setIsCreateOpen(true);
+                                  }}
+                                  members={projectMembers[group.slug] || []}
+                                  activeDragTaskId={activeDragTask?.id}
+                                />
+                              ))}
+                            </div>
+                          )}
+                        </>
                       )}
                     </div>
-                  );
-                })}
+                  ))}
+                </div>
 
                 <DragOverlay>
                   {activeDragTask && (
@@ -758,8 +792,6 @@ export default function TasksPage() {
               </DndContext>
             </div>
           )}
-
-          {!loading && viewMode === "grid" && <>Add grid view mode here</>}
         </div>
       </div>
 
