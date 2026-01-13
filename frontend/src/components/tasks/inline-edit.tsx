@@ -197,7 +197,7 @@ export function InlineAssigneeEdit({
               </Avatar>
             ))
           ) : (
-            <User className="h-4.5 w-4.5 text-muted-foreground/50" />
+            <User className="h-5 w-5 text-muted-foreground/50" />
           )}
         </div>
       </PopoverTrigger>
