@@ -41,14 +41,24 @@ export default defineConfig({
     },
   },
   server: {
+    allowedHosts: ['boss-octopus-normal.ngrok-free.app'],
     proxy: {
       '/api': {
         target: 'http://localhost:8080',
         changeOrigin: true,
+        secure: false,
+        configure: (proxy, _options) => {
+          proxy.on('proxyReq', (proxyReq, req, _res) => {
+            if (req.headers.host) {
+              proxyReq.setHeader('Host', req.headers.host);
+            }
+          });
+        },
       },
     },
   },
   preview: {
-    allowedHosts: ['dialog.ascents.ai'],
+    allowedHosts: ['dialog.ascents.ai', 'boss-octopus-normal.ngrok-free.app'],
   },
 })
+

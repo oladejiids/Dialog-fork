@@ -579,6 +579,7 @@ export default function LiveCall() {
     hasJoined,
     isConnecting,
     isRecording,
+    isRecordingStarting,
     isOrganizer,
     canRecord,
     isMinimized,
@@ -1020,6 +1021,7 @@ export default function LiveCall() {
       onToggleChat={() => setIsChatOpen(!isChatOpen)}
       meetingCode={meetingCode}
       isRecording={isRecording}
+      isRecordingStarting={isRecordingStarting}
     >
       <div className="w-full h-full flex flex-col bg-background">
         <div className={cn(
@@ -1049,6 +1051,7 @@ export default function LiveCall() {
               unreadChatCount={unreadChatCount}
               onShare={handleShare}
               isRecording={isRecording}
+              isRecordingStarting={isRecordingStarting}
               onToggleRecording={handleToggleRecording}
               isRecordingLoading={false}
               isOrganizer={isOrganizer}

@@ -559,18 +559,6 @@ export default function CalendarPage() {
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="text-base font-medium">Calendar</div>
             <div className="flex items-center gap-2 flex-wrap">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setEventToEdit(null)
-              setIsCreatingEvent(true)
-            }}
-            className="gap-1"
-          >
-            <Plus className="size-4" />
-            <span className="hidden sm:inline">New Event</span>
-          </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="sm" className="gap-1 hidden sm:flex">
@@ -1198,9 +1186,22 @@ export default function CalendarPage() {
           </div>
 
           <Button
-            variant="outline"
+            variant="default"
             size="sm"
             className="w-full mt-3 gap-2"
+            onClick={() => {
+              setEventToEdit(null)
+              setIsCreatingEvent(true)
+            }}
+          >
+            <Plus className="size-4" />
+            New Event
+          </Button>
+          
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full mt-2 gap-2"
             onClick={() => navigate('/calls')}
           >
             <svg className="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1409,9 +1410,22 @@ export default function CalendarPage() {
           </div>
 
           <Button
-            variant="outline"
+            variant="default"
             size="sm"
             className="w-full mt-3 gap-2"
+            onClick={() => {
+              setEventToEdit(null)
+              setIsCreatingEvent(true)
+            }}
+          >
+            <Plus className="size-4" />
+            New Event
+          </Button>
+          
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full mt-2 gap-2"
             onClick={() => navigate('/calls')}
           >
             <svg className="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

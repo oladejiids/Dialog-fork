@@ -252,6 +252,10 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.GET("/calls/:id/users/:user_id/activities", h.GetUserCallActivities)
 	protected.POST("/calls/:id/activities", h.LogActivityFromFrontend)
 	protected.POST("/calls/:id/activities/recalculate-durations", h.RecalculateCallDurations)
+	
+	// Hand raise and emoji reactions
+	protected.POST("/calls/:id/hand-raise", h.UpdateHandRaise)
+	protected.POST("/calls/:id/emoji-reaction", h.SendEmojiReaction)
 
 	// Optional auth routes (allow both authenticated users and guests)
 	rateLimiter := middleware.NewRateLimiter()

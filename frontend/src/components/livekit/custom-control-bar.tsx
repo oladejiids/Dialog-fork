@@ -48,6 +48,7 @@ import { useIsMobile } from '@/hooks/use-mobile';
 import { DeviceSelectorMenu } from './device-selector-menu';
 import { useDeviceManager } from '@/hooks/use-device-manager';
 import { useCall } from '@/context/CallContext';
+import { apiUrl } from '@/lib/api';
 
 interface CustomControlBarProps {
     room: Room | null;
@@ -58,6 +59,7 @@ interface CustomControlBarProps {
     unreadChatCount?: number;
     onShare?: () => void;
     isRecording?: boolean;
+    isRecordingStarting?: boolean;
     onToggleRecording?: () => Promise<void> | void;
     isRecordingLoading?: boolean;
     isOrganizer?: boolean;
@@ -74,13 +76,14 @@ export function CustomControlBar({
     unreadChatCount = 0,
     onShare,
     isRecording,
+    isRecordingStarting,
     onToggleRecording,
     isRecordingLoading,
     isOrganizer: _isOrganizer,
     canRecord,
     onDisconnect
 }: CustomControlBarProps) {
-    const { isMuted, isVideoOff, toggleMute: contextToggleMute, toggleVideo: contextToggleVideo, callIdUuid } = useCall();
+    const { isMuted, isVideoOff, toggleMute: contextToggleMute, toggleVideo: contextToggleVideo, callIdUuid, meetingCode } = useCall();
     
     const localParticipant = room?.localParticipant;
     const actualVideoOff = localParticipant ? !localParticipant.isCameraEnabled : isVideoOff;
@@ -323,6 +326,20 @@ export function CustomControlBar({
             }));
             await localParticipant.publishData(payload, { reliable: true });
 
+            // Log to backend for analytics
+            if (meetingCode) {
+                try {
+                    await fetch(apiUrl(`/calls/${meetingCode}/hand-raise`), {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        credentials: 'include',
+                        body: JSON.stringify({ raised: newHandState })
+                    });
+                } catch (apiErr) {
+                    console.error('Failed to log hand raise to backend:', apiErr);
+                }
+            }
+
             setIsHandRaised(newHandState);
         } catch (err) {
             console.error('Failed to toggle hand raise:', err);
@@ -340,6 +357,20 @@ export function CustomControlBar({
             // Emit local event for self-view
             if (room) {
                 room.emit('dataReceived', payload, localParticipant as unknown as RemoteParticipant, undefined, undefined);
+            }
+
+            // Log to backend for analytics
+            if (meetingCode) {
+                try {
+                    await fetch(apiUrl(`/calls/${meetingCode}/emoji-reaction`), {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        credentials: 'include',
+                        body: JSON.stringify({ emoji })
+                    });
+                } catch (apiErr) {
+                    console.error('Failed to log emoji reaction to backend:', apiErr);
+                }
             }
         } catch (err) {
             console.error('Failed to send reaction:', err);
@@ -565,14 +596,22 @@ export function CustomControlBar({
                                             handleRecordingClick();
                                             setIsMobileMenuOpen(false);
                                         }}
-                                        disabled={isRecordingLoading}
+                                        disabled={isRecordingLoading || isRecordingStarting}
                                         variant={isRecording ? "destructive" : "ghost"}
                                         className={cn(
                                             "flex flex-col h-auto py-4 gap-2",
-                                            isRecording && "ring-2 ring-red-500/50"
+                                            isRecording && "ring-2 ring-red-500/50",
+                                            isRecordingStarting && "ring-2 ring-yellow-500/50"
                                         )}
+                                        title={
+                                            isRecordingStarting 
+                                                ? "Recording is starting... please wait" 
+                                                : isRecording 
+                                                    ? "Stop Recording & End Meeting" 
+                                                    : "Start Recording"
+                                        }
                                     >
-                                        {isRecordingLoading ? (
+                                        {isRecordingLoading || isRecordingStarting ? (
                                             <Loader2 className="size-6 animate-spin" />
                                         ) : (
                                             <Disc className={cn(
@@ -580,7 +619,13 @@ export function CustomControlBar({
                                                 isRecording && "fill-current animate-pulse text-red-500"
                                             )} />
                                         )}
-                                        <span className="text-xs">{isRecording ? "Stop" : "Record"}</span>
+                                        <span className="text-xs">
+                                            {isRecordingStarting 
+                                                ? "Starting..." 
+                                                : isRecording 
+                                                    ? "Stop" 
+                                                    : "Record"}
+                                        </span>
                                     </Button>
                                 )}
 
@@ -848,17 +893,24 @@ export function CustomControlBar({
                         {canRecord && onToggleRecording && (
                             <Button
                                 onClick={handleRecordingClick}
-                                disabled={isRecordingLoading}
+                                disabled={isRecordingLoading || isRecordingStarting}
                                 variant={isRecording ? "destructive" : "secondary"}
                                 size="icon"
                                 className={cn(
                                     "rounded-full size-12 transition-all duration-300",
                                     isRecording && "ring-2 ring-red-500/50 ring-offset-2 ring-offset-background",
-                                    !isRecording && "hover:bg-destructive/10 hover:text-destructive"
+                                    isRecordingStarting && "ring-2 ring-yellow-500/50 ring-offset-2 ring-offset-background",
+                                    !isRecording && !isRecordingStarting && "hover:bg-destructive/10 hover:text-destructive"
                                 )}
-                                title={isRecording ? "Stop Recording & End Meeting" : "Start Recording"}
+                                title={
+                                    isRecordingStarting 
+                                        ? "Recording is starting... please wait" 
+                                        : isRecording 
+                                            ? "Stop Recording & End Meeting" 
+                                            : "Start Recording"
+                                }
                             >
-                                {isRecordingLoading ? (
+                                {isRecordingLoading || isRecordingStarting ? (
                                     <Loader2 className="size-6 animate-spin" />
                                 ) : (
                                     <Disc className={cn(
