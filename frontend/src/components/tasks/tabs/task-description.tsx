@@ -1,9 +1,5 @@
 import type { ProjectMember, TaskView } from "@/types/tasks";
-import {
-  ChevronRight,
-  FileText,
-  PlusIcon,
-} from "lucide-react";
+import { ChevronRight, FileText, PlusIcon } from "lucide-react";
 import { DescriptionProperties } from "./description-properties";
 import { SubIssuesSection } from "./sub-issues-section";
 
@@ -71,8 +67,19 @@ export function TaskDescription({
 
       <div className="h-px bg-white/4 -mx-6" />
 
-      <DescriptionProperties task={task} projectMembers={projectMembers} onUpdate={onUpdate} onNavigate={onNavigate} />
-      <SubIssuesSection task={task} allTasks={allTasks} onUpdate={onUpdate} onNavigate={onNavigate} />
+      <DescriptionProperties
+        task={task}
+        allTasks={allTasks}
+        projectMembers={projectMembers}
+        onUpdate={onUpdate}
+        onNavigate={onNavigate}
+      />
+      <SubIssuesSection
+        task={task}
+        allTasks={allTasks}
+        onUpdate={onUpdate}
+        onNavigate={onNavigate}
+      />
     </>
   );
 }

@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -16,27 +17,28 @@ import (
 )
 
 type TaskPayload struct {
-	ID            uint                  `json:"id"`
-	TeamID        string                `json:"teamId"`
-	ProjectSlug   string                `json:"projectSlug"`
-	Subproject    *string               `json:"subproject,omitempty"`
-	Number        int64                 `json:"number"`
-	Title         string                `json:"title"`
-	Description   string                `json:"description,omitempty"`
-	State         string                `json:"state"`
-	Progress      int                   `json:"progress"`
-	Tags          []string              `json:"tags"`
-	DueDate       *time.Time            `json:"dueDate,omitempty"`
-	ParentTaskID  *uint                 `json:"parentTaskId,omitempty"`
-	ParentNumber  *int64                `json:"parentNumber,omitempty"`
-	Assignees     []models.TaskAssignee `json:"assignees"`
-	CreatedBy     string                `json:"createdBy"`
-	CreatedByName string                `json:"createdByName"`
-	Permalink     string                `json:"permalink"`
-	CreatedAt     time.Time             `json:"createdAt"`
-	UpdatedAt     time.Time             `json:"updatedAt"`
-	Dependencies  []int64               `json:"dependencies,omitempty"`
-	Children      []TaskPayload         `json:"children,omitempty"`
+	ID              uint                  `json:"id"`
+	TeamID          string                `json:"teamId"`
+	ProjectSlug     string                `json:"projectSlug"`
+	Subproject      *string               `json:"subproject,omitempty"`
+	Number          int64                 `json:"number"`
+	Title           string                `json:"title"`
+	Description     string                `json:"description,omitempty"`
+	State           string                `json:"state"`
+	Progress        int                   `json:"progress"`
+	Tags            []string              `json:"tags"`
+	DueDate         *time.Time            `json:"dueDate,omitempty"`
+	ParentTaskID    *uint                 `json:"parentTaskId,omitempty"`
+	ParentNumber    *int64                `json:"parentNumber,omitempty"`
+	Assignees       []models.TaskAssignee `json:"assignees"`
+	CreatedBy       string                `json:"createdBy"`
+	CreatedByName   string                `json:"createdByName"`
+	Permalink       string                `json:"permalink"`
+	CreatedAt       time.Time             `json:"createdAt"`
+	UpdatedAt       time.Time             `json:"updatedAt"`
+	Dependencies    []int64               `json:"dependencies,omitempty"`
+	DependencyTasks []TaskPayload         `json:"dependencyTasks,omitempty"`
+	Children        []TaskPayload         `json:"children,omitempty"`
 }
 
 var defaultTaskStates = []models.TaskStatePreset{
@@ -48,34 +50,91 @@ var defaultTaskStates = []models.TaskStatePreset{
 	{Name: "Done", Color: "green"},
 }
 
-func (h *Handler) toTaskPayload(task models.Task, parentNumber *int64) TaskPayload {
+func (h *Handler) toTaskPayload(task models.Task, parentNumber *int64, depIDsMap map[uint][]uint, depTasksMap map[uint]models.Task) TaskPayload {
 	var tags []string
 	if len(task.Tags) > 0 {
 		_ = json.Unmarshal(task.Tags, &tags)
 	}
 	permalink := h.apiURL("projects/" + task.ProjectSlug + "/tasks/" + strconv.FormatInt(task.Number, 10))
-	return TaskPayload{
-		ID:            task.ID,
-		TeamID:        task.TeamID,
-		ProjectSlug:   task.ProjectSlug,
-		Subproject:    task.Subproject,
-		Number:        task.Number,
-		Title:         task.Title,
-		Description:   task.Description,
-		State:         task.State,
-		Progress:      task.Progress,
-		Tags:          tags,
-		DueDate:       task.DueDate,
-		ParentTaskID:  task.ParentTaskID,
-		ParentNumber:  parentNumber,
-		Assignees:     task.Assignees,
-		CreatedBy:     task.CreatedBy,
-		CreatedByName: task.CreatedByName,
-		Permalink:     permalink,
-		CreatedAt:     task.CreatedAt,
-		UpdatedAt:     task.UpdatedAt,
-		Dependencies:  h.fetchTaskDependencyNumbers(task.ID),
+
+	var depNumbers []int64
+	var depPayloads []TaskPayload
+
+	if depIDsMap != nil && depTasksMap != nil {
+		if ids, ok := depIDsMap[task.ID]; ok {
+			for _, id := range ids {
+				if t, ok := depTasksMap[id]; ok {
+					depNumbers = append(depNumbers, t.Number)
+					depPayloads = append(depPayloads, TaskPayload{
+						ID:          t.ID,
+						TeamID:      t.TeamID,
+						ProjectSlug: t.ProjectSlug,
+						Number:      t.Number,
+						Title:       t.Title,
+						State:       t.State,
+						Progress:    t.Progress,
+						CreatedAt:   t.CreatedAt,
+						UpdatedAt:   t.UpdatedAt,
+					})
+				}
+			}
+		}
+	} else {
+		// Fallback to N+1 if no pre-fetched data provided
+		depNumbers = h.fetchTaskDependencyNumbers(task.ID)
+		depPayloads = h.fetchTaskDependencies(task.ID)
 	}
+
+	return TaskPayload{
+		ID:              task.ID,
+		TeamID:          task.TeamID,
+		ProjectSlug:     task.ProjectSlug,
+		Subproject:      task.Subproject,
+		Number:          task.Number,
+		Title:           task.Title,
+		Description:     task.Description,
+		State:           task.State,
+		Progress:        task.Progress,
+		Tags:            tags,
+		DueDate:         task.DueDate,
+		ParentTaskID:    task.ParentTaskID,
+		ParentNumber:    parentNumber,
+		Assignees:       task.Assignees,
+		CreatedBy:       task.CreatedBy,
+		CreatedByName:   task.CreatedByName,
+		Permalink:       permalink,
+		CreatedAt:       task.CreatedAt,
+		UpdatedAt:       task.UpdatedAt,
+		Dependencies:    depNumbers,
+		DependencyTasks: depPayloads,
+	}
+}
+
+func (h *Handler) fetchTaskDependencies(taskID uint) []TaskPayload {
+	var depTasks []models.Task
+	h.DB.Table("task_dependencies").
+		Select("tasks.*").
+		Joins("JOIN tasks ON tasks.id = task_dependencies.depends_on_task_id").
+		Where("task_dependencies.task_id = ?", taskID).
+		Find(&depTasks)
+
+	payloads := make([]TaskPayload, 0, len(depTasks))
+	for _, t := range depTasks {
+		// For dependencies, we don't want to recursively fetch their dependencies or children
+		// We'll just provide the basic fields
+		payloads = append(payloads, TaskPayload{
+			ID:          t.ID,
+			TeamID:      t.TeamID,
+			ProjectSlug: t.ProjectSlug,
+			Number:      t.Number,
+			Title:       t.Title,
+			State:       t.State,
+			Progress:    t.Progress,
+			CreatedAt:   t.CreatedAt,
+			UpdatedAt:   t.UpdatedAt,
+		})
+	}
+	return payloads
 }
 
 func (h *Handler) fetchTaskDependencyNumbers(taskID uint) []int64 {
@@ -358,7 +417,7 @@ func (h *Handler) ListTasks(c *gin.Context) {
 				pn = &num
 			}
 		}
-		payload := h.toTaskPayload(t, pn)
+		payload := h.toTaskPayload(t, pn, nil, nil)
 		idToPayload[t.ID] = &payload
 	}
 
@@ -553,6 +612,17 @@ func (h *Handler) CreateTask(c *gin.Context) {
 			return err
 		}
 
+		// Log activity
+		userAvatar := ""
+		var user models.User
+		tx.Select("avatar_url").First(&user, "id = ?", userID)
+		if user.AvatarURL != nil {
+			userAvatar = *user.AvatarURL
+		}
+		if err := h.logTaskActivity(tx, task.ID, userID, createdByName, createdByEmail, userAvatar, models.TaskActivityTypeCreated, "", "", ""); err != nil {
+			return err
+		}
+
 		for _, a := range validAssignees {
 			a.TaskID = task.ID
 			if err := tx.Create(&a).Error; err != nil {
@@ -591,7 +661,7 @@ func (h *Handler) CreateTask(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusCreated, h.toTaskPayload(task, parentNumber))
+	c.JSON(http.StatusCreated, h.toTaskPayload(task, parentNumber, nil, nil))
 }
 
 // GetTaskByNumber fetches a task by project slug and number.
@@ -630,9 +700,52 @@ func (h *Handler) GetTaskByNumber(c *gin.Context) {
 		}
 	}
 
+	// Pre-fetch all dependencies for the entire tree to avoid N+1
+	allIDs := make([]uint, 0, len(allTasks))
+	for _, t := range allTasks {
+		allIDs = append(allIDs, t.ID)
+	}
+
+	type depRow struct {
+		TaskID          uint
+		DependsOnTaskID uint
+	}
+	var relations []depRow
+	h.DB.Table("task_dependencies").Where("task_id IN ?", allIDs).Find(&relations)
+
+	depIDsMap := make(map[uint][]uint)
+	allDepIDs := make(map[uint]bool)
+	for _, r := range relations {
+		depIDsMap[r.TaskID] = append(depIDsMap[r.TaskID], r.DependsOnTaskID)
+		allDepIDs[r.DependsOnTaskID] = true
+	}
+
+	depTasksMap := make(map[uint]models.Task)
+	// Check what tasks we already have in allTasks
+	for _, t := range allTasks {
+		if allDepIDs[t.ID] {
+			depTasksMap[t.ID] = t
+		}
+	}
+
+	// Fetch missing dependency tasks
+	var missingIDs []uint
+	for id := range allDepIDs {
+		if _, ok := depTasksMap[id]; !ok {
+			missingIDs = append(missingIDs, id)
+		}
+	}
+	if len(missingIDs) > 0 {
+		var missingTasks []models.Task
+		h.DB.Preload("Assignees").Where("id IN ?", missingIDs).Find(&missingTasks)
+		for _, t := range missingTasks {
+			depTasksMap[t.ID] = t
+		}
+	}
+
 	var buildPayload func(t models.Task, pn *int64) TaskPayload
 	buildPayload = func(t models.Task, pn *int64) TaskPayload {
-		payload := h.toTaskPayload(t, pn)
+		payload := h.toTaskPayload(t, pn, depIDsMap, depTasksMap)
 		if children, ok := childrenMap[t.ID]; ok {
 			for _, child := range children {
 				cp := buildPayload(child, &t.Number)
@@ -677,6 +790,16 @@ func (h *Handler) UpdateTaskByNumber(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
+
+	// For activity logging, capture old state
+	oldTask := task
+	// Also need old dependencies
+	var oldDeps []models.Task
+	h.DB.Table("task_dependencies").
+		Joins("JOIN tasks ON tasks.id = task_dependencies.depends_on_task_id").
+		Where("task_dependencies.task_id = ?", task.ID).
+		Select("tasks.*").
+		Find(&oldDeps)
 
 	var body struct {
 		Title            *string  `json:"title"`
@@ -879,6 +1002,145 @@ func (h *Handler) UpdateTaskByNumber(c *gin.Context) {
 			respondError(c, http.StatusInternalServerError, "db error")
 			return
 		}
+
+		// Log activities for basic fields
+		userID := c.GetString("user.subject")
+		userName := c.GetString("user.name")
+		userEmail := c.GetString("user.email")
+		var user models.User
+		h.DB.Select("avatar_url").First(&user, "id = ?", userID)
+		userAvatar := ""
+		if user.AvatarURL != nil {
+			userAvatar = *user.AvatarURL
+		}
+
+		if body.Title != nil && *body.Title != oldTask.Title {
+			h.logTaskActivity(nil, task.ID, userID, userName, userEmail, userAvatar, models.TaskActivityTypeTitleUpdated, oldTask.Title, *body.Title, "")
+		}
+		if body.Description != nil && *body.Description != oldTask.Description {
+			h.logTaskActivity(nil, task.ID, userID, userName, userEmail, userAvatar, models.TaskActivityTypeDescriptionUpdated, "", "", "")
+		}
+		if body.State != nil && *body.State != oldTask.State {
+			h.logTaskActivity(nil, task.ID, userID, userName, userEmail, userAvatar, models.TaskActivityTypeStateChanged, oldTask.State, *body.State, "")
+		}
+		if body.DueDate != nil {
+			// Basic check for due date change
+			oldDue := ""
+			if oldTask.DueDate != nil {
+				oldDue = oldTask.DueDate.Format("2006-01-02")
+			}
+			newDue := strings.TrimSpace(*body.DueDate)
+			if oldDue != newDue {
+				h.logTaskActivity(nil, task.ID, userID, userName, userEmail, userAvatar, models.TaskActivityTypeDueDateUpdated, oldDue, newDue, "")
+			}
+		}
+
+		// Log parent change
+		if (oldTask.ParentTaskID == nil && task.ParentTaskID != nil) || (oldTask.ParentTaskID != nil && task.ParentTaskID == nil) || (oldTask.ParentTaskID != nil && task.ParentTaskID != nil && *oldTask.ParentTaskID != *task.ParentTaskID) {
+			oldParentVal := ""
+			if oldTask.ParentTaskID != nil {
+				var p models.Task
+				if err := h.DB.Select("number").First(&p, "id = ?", *oldTask.ParentTaskID).Error; err == nil {
+					oldParentVal = fmt.Sprintf("#%d", p.Number)
+				}
+			}
+			newParentVal := ""
+			if task.ParentTaskID != nil {
+				var p models.Task
+				if err := h.DB.Select("number").First(&p, "id = ?", *task.ParentTaskID).Error; err == nil {
+					newParentVal = fmt.Sprintf("#%d", p.Number)
+				}
+			}
+			h.logTaskActivity(nil, task.ID, userID, userName, userEmail, userAvatar, models.TaskActivityTypeParentChanged, oldParentVal, newParentVal, "")
+		}
+	}
+
+	// Logging for collections (outside the basic updates map check because tags/assignees might be cleared or updated separately)
+	userID := c.GetString("user.subject")
+	userName := c.GetString("user.name")
+	userEmail := c.GetString("user.email")
+	var user models.User
+	h.DB.Select("avatar_url").First(&user, "id = ?", userID)
+	userAvatar := ""
+	if user.AvatarURL != nil {
+		userAvatar = *user.AvatarURL
+	}
+
+	// Tags diff
+	if body.Tags != nil {
+		var oldTags []string
+		if len(oldTask.Tags) > 0 {
+			json.Unmarshal(oldTask.Tags, &oldTags)
+		}
+		newTags := body.Tags
+		tagMap := make(map[string]bool)
+		for _, t := range oldTags {
+			tagMap[t] = true
+		}
+		for _, t := range newTags {
+			if !tagMap[t] {
+				h.logTaskActivity(nil, task.ID, userID, userName, userEmail, userAvatar, models.TaskActivityTypeTagAdded, "", t, "")
+			}
+			delete(tagMap, t)
+		}
+		for t := range tagMap {
+			h.logTaskActivity(nil, task.ID, userID, userName, userEmail, userAvatar, models.TaskActivityTypeTagRemoved, t, "", "")
+		}
+	}
+
+	// Assignees diff
+	if body.Assignees != nil {
+		oldAssigneeIDs := make(map[string]string) // ID -> Name
+		for _, a := range oldTask.Assignees {
+			oldAssigneeIDs[a.UserID] = a.UserName
+		}
+		newAssigneeIDs := make(map[string]bool)
+		for _, id := range body.Assignees {
+			newAssigneeIDs[id] = true
+		}
+
+		// Added
+		for id := range newAssigneeIDs {
+			if _, exists := oldAssigneeIDs[id]; !exists {
+				// Find name
+				var u models.User
+				if err := h.DB.Select("name").First(&u, "id = ?", id).Error; err == nil {
+					h.logTaskActivity(nil, task.ID, userID, userName, userEmail, userAvatar, models.TaskActivityTypeAssigneeAdded, "", u.Name, "")
+				}
+			}
+		}
+		// Removed
+		for id := range oldAssigneeIDs {
+			if !newAssigneeIDs[id] {
+				var u models.User
+				if err := h.DB.Select("name").First(&u, "id = ?", id).Error; err == nil {
+					h.logTaskActivity(nil, task.ID, userID, userName, userEmail, userAvatar, models.TaskActivityTypeAssigneeRemoved, u.Name, "", "")
+				}
+			}
+		}
+	}
+
+	// Dependencies diff
+	if body.Dependencies != nil {
+		oldDepNums := make(map[int64]bool)
+		for _, d := range oldDeps {
+			oldDepNums[d.Number] = true
+		}
+		newDepNums := make(map[int64]bool)
+		for _, n := range body.Dependencies {
+			newDepNums[n] = true
+		}
+
+		for n := range newDepNums {
+			if !oldDepNums[n] {
+				h.logTaskActivity(nil, task.ID, userID, userName, userEmail, userAvatar, models.TaskActivityTypeDependencyAdded, "", fmt.Sprintf("#%d", n), "")
+			}
+		}
+		for n := range oldDepNums {
+			if !newDepNums[n] {
+				h.logTaskActivity(nil, task.ID, userID, userName, userEmail, userAvatar, models.TaskActivityTypeDependencyRemoved, fmt.Sprintf("#%d", n), "", "")
+			}
+		}
 	}
 
 	if err := h.DB.Preload("Assignees").First(&task, task.ID).Error; err != nil {
@@ -892,7 +1154,7 @@ func (h *Handler) UpdateTaskByNumber(c *gin.Context) {
 		}
 	}
 
-	c.JSON(http.StatusOK, h.toTaskPayload(task, parentNumber))
+	c.JSON(http.StatusOK, h.toTaskPayload(task, parentNumber, nil, nil))
 }
 
 // DeleteTaskByNumber removes a task and its assignees.
@@ -1090,7 +1352,7 @@ func (h *Handler) BulkUpdateTasks(c *gin.Context) {
 		}
 
 		if err := h.DB.Preload("Assignees").First(&task, task.ID).Error; err == nil {
-			payload := h.toTaskPayload(task, nil)
+			payload := h.toTaskPayload(task, nil, nil, nil)
 			updated = append(updated, payload)
 		}
 	}
@@ -1162,4 +1424,75 @@ func (h *Handler) UpsertTaskStates(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"items": newStates})
+}
+
+// ListTaskActivity returns all activity logs and comments for a specific task.
+func (h *Handler) ListTaskActivity(c *gin.Context) {
+	projectSlug := c.Param("slug")
+	teamID := c.GetString("team.id")
+	numberStr := c.Param("number")
+	number, err := strconv.ParseInt(numberStr, 10, 64)
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "invalid number")
+		return
+	}
+
+	var task models.Task
+	if err := h.DB.First(&task, "project_slug = ? AND number = ? AND team_id = ?", projectSlug, number, teamID).Error; err != nil {
+		respondError(c, http.StatusNotFound, "task not found")
+		return
+	}
+
+	var activities []models.TaskActivity
+	if err := h.DB.Where("task_id = ?", task.ID).Order("created_at DESC").Find(&activities).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"items": activities})
+}
+
+// AddTaskComment adds a new comment to a task.
+func (h *Handler) AddTaskComment(c *gin.Context) {
+	projectSlug := c.Param("slug")
+	teamID := c.GetString("team.id")
+	numberStr := c.Param("number")
+	number, err := strconv.ParseInt(numberStr, 10, 64)
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "invalid number")
+		return
+	}
+
+	var body struct {
+		Comment string `json:"comment"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil || strings.TrimSpace(body.Comment) == "" {
+		respondError(c, http.StatusBadRequest, "invalid comment")
+		return
+	}
+
+	var task models.Task
+	if err := h.DB.First(&task, "project_slug = ? AND number = ? AND team_id = ?", projectSlug, number, teamID).Error; err != nil {
+		respondError(c, http.StatusNotFound, "task not found")
+		return
+	}
+
+	userID := c.GetString("user.subject")
+	userName := c.GetString("user.name")
+	userEmail := c.GetString("user.email")
+
+	// Fetch user for avatar
+	var user models.User
+	h.DB.Select("avatar_url").First(&user, "id = ?", userID)
+	userAvatar := ""
+	if user.AvatarURL != nil {
+		userAvatar = *user.AvatarURL
+	}
+
+	if err := h.logTaskActivity(nil, task.ID, userID, userName, userEmail, userAvatar, models.TaskActivityTypeCommentAdded, "", "", body.Comment); err != nil {
+		respondError(c, http.StatusInternalServerError, "could not add comment")
+		return
+	}
+
+	c.Status(http.StatusCreated)
 }

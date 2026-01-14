@@ -3,6 +3,7 @@ import type {
   ApiTask,
   ApiTaskListResponse,
   ProjectMember,
+  TaskActivity,
 } from "@/types/tasks";
 
 export type TaskSortKey =
@@ -200,4 +201,40 @@ export async function fetchProjectMembers(
     throw new Error(`Failed to load project members (${response.status})`);
   }
   return parseJSON<ProjectMember[]>(response);
+}
+
+export async function fetchTaskActivity(
+  projectSlug: string,
+  number: number
+): Promise<{ items: TaskActivity[] }> {
+  const response = await fetch(
+    apiUrl(`projects/${projectSlug}/tasks/${number}/activity`),
+    {
+      credentials: "include",
+      cache: "no-store",
+    }
+  );
+  if (!response.ok) {
+    throw new Error(`Failed to load activities (${response.status})`);
+  }
+  return parseJSON<{ items: TaskActivity[] }>(response);
+}
+
+export async function addTaskComment(
+  projectSlug: string,
+  number: number,
+  comment: string
+): Promise<void> {
+  const response = await fetch(
+    apiUrl(`projects/${projectSlug}/tasks/${number}/comments`),
+    {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ comment }),
+    }
+  );
+  if (!response.ok) {
+    throw new Error(`Failed to add comment (${response.status})`);
+  }
 }

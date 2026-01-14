@@ -19,6 +19,7 @@ export type ApiTask = {
   tags?: string[];
   dueDate?: string | null;
   dependencies?: number[];
+  dependencyTasks?: ApiTask[];
   parentTaskId?: number | null;
   parentNumber?: number | null;
   assignees: ApiTaskAssignee[];
@@ -59,7 +60,16 @@ export interface TaskActivity {
     | "state_changed"
     | "title_updated"
     | "description_updated"
-    | "comment";
+    | "priority_updated"
+    | "assignee_added"
+    | "assignee_removed"
+    | "comment_added"
+    | "tag_added"
+    | "tag_removed"
+    | "due_date_updated"
+    | "parent_changed"
+    | "dependency_added"
+    | "dependency_removed";
   userId: string;
   userName: string;
   userAvatar?: string;
@@ -96,6 +106,7 @@ export type TaskView = {
   assignees: TaskAssigneeView[];
   dueDate: string | null;
   dependencies: number[];
+  dependencyTasks: TaskView[];
   updatedAt: string;
   raw: ApiTask;
   parentTaskId: number | null;

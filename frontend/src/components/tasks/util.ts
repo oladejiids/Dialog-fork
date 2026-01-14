@@ -110,6 +110,9 @@ export function buildTaskView(
     dependencies: task.dependencies || [],
     updatedAt: task.updatedAt,
     raw: task,
+    dependencyTasks: (task.dependencyTasks || []).map((dt) =>
+      buildTaskView(dt, projectName, membersMap, depth + 1)
+    ),
     parentTaskId: task.parentTaskId || null,
     children: (task.children || []).map((c) =>
       buildTaskView(c, projectName, membersMap, depth + 1)

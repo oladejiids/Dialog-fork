@@ -1,3 +1,4 @@
+import { useState, useEffect } from "react";
 import type { ProjectMember, TaskView } from "@/types/tasks";
 import { PropertyRow } from "../sheet-detail";
 import {
@@ -7,6 +8,7 @@ import {
   SelectTrigger,
 } from "@/components/ui/select";
 import {
+  buildTaskView,
   composeTags,
   initialsFromName,
   parseTagMetadata,
@@ -18,8 +20,9 @@ import {
   PRIORITY_OPTIONS,
   STATUS_PRESETS,
 } from "@/constants/tasks";
+import { fetchTasks } from "@/lib/tasks-api";
 import { PriorityIndicator } from "../priority-indicator";
-import { Check, Plus } from "lucide-react";
+import { Check, Plus, X } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -34,19 +37,66 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { UserIcon as User } from "../../ui/user";
 import { Badge } from "@/components/ui/badge";
+import { DateTimePicker } from "@/components/ui/date-time-picker";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
+import { format } from "date-fns";
+import { cn } from "@/lib/utils";
 
 export function DescriptionProperties({
   task,
+  allTasks,
   projectMembers,
   onUpdate,
   onNavigate,
 }: {
   task: TaskView;
+  allTasks: TaskView[];
   projectMembers: Record<string, ProjectMember[]>;
   onUpdate: (task: TaskView, payload: any) => Promise<void>;
   onNavigate: (id: number) => void;
 }) {
   const { priority, label } = parseTagMetadata(task.raw.tags);
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<TaskView[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+
+  useEffect(() => {
+    if (searchQuery.length < 3) {
+      setSearchResults([]);
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      setIsSearching(true);
+      try {
+        const response = await fetchTasks({
+          search: searchQuery,
+          projectSlug: task.projectSlug,
+          limit: 20,
+        });
+
+        const views = response.items.map((t) =>
+          buildTaskView(t, task.projectName, projectMembers)
+        );
+        setSearchResults(views);
+      } catch (error) {
+        console.error("Search failed", error);
+      } finally {
+        setIsSearching(false);
+      }
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [searchQuery, task.projectSlug, task.projectName, projectMembers]);
+
   return (
     <>
       <div className="space-y-5">
@@ -119,22 +169,29 @@ export function DescriptionProperties({
           </DropdownMenu>
         </PropertyRow>
 
-        <PropertyRow label="Assignee">
+        <PropertyRow label="Assignees">
           <Popover>
             <PopoverTrigger asChild>
-              <button className="flex items-center gap-2 text-[#EEEFFC] hover:bg-white/5 px-2 -ml-2 py-1 rounded-md transition-colors w-fit">
+              <button className="flex items-center gap-2 text-[#EEEFFC] hover:bg-white/5 px-2 -ml-2 py-1 rounded-md transition-colors w-fit max-w-[240px]">
                 {task.assignees && task.assignees.length > 0 ? (
-                  <>
-                    <Avatar className="h-5 w-5">
-                      <AvatarImage src={task.assignees[0].avatarUrl} />
-                      <AvatarFallback className="text-[10px] bg-white/10">
-                        {task.assignees[0].initials}
-                      </AvatarFallback>
-                    </Avatar>
-                    <span className="text-[13px] font-medium">
-                      {task.assignees[0].name}
+                  <div className="flex items-center -space-x-2 overflow-hidden">
+                    {task.assignees.map((a) => (
+                      <Avatar
+                        key={a.id}
+                        className="h-5 w-5 border-2 border-[#0D0E11] ring-0"
+                      >
+                        <AvatarImage src={a.avatarUrl} />
+                        <AvatarFallback className="text-[10px] bg-white/10 uppercase">
+                          {a.initials}
+                        </AvatarFallback>
+                      </Avatar>
+                    ))}
+                    <span className="ml-3 text-[13px] font-medium truncate">
+                      {task.assignees.length === 1
+                        ? task.assignees[0].name
+                        : `${task.assignees.length} assignees`}
                     </span>
-                  </>
+                  </div>
                 ) : (
                   <>
                     <User className="h-4.5 w-4.5 text-[#858699]" />
@@ -147,28 +204,40 @@ export function DescriptionProperties({
             </PopoverTrigger>
             <PopoverContent className="w-64 p-2 bg-[#1A1B1E] border-white/10 text-slate-200">
               <div className="space-y-1">
-                {(projectMembers[task.projectSlug] || []).map((m) => (
-                  <button
-                    key={m.userId}
-                    onClick={() => onUpdate(task, { assignees: [m.userId] })}
-                    className="w-full flex items-center gap-2 px-2 py-1.5 hover:bg-white/5 rounded-md transition-colors"
-                  >
-                    <Avatar className="h-6 w-6">
-                      <AvatarImage src={m.avatarUrl} />
-                      <AvatarFallback className="text-[10px]">
-                        {initialsFromName(m.userName || m.name || "")}
-                      </AvatarFallback>
-                    </Avatar>
-                    <div className="flex-1 text-left">
-                      <p className="text-xs font-medium">
-                        {m.userName || m.name}
-                      </p>
-                    </div>
-                    {task.assignees?.some((a) => a.id === m.userId) && (
-                      <Check className="h-3 w-3 text-blue-500" />
-                    )}
-                  </button>
-                ))}
+                {(projectMembers[task.projectSlug] || []).map((m) => {
+                  const isAssigned = task.assignees?.some(
+                    (a) => a.id === m.userId
+                  );
+                  return (
+                    <button
+                      key={m.userId}
+                      onClick={() => {
+                        const currentIds =
+                          task.assignees?.map((a) => a.id) || [];
+                        const newIds = isAssigned
+                          ? currentIds.filter((id) => id !== m.userId)
+                          : [...currentIds, m.userId];
+                        onUpdate(task, { assignees: newIds });
+                      }}
+                      className="w-full flex items-center gap-2 px-2 py-1.5 hover:bg-white/5 rounded-md transition-colors"
+                    >
+                      <Avatar className="h-6 w-6">
+                        <AvatarImage src={m.avatarUrl} />
+                        <AvatarFallback className="text-[10px] uppercase">
+                          {initialsFromName(m.userName || m.name || "")}
+                        </AvatarFallback>
+                      </Avatar>
+                      <div className="flex-1 text-left">
+                        <p className="text-xs font-medium">
+                          {m.userName || m.name}
+                        </p>
+                      </div>
+                      {isAssigned && (
+                        <Check className="h-3 w-3 text-blue-500" />
+                      )}
+                    </button>
+                  );
+                })}
                 <button
                   onClick={() => onUpdate(task, { assignees: [] })}
                   className="w-full flex items-center gap-2 px-2 py-1.5 hover:bg-white/5 rounded-md text-slate-400"
@@ -273,6 +342,146 @@ export function DescriptionProperties({
             </button>
           </PropertyRow>
         )}
+
+        <PropertyRow label="Due Date">
+          <div
+            className={cn(
+              "flex items-center gap-2 transition-all",
+              task.dueDate && "mr-5"
+            )}
+          >
+            <DateTimePicker
+              date={task.dueDate ? new Date(task.dueDate) : undefined}
+              onDateChange={(date) =>
+                onUpdate(task, {
+                  dueDate: date ? format(date, "yyyy-MM-dd'T'HH:mm:ssxxx") : "",
+                })
+              }
+              showTime={false}
+              placeholder="No due date"
+            />
+            {task.dueDate && (
+              <button
+                onClick={() => onUpdate(task, { dueDate: "" })}
+                className="hover:bg-white/5 rounded-md text-slate-500 hover:text-slate-300 transition-colors"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        </PropertyRow>
+
+        <PropertyRow label="Dependencies">
+          <div className="flex flex-col gap-1.5 items-end w-full">
+            <div className="flex flex-wrap gap-1.5 justify-end">
+              {task.dependencyTasks?.map((depTask) => {
+                return (
+                  <Badge
+                    key={depTask.id}
+                    variant="outline"
+                    className="flex items-center gap-1.5 bg-white/5 border-white/10 text-slate-300 text-[11px] py-0.5 hover:bg-white/10 transition-colors"
+                  >
+                    <span
+                      className="cursor-pointer hover:text-white"
+                      onClick={() => onNavigate(depTask.id)}
+                    >
+                      {depTask.projectSlug.toUpperCase()}-{depTask.number}
+                    </span>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const currentDeps = task.raw.dependencies || [];
+                        const newDeps = currentDeps.filter(
+                          (n) => n !== depTask.number
+                        );
+                        onUpdate(task, { dependencies: newDeps });
+                      }}
+                      className="hover:text-red-400 transition-colors"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </Badge>
+                );
+              })}
+            </div>
+            <Popover>
+              <PopoverTrigger asChild>
+                <button className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500 hover:text-slate-300 transition-colors w-fit px-2 py-1 -mr-2">
+                  <Plus className="h-3 w-3" /> Add dependency
+                </button>
+              </PopoverTrigger>
+              <PopoverContent
+                className="w-80 p-0 bg-[#1A1B1E] border-white/10 shadow-2xl"
+                align="end"
+              >
+                <Command
+                  className="bg-transparent"
+                  shouldFilter={searchQuery.length < 3}
+                >
+                  <CommandInput
+                    placeholder="Search tasks..."
+                    className="h-9 border-none focus:ring-0"
+                    value={searchQuery}
+                    onValueChange={setSearchQuery}
+                  />
+                  <CommandList className="max-h-[300px]">
+                    {isSearching && (
+                      <div className="p-4 text-center text-xs text-slate-500">
+                        Searching...
+                      </div>
+                    )}
+                    {!isSearching &&
+                      searchQuery.length >= 3 &&
+                      searchResults.length === 0 && (
+                        <CommandEmpty className="p-4 text-center text-xs text-slate-500">
+                          No tasks found.
+                        </CommandEmpty>
+                      )}
+                    {!isSearching &&
+                      searchQuery.length > 0 &&
+                      searchQuery.length < 3 &&
+                      (!allTasks || allTasks.length === 0) && (
+                        <div className="p-4 text-center text-xs text-slate-500">
+                          Type at least 3 characters to search...
+                        </div>
+                      )}
+                    <CommandGroup>
+                      {(searchQuery.length >= 3
+                        ? searchResults
+                        : allTasks || []
+                      )
+                        .filter(
+                          (t) =>
+                            t.id !== task.id &&
+                            !task.raw.dependencies?.includes(t.number)
+                        )
+                        .slice(0, 50) // Limit results
+                        .map((t) => (
+                          <CommandItem
+                            key={t.id}
+                            onSelect={() => {
+                              const currentDeps = task.raw.dependencies || [];
+                              const newDeps = [...currentDeps, t.number];
+                              onUpdate(task, { dependencies: newDeps });
+                              setSearchQuery("");
+                            }}
+                            className="flex items-center gap-2 p-2 hover:bg-white/5 cursor-pointer rounded-sm"
+                          >
+                            <span className="text-[11px] font-mono text-slate-500 shrink-0">
+                              #{t.number}
+                            </span>
+                            <span className="text-xs truncate text-slate-100 flex-1">
+                              {t.title}
+                            </span>
+                          </CommandItem>
+                        ))}
+                    </CommandGroup>
+                  </CommandList>
+                </Command>
+              </PopoverContent>
+            </Popover>
+          </div>
+        </PropertyRow>
       </div>
     </>
   );

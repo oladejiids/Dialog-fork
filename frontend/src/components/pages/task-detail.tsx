@@ -35,6 +35,7 @@ export default function TaskDetail() {
     Record<string, ProjectMember[]>
   >({});
   const [allTasks, setAllTasks] = useState<TaskView[]>([]);
+  const [activityRefreshNonce, setActivityRefreshNonce] = useState(0);
 
   // Refresh function to reload data after updates
   const refreshTask = async (silent = false) => {
@@ -50,6 +51,7 @@ export default function TaskDetail() {
         [projectSlug]: members,
       });
       setTask(taskView);
+      setActivityRefreshNonce((prev) => prev + 1);
 
       // Also fetch all tasks for sub-issues autocomplete (could be optimized to search-only)
       const tasksPayload = await fetchTasks({
@@ -136,7 +138,7 @@ export default function TaskDetail() {
   }
 
   return (
-    <div className="flex flex-col h-full bg-[#09090b] text-slate-200 animate-in fade-in duration-300">
+    <div className="flex flex-col min-h-[calc(100vh-80px)] bg-[#09090b] text-slate-200 animate-in fade-in duration-300">
       {/* Header / Navigation */}
       <div className="sticky top-0 z-10 flex items-center justify-between px-6 py-3 bg-[#09090b]/80 backdrop-blur-md">
         <h1 className="text-base font-semibold text-[#FAFAFA]">Task Details</h1>
@@ -168,10 +170,10 @@ export default function TaskDetail() {
       </div>
 
       {/* Main Content Scrollable Area */}
-      <div className="flex-1 overflow-auto">
-        <div className="px-4 flex flex-col lg:flex-row gap-2 pb-20">
+      <div className="flex-1 overflow-auto pb-4">
+        <div className="px-4 flex flex-col lg:flex-row gap-2 h-full">
           {/* Left Column: Task Info */}
-          <div className="flex-1 space-y-8 bg-[#171717] p-6 rounded-xl border border-[#262626]">
+          <div className="flex-1 space-y-8 h-full bg-[#171717] p-6 rounded-xl border border-[#262626]">
             {/* Title & Status */}
             <div className="space-y-4">
               <h2 className="text-2xl font-medium tracking-tight text-[#EEEFFC]">
@@ -223,6 +225,7 @@ export default function TaskDetail() {
 
             <DescriptionProperties
               task={task}
+              allTasks={allTasks}
               projectMembers={projectMembers}
               onUpdate={handleUpdateTask}
               onNavigate={handleNavigate}
@@ -237,7 +240,7 @@ export default function TaskDetail() {
 
           {/* Right Column: Meta & Sidebar */}
           <div className="w-[400px] space-y-6 px-4 py-2">
-            <TaskActivity task={task} />
+            <TaskActivity task={task} nonce={activityRefreshNonce} />
           </div>
         </div>
       </div>

@@ -320,3 +320,21 @@ func (h *Handler) getUserAccessibleProjectSlugs(c *gin.Context) ([]string, bool,
 func extractUUID(s string) (uuid.UUID, error) {
 	return uuid.Parse(s)
 }
+
+func (h *Handler) logTaskActivity(tx *gorm.DB, taskID uint, userID, userName, userEmail, userAvatar string, activityType models.TaskActivityType, oldValue, newValue, comment string) error {
+	activity := models.TaskActivity{
+		TaskID:      taskID,
+		UserID:      userID,
+		UserName:    userName,
+		UserEmail:   userEmail,
+		UserAvatar:  userAvatar,
+		Type:        activityType,
+		OldValue:    oldValue,
+		NewValue:    newValue,
+		CommentBody: comment,
+	}
+	if tx != nil {
+		return tx.Create(&activity).Error
+	}
+	return h.DB.Create(&activity).Error
+}

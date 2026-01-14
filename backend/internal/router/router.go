@@ -113,6 +113,8 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.GET("/projects/:slug/tasks/:number", h.GetTaskByNumber)
 	protected.PATCH("/projects/:slug/tasks/:number", h.UpdateTaskByNumber)
 	protected.DELETE("/projects/:slug/tasks/:number", h.DeleteTaskByNumber)
+	protected.GET("/projects/:slug/tasks/:number/activity", h.ListTaskActivity)
+	protected.POST("/projects/:slug/tasks/:number/comments", h.AddTaskComment)
 	protected.GET("/projects/:slug/tasks/states", h.ListTaskStates)
 	protected.PUT("/projects/:slug/tasks/states", h.UpsertTaskStates)
 
