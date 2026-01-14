@@ -37,8 +37,21 @@ export function InlineTitleEdit({
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    setVal(value);
+  }, [value]);
+
+  useEffect(() => {
     if (editing) inputRef.current?.focus();
   }, [editing]);
+
+  // Debounce title updates
+  useEffect(() => {
+    if (!editing || val === value) return;
+    const timer = setTimeout(() => {
+      onSave(val);
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [val, value, onSave, editing]);
 
   if (editing) {
     return (

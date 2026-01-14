@@ -847,6 +847,7 @@ export default function TasksPage() {
         taskId={activeTaskId}
         tasks={[...allTaskViews, ...searchResults]}
         projectMembers={projectMembers}
+        activityRefreshNonce={refreshNonce}
         onClose={() => setActiveTaskId(null)}
         onNavigate={(id) => setActiveTaskId(id)}
         onUpdate={handleUpdateTask}

@@ -50,6 +50,15 @@ var defaultTaskStates = []models.TaskStatePreset{
 	{Name: "Done", Color: "green"},
 }
 
+func (h *Handler) getUserName(userID string) string {
+	var user models.User
+	err := h.DB.Where("id = ?", userID).First(&user).Error
+	if err != nil {
+		return ""
+	}
+	return user.Name
+}
+
 func (h *Handler) toTaskPayload(task models.Task, parentNumber *int64, depIDsMap map[uint][]uint, depTasksMap map[uint]models.Task) TaskPayload {
 	var tags []string
 	if len(task.Tags) > 0 {
@@ -567,6 +576,10 @@ func (h *Handler) CreateTask(c *gin.Context) {
 	createdByName := c.GetString("user.name")
 	createdByEmail := c.GetString("user.email")
 
+	if createdByName == "" {
+		createdByName = h.getUserName(userID)
+	}
+
 	task := models.Task{
 		TeamID:      teamID,
 		ProjectSlug: strings.TrimSpace(body.ProjectSlug),
@@ -1014,6 +1027,10 @@ func (h *Handler) UpdateTaskByNumber(c *gin.Context) {
 			userAvatar = *user.AvatarURL
 		}
 
+		if userName == "" {
+			userName = h.getUserName(userID)
+		}
+
 		if body.Title != nil && *body.Title != oldTask.Title {
 			h.logTaskActivity(nil, task.ID, userID, userName, userEmail, userAvatar, models.TaskActivityTypeTitleUpdated, oldTask.Title, *body.Title, "")
 		}
@@ -1066,6 +1083,10 @@ func (h *Handler) UpdateTaskByNumber(c *gin.Context) {
 		userAvatar = *user.AvatarURL
 	}
 
+	if userName == "" {
+		userName = h.getUserName(userID)
+	}
+
 	// Tags diff
 	if body.Tags != nil {
 		var oldTags []string
@@ -1073,11 +1094,33 @@ func (h *Handler) UpdateTaskByNumber(c *gin.Context) {
 			json.Unmarshal(oldTask.Tags, &oldTags)
 		}
 		newTags := body.Tags
+
+		// Extract priority
+		extractPriority := func(tags []string) (string, []string) {
+			p := ""
+			var remain []string
+			for _, t := range tags {
+				if strings.HasPrefix(strings.ToLower(t), "priority:") {
+					p = strings.TrimPrefix(strings.ToLower(t), "priority:")
+				} else {
+					remain = append(remain, t)
+				}
+			}
+			return p, remain
+		}
+
+		oldPriority, oldRemainingTags := extractPriority(oldTags)
+		newPriority, newRemainingTags := extractPriority(newTags)
+
+		if oldPriority != newPriority {
+			h.logTaskActivity(nil, task.ID, userID, userName, userEmail, userAvatar, models.TaskActivityTypePriorityUpdated, oldPriority, newPriority, "")
+		}
+
 		tagMap := make(map[string]bool)
-		for _, t := range oldTags {
+		for _, t := range oldRemainingTags {
 			tagMap[t] = true
 		}
-		for _, t := range newTags {
+		for _, t := range newRemainingTags {
 			if !tagMap[t] {
 				h.logTaskActivity(nil, task.ID, userID, userName, userEmail, userAvatar, models.TaskActivityTypeTagAdded, "", t, "")
 			}
@@ -1480,6 +1523,10 @@ func (h *Handler) AddTaskComment(c *gin.Context) {
 	userID := c.GetString("user.subject")
 	userName := c.GetString("user.name")
 	userEmail := c.GetString("user.email")
+
+	if userName == "" {
+		userName = h.getUserName(userID)
+	}
 
 	// Fetch user for avatar
 	var user models.User

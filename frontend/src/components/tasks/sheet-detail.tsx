@@ -27,6 +27,7 @@ export function TaskSheetDetail({
   taskId,
   tasks: allTasks,
   projectMembers,
+  activityRefreshNonce,
   onClose,
   onNavigate,
   onUpdate,
@@ -34,6 +35,7 @@ export function TaskSheetDetail({
   taskId: number | null;
   tasks: TaskView[];
   projectMembers: Record<string, ProjectMember[]>;
+  activityRefreshNonce: number;
   onClose: () => void;
   onNavigate: (id: number) => void;
   onUpdate: (task: any, payload: any) => Promise<void>;
@@ -140,7 +142,7 @@ export function TaskSheetDetail({
 
             <TabsContent value="activity" className="space-y-8 mt-6">
               {/* Created from meeting */}
-              <TaskActivity task={task} />
+              <TaskActivity task={task} nonce={activityRefreshNonce} />
             </TabsContent>
           </Tabs>
         </div>

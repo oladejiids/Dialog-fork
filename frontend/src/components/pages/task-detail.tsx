@@ -1,19 +1,10 @@
-import { useParams, useNavigate } from "react-router-dom";
-import {
-  ChevronRight,
-  FileText,
-  LinkIcon,
-  Loader2,
-  MoreHorizontal,
-  PlusIcon,
-  X,
-} from "lucide-react";
+import { Loader2, LinkIcon, MoreHorizontal, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
-import { DescriptionProperties } from "../tasks/tabs/description-properties";
-import { SubIssuesSection } from "../tasks/tabs/sub-issues-section";
+import { TaskDescription } from "../tasks/tabs/task-description";
 import { useEffect, useState } from "react";
 import type { ProjectMember, TaskView } from "@/types/tasks";
+import { useParams, useNavigate } from "react-router-dom";
 import {
   fetchProjectMembers,
   fetchTaskByNumber,
@@ -175,64 +166,10 @@ export default function TaskDetail() {
           {/* Left Column: Task Info */}
           <div className="flex-1 space-y-8 h-full bg-[#171717] p-6 rounded-xl border border-[#262626]">
             {/* Title & Status */}
-            <div className="space-y-4">
-              <h2 className="text-2xl font-medium tracking-tight text-[#EEEFFC]">
-                {task.title}
-              </h2>
-            </div>
-
-            {/* Description */}
-            <div className="prose prose-invert prose-slate max-w-none">
-              {task.description ? (
-                <p className="text-[#EEEFFC] text-sm whitespace-pre-wrap">
-                  {task.description}
-                </p>
-              ) : (
-                <p className="text-slate-500 text-sm italic">
-                  No description provided
-                </p>
-              )}
-            </div>
-
-            {/* Attachments */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {[1, 2].map((i) => (
-                <div
-                  key={i}
-                  className="flex items-center gap-3 p-3 bg-[#4345632C] border border-[#52526F40] rounded-xl hover:bg-white/4 transition-colors cursor-pointer group"
-                >
-                  <div className="h-10 w-10 bg-white/5 rounded-lg flex items-center justify-center">
-                    <FileText className="h-5 w-5 text-slate-400" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-slate-200 truncate">
-                      Attached{i === 1 ? "" : "2"}.pdf
-                    </p>
-                    <p className="text-[11px] text-slate-500 font-mono">
-                      5.11 MB
-                    </p>
-                  </div>
-                  <ChevronRight className="h-4 w-4 text-slate-600 group-hover:text-slate-400 transition-colors" />
-                </div>
-              ))}
-              <div className="flex items-center gap-2 p-1 cursor-pointer">
-                <p className="text-xs font-medium text-[#A3A3A3]">
-                  Attach file
-                </p>
-                <PlusIcon className="h-4 w-4 text-[#858699]" />
-              </div>
-            </div>
-
-            <DescriptionProperties
+            <TaskDescription
               task={task}
               allTasks={allTasks}
               projectMembers={projectMembers}
-              onUpdate={handleUpdateTask}
-              onNavigate={handleNavigate}
-            />
-            <SubIssuesSection
-              task={task}
-              allTasks={allTasks}
               onUpdate={handleUpdateTask}
               onNavigate={handleNavigate}
             />

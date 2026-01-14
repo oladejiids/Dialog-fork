@@ -1,3 +1,4 @@
+import { useState, useEffect } from "react";
 import type { ProjectMember, TaskView } from "@/types/tasks";
 import { ChevronRight, FileText, PlusIcon } from "lucide-react";
 import { DescriptionProperties } from "./description-properties";
@@ -16,13 +17,45 @@ export function TaskDescription({
   onUpdate: (task: TaskView, payload: any) => Promise<void>;
   onNavigate: (id: number) => void;
 }) {
+  const [localTitle, setLocalTitle] = useState(task.title);
+  const [localDescription, setLocalDescription] = useState(
+    task.description || ""
+  );
+
+  // Sync local state with task prop when it changes (e.g. from external update)
+  useEffect(() => {
+    setLocalTitle(task.title);
+  }, [task.title]);
+
+  useEffect(() => {
+    setLocalDescription(task.description || "");
+  }, [task.description]);
+
+  // Debounce title updates
+  useEffect(() => {
+    if (localTitle === task.title) return;
+    const timer = setTimeout(() => {
+      onUpdate(task, { title: localTitle });
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [localTitle, task.title, onUpdate, task]);
+
+  // Debounce description updates
+  useEffect(() => {
+    if (localDescription === (task.description || "")) return;
+    const timer = setTimeout(() => {
+      onUpdate(task, { description: localDescription });
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [localDescription, task.description, onUpdate, task]);
+
   return (
     <>
       <div className="space-y-4">
         <div className="group/title relative">
           <textarea
-            value={task.title}
-            onChange={(e) => onUpdate(task, { title: e.target.value })}
+            value={localTitle}
+            onChange={(e) => setLocalTitle(e.target.value)}
             className="w-full text-2xl font-bold text-white leading-tight bg-transparent border-none focus:ring-0 p-0 resize-none min-h-[1em]"
             rows={1}
             onInput={(e) => {
@@ -33,8 +66,8 @@ export function TaskDescription({
           />
         </div>
         <textarea
-          value={task.description || ""}
-          onChange={(e) => onUpdate(task, { description: e.target.value })}
+          value={localDescription}
+          onChange={(e) => setLocalDescription(e.target.value)}
           placeholder="Add description..."
           className="w-full text-sm text-[#EEEFFC] leading-relaxed bg-transparent border-none focus:ring-0 p-0 resize-none min-h-[100px]"
         />
