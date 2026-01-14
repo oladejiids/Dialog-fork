@@ -58,6 +58,7 @@ interface CustomControlBarProps {
     unreadChatCount?: number;
     onShare?: () => void;
     isRecording?: boolean;
+    isRecordingStarting?: boolean;
     onToggleRecording?: () => Promise<void> | void;
     isRecordingLoading?: boolean;
     isOrganizer?: boolean;
@@ -74,6 +75,7 @@ export function CustomControlBar({
     unreadChatCount = 0,
     onShare,
     isRecording,
+    isRecordingStarting,
     onToggleRecording,
     isRecordingLoading,
     isOrganizer: _isOrganizer,
@@ -565,14 +567,22 @@ export function CustomControlBar({
                                             handleRecordingClick();
                                             setIsMobileMenuOpen(false);
                                         }}
-                                        disabled={isRecordingLoading}
+                                        disabled={isRecordingLoading || isRecordingStarting}
                                         variant={isRecording ? "destructive" : "ghost"}
                                         className={cn(
                                             "flex flex-col h-auto py-4 gap-2",
-                                            isRecording && "ring-2 ring-red-500/50"
+                                            isRecording && "ring-2 ring-red-500/50",
+                                            isRecordingStarting && "ring-2 ring-yellow-500/50"
                                         )}
+                                        title={
+                                            isRecordingStarting 
+                                                ? "Recording is starting... please wait" 
+                                                : isRecording 
+                                                    ? "Stop Recording & End Meeting" 
+                                                    : "Start Recording"
+                                        }
                                     >
-                                        {isRecordingLoading ? (
+                                        {isRecordingLoading || isRecordingStarting ? (
                                             <Loader2 className="size-6 animate-spin" />
                                         ) : (
                                             <Disc className={cn(
@@ -580,7 +590,13 @@ export function CustomControlBar({
                                                 isRecording && "fill-current animate-pulse text-red-500"
                                             )} />
                                         )}
-                                        <span className="text-xs">{isRecording ? "Stop" : "Record"}</span>
+                                        <span className="text-xs">
+                                            {isRecordingStarting 
+                                                ? "Starting..." 
+                                                : isRecording 
+                                                    ? "Stop" 
+                                                    : "Record"}
+                                        </span>
                                     </Button>
                                 )}
 
@@ -848,17 +864,24 @@ export function CustomControlBar({
                         {canRecord && onToggleRecording && (
                             <Button
                                 onClick={handleRecordingClick}
-                                disabled={isRecordingLoading}
+                                disabled={isRecordingLoading || isRecordingStarting}
                                 variant={isRecording ? "destructive" : "secondary"}
                                 size="icon"
                                 className={cn(
                                     "rounded-full size-12 transition-all duration-300",
                                     isRecording && "ring-2 ring-red-500/50 ring-offset-2 ring-offset-background",
-                                    !isRecording && "hover:bg-destructive/10 hover:text-destructive"
+                                    isRecordingStarting && "ring-2 ring-yellow-500/50 ring-offset-2 ring-offset-background",
+                                    !isRecording && !isRecordingStarting && "hover:bg-destructive/10 hover:text-destructive"
                                 )}
-                                title={isRecording ? "Stop Recording & End Meeting" : "Start Recording"}
+                                title={
+                                    isRecordingStarting 
+                                        ? "Recording is starting... please wait" 
+                                        : isRecording 
+                                            ? "Stop Recording & End Meeting" 
+                                            : "Start Recording"
+                                }
                             >
-                                {isRecordingLoading ? (
+                                {isRecordingLoading || isRecordingStarting ? (
                                     <Loader2 className="size-6 animate-spin" />
                                 ) : (
                                     <Disc className={cn(

@@ -820,7 +820,16 @@ func (h *Handler) EndCall(c *gin.Context) {
 				time.Sleep(2 * time.Second)
 
 				// Broadcast recording stopped event
-				payload := []byte(`{"type": "recording", "status": "stopped"}`)
+				recordingMsg := map[string]interface{}{
+					"type":     "recording",
+					"status":   "stopped",
+					"egressId": activeRecording.EgressID,
+				}
+				payload, err := json.Marshal(recordingMsg)
+				if err != nil {
+					slog.Error("failed to marshal recording stopped message", "err", err)
+					payload = []byte(`{"type": "recording", "status": "stopped"}`)
+				}
 				if err := h.LiveKit.PublishData(call.RoomName, payload); err != nil {
 					slog.Error("failed to broadcast recording stopped event", "err", err, "room_name", call.RoomName)
 				}
@@ -971,7 +980,16 @@ func (h *Handler) StartRecording(c *gin.Context) {
 
 	// Broadcast recording started event to all participants
 	if h.LiveKit != nil {
-		payload := []byte(`{"type": "recording", "status": "started"}`)
+		recordingMsg := map[string]interface{}{
+			"type":     "recording",
+			"status":   "started",
+			"egressId": egressID,
+		}
+		payload, err := json.Marshal(recordingMsg)
+		if err != nil {
+			slog.Error("failed to marshal recording started message", "err", err)
+			payload = []byte(`{"type": "recording", "status": "started"}`)
+		}
 		if err := h.LiveKit.PublishData(call.RoomName, payload); err != nil {
 			slog.Error("failed to broadcast recording started event", "err", err, "room_name", call.RoomName)
 		}
@@ -1080,7 +1098,16 @@ func (h *Handler) StopRecording(c *gin.Context) {
 
 	// Broadcast recording stopped event so bot can clean up before seeing "meeting ended" screen
 	if h.LiveKit != nil {
-		payload := []byte(`{"type": "recording", "status": "stopped"}`)
+		recordingMsg := map[string]interface{}{
+			"type":     "recording",
+			"status":   "stopped",
+			"egressId": egressID,
+		}
+		payload, err := json.Marshal(recordingMsg)
+		if err != nil {
+			slog.Error("failed to marshal recording stopped message", "err", err)
+			payload = []byte(`{"type": "recording", "status": "stopped"}`)
+		}
 		if err := h.LiveKit.PublishData(call.RoomName, payload); err != nil {
 			slog.Error("failed to broadcast recording stopped event", "err", err, "room_name", call.RoomName)
 		}
@@ -1201,21 +1228,48 @@ func (h *Handler) GetActiveCalls(c *gin.Context) {
 	for _, call := range calls {
 		participants, err := h.LiveKit.ListParticipants(call.RoomName)
 		if err != nil {
-			slog.Warn("failed to get live participants from LiveKit, using DB count",
+			// Check if error is "room not found" - this means call is not truly active
+			isRoomNotFound := strings.Contains(err.Error(), "room not found") ||
+				strings.Contains(err.Error(), "Room could not be found") ||
+				strings.Contains(err.Error(), "requested room does not exist")
+
+			if isRoomNotFound {
+				// Room doesn't exist in LiveKit but DB says active - sync issue!
+				slog.Warn("Call marked as active in DB but room doesn't exist in LiveKit - auto-fixing",
+					"call_id", call.ID,
+					"room", call.RoomName,
+					"duration", time.Since(call.CreatedAt))
+
+				// Auto-fix: Mark call as ended to sync DB with LiveKit reality
+				now := time.Now()
+				if err := h.DB.Model(&call).Updates(map[string]interface{}{
+					"status":   "ended",
+					"ended_at": &now,
+				}).Error; err != nil {
+					slog.Error("Failed to auto-fix zombie call status",
+						"call_id", call.ID,
+						"error", err)
+				}
+
+				// Don't include in active calls list
+				continue
+			}
+
+			// Other errors (network, timeout, etc.) - include call but use DB count
+			slog.Warn("Failed to get live participants from LiveKit, using DB count",
 				"call_id", call.ID,
 				"room", call.RoomName,
 				"error", err)
-			if call.ActiveParticipantCount > 0 {
-				results = append(results, ActiveCallResponse{
-					ID:           call.ID.String(),
-					MeetingCode:  call.MeetingCode,
-					RoomName:     call.RoomName,
-					ProjectSlug:  call.ProjectSlug,
-					Title:        call.Title,
-					StartedAt:    *call.StartedAt,
-					Participants: call.ActiveParticipantCount,
-				})
-			}
+
+			results = append(results, ActiveCallResponse{
+				ID:           call.ID.String(),
+				MeetingCode:  call.MeetingCode,
+				RoomName:     call.RoomName,
+				ProjectSlug:  call.ProjectSlug,
+				Title:        call.Title,
+				StartedAt:    *call.StartedAt,
+				Participants: call.ActiveParticipantCount,
+			})
 			continue
 		}
 
@@ -1227,23 +1281,23 @@ func (h *Handler) GetActiveCalls(c *gin.Context) {
 			}
 		}
 
-		slog.Debug("fetched live participant count",
+		slog.Debug("Fetched live participant count",
 			"call_id", call.ID,
 			"room", call.RoomName,
 			"live_count", humanCount,
 			"db_count", call.ActiveParticipantCount)
 
-		if humanCount > 0 {
-			results = append(results, ActiveCallResponse{
-				ID:           call.ID.String(),
-				MeetingCode:  call.MeetingCode,
-				RoomName:     call.RoomName,
-				ProjectSlug:  call.ProjectSlug,
-				Title:        call.Title,
-				StartedAt:    *call.StartedAt,
-				Participants: humanCount,
-			})
-		}
+		// Show all active meetings regardless of participant count
+		// Call is truly active: exists in both DB and LiveKit
+		results = append(results, ActiveCallResponse{
+			ID:           call.ID.String(),
+			MeetingCode:  call.MeetingCode,
+			RoomName:     call.RoomName,
+			ProjectSlug:  call.ProjectSlug,
+			Title:        call.Title,
+			StartedAt:    *call.StartedAt,
+			Participants: humanCount,
+		})
 	}
 
 	c.JSON(http.StatusOK, results)
