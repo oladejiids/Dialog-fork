@@ -138,6 +138,7 @@ func main() {
 		&models.TaskAssignee{},
 		&models.TaskSequence{},
 		&models.TaskStatePreset{},
+		&models.TaskDependency{},
 		&models.Call{},
 		&models.CallParticipant{},
 		&models.CallRecording{},
@@ -145,6 +146,7 @@ func main() {
 		&models.UserLocation{},
 		&models.CallActivity{},
 		&models.CallParticipationSummary{},
+		&models.TaskActivity{},
 	); err != nil {
 		slog.Error("auto migrate", "err", err)
 		os.Exit(1)

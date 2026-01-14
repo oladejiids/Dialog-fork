@@ -1763,7 +1763,9 @@ func extractMentionNames(text string) []string {
 		if len(match) < 3 {
 			continue
 		}
-		name := strings.TrimSpace(match[2])
+		// Treat underscores as spaces for name resolution
+		name := strings.ReplaceAll(match[2], "_", " ")
+		name = strings.TrimSpace(name)
 		if name == "" {
 			continue
 		}

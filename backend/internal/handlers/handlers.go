@@ -273,6 +273,68 @@ func (h *Handler) getUserProjectRole(c *gin.Context, slug string) (string, error
 	return strings.ToLower(member.Role), nil
 }
 
+// getUserAccessibleProjectSlugs returns the list of project slugs the current user can access within the active team.
+// It also returns a boolean indicating if the user has unrestricted access (Super Admin or Team Owner).
+func (h *Handler) getUserAccessibleProjectSlugs(c *gin.Context) ([]string, bool, error) {
+	uid := currentUserID(c)
+	teamID := c.GetString("team.id")
+	if teamID == "" {
+		return nil, false, errors.New("team not set")
+	}
+
+	// Check if user is a team owner
+	var teamMember models.TeamMember
+	isTeamOwner := h.DB.Where("team_id = ? AND user_id = ? AND role = ?", teamID, uid, "owner").First(&teamMember).Error == nil
+
+	// Super admin or team owner sees all projects in the team
+	if config.IsSuperAdmin(uid) || isTeamOwner {
+		var slugs []string
+		if err := h.DB.Model(&models.Project{}).Where("team_id = ?", teamID).Pluck("slug", &slugs).Error; err != nil {
+			return nil, false, err
+		}
+		return slugs, true, nil
+	}
+
+	// Regular users: Get project slugs where user is a member
+	var memberSlugs []string
+	if err := h.DB.Model(&models.ProjectMember{}).
+		Where("user_id = ?", uid).
+		Pluck("project_slug", &memberSlugs).Error; err != nil {
+		return nil, false, err
+	}
+
+	// Filter slugs to only those that exist in the current team
+	if len(memberSlugs) > 0 {
+		var teamSlugs []string
+		if err := h.DB.Model(&models.Project{}).
+			Where("slug IN ? AND team_id = ?", memberSlugs, teamID).
+			Pluck("slug", &teamSlugs).Error; err != nil {
+			return nil, false, err
+		}
+		return teamSlugs, false, nil
+	}
+
+	return []string{}, false, nil
+}
+
 func extractUUID(s string) (uuid.UUID, error) {
 	return uuid.Parse(s)
+}
+
+func (h *Handler) logTaskActivity(tx *gorm.DB, taskID uint, userID, userName, userEmail, userAvatar string, activityType models.TaskActivityType, oldValue, newValue, comment string) error {
+	activity := models.TaskActivity{
+		TaskID:      taskID,
+		UserID:      userID,
+		UserName:    userName,
+		UserEmail:   userEmail,
+		UserAvatar:  userAvatar,
+		Type:        activityType,
+		OldValue:    oldValue,
+		NewValue:    newValue,
+		CommentBody: comment,
+	}
+	if tx != nil {
+		return tx.Create(&activity).Error
+	}
+	return h.DB.Create(&activity).Error
 }
