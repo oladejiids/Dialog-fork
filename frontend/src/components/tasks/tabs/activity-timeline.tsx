@@ -1,5 +1,5 @@
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import type { TaskActivity, TaskView } from "@/types/tasks";
+import type { ProjectMember, TaskActivity, TaskView } from "@/types/tasks";
 import { initialsFromName } from "../util";
 import {
   Calendar,
@@ -18,9 +18,15 @@ import {
 import { formatTimeAgo } from "@/lib/date";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
-import { addTaskComment, fetchTaskActivity } from "@/lib/tasks-api";
+import {
+  addTaskComment,
+  fetchTaskActivity,
+  fetchProjectMembers,
+} from "@/lib/tasks-api";
 import { Button } from "@/components/ui/button";
 import { PriorityIndicator } from "../priority-indicator";
+import { UserPopover } from "../user-popover";
+import { TaskPopover } from "../task-popover";
 
 const ACTIVITY_ICONS: Record<string, any> = {
   task_created: User,
@@ -48,21 +54,34 @@ export function ActivityTimeline({
 }) {
   const [commentText, setCommentText] = useState("");
   const [activities, setActivities] = useState<TaskActivity[]>([]);
+  const [members, setMembers] = useState<ProjectMember[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
   const loadActivities = async () => {
     try {
-      const data = await fetchTaskActivity(task.projectSlug, task.number);
-      setActivities(data.items);
+      const resp = await fetchTaskActivity(task.projectSlug, task.number);
+      setActivities(resp.items);
     } catch (error) {
       console.error("Failed to load activities", error);
-    } finally {
-      setIsLoading(false);
+    }
+  };
+
+  const loadMembers = async () => {
+    try {
+      const data = await fetchProjectMembers(task.projectSlug);
+      setMembers(data);
+    } catch (error) {
+      console.error("Failed to load project members", error);
     }
   };
 
   useEffect(() => {
-    loadActivities();
+    const init = async () => {
+      setIsLoading(true);
+      await Promise.all([loadActivities(), loadMembers()]);
+      setIsLoading(false);
+    };
+    init();
   }, [task.projectSlug, task.number, nonce]);
 
   const handlePostComment = async () => {
@@ -115,6 +134,10 @@ export function ActivityTimeline({
               activity.type === "assignee_added" &&
               activity.newValue === activity.userName;
 
+            const initiator = members.find((m) => m.userId === activity.userId);
+            const getMemberByName = (name: string) =>
+              members.find((m) => m.name === name || m.userName === name);
+
             return (
               <div key={activity.id} className="relative group">
                 {/* Timeline Line */}
@@ -152,9 +175,18 @@ export function ActivityTimeline({
 
                   <div className="flex-1 pt-0.5">
                     <div className="flex items-center flex-wrap gap-x-1.5 text-[13.5px] leading-tight">
-                      <span className="font-medium text-[#EEEFFC]">
-                        {activity.userName || "anon"}
-                      </span>
+                      <UserPopover
+                        user={
+                          initiator || {
+                            name: activity.userName,
+                            avatarUrl: activity.userAvatar,
+                          }
+                        }
+                      >
+                        <span className="font-medium text-[#EEEFFC]">
+                          {activity.userName || "anon"}
+                        </span>
+                      </UserPopover>
 
                       {/* Content Renderer */}
                       {activity.type === "task_created" && (
@@ -174,18 +206,28 @@ export function ActivityTimeline({
                       {activity.type == "dependency_added" && (
                         <span className="text-[#858699]">
                           added dependency{" "}
-                          <span className="text-[#EEEFFC] bg-white/[0.03] px-1.5 py-0.5 rounded">
-                            {activity.newValue}
-                          </span>
+                          <TaskPopover
+                            projectSlug={task.projectSlug}
+                            taskNumber={activity.newValue || ""}
+                          >
+                            <span className="text-[#EEEFFC] bg-white/[0.03] px-1.5 py-0.5 rounded">
+                              {activity.newValue}
+                            </span>
+                          </TaskPopover>
                           .
                         </span>
                       )}
                       {activity.type == "dependency_removed" && (
                         <span className="text-[#858699]">
                           removed dependency{" "}
-                          <span className="text-[#EEEFFC] bg-white/[0.03] px-1.5 py-0.5 rounded">
-                            {activity.oldValue}
-                          </span>
+                          <TaskPopover
+                            projectSlug={task.projectSlug}
+                            taskNumber={activity.oldValue || ""}
+                          >
+                            <span className="text-[#EEEFFC] bg-white/[0.03] px-1.5 py-0.5 rounded">
+                              {activity.oldValue}
+                            </span>
+                          </TaskPopover>
                           .
                         </span>
                       )}
@@ -225,6 +267,37 @@ export function ActivityTimeline({
                           <span>.</span>
                         </span>
                       )}
+                      {activity.type === "parent_changed" && (
+                        <span className="text-[#858699]">
+                          changed parent from{" "}
+                          {activity.oldValue ? (
+                            <TaskPopover
+                              projectSlug={task.projectSlug}
+                              taskNumber={activity.oldValue}
+                            >
+                              <span className="text-[#EEEFFC] bg-white/[0.03] px-1.5 py-0.5 rounded">
+                                {activity.oldValue}
+                              </span>
+                            </TaskPopover>
+                          ) : (
+                            <span className="text-[#EEEFFC]">none</span>
+                          )}{" "}
+                          to{" "}
+                          {activity.newValue ? (
+                            <TaskPopover
+                              projectSlug={task.projectSlug}
+                              taskNumber={activity.newValue}
+                            >
+                              <span className="text-[#EEEFFC] bg-white/[0.03] px-1.5 py-0.5 rounded">
+                                {activity.newValue}
+                              </span>
+                            </TaskPopover>
+                          ) : (
+                            <span className="text-[#EEEFFC]">none</span>
+                          )}
+                          .
+                        </span>
+                      )}
                       {activity.type === "assignee_added" && (
                         <span className="text-[#858699]">
                           {isSelfAssigned ? (
@@ -232,9 +305,13 @@ export function ActivityTimeline({
                           ) : (
                             <>
                               assigned{" "}
-                              <span className="text-[#EEEFFC]">
-                                {activity.newValue}
-                              </span>
+                              <UserPopover
+                                user={getMemberByName(activity.newValue || "")}
+                              >
+                                <span className="text-[#EEEFFC]">
+                                  {activity.newValue}
+                                </span>
+                              </UserPopover>
                               .
                             </>
                           )}
@@ -243,9 +320,13 @@ export function ActivityTimeline({
                       {activity.type == "assignee_removed" && (
                         <span className="text-[#858699]">
                           unassigned{" "}
-                          <span className="text-[#EEEFFC]">
-                            {activity.oldValue}
-                          </span>
+                          <UserPopover
+                            user={getMemberByName(activity.oldValue || "")}
+                          >
+                            <span className="text-[#EEEFFC]">
+                              {activity.oldValue}
+                            </span>
+                          </UserPopover>
                           .
                         </span>
                       )}
