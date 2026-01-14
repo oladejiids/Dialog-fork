@@ -2371,3 +2371,139 @@ func generate4DigitCode(db *gorm.DB) string {
 	}
 	return token
 }
+
+// UpdateHandRaise handles raising and lowering hand during a call
+// @Summary      Update Hand Raise Status
+// @Description  Raises or lowers hand during a live call
+// @Tags         Calls
+// @Accept       json
+// @Produce      json
+// @Param        id   path      string  true  "Call ID"
+// @Param        body body      object  true  "Hand raise status"
+// @Success      200  {object}  map[string]interface{}
+// @Failure      400  {object}  map[string]interface{}
+// @Failure      401  {object}  map[string]interface{}
+// @Failure      404  {object}  map[string]interface{}
+// @Failure      500  {object}  map[string]interface{}
+// @Router       /calls/{id}/hand-raise [post]
+func (h *Handler) UpdateHandRaise(c *gin.Context) {
+	callID, userID, err := h.validateCallAndUser(c)
+	if err != nil {
+		return
+	}
+
+	var req struct {
+		Raised *bool `json:"raised" binding:"required"`
+	}
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondError(c, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	if req.Raised == nil {
+		respondError(c, http.StatusBadRequest, "raised field is required")
+		return
+	}
+
+	if *req.Raised {
+		if err := h.ActivityService.LogHandRaise(callID, userID); err != nil {
+			slog.Error("Failed to log hand raise", "err", err, "callID", callID, "userID", userID)
+			respondError(c, http.StatusInternalServerError, "Failed to log hand raise")
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"success": true, "raised": true})
+	} else {
+		if err := h.ActivityService.LogHandLower(callID, userID); err != nil {
+			slog.Error("Failed to log hand lower", "err", err, "callID", callID, "userID", userID)
+			respondError(c, http.StatusInternalServerError, "Failed to log hand lower")
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"success": true, "raised": false})
+	}
+}
+
+// SendEmojiReaction logs when a user sends an emoji reaction during a call
+// @Summary      Send Emoji Reaction
+// @Description  Logs when a user sends an emoji reaction during a live call
+// @Tags         Calls
+// @Accept       json
+// @Produce      json
+// @Param        id   path      string  true  "Call ID"
+// @Param        body body      object  true  "Emoji Data"
+// @Success      200  {object}  map[string]interface{}
+// @Failure      400  {object}  map[string]interface{}
+// @Failure      401  {object}  map[string]interface{}
+// @Failure      404  {object}  map[string]interface{}
+// @Failure      500  {object}  map[string]interface{}
+// @Router       /calls/{id}/emoji-reaction [post]
+func (h *Handler) SendEmojiReaction(c *gin.Context) {
+	callID, userID, err := h.validateCallAndUser(c)
+	if err != nil {
+		return
+	}
+
+	var req struct {
+		Emoji string `json:"emoji" binding:"required"`
+	}
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondError(c, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	if req.Emoji == "" {
+		respondError(c, http.StatusBadRequest, "Emoji is required")
+		return
+	}
+
+	if err := h.ActivityService.LogEmojiReaction(callID, userID, req.Emoji); err != nil {
+		slog.Error("Failed to log emoji reaction", "err", err, "callID", callID, "userID", userID, "emoji", req.Emoji)
+		respondError(c, http.StatusInternalServerError, "Failed to log emoji reaction")
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"success": true, "emoji": req.Emoji})
+}
+
+// validateCallAndUser validates call ID and user authentication
+func (h *Handler) validateCallAndUser(c *gin.Context) (uuid.UUID, uuid.UUID, error) {
+	callIDStr := c.Param("id")
+	if callIDStr == "" {
+		respondError(c, http.StatusBadRequest, "call ID required")
+		return uuid.Nil, uuid.Nil, fmt.Errorf("call ID required")
+	}
+
+	var call models.Call
+	var err error
+
+	if callUUID, parseErr := uuid.Parse(callIDStr); parseErr == nil {
+		err = h.DB.Where("id = ?", callUUID).First(&call).Error
+	} else {
+		err = h.DB.Where("meeting_code = ?", callIDStr).First(&call).Error
+	}
+
+	if err != nil {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusNotFound, "call not found")
+		} else {
+			slog.Error("failed to fetch call", "err", err, "callID", callIDStr)
+			respondError(c, http.StatusInternalServerError, "Failed to fetch call")
+		}
+		return uuid.Nil, uuid.Nil, err
+	}
+
+	userIDStr, isAuthenticated := c.Get("user.subject")
+	if !isAuthenticated {
+		respondError(c, http.StatusUnauthorized, "Authentication required")
+		return uuid.Nil, uuid.Nil, fmt.Errorf("authentication required")
+	}
+
+	userID, err := uuid.Parse(userIDStr.(string))
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "Invalid user ID")
+		return uuid.Nil, uuid.Nil, err
+	}
+
+	return call.ID, userID, nil
+}

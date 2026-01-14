@@ -48,6 +48,7 @@ import { useIsMobile } from '@/hooks/use-mobile';
 import { DeviceSelectorMenu } from './device-selector-menu';
 import { useDeviceManager } from '@/hooks/use-device-manager';
 import { useCall } from '@/context/CallContext';
+import { apiUrl } from '@/lib/api';
 
 interface CustomControlBarProps {
     room: Room | null;
@@ -82,7 +83,7 @@ export function CustomControlBar({
     canRecord,
     onDisconnect
 }: CustomControlBarProps) {
-    const { isMuted, isVideoOff, toggleMute: contextToggleMute, toggleVideo: contextToggleVideo, callIdUuid } = useCall();
+    const { isMuted, isVideoOff, toggleMute: contextToggleMute, toggleVideo: contextToggleVideo, callIdUuid, meetingCode } = useCall();
     
     const localParticipant = room?.localParticipant;
     const actualVideoOff = localParticipant ? !localParticipant.isCameraEnabled : isVideoOff;
@@ -325,6 +326,20 @@ export function CustomControlBar({
             }));
             await localParticipant.publishData(payload, { reliable: true });
 
+            // Log to backend for analytics
+            if (meetingCode) {
+                try {
+                    await fetch(apiUrl(`/calls/${meetingCode}/hand-raise`), {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        credentials: 'include',
+                        body: JSON.stringify({ raised: newHandState })
+                    });
+                } catch (apiErr) {
+                    console.error('Failed to log hand raise to backend:', apiErr);
+                }
+            }
+
             setIsHandRaised(newHandState);
         } catch (err) {
             console.error('Failed to toggle hand raise:', err);
@@ -342,6 +357,20 @@ export function CustomControlBar({
             // Emit local event for self-view
             if (room) {
                 room.emit('dataReceived', payload, localParticipant as unknown as RemoteParticipant, undefined, undefined);
+            }
+
+            // Log to backend for analytics
+            if (meetingCode) {
+                try {
+                    await fetch(apiUrl(`/calls/${meetingCode}/emoji-reaction`), {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        credentials: 'include',
+                        body: JSON.stringify({ emoji })
+                    });
+                } catch (apiErr) {
+                    console.error('Failed to log emoji reaction to backend:', apiErr);
+                }
             }
         } catch (err) {
             console.error('Failed to send reaction:', err);

@@ -17,6 +17,9 @@ const (
 	ActivityTypeCameraChange     ActivityType = "camera_change"
 	ActivityTypeScreenShareStart ActivityType = "screen_share_start"
 	ActivityTypeScreenShareStop  ActivityType = "screen_share_stop"
+	ActivityTypeHandRaise        ActivityType = "hand_raise"
+	ActivityTypeHandLower        ActivityType = "hand_lower"
+	ActivityTypeEmojiReaction    ActivityType = "emoji_reaction"
 )
 
 type DeviceType int
@@ -63,6 +66,8 @@ type ActivityDetails struct {
 	State      string `json:"state,omitempty"`
 	DeviceID   string `json:"deviceId,omitempty"`
 	DeviceName string `json:"deviceName,omitempty"`
+	Emoji      string `json:"emoji,omitempty"`
+	Message    string `json:"message,omitempty"`
 }
 
 type CallParticipationSummary struct {

@@ -463,3 +463,21 @@ func (s *ActivityService) calculateScreenShareDuration(activities []models.CallA
 
 	return totalDuration
 }
+
+// LogHandRaise logs when a user raises their hand
+func (s *ActivityService) LogHandRaise(callID, userID uuid.UUID) error {
+	return s.LogActivity(callID, userID, models.ActivityTypeHandRaise, nil)
+}
+
+// LogHandLower logs when a user lowers their hand
+func (s *ActivityService) LogHandLower(callID, userID uuid.UUID) error {
+	return s.LogActivity(callID, userID, models.ActivityTypeHandLower, nil)
+}
+
+// LogEmojiReaction logs when a user sends an emoji reaction
+func (s *ActivityService) LogEmojiReaction(callID, userID uuid.UUID, emoji string) error {
+	details := &models.ActivityDetails{
+		Emoji: emoji,
+	}
+	return s.LogActivity(callID, userID, models.ActivityTypeEmojiReaction, details)
+}

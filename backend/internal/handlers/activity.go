@@ -231,7 +231,7 @@ func (h *Handler) GetCallParticipationSummary(c *gin.Context) {
 // @Accept json
 // @Produce json
 // @Param id path string true "Call ID"
-// @Success 200 {object} SuccessResponse
+// @Success 200 {object} map[string]interface{}
 // @Failure 400 {object} ErrorEnvelope
 // @Router /calls/{id}/activities/recalculate-durations [post]
 func (h *Handler) RecalculateCallDurations(c *gin.Context) {
@@ -308,7 +308,7 @@ type DeviceAPIObject struct {
 // @Produce json
 // @Param id path string true "Call ID"
 // @Param request body LogActivityAPIRequest true "Activity details"
-// @Success 200 {object} SuccessResponse
+// @Success 200 {object} map[string]interface{}
 // @Router /calls/{id}/activities [post]
 func (h *Handler) LogActivityFromFrontend(c *gin.Context) {
 	callID, err := extractUUID(c.Param("id"))
