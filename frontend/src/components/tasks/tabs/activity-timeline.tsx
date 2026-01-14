@@ -285,10 +285,14 @@ export function ActivityTimeline({
                         activity.newValue && (
                           <span className="text-[#858699]">
                             updated the due date to{" "}
-                            <span className="text-[#EEEFFC]">
+                            <span className="text-[#EEEFFC] bg-white/[0.03] px-1.5 py-0.5 rounded">
                               {new Date(
                                 activity?.newValue || ""
-                              ).toLocaleDateString()}
+                              ).toLocaleDateString("en-US", {
+                                year: "numeric",
+                                month: "short",
+                                day: "numeric",
+                              })}
                             </span>
                             .
                           </span>
