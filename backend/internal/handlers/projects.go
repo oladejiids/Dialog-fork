@@ -542,6 +542,13 @@ func (h *Handler) ListMembers(c *gin.Context) {
 	// shape as in spec
 	out := make([]gin.H, 0, len(ms))
 	for _, m := range ms {
+		if m.Name == "" || m.Name == m.Email {
+			name := h.getUserName(m.UserID)
+			if name != "" {
+				m.Name = name
+			}
+		}
+
 		payload := gin.H{
 			"userId": m.UserID,
 			"email":  m.Email,

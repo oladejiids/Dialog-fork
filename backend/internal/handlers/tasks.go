@@ -669,6 +669,11 @@ func (h *Handler) CreateTask(c *gin.Context) {
 		return
 	}
 
+	// Notify assignees (after transaction commit)
+	for _, a := range validAssignees {
+		h.createTaskNotification(task.ID, task.Number, a.UserID, userID, createdByName, task.Title, task.ProjectSlug, models.NotificationTypeTaskAssigned)
+	}
+
 	if err := h.DB.Preload("Assignees").First(&task, task.ID).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
@@ -1149,6 +1154,8 @@ func (h *Handler) UpdateTaskByNumber(c *gin.Context) {
 				var u models.User
 				if err := h.DB.Select("name").First(&u, "id = ?", id).Error; err == nil {
 					h.logTaskActivity(nil, task.ID, userID, userName, userEmail, userAvatar, models.TaskActivityTypeAssigneeAdded, "", u.Name, "")
+					// Notify assignee
+					h.createTaskNotification(task.ID, task.Number, id, userID, userName, task.Title, projectSlug, models.NotificationTypeTaskAssigned)
 				}
 			}
 		}
@@ -1539,6 +1546,31 @@ func (h *Handler) AddTaskComment(c *gin.Context) {
 	if err := h.logTaskActivity(nil, task.ID, userID, userName, userEmail, userAvatar, models.TaskActivityTypeCommentAdded, "", "", body.Comment); err != nil {
 		respondError(c, http.StatusInternalServerError, "could not add comment")
 		return
+	}
+
+	// Notify for mentions and comments
+	mentionNames := extractMentionNames(body.Comment)
+	mentionedIDs := h.resolveMentionedUserIDs(teamID, mentionNames)
+
+	// Fetch task assignees
+	var assignees []models.TaskAssignee
+	h.DB.Where("task_id = ?", task.ID).Find(&assignees)
+
+	// Keep track of notified users to avoid duplicates
+	notifiedUsers := make(map[string]struct{})
+	for _, id := range mentionedIDs {
+		notifiedUsers[id] = struct{}{}
+	}
+
+	// Create mention notifications
+	h.createTaskMentionNotifications(task.ID, task.Number, mentionedIDs, userID, userName, task.Title, projectSlug)
+
+	// Create comment notifications for assignees (if not already notified via mention)
+	for _, assignee := range assignees {
+		if _, notified := notifiedUsers[assignee.UserID]; !notified {
+			h.createTaskNotification(task.ID, task.Number, assignee.UserID, userID, userName, task.Title, projectSlug, models.NotificationTypeTaskComment)
+			notifiedUsers[assignee.UserID] = struct{}{}
+		}
 	}
 
 	c.Status(http.StatusCreated)

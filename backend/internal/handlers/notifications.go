@@ -219,3 +219,51 @@ func (h *Handler) createMentionNotifications(videoID, commentID string, recipien
 		h.createNotification(notification)
 	}
 }
+
+// Helper function to create task notification
+func (h *Handler) createTaskNotification(taskID uint, taskNumber int64, userID, actorID, actorName, taskTitle, projectSlug string, notifType models.NotificationType) {
+	if userID == actorID {
+		return
+	}
+
+	var title, message string
+	linkURL := fmt.Sprintf("/tasks/%s/%d", projectSlug, taskNumber)
+
+	switch notifType {
+	case models.NotificationTypeTaskAssigned:
+		title = "Assigned to task"
+		message = fmt.Sprintf("%s assigned you to \"%s\"", actorName, taskTitle)
+	case models.NotificationTypeTaskComment:
+		title = "New comment on task"
+		message = fmt.Sprintf("%s commented on \"%s\"", actorName, taskTitle)
+	case models.NotificationTypeTaskMention:
+		title = "You were mentioned in a task"
+		message = fmt.Sprintf("%s mentioned you in \"%s\"", actorName, taskTitle)
+	default:
+		return
+	}
+
+	notification := &models.Notification{
+		ID:          uuid.NewString(),
+		UserID:      userID,
+		Type:        notifType,
+		Title:       title,
+		Message:     message,
+		LinkURL:     &linkURL,
+		Read:        false,
+		CreatedAt:   time.Now(),
+		TaskID:      &taskID,
+		TaskNumber:  &taskNumber,
+		ProjectSlug: &projectSlug,
+		ActorID:     &actorID,
+	}
+
+	h.createNotification(notification)
+}
+
+// Helper function to create task mention notifications
+func (h *Handler) createTaskMentionNotifications(taskID uint, taskNumber int64, recipientIDs []string, actorID, actorName, taskTitle, projectSlug string) {
+	for _, userID := range recipientIDs {
+		h.createTaskNotification(taskID, taskNumber, userID, actorID, actorName, taskTitle, projectSlug, models.NotificationTypeTaskMention)
+	}
+}

@@ -16,7 +16,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import { formatTimeAgo } from "@/lib/date";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo, useRef, useCallback } from "react";
 import { cn } from "@/lib/utils";
 import {
   addTaskComment,
@@ -57,6 +57,25 @@ export function ActivityTimeline({
   const [members, setMembers] = useState<ProjectMember[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
+  const [mentionTriggerIndex, setMentionTriggerIndex] = useState<number | null>(
+    null
+  );
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const mentionSuggestions = useMemo(() => {
+    if (mentionQuery === null) return [];
+    const q = mentionQuery.toLowerCase();
+    return members
+      .filter(
+        (m) =>
+          (m.name || "").toLowerCase().includes(q) ||
+          (m.userName || "").toLowerCase().includes(q)
+      )
+      .slice(0, 8);
+  }, [mentionQuery, members]);
+
   const loadActivities = async () => {
     try {
       const resp = await fetchTaskActivity(task.projectSlug, task.number);
@@ -84,16 +103,101 @@ export function ActivityTimeline({
     init();
   }, [task.projectSlug, task.number, nonce]);
 
+  const insertMention = useCallback(
+    (user: ProjectMember) => {
+      if (mentionTriggerIndex === null) return;
+      const before = commentText.slice(0, mentionTriggerIndex);
+      const queryLen = (mentionQuery ?? "").length;
+      const after = commentText.slice(mentionTriggerIndex + 1 + queryLen);
+      const name = (user.name || user.userName || "").replace(/\s+/g, "_");
+      const mentionText = `@${name} `;
+      const nextValue = `${before}${mentionText}${after}`;
+      setCommentText(nextValue);
+      setMentionQuery(null);
+      setMentionTriggerIndex(null);
+      setMentionIndex(0);
+
+      requestAnimationFrame(() => {
+        if (textareaRef.current) {
+          const caretPos = (before + mentionText).length;
+          textareaRef.current.focus();
+          textareaRef.current.setSelectionRange(caretPos, caretPos);
+        }
+      });
+    },
+    [mentionTriggerIndex, mentionQuery, commentText]
+  );
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (mentionQuery !== null && mentionSuggestions.length > 0) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setMentionIndex((prev) => (prev + 1) % mentionSuggestions.length);
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setMentionIndex(
+          (prev) =>
+            (prev - 1 + mentionSuggestions.length) % mentionSuggestions.length
+        );
+        return;
+      }
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        const selected =
+          mentionSuggestions[mentionIndex] || mentionSuggestions[0];
+        if (selected) insertMention(selected);
+        return;
+      }
+      if (e.key === "Escape") {
+        setMentionQuery(null);
+        setMentionTriggerIndex(null);
+        setMentionIndex(0);
+        return;
+      }
+    }
+
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      handlePostComment();
+    }
+  };
+
   const handlePostComment = async () => {
     if (!commentText.trim()) return;
     try {
       await addTaskComment(task.projectSlug, task.number, commentText);
       setCommentText("");
+      setMentionQuery(null);
+      setMentionTriggerIndex(null);
+      setMentionIndex(0);
       loadActivities();
     } catch (error) {
       console.error("Failed to post comment", error);
     }
   };
+
+  const renderCommentBody = (text?: string) => {
+    if (!text) return null;
+    const parts = text.split(/(@\w+)/g);
+    return parts.map((part, i) => {
+      if (part.startsWith("@")) {
+        const nameWithUnderscores = part.slice(1);
+        const nameWithSpaces = nameWithUnderscores.replace(/_/g, " ");
+        return (
+          <span
+            key={i}
+            className="text-blue-400 font-medium hover:underline cursor-pointer"
+          >
+            @{nameWithSpaces}
+          </span>
+        );
+      }
+      return part;
+    });
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
@@ -115,7 +219,7 @@ export function ActivityTimeline({
         </div>
       </div>
 
-      <div className="relative pl-1 space-y-0 max-h-[calc(100vh-730px)] overflow-y-auto custom-scrollbar">
+      <div className="relative pl-1 space-y-0 min-h-[calc(100vh-730px)] max-h-[calc(100vh-730px)] overflow-y-auto custom-scrollbar">
         {isLoading ? (
           <div className="text-xs text-[#858699] animate-pulse py-4">
             Loading activity...
@@ -395,7 +499,7 @@ export function ActivityTimeline({
                       activity.type === "comment_added" &&
                       activity.commentBody && (
                         <div className="mt-2.5 p-3 bg-white/[0.02] rounded-lg border border-white/[0.04] text-[#EEEFFC] text-[13px] leading-relaxed max-w-2xl">
-                          {activity.commentBody}
+                          {renderCommentBody(activity.commentBody)}
                         </div>
                       )}
                   </div>
@@ -408,10 +512,75 @@ export function ActivityTimeline({
 
       {/* Comment Input */}
       <div className="relative">
+        {mentionQuery !== null && mentionSuggestions.length > 0 && (
+          <div className="absolute left-0 bottom-full mb-2 w-64 z-50 rounded-xl bg-[#262626] border border-white/[0.08] shadow-2xl overflow-hidden animate-in fade-in slide-in-from-bottom-2 duration-200">
+            <div className="p-1 px-2 border-b border-white/[0.04] bg-white/[0.02]">
+              <span className="text-[10px] uppercase font-bold text-[#858699] tracking-wider">
+                Select User
+              </span>
+            </div>
+            <div className="max-h-60 overflow-y-auto custom-scrollbar">
+              {mentionSuggestions.map((user, idx) => {
+                const isActive = idx === mentionIndex;
+                return (
+                  <button
+                    key={user.userId}
+                    type="button"
+                    className={cn(
+                      "w-full flex items-center gap-2.5 px-3 py-2 text-left text-[13px] transition-all",
+                      isActive
+                        ? "bg-white/[0.08] text-white"
+                        : "text-[#EEEFFC] hover:bg-white/[0.04]"
+                    )}
+                    onMouseEnter={() => setMentionIndex(idx)}
+                    onClick={() => insertMention(user)}
+                  >
+                    <Avatar className="h-6 w-6 ring-1 ring-white/[0.05]">
+                      <AvatarImage src={user.avatarUrl} alt={user.name} />
+                      <AvatarFallback className="text-[10px] bg-[#2C2D31] text-[#EEEFFC]">
+                        {initialsFromName(user.name || user.userName || "")}
+                      </AvatarFallback>
+                    </Avatar>
+                    <div className="flex-1 min-w-0">
+                      <div className="font-medium truncate">
+                        {user.name || user.userName}
+                      </div>
+                      {user.email && (
+                        <div className="text-[11px] text-[#858699] truncate">
+                          {user.email}
+                        </div>
+                      )}
+                    </div>
+                    {isActive && (
+                      <div className="h-1.5 w-1.5 rounded-full bg-blue-500 shadow-[0_0_8px_rgba(59,130,246,0.5)]" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
         <div className="bg-[#262626] rounded-xl border border-white/[0.04] p-3 space-y-3">
           <textarea
+            ref={textareaRef}
             value={commentText}
-            onChange={(e) => setCommentText(e.target.value)}
+            onChange={(e) => {
+              const value = e.target.value;
+              const caret = e.target.selectionStart ?? value.length;
+              const pre = value.slice(0, caret);
+              const match = pre.match(/@([\w.\-_]{0,32})$/);
+              if (match) {
+                setMentionQuery(match[1]);
+                setMentionTriggerIndex(caret - match[0].length);
+                setMentionIndex(0);
+              } else {
+                setMentionQuery(null);
+                setMentionTriggerIndex(null);
+                setMentionIndex(0);
+              }
+              setCommentText(value);
+            }}
+            onKeyDown={handleKeyDown}
             placeholder="Leave a comment..."
             className="w-full bg-transparent border-none focus:ring-0 text-sm p-0 resize-none min-h-[80px] text-[#EEEFFC]"
           />
