@@ -1476,7 +1476,7 @@ func (h *Handler) UpsertTaskStates(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"items": newStates})
 }
 
-// ListTaskActivity returns all activity logs and comments for a specific task.
+// ListTaskActivity returns activity logs and comments for a specific task with pagination.
 func (h *Handler) ListTaskActivity(c *gin.Context) {
 	projectSlug := c.Param("slug")
 	teamID := c.GetString("team.id")
@@ -1487,19 +1487,33 @@ func (h *Handler) ListTaskActivity(c *gin.Context) {
 		return
 	}
 
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "0"))
+	offset, _ := strconv.Atoi(c.DefaultQuery("offset", "0"))
+
 	var task models.Task
 	if err := h.DB.First(&task, "project_slug = ? AND number = ? AND team_id = ?", projectSlug, number, teamID).Error; err != nil {
 		respondError(c, http.StatusNotFound, "task not found")
 		return
 	}
 
+	var total int64
+	h.DB.Model(&models.TaskActivity{}).Where("task_id = ?", task.ID).Count(&total)
+
 	var activities []models.TaskActivity
-	if err := h.DB.Where("task_id = ?", task.ID).Order("created_at DESC").Find(&activities).Error; err != nil {
+	query := h.DB.Where("task_id = ?", task.ID).Order("created_at DESC")
+	if limit > 0 {
+		query = query.Limit(limit).Offset(offset)
+	}
+
+	if err := query.Find(&activities).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"items": activities})
+	c.JSON(http.StatusOK, gin.H{
+		"items": activities,
+		"total": total,
+	})
 }
 
 // AddTaskComment adds a new comment to a task.

@@ -56,6 +56,8 @@ export function ActivityTimeline({
   const [activities, setActivities] = useState<TaskActivity[]>([]);
   const [members, setMembers] = useState<ProjectMember[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [totalActivities, setTotalActivities] = useState(0);
 
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [mentionTriggerIndex, setMentionTriggerIndex] = useState<number | null>(
@@ -63,6 +65,8 @@ export function ActivityTimeline({
   );
   const [mentionIndex, setMentionIndex] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const PAGE_SIZE = 20;
 
   const mentionSuggestions = useMemo(() => {
     if (mentionQuery === null) return [];
@@ -76,13 +80,28 @@ export function ActivityTimeline({
       .slice(0, 8);
   }, [mentionQuery, members]);
 
-  const loadActivities = async () => {
+  const loadActivities = async (offset = 0) => {
     try {
-      const resp = await fetchTaskActivity(task.projectSlug, task.number);
-      setActivities(resp.items);
+      const resp = await fetchTaskActivity(task.projectSlug, task.number, {
+        limit: PAGE_SIZE,
+        offset: offset,
+      });
+      if (offset === 0) {
+        setActivities(resp.items);
+      } else {
+        setActivities((prev) => [...prev, ...resp.items]);
+      }
+      setTotalActivities(resp.total);
     } catch (error) {
       console.error("Failed to load activities", error);
     }
+  };
+
+  const loadMore = async () => {
+    if (isLoadingMore) return;
+    setIsLoadingMore(true);
+    await loadActivities(activities.length);
+    setIsLoadingMore(false);
   };
 
   const loadMembers = async () => {
@@ -172,7 +191,8 @@ export function ActivityTimeline({
       setMentionQuery(null);
       setMentionTriggerIndex(null);
       setMentionIndex(0);
-      loadActivities();
+      // Reset view to top and load activities to show the new comment
+      await loadActivities(0);
     } catch (error) {
       console.error("Failed to post comment", error);
     }
@@ -197,6 +217,8 @@ export function ActivityTimeline({
       return part;
     });
   };
+
+  const hasMore = activities.length < totalActivities;
 
   return (
     <div className="space-y-6">
@@ -229,284 +251,304 @@ export function ActivityTimeline({
             No activity yet.
           </div>
         ) : (
-          activities.map((activity, i) => {
-            const Icon = ACTIVITY_ICONS[activity.type] || MessageSquare;
-            const isVideoUpdate =
-              activity.type === "comment_added" &&
-              activity.commentBody?.toLowerCase().includes("video update");
-            const isSelfAssigned =
-              activity.type === "assignee_added" &&
-              activity.newValue === activity.userName;
+          <>
+            {activities.map((activity, i) => {
+              const Icon = ACTIVITY_ICONS[activity.type] || MessageSquare;
+              const isVideoUpdate =
+                activity.type === "comment_added" &&
+                activity.commentBody?.toLowerCase().includes("video update");
+              const isSelfAssigned =
+                activity.type === "assignee_added" &&
+                activity.newValue === activity.userName;
 
-            const initiator = members.find((m) => m.userId === activity.userId);
-            const getMemberByName = (name: string) =>
-              members.find((m) => m.name === name || m.userName === name);
+              const initiator = members.find(
+                (m) => m.userId === activity.userId
+              );
+              const getMemberByName = (name: string) =>
+                members.find((m) => m.name === name || m.userName === name);
 
-            return (
-              <div key={activity.id} className="relative group">
-                {/* Timeline Line */}
-                {i !== activities.length - 1 && (
-                  <div className="absolute left-[11.5px] top-8 bottom-0 w-[1px] bg-white/[0.06]" />
-                )}
+              return (
+                <div key={activity.id} className="relative group">
+                  {/* Timeline Line */}
+                  {(i !== activities.length - 1 || hasMore) && (
+                    <div className="absolute left-[11.5px] top-8 bottom-0 w-[1px] bg-white/[0.06]" />
+                  )}
 
-                <div className="flex gap-4 py-3">
-                  <div className="relative flex-shrink-0 w-6 flex justify-center">
-                    {activity.type === "task_created" ||
-                    (activity.type === "assignee_added" && isSelfAssigned) ? (
-                      <Avatar className="h-6 w-6 ring-1 ring-white/[0.05]">
-                        <AvatarImage src={activity.userAvatar} />
-                        <AvatarFallback className="text-[10px] bg-[#2C2D31] text-[#EEEFFC]">
-                          {initialsFromName(activity.userName)}
-                        </AvatarFallback>
-                      </Avatar>
-                    ) : isVideoUpdate ? (
-                      <div className="h-6 w-6 flex items-center justify-center">
-                        <Plus className="h-4 w-4 text-[#858699]" />
-                      </div>
-                    ) : (
-                      <div className="h-6 w-6 flex items-center justify-center">
-                        <Icon
-                          className={cn(
-                            "h-[14px] w-[14px]",
-                            activity.type === "state_changed"
-                              ? "text-yellow-500/80 stroke-[2.5px]"
-                              : "text-[#858699]"
-                          )}
-                        />
-                      </div>
-                    )}
-                  </div>
+                  <div className="flex gap-4 py-3">
+                    <div className="relative flex-shrink-0 w-6 flex justify-center">
+                      {activity.type === "task_created" ||
+                      (activity.type === "assignee_added" && isSelfAssigned) ? (
+                        <Avatar className="h-6 w-6 ring-1 ring-white/[0.05]">
+                          <AvatarImage src={activity.userAvatar} />
+                          <AvatarFallback className="text-[10px] bg-[#2C2D31] text-[#EEEFFC]">
+                            {initialsFromName(activity.userName)}
+                          </AvatarFallback>
+                        </Avatar>
+                      ) : isVideoUpdate ? (
+                        <div className="h-6 w-6 flex items-center justify-center">
+                          <Plus className="h-4 w-4 text-[#858699]" />
+                        </div>
+                      ) : (
+                        <div className="h-6 w-6 flex items-center justify-center">
+                          <Icon
+                            className={cn(
+                              "h-[14px] w-[14px]",
+                              activity.type === "state_changed"
+                                ? "text-yellow-500/80 stroke-[2.5px]"
+                                : "text-[#858699]"
+                            )}
+                          />
+                        </div>
+                      )}
+                    </div>
 
-                  <div className="flex-1 pt-0.5">
-                    <div className="flex items-center flex-wrap gap-x-1.5 text-[13.5px] leading-tight">
-                      <UserPopover
-                        user={
-                          initiator || {
-                            name: activity.userName,
-                            avatarUrl: activity.userAvatar,
+                    <div className="flex-1 pt-0.5">
+                      <div className="flex items-center flex-wrap gap-x-1.5 text-[13.5px] leading-tight">
+                        <UserPopover
+                          user={
+                            initiator || {
+                              name: activity.userName,
+                              avatarUrl: activity.userAvatar,
+                            }
                           }
-                        }
-                      >
-                        <span className="font-medium text-[#EEEFFC]">
-                          {activity.userName || "anon"}
-                        </span>
-                      </UserPopover>
+                        >
+                          <span className="font-medium text-[#EEEFFC]">
+                            {activity.userName || "anon"}
+                          </span>
+                        </UserPopover>
 
-                      {/* Content Renderer */}
-                      {activity.type === "task_created" && (
-                        <span className="text-[#858699]">
-                          created the issue.
-                        </span>
-                      )}
-                      {activity.type === "title_updated" && (
-                        <span className="text-[#858699]">
-                          updated the title to{" "}
-                          <span className="text-[#EEEFFC] bg-white/[0.03] px-1.5 py-0.5 rounded">
-                            {activity.newValue}
+                        {/* Content Renderer */}
+                        {activity.type === "task_created" && (
+                          <span className="text-[#858699]">
+                            created the issue.
                           </span>
-                          .
-                        </span>
-                      )}
-                      {activity.type == "dependency_added" && (
-                        <span className="text-[#858699]">
-                          added dependency{" "}
-                          <TaskPopover
-                            projectSlug={task.projectSlug}
-                            taskNumber={activity.newValue || ""}
-                          >
+                        )}
+                        {activity.type === "title_updated" && (
+                          <span className="text-[#858699]">
+                            updated the title to{" "}
                             <span className="text-[#EEEFFC] bg-white/[0.03] px-1.5 py-0.5 rounded">
                               {activity.newValue}
                             </span>
-                          </TaskPopover>
-                          .
-                        </span>
-                      )}
-                      {activity.type == "dependency_removed" && (
-                        <span className="text-[#858699]">
-                          removed dependency{" "}
-                          <TaskPopover
-                            projectSlug={task.projectSlug}
-                            taskNumber={activity.oldValue || ""}
-                          >
-                            <span className="text-[#EEEFFC] bg-white/[0.03] px-1.5 py-0.5 rounded">
-                              {activity.oldValue}
-                            </span>
-                          </TaskPopover>
-                          .
-                        </span>
-                      )}
-                      {activity.type === "state_changed" && (
-                        <span className="text-[#858699]">
-                          changed status from{" "}
-                          <span className="text-[#EEEFFC] bg-white/[0.03] px-1.5 py-0.5 rounded">
-                            {activity.oldValue}
-                          </span>{" "}
-                          to{" "}
-                          <span className="text-[#EEEFFC] bg-white/[0.03] px-1.5 py-0.5 rounded">
-                            {activity.newValue}
+                            .
                           </span>
-                          .
-                        </span>
-                      )}
-                      {activity.type === "priority_updated" && (
-                        <span className="text-[#858699] flex items-center gap-1">
-                          <span>changed priority from</span>
-                          <div className="flex items-center gap-1 bg-white/[0.03] px-1.5 py-0.5 rounded">
-                            <PriorityIndicator
-                              priority={activity.oldValue || ""}
-                            />
-                            <span className="text-[#EEEFFC]">
-                              {activity.oldValue}
-                            </span>
-                          </div>
-                          <span>to</span>
-                          <div className="flex items-center gap-1 bg-white/[0.03] px-1.5 py-0.5 rounded">
-                            <PriorityIndicator
-                              priority={activity.newValue || ""}
-                            />
-                            <span className="text-[#EEEFFC]">
-                              {activity.newValue}
-                            </span>
-                          </div>
-                          <span>.</span>
-                        </span>
-                      )}
-                      {activity.type === "parent_changed" && (
-                        <span className="text-[#858699]">
-                          changed parent from{" "}
-                          {activity.oldValue ? (
+                        )}
+                        {activity.type == "dependency_added" && (
+                          <span className="text-[#858699]">
+                            added dependency{" "}
                             <TaskPopover
                               projectSlug={task.projectSlug}
-                              taskNumber={activity.oldValue}
-                            >
-                              <span className="text-[#EEEFFC] bg-white/[0.03] px-1.5 py-0.5 rounded">
-                                {activity.oldValue}
-                              </span>
-                            </TaskPopover>
-                          ) : (
-                            <span className="text-[#EEEFFC]">none</span>
-                          )}{" "}
-                          to{" "}
-                          {activity.newValue ? (
-                            <TaskPopover
-                              projectSlug={task.projectSlug}
-                              taskNumber={activity.newValue}
+                              taskNumber={activity.newValue || ""}
                             >
                               <span className="text-[#EEEFFC] bg-white/[0.03] px-1.5 py-0.5 rounded">
                                 {activity.newValue}
                               </span>
                             </TaskPopover>
-                          ) : (
-                            <span className="text-[#EEEFFC]">none</span>
-                          )}
-                          .
-                        </span>
-                      )}
-                      {activity.type === "assignee_added" && (
-                        <span className="text-[#858699]">
-                          {isSelfAssigned ? (
-                            "self-assigned the issue."
-                          ) : (
-                            <>
-                              assigned{" "}
-                              <UserPopover
-                                user={getMemberByName(activity.newValue || "")}
-                              >
-                                <span className="text-[#EEEFFC]">
-                                  {activity.newValue}
-                                </span>
-                              </UserPopover>
-                              .
-                            </>
-                          )}
-                        </span>
-                      )}
-                      {activity.type == "assignee_removed" && (
-                        <span className="text-[#858699]">
-                          unassigned{" "}
-                          <UserPopover
-                            user={getMemberByName(activity.oldValue || "")}
-                          >
-                            <span className="text-[#EEEFFC]">
-                              {activity.oldValue}
-                            </span>
-                          </UserPopover>
-                          .
-                        </span>
-                      )}
-                      {activity.type === "description_updated" && (
-                        <span className="text-[#858699]">
-                          updated the description of the issue.
-                        </span>
-                      )}
-                      {activity.type === "tag_added" && (
-                        <span className="text-[#858699]">
-                          added labels{" "}
-                          <span className="text-[#EEEFFC]">
-                            {activity?.newValue?.split(":")[1] ||
-                              activity?.newValue}
+                            .
                           </span>
-                          .
-                        </span>
-                      )}
-                      {activity.type === "tag_removed" && (
-                        <span className="text-[#858699]">
-                          removed labels{" "}
-                          <span className="text-[#EEEFFC]">
-                            {activity.oldValue?.split(":")[1] ||
-                              activity.oldValue}
-                          </span>
-                          .
-                        </span>
-                      )}
-                      {activity.type === "comment_added" && (
-                        <span className="text-[#858699]">
-                          {isVideoUpdate
-                            ? "added a video update"
-                            : "commented."}
-                        </span>
-                      )}
-                      {activity.type === "due_date_updated" &&
-                        activity.newValue && (
+                        )}
+                        {activity.type == "dependency_removed" && (
                           <span className="text-[#858699]">
-                            updated the due date to{" "}
+                            removed dependency{" "}
+                            <TaskPopover
+                              projectSlug={task.projectSlug}
+                              taskNumber={activity.oldValue || ""}
+                            >
+                              <span className="text-[#EEEFFC] bg-white/[0.03] px-1.5 py-0.5 rounded">
+                                {activity.oldValue}
+                              </span>
+                            </TaskPopover>
+                            .
+                          </span>
+                        )}
+                        {activity.type === "state_changed" && (
+                          <span className="text-[#858699]">
+                            changed status from{" "}
                             <span className="text-[#EEEFFC] bg-white/[0.03] px-1.5 py-0.5 rounded">
-                              {new Date(
-                                activity?.newValue || ""
-                              ).toLocaleDateString("en-US", {
-                                year: "numeric",
-                                month: "short",
-                                day: "numeric",
-                              })}
+                              {activity.oldValue}
+                            </span>{" "}
+                            to{" "}
+                            <span className="text-[#EEEFFC] bg-white/[0.03] px-1.5 py-0.5 rounded">
+                              {activity.newValue}
                             </span>
                             .
                           </span>
                         )}
-
-                      {activity.type === "due_date_updated" &&
-                        activity.oldValue && (
-                          <span className="text-[#858699]">
-                            removed the due date.
+                        {activity.type === "priority_updated" && (
+                          <span className="text-[#858699] flex items-center gap-1">
+                            <span>changed priority from</span>
+                            <div className="flex items-center gap-1 bg-white/[0.03] px-1.5 py-0.5 rounded">
+                              <PriorityIndicator
+                                priority={activity.oldValue || ""}
+                              />
+                              <span className="text-[#EEEFFC]">
+                                {activity.oldValue}
+                              </span>
+                            </div>
+                            <span>to</span>
+                            <div className="flex items-center gap-1 bg-white/[0.03] px-1.5 py-0.5 rounded">
+                              <PriorityIndicator
+                                priority={activity.newValue || ""}
+                              />
+                              <span className="text-[#EEEFFC]">
+                                {activity.newValue}
+                              </span>
+                            </div>
+                            <span>.</span>
                           </span>
                         )}
+                        {activity.type === "parent_changed" && (
+                          <span className="text-[#858699]">
+                            changed parent from{" "}
+                            {activity.oldValue ? (
+                              <TaskPopover
+                                projectSlug={task.projectSlug}
+                                taskNumber={activity.oldValue}
+                              >
+                                <span className="text-[#EEEFFC] bg-white/[0.03] px-1.5 py-0.5 rounded">
+                                  {activity.oldValue}
+                                </span>
+                              </TaskPopover>
+                            ) : (
+                              <span className="text-[#EEEFFC]">none</span>
+                            )}{" "}
+                            to{" "}
+                            {activity.newValue ? (
+                              <TaskPopover
+                                projectSlug={task.projectSlug}
+                                taskNumber={activity.newValue}
+                              >
+                                <span className="text-[#EEEFFC] bg-white/[0.03] px-1.5 py-0.5 rounded">
+                                  {activity.newValue}
+                                </span>
+                              </TaskPopover>
+                            ) : (
+                              <span className="text-[#EEEFFC]">none</span>
+                            )}
+                            .
+                          </span>
+                        )}
+                        {activity.type === "assignee_added" && (
+                          <span className="text-[#858699]">
+                            {isSelfAssigned ? (
+                              "self-assigned the issue."
+                            ) : (
+                              <>
+                                assigned{" "}
+                                <UserPopover
+                                  user={getMemberByName(
+                                    activity.newValue || ""
+                                  )}
+                                >
+                                  <span className="text-[#EEEFFC]">
+                                    {activity.newValue}
+                                  </span>
+                                </UserPopover>
+                                .
+                              </>
+                            )}
+                          </span>
+                        )}
+                        {activity.type == "assignee_removed" && (
+                          <span className="text-[#858699]">
+                            unassigned{" "}
+                            <UserPopover
+                              user={getMemberByName(activity.oldValue || "")}
+                            >
+                              <span className="text-[#EEEFFC]">
+                                {activity.oldValue}
+                              </span>
+                            </UserPopover>
+                            .
+                          </span>
+                        )}
+                        {activity.type === "description_updated" && (
+                          <span className="text-[#858699]">
+                            updated the description of the issue.
+                          </span>
+                        )}
+                        {activity.type === "tag_added" && (
+                          <span className="text-[#858699]">
+                            added labels{" "}
+                            <span className="text-[#EEEFFC]">
+                              {activity?.newValue?.split(":")[1] ||
+                                activity?.newValue}
+                            </span>
+                            .
+                          </span>
+                        )}
+                        {activity.type === "tag_removed" && (
+                          <span className="text-[#858699]">
+                            removed labels{" "}
+                            <span className="text-[#EEEFFC]">
+                              {activity.oldValue?.split(":")[1] ||
+                                activity.oldValue}
+                            </span>
+                            .
+                          </span>
+                        )}
+                        {activity.type === "comment_added" && (
+                          <span className="text-[#858699]">
+                            {isVideoUpdate
+                              ? "added a video update"
+                              : "commented."}
+                          </span>
+                        )}
+                        {activity.type === "due_date_updated" &&
+                          activity.newValue && (
+                            <span className="text-[#858699]">
+                              updated the due date to{" "}
+                              <span className="text-[#EEEFFC] bg-white/[0.03] px-1.5 py-0.5 rounded">
+                                {new Date(
+                                  activity?.newValue || ""
+                                ).toLocaleDateString("en-US", {
+                                  year: "numeric",
+                                  month: "short",
+                                  day: "numeric",
+                                })}
+                              </span>
+                              .
+                            </span>
+                          )}
 
-                      <span className="text-[#52526F] text-[12px] ml-1">
-                        {formatTimeAgo(activity.createdAt)}
-                      </span>
+                        {activity.type === "due_date_updated" &&
+                          activity.oldValue && (
+                            <span className="text-[#858699]">
+                              removed the due date.
+                            </span>
+                          )}
+
+                        <span className="text-[#52526F] text-[12px] ml-1">
+                          {formatTimeAgo(activity.createdAt)}
+                        </span>
+                      </div>
+
+                      {!isVideoUpdate &&
+                        activity.type === "comment_added" &&
+                        activity.commentBody && (
+                          <div className="mt-2.5 p-3 bg-white/[0.02] rounded-lg border border-white/[0.04] text-[#EEEFFC] text-[13px] leading-relaxed max-w-2xl">
+                            {renderCommentBody(activity.commentBody)}
+                          </div>
+                        )}
                     </div>
-
-                    {!isVideoUpdate &&
-                      activity.type === "comment_added" &&
-                      activity.commentBody && (
-                        <div className="mt-2.5 p-3 bg-white/[0.02] rounded-lg border border-white/[0.04] text-[#EEEFFC] text-[13px] leading-relaxed max-w-2xl">
-                          {renderCommentBody(activity.commentBody)}
-                        </div>
-                      )}
                   </div>
                 </div>
+              );
+            })}
+
+            {hasMore && (
+              <div className="py-4 flex justify-center">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={loadMore}
+                  disabled={isLoadingMore}
+                  className="text-xs text-[#858699] hover:text-[#EEEFFC] hover:bg-white/[0.04]"
+                >
+                  {isLoadingMore ? "Loading..." : "Show older activity"}
+                </Button>
               </div>
-            );
-          })
+            )}
+          </>
         )}
       </div>
 

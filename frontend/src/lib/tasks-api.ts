@@ -205,19 +205,25 @@ export async function fetchProjectMembers(
 
 export async function fetchTaskActivity(
   projectSlug: string,
-  number: number
-): Promise<{ items: TaskActivity[] }> {
-  const response = await fetch(
-    apiUrl(`projects/${projectSlug}/tasks/${number}/activity`),
-    {
-      credentials: "include",
-      cache: "no-store",
-    }
-  );
+  number: number,
+  params: { limit?: number; offset?: number } = {}
+): Promise<{ items: TaskActivity[]; total: number }> {
+  const query = new URLSearchParams();
+  if (params.limit) query.set("limit", String(params.limit));
+  if (params.offset) query.set("offset", String(params.offset));
+
+  const url = query.toString()
+    ? apiUrl(`projects/${projectSlug}/tasks/${number}/activity?${query}`)
+    : apiUrl(`projects/${projectSlug}/tasks/${number}/activity`);
+
+  const response = await fetch(url, {
+    credentials: "include",
+    cache: "no-store",
+  });
   if (!response.ok) {
     throw new Error(`Failed to load activities (${response.status})`);
   }
-  return parseJSON<{ items: TaskActivity[] }>(response);
+  return parseJSON<{ items: TaskActivity[]; total: number }>(response);
 }
 
 export async function addTaskComment(
