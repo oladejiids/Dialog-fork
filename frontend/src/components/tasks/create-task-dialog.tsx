@@ -395,17 +395,6 @@ export function TaskDialog({
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent className="bg-[#18181b] border-[#27272a] min-w-[200px] p-1.5 shadow-xl">
-                  <DropdownMenuItem className="flex items-center justify-between text-[#e4e4e7] focus:bg-white/[0.08] rounded-md px-2 py-2 cursor-pointer transition-colors group">
-                    <div className="flex items-center gap-2.5">
-                      <SquarePlus className="h-3.5 w-3.5 text-[#a1a1aa] group-hover:text-white transition-colors" />
-                      <span className="text-[13px] font-medium">
-                        Created from
-                      </span>
-                    </div>
-                    <DropdownMenuShortcut className="text-[#52525b] text-[11px] font-medium tracking-tight">
-                      ⇧⌘P
-                    </DropdownMenuShortcut>
-                  </DropdownMenuItem>
                   {/* Set Due Date Sub-menu */}
                   <DropdownMenuSub>
                     <DropdownMenuSubTrigger className="flex items-center justify-between text-[#e4e4e7] focus:bg-white/[0.08] rounded-md px-2 py-2 cursor-pointer transition-colors group">

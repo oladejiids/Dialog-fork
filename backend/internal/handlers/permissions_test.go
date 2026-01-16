@@ -36,6 +36,7 @@ func setupFullHandlersTest(t *testing.T) (*gorm.DB, *Handler, *gin.Engine) {
 		&models.TaskDependency{},
 		&models.TaskSequence{},
 		&models.TaskStatePreset{},
+		&models.TaskActivity{},
 	); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}

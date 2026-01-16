@@ -1057,6 +1057,10 @@ func (h *Handler) UpdateTaskByNumber(c *gin.Context) {
 			}
 		}
 
+		if body.Progress != nil && *body.Progress != oldTask.Progress {
+			h.logTaskActivity(nil, task.ID, userID, userName, userEmail, userAvatar, models.TaskActivityTypeProgressUpdated, fmt.Sprintf("%d%%", oldTask.Progress), fmt.Sprintf("%d%%", task.Progress), "")
+		}
+
 		// Log parent change
 		if (oldTask.ParentTaskID == nil && task.ParentTaskID != nil) || (oldTask.ParentTaskID != nil && task.ParentTaskID == nil) || (oldTask.ParentTaskID != nil && task.ParentTaskID != nil && *oldTask.ParentTaskID != *task.ParentTaskID) {
 			oldParentVal := ""
@@ -1337,6 +1341,8 @@ func (h *Handler) BulkUpdateTasks(c *gin.Context) {
 			continue
 		}
 
+		oldTaskState := task.State
+		oldTaskProgress := task.Progress
 		updates := make(map[string]any)
 		if body.State != nil {
 			task.State = strings.TrimSpace(*body.State)
@@ -1373,6 +1379,27 @@ func (h *Handler) BulkUpdateTasks(c *gin.Context) {
 			if err := h.DB.Model(&task).Updates(updates).Error; err != nil {
 				respondError(c, http.StatusInternalServerError, "db error")
 				return
+			}
+
+			// Log activity for bulk updates
+			userID := c.GetString("user.subject")
+			userName := c.GetString("user.name")
+			userEmail := c.GetString("user.email")
+			var user models.User
+			h.DB.Select("avatar_url").First(&user, "id = ?", userID)
+			userAvatar := ""
+			if user.AvatarURL != nil {
+				userAvatar = *user.AvatarURL
+			}
+			if userName == "" {
+				userName = h.getUserName(userID)
+			}
+
+			if body.State != nil && task.State != oldTaskState {
+				h.logTaskActivity(nil, task.ID, userID, userName, userEmail, userAvatar, models.TaskActivityTypeStateChanged, oldTaskState, task.State, "")
+			}
+			if body.Progress != nil && task.Progress != oldTaskProgress {
+				h.logTaskActivity(nil, task.ID, userID, userName, userEmail, userAvatar, models.TaskActivityTypeProgressUpdated, fmt.Sprintf("%d%%", oldTaskProgress), fmt.Sprintf("%d%%", task.Progress), "")
 			}
 		}
 

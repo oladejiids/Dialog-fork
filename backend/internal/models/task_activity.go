@@ -21,6 +21,7 @@ const (
 	TaskActivityTypeParentChanged      TaskActivityType = "parent_changed"
 	TaskActivityTypeDependencyAdded    TaskActivityType = "dependency_added"
 	TaskActivityTypeDependencyRemoved  TaskActivityType = "dependency_removed"
+	TaskActivityTypeProgressUpdated    TaskActivityType = "progress_updated"
 )
 
 type TaskActivity struct {
