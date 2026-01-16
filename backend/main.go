@@ -147,6 +147,12 @@ func main() {
 		&models.CallActivity{},
 		&models.CallParticipationSummary{},
 		&models.TaskActivity{},
+		&models.LocationPoint{},
+		&models.Session{},
+		&models.SessionTask{},
+		&models.SessionUpdate{},
+		&models.SessionReflection{},
+		&models.DayStats{},
 	); err != nil {
 		slog.Error("auto migrate", "err", err)
 		os.Exit(1)

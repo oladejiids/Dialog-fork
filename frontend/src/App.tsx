@@ -1,45 +1,63 @@
-import { Routes, Route, useParams } from 'react-router-dom';
-import { apiUrl, coerceArrayResponse } from '@/lib/api';
-import { AppSidebar } from '@/components/partials/sidebar/app-sidebar';
-import { useAuth } from '@/context/AuthContext';
-import { useCallback, useEffect, useState, lazy, Suspense } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
-import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
-import AppHeader from '@/components/partials/app-header';
-import type { VideoItem } from '@/components/partials/video-gallery';
-import { Toaster } from '@/components/ui/sonner';
-import { PiPCallOverlay } from '@/components/call/pip-call-overlay';
+import { Routes, Route, useParams } from "react-router-dom";
+import { apiUrl, coerceArrayResponse } from "@/lib/api";
+import { AppSidebar } from "@/components/partials/sidebar/app-sidebar";
+import { useAuth } from "@/context/AuthContext";
+import { useCallback, useEffect, useState, lazy, Suspense } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
+import AppHeader from "@/components/partials/app-header";
+import type { VideoItem } from "@/components/partials/video-gallery";
+import { Toaster } from "@/components/ui/sonner";
+import { PiPCallOverlay } from "@/components/call/pip-call-overlay";
 
 // Lazy load all page components for code splitting
-const LoginPage = lazy(() => import('./components/pages/login'));
-const SignupWithInvitePage = lazy(() => import('@/components/pages/signup-with-invite').then(m => ({ default: m.SignupWithInvitePage })));
-const HomeAnon = lazy(() => import('@/components/pages/home-anon'));
-const Home = lazy(() => import('@/components/pages/home'));
-const OnboardingPage = lazy(() => import('@/components/pages/onboarding'));
-const ShareResolver = lazy(() => import('@/components/pages/share-resolver'));
-const SharedVideoPlayer = lazy(() => import('@/components/pages/shared-video'));
-const SharedProjectPage = lazy(() => import('@/components/pages/shared-project'));
-const VideoGalleryPage = lazy(() => import('@/components/pages/video-gallery-page'));
-const AllVideosPage = lazy(() => import('@/components/pages/all-videos'));
-const ProjectsIndexPage = lazy(() => import('@/components/pages/projects'));
-const ComingSoon = lazy(() => import('@/components/pages/coming-soon'));
-const SettingsPage = lazy(() => import('@/components/pages/settings'));
-const VideoDetailPage = lazy(() => import('@/components/pages/video-detail'));
-const NotFound = lazy(() => import('@/components/pages/not-found'));
-const AuthCallbackPage = lazy(() => import('@/components/pages/auth-callback'));
-const InvitePage = lazy(() => import('@/components/pages/invite'));
-const ProjectSettingsPage = lazy(() => import('@/components/pages/project-settings'));
-const CalendarPage = lazy(() => import('@/components/pages/calendar'));
-const TasksPage = lazy(() => import('@/components/pages/tasks'));
-const TaskDetail = lazy(() => import('@/components/pages/task-detail'));
-const UsersPage = lazy(() => import('@/components/pages/users'));
-const UserVideosPage = lazy(() => import('@/components/pages/user-videos'));
-const ActivityPage = lazy(() => import('@/components/pages/activity'));
-const CallsHome = lazy(() => import('@/components/pages/calls-home'));
-const ActiveCallsPage = lazy(() => import('@/components/pages/active-calls-page'));
-const LiveCall = lazy(() => import('@/components/pages/live-call'));
-const SharedCall = lazy(() => import('@/components/pages/shared-call'));
-const CallDetail = lazy(() => import('@/components/pages/call-detail'));
+const LoginPage = lazy(() => import("./components/pages/login"));
+const SignupWithInvitePage = lazy(() =>
+  import("@/components/pages/signup-with-invite").then((m) => ({
+    default: m.SignupWithInvitePage,
+  }))
+);
+const HomeAnon = lazy(() => import("@/components/pages/home-anon"));
+const Home = lazy(() => import("@/components/pages/home"));
+const OnboardingPage = lazy(() => import("@/components/pages/onboarding"));
+const ShareResolver = lazy(() => import("@/components/pages/share-resolver"));
+const SharedVideoPlayer = lazy(() => import("@/components/pages/shared-video"));
+const SharedProjectPage = lazy(
+  () => import("@/components/pages/shared-project")
+);
+const VideoGalleryPage = lazy(
+  () => import("@/components/pages/video-gallery-page")
+);
+const AllVideosPage = lazy(() => import("@/components/pages/all-videos"));
+const ProjectsIndexPage = lazy(() => import("@/components/pages/projects"));
+const ComingSoon = lazy(() => import("@/components/pages/coming-soon"));
+const SettingsPage = lazy(() => import("@/components/pages/settings"));
+const VideoDetailPage = lazy(() => import("@/components/pages/video-detail"));
+const NotFound = lazy(() => import("@/components/pages/not-found"));
+const AuthCallbackPage = lazy(() => import("@/components/pages/auth-callback"));
+const InvitePage = lazy(() => import("@/components/pages/invite"));
+const ProjectSettingsPage = lazy(
+  () => import("@/components/pages/project-settings")
+);
+const CalendarPage = lazy(() => import("@/components/pages/calendar"));
+const TasksPage = lazy(() => import("@/components/pages/tasks"));
+const TaskDetail = lazy(() => import("@/components/pages/task-detail"));
+const UsersPage = lazy(() => import("@/components/pages/users"));
+const UserVideosPage = lazy(() => import("@/components/pages/user-videos"));
+const ActivityPage = lazy(() => import("@/components/pages/activity"));
+const UserActivityTimeline = lazy(
+  () => import("@/components/pages/activity-timeline")
+);
+const TeamActivityFeed = lazy(
+  () => import("@/components/pages/team-activity-feed")
+);
+const CallsHome = lazy(() => import("@/components/pages/calls-home"));
+const ActiveCallsPage = lazy(
+  () => import("@/components/pages/active-calls-page")
+);
+const LiveCall = lazy(() => import("@/components/pages/live-call"));
+const SharedCall = lazy(() => import("@/components/pages/shared-call"));
+const CallDetail = lazy(() => import("@/components/pages/call-detail"));
 
 // Loading fallback component
 const PageLoader = () => (
@@ -64,7 +82,7 @@ type VideoApiResponse = {
   uploadedBy?: string;
   uploadedByAvatar?: string;
   processing?: boolean;
-}
+};
 
 function App() {
   const { isAuthenticated, profile } = useAuth();
@@ -75,48 +93,50 @@ function App() {
   useEffect(() => {
     if (isAuthenticated && !profile?.team) {
       // Skip if already on onboarding page to avoid redirect loops
-      if (location.pathname.startsWith('/onboarding')) {
+      if (location.pathname.startsWith("/onboarding")) {
         return;
       }
 
       // Skip if on signup page (user is in the middle of signup flow)
-      if (location.pathname.startsWith('/signup')) {
+      if (location.pathname.startsWith("/signup")) {
         return;
       }
 
       // First, fetch user's teams
-      fetch(apiUrl('/teams'), { credentials: 'include' })
-        .then(res => {
+      fetch(apiUrl("/teams"), { credentials: "include" })
+        .then((res) => {
           if (!res.ok) {
             // Silently handle errors - just redirect to onboarding
             return [];
           }
           return res.json();
         })
-        .then(userTeams => {
+        .then((userTeams) => {
           if (userTeams.length > 0) {
             // Switch to the first available team
             const firstTeam = userTeams[0];
-            fetch(apiUrl('/teams/switch'), {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              credentials: 'include',
+            fetch(apiUrl("/teams/switch"), {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              credentials: "include",
               body: JSON.stringify({ teamId: firstTeam.id }),
-            }).then(() => {
-              // Refresh the page or trigger a reload to update the profile
-              window.location.reload();
-            }).catch(() => {
-              // If switch fails, go to onboarding
-              navigate('/onboarding', { replace: true });
-            });
+            })
+              .then(() => {
+                // Refresh the page or trigger a reload to update the profile
+                window.location.reload();
+              })
+              .catch(() => {
+                // If switch fails, go to onboarding
+                navigate("/onboarding", { replace: true });
+              });
           } else {
             // No teams, go to onboarding (this is expected for new users)
-            navigate('/onboarding', { replace: true });
+            navigate("/onboarding", { replace: true });
           }
         })
         .catch(() => {
           // On error, silently go to onboarding (expected for new users)
-          navigate('/onboarding', { replace: true });
+          navigate("/onboarding", { replace: true });
         });
     }
   }, [isAuthenticated, profile?.team, navigate, location.pathname]);
@@ -131,8 +151,14 @@ function App() {
           <Routes>
             <Route path="/" element={<HomeAnon />} />
             <Route path="/share/:id" element={<ShareResolver />} />
-            <Route path="/shared/video/:shareId" element={<SharedVideoPlayer />} />
-            <Route path="/shared/project/:shareId" element={<SharedProjectPage />} />
+            <Route
+              path="/shared/video/:shareId"
+              element={<SharedVideoPlayer />}
+            />
+            <Route
+              path="/shared/project/:shareId"
+              element={<SharedProjectPage />}
+            />
             <Route path="/shared/call/:shareId" element={<SharedCall />} />
             {/* Allow live-call route for recording bot (when VITE_DISABLE_LIVE_CALL_AUTH=true) */}
             <Route path="/live-call/:meetingCode" element={<LiveCall />} />
@@ -150,7 +176,7 @@ function App() {
 
   // Authenticated layout with shadcn sidebar provider and inset
   // Special-case onboarding: render without sidebar/header (fullscreen)
-  if (isAuthenticated && location.pathname.startsWith('/onboarding')) {
+  if (isAuthenticated && location.pathname.startsWith("/onboarding")) {
     return (
       <main className="min-h-svh">
         <Toaster />
@@ -162,7 +188,7 @@ function App() {
           </Routes>
         </Suspense>
       </main>
-    )
+    );
   }
 
   return (
@@ -180,8 +206,14 @@ function App() {
             <Route path="/projects" element={<ProjectsIndexPage />} />
             <Route path="/my" element={<MyVideosPage />} />
             <Route path="/all" element={<AllVideosPage />} />
-            <Route path="/projects/:slug/settings" element={<ProjectSettingsPage />} />
-            <Route path="/projects/:slug/members" element={<ProjectsIndexPage />} />
+            <Route
+              path="/projects/:slug/settings"
+              element={<ProjectSettingsPage />}
+            />
+            <Route
+              path="/projects/:slug/members"
+              element={<ProjectsIndexPage />}
+            />
             <Route path="/projects/:slug" element={<ProjectVideosPage />} />
             <Route path="/projects/:slug/:id" element={<VideoDetailPage />} />
             <Route path="/invite/:invitecode" element={<InvitePage />} />
@@ -189,12 +221,20 @@ function App() {
             <Route path="/calendar" element={<CalendarPage />} />
             {/* Tasks route */}
             <Route path="/tasks" element={<TasksPage />} />
-            <Route path="/tasks/:projectSlug/:taskNumber" element={<TaskDetail />} />
+            <Route
+              path="/tasks/:projectSlug/:taskNumber"
+              element={<TaskDetail />}
+            />
             {/* Users routes */}
             <Route path="/users" element={<UsersPage />} />
             <Route path="/users/:userId" element={<UserVideosPage />} />
+            <Route
+              path="/users/:userId/activity"
+              element={<UserActivityTimeline />}
+            />
             {/* Insights routes -> Coming Soon */}
             <Route path="/activity" element={<ActivityPage />} />
+            <Route path="/activity/feed" element={<TeamActivityFeed />} />
             <Route path="/summaries" element={<ComingSoon />} />
             <Route path="/summaries/*" element={<ComingSoon />} />
             <Route path="/goals" element={<ComingSoon />} />
@@ -208,8 +248,14 @@ function App() {
             <Route path="/settings/:tab" element={<SettingsPage />} />
             {/* Share link routes */}
             <Route path="/share/:id" element={<ShareResolver />} />
-            <Route path="/shared/video/:shareId" element={<SharedVideoPlayer />} />
-            <Route path="/shared/project/:shareId" element={<SharedProjectPage />} />
+            <Route
+              path="/shared/video/:shareId"
+              element={<SharedVideoPlayer />}
+            />
+            <Route
+              path="/shared/project/:shareId"
+              element={<SharedProjectPage />}
+            />
             {/* Call routes */}
             <Route path="/calls" element={<CallsHome />} />
             <Route path="/calls/active" element={<ActiveCallsPage />} />
@@ -231,248 +277,327 @@ export default App;
 
 // Simple pages using demo data from Home for now
 function MyVideosPage() {
-  const { profile } = useAuth()
-  const [items, setItems] = useState<VideoItem[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const { profile } = useAuth();
+  const [items, setItems] = useState<VideoItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const fetchVideos = useCallback(async ({ silent = false }: { silent?: boolean } = {}) => {
-    if (!silent) {
-      setLoading(true)
-      setError(null)
-    }
+  const fetchVideos = useCallback(
+    async ({ silent = false }: { silent?: boolean } = {}) => {
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+      }
 
-    try {
-      const response = await fetch(apiUrl('/videos?mine=true'), { credentials: 'include', cache: 'no-store' })
-      if (!response.ok) {
-        throw new Error('Failed to fetch videos')
+      try {
+        const response = await fetch(apiUrl("/videos?mine=true"), {
+          credentials: "include",
+          cache: "no-store",
+        });
+        if (!response.ok) {
+          throw new Error("Failed to fetch videos");
+        }
+        const payload = await response.json();
+        const data = coerceArrayResponse<VideoApiResponse>(payload);
+        const transformedItems = data.map((v: VideoApiResponse) => ({
+          id: v.id,
+          title: v.title,
+          duration: v.duration,
+          createdAt: v.createdAt,
+          views: v.views,
+          comments: v.comments,
+          shares: v.shares,
+          projectSlug: v.projectSlug,
+          projectName: v.projectName,
+          thumbnailUrl: v.thumbnailUrl,
+          state: v.state,
+          processing:
+            typeof v.processing === "boolean"
+              ? v.processing
+              : v.state?.toLowerCase() === "processing",
+          uploadedById: v.uploadedById,
+          uploadedBy:
+            v.uploadedBy ?? (profile?.name as string) ?? "Unknown uploader",
+          uploadedByAvatar:
+            v.uploadedByAvatar ??
+            (typeof profile?.picture === "string"
+              ? profile.picture
+              : undefined),
+        }));
+        setItems(transformedItems);
+      } catch (err: unknown) {
+        if (!silent) {
+          setError(
+            err instanceof Error ? err.message : "Failed to load videos"
+          );
+        }
+      } finally {
+        if (!silent) {
+          setLoading(false);
+        }
       }
-      const payload = await response.json()
-      const data = coerceArrayResponse<VideoApiResponse>(payload)
-      const transformedItems = data.map((v: VideoApiResponse) => ({
-        id: v.id,
-        title: v.title,
-        duration: v.duration,
-        createdAt: v.createdAt,
-        views: v.views,
-        comments: v.comments,
-        shares: v.shares,
-        projectSlug: v.projectSlug,
-        projectName: v.projectName,
-        thumbnailUrl: v.thumbnailUrl,
-        state: v.state,
-        processing: typeof v.processing === 'boolean' ? v.processing : v.state?.toLowerCase() === 'processing',
-        uploadedById: v.uploadedById,
-        uploadedBy: v.uploadedBy ?? (profile?.name as string) ?? 'Unknown uploader',
-        uploadedByAvatar: v.uploadedByAvatar ?? (typeof profile?.picture === 'string' ? profile.picture : undefined),
-      }))
-      setItems(transformedItems)
-    } catch (err: unknown) {
-      if (!silent) {
-        setError(err instanceof Error ? err.message : 'Failed to load videos')
-      }
-    } finally {
-      if (!silent) {
-        setLoading(false)
-      }
-    }
-  }, [profile?.name, profile?.picture])
+    },
+    [profile?.name, profile?.picture]
+  );
 
   useEffect(() => {
-    fetchVideos()
-  }, [fetchVideos])
+    fetchVideos();
+  }, [fetchVideos]);
 
   useEffect(() => {
-    const hasProcessing = items.some(item => item.processing || item.state?.toLowerCase() === 'processing')
+    const hasProcessing = items.some(
+      (item) => item.processing || item.state?.toLowerCase() === "processing"
+    );
     if (!hasProcessing) {
-      return
+      return;
     }
 
     const intervalId = window.setInterval(() => {
-      fetchVideos({ silent: true })
-    }, 1000)
+      fetchVideos({ silent: true });
+    }, 1000);
 
     return () => {
-      window.clearInterval(intervalId)
-    }
-  }, [items, fetchVideos])
+      window.clearInterval(intervalId);
+    };
+  }, [items, fetchVideos]);
 
   if (error) {
     return (
       <div className="flex items-center justify-center py-8">
         <div className="text-destructive">Error: {error}</div>
       </div>
-    )
+    );
   }
 
-  return <VideoGalleryPage title="My Videos" items={items} showProjectInsteadOfUploader allowUpload loading={loading} />
+  return (
+    <VideoGalleryPage
+      title="My Videos"
+      items={items}
+      showProjectInsteadOfUploader
+      allowUpload
+      loading={loading}
+    />
+  );
 }
 
 function ProjectVideosPage() {
-  const { slug } = useParams()
-  const { profile } = useAuth()
-  const [items, setItems] = useState<VideoItem[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [projectNotFound, setProjectNotFound] = useState(false)
-  const [checkingTeam, setCheckingTeam] = useState(false)
-  const [hasAttemptedSwitch, setHasAttemptedSwitch] = useState(false)
-  const projectName = (slug || '').charAt(0).toUpperCase() + (slug || '').slice(1)
+  const { slug } = useParams();
+  const { profile } = useAuth();
+  const [items, setItems] = useState<VideoItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [projectNotFound, setProjectNotFound] = useState(false);
+  const [checkingTeam, setCheckingTeam] = useState(false);
+  const [hasAttemptedSwitch, setHasAttemptedSwitch] = useState(false);
+  const projectName =
+    (slug || "").charAt(0).toUpperCase() + (slug || "").slice(1);
 
   // Auto-team-switching logic
   useEffect(() => {
     const attemptTeamSwitch = async () => {
       // Only attempt if we have a 404, haven't tried yet, and user is authenticated
-      if (!projectNotFound || hasAttemptedSwitch || !profile || checkingTeam || loading || !slug) {
-        console.log('[ProjectTeamSwitch] Skipping attempt:', { projectNotFound, hasAttemptedSwitch, hasProfile: !!profile, checkingTeam, loading, slug })
-        return
+      if (
+        !projectNotFound ||
+        hasAttemptedSwitch ||
+        !profile ||
+        checkingTeam ||
+        loading ||
+        !slug
+      ) {
+        console.log("[ProjectTeamSwitch] Skipping attempt:", {
+          projectNotFound,
+          hasAttemptedSwitch,
+          hasProfile: !!profile,
+          checkingTeam,
+          loading,
+          slug,
+        });
+        return;
       }
 
-      console.log('[ProjectTeamSwitch] Starting team switch attempt for project:', slug)
-      setCheckingTeam(true)
-      setHasAttemptedSwitch(true)
+      console.log(
+        "[ProjectTeamSwitch] Starting team switch attempt for project:",
+        slug
+      );
+      setCheckingTeam(true);
+      setHasAttemptedSwitch(true);
 
       try {
         // Use the project info endpoint to find which team owns this project
-        const projectInfoResponse = await fetch(apiUrl(`projects/${slug}/info`), {
-          credentials: 'include',
-        })
+        const projectInfoResponse = await fetch(
+          apiUrl(`projects/${slug}/info`),
+          {
+            credentials: "include",
+          }
+        );
 
-        console.log('[ProjectTeamSwitch] Project info response status:', projectInfoResponse.status)
+        console.log(
+          "[ProjectTeamSwitch] Project info response status:",
+          projectInfoResponse.status
+        );
 
         if (!projectInfoResponse.ok) {
           // Project doesn't exist at all
-          console.log('[ProjectTeamSwitch] Project not found')
-          setCheckingTeam(false)
-          return
+          console.log("[ProjectTeamSwitch] Project not found");
+          setCheckingTeam(false);
+          return;
         }
 
-        const projectInfo = await projectInfoResponse.json()
-        console.log('[ProjectTeamSwitch] Project info:', projectInfo)
-        console.log('[ProjectTeamSwitch] Current team:', profile.team?.id)
+        const projectInfo = await projectInfoResponse.json();
+        console.log("[ProjectTeamSwitch] Project info:", projectInfo);
+        console.log("[ProjectTeamSwitch] Current team:", profile.team?.id);
 
         // Check if user is a member of the team that owns this project
         if (!projectInfo.isMember) {
           // User is not a member of this team, can't auto-switch
-          console.log('[ProjectTeamSwitch] User is not a member of the team')
-          setCheckingTeam(false)
-          return
+          console.log("[ProjectTeamSwitch] User is not a member of the team");
+          setCheckingTeam(false);
+          return;
         }
 
         // Check if we're already on the correct team
         if (projectInfo.teamId === profile.team?.id) {
           // Already on correct team, the 404 is for a different reason
-          console.log('[ProjectTeamSwitch] Already on correct team')
-          setCheckingTeam(false)
-          return
+          console.log("[ProjectTeamSwitch] Already on correct team");
+          setCheckingTeam(false);
+          return;
         }
 
         // Switch to the team that owns this project
-        console.log('[ProjectTeamSwitch] Attempting to switch to team:', projectInfo.teamId)
-        const switchResponse = await fetch(apiUrl('/teams/switch'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
+        console.log(
+          "[ProjectTeamSwitch] Attempting to switch to team:",
+          projectInfo.teamId
+        );
+        const switchResponse = await fetch(apiUrl("/teams/switch"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
           body: JSON.stringify({ teamId: projectInfo.teamId }),
-        })
+        });
 
-        console.log('[ProjectTeamSwitch] Switch response status:', switchResponse.status)
+        console.log(
+          "[ProjectTeamSwitch] Switch response status:",
+          switchResponse.status
+        );
 
         if (switchResponse.ok) {
           // Team switched successfully, reload to refresh auth context and load the project
-          console.log('[ProjectTeamSwitch] Switch successful, reloading page')
-          window.location.reload()
-          return
+          console.log("[ProjectTeamSwitch] Switch successful, reloading page");
+          window.location.reload();
+          return;
         }
 
-        console.log('[ProjectTeamSwitch] Switch failed')
-        setCheckingTeam(false)
+        console.log("[ProjectTeamSwitch] Switch failed");
+        setCheckingTeam(false);
       } catch (err) {
-        console.error('[ProjectTeamSwitch] Error attempting team switch:', err)
-        setCheckingTeam(false)
+        console.error("[ProjectTeamSwitch] Error attempting team switch:", err);
+        setCheckingTeam(false);
       }
-    }
+    };
 
-    attemptTeamSwitch()
-  }, [projectNotFound, hasAttemptedSwitch, profile, slug, checkingTeam, loading])
+    attemptTeamSwitch();
+  }, [
+    projectNotFound,
+    hasAttemptedSwitch,
+    profile,
+    slug,
+    checkingTeam,
+    loading,
+  ]);
 
-  const fetchProjectAndVideos = useCallback(async ({ silent = false }: { silent?: boolean } = {}) => {
-    if (!slug) return
+  const fetchProjectAndVideos = useCallback(
+    async ({ silent = false }: { silent?: boolean } = {}) => {
+      if (!slug) return;
 
-    if (!silent) {
-      setLoading(true)
-      setError(null)
-      setProjectNotFound(false)
-    }
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+        setProjectNotFound(false);
+      }
 
-    try {
-      const projectResponse = await fetch(apiUrl(`/projects/${slug}`), { credentials: 'include', cache: 'no-store' })
-      if (projectResponse.status === 404) {
-        setProjectNotFound(true)
-        if (!silent) {
-          setLoading(false)
+      try {
+        const projectResponse = await fetch(apiUrl(`/projects/${slug}`), {
+          credentials: "include",
+          cache: "no-store",
+        });
+        if (projectResponse.status === 404) {
+          setProjectNotFound(true);
+          if (!silent) {
+            setLoading(false);
+          }
+          return;
         }
-        return
+        if (!projectResponse.ok) {
+          throw new Error("Failed to fetch project");
+        }
+        const videosResponse = await fetch(apiUrl(`/projects/${slug}/videos`), {
+          credentials: "include",
+          cache: "no-store",
+        });
+        if (!videosResponse.ok) {
+          throw new Error("Failed to fetch videos");
+        }
+        const payload = await videosResponse.json();
+        const data = coerceArrayResponse<VideoApiResponse>(payload);
+        const transformedItems = data.map((v: VideoApiResponse) => ({
+          id: v.id,
+          title: v.title,
+          duration: v.duration,
+          createdAt: v.createdAt,
+          views: v.views,
+          comments: v.comments,
+          shares: v.shares,
+          projectSlug: v.projectSlug,
+          projectName: v.projectName,
+          thumbnailUrl: v.thumbnailUrl,
+          state: v.state,
+          processing:
+            typeof v.processing === "boolean"
+              ? v.processing
+              : v.state?.toLowerCase() === "processing",
+          uploadedById: v.uploadedById,
+          uploadedBy: v.uploadedBy,
+          uploadedByAvatar: v.uploadedByAvatar,
+        }));
+        setItems(transformedItems);
+      } catch (err: unknown) {
+        if (!silent) {
+          setError(
+            err instanceof Error ? err.message : "Failed to load videos"
+          );
+        }
+      } finally {
+        if (!silent) {
+          setLoading(false);
+        }
       }
-      if (!projectResponse.ok) {
-        throw new Error('Failed to fetch project')
-      }
-      const videosResponse = await fetch(apiUrl(`/projects/${slug}/videos`), { credentials: 'include', cache: 'no-store' })
-      if (!videosResponse.ok) {
-        throw new Error('Failed to fetch videos')
-      }
-      const payload = await videosResponse.json()
-      const data = coerceArrayResponse<VideoApiResponse>(payload)
-      const transformedItems = data.map((v: VideoApiResponse) => ({
-        id: v.id,
-        title: v.title,
-        duration: v.duration,
-        createdAt: v.createdAt,
-        views: v.views,
-        comments: v.comments,
-        shares: v.shares,
-        projectSlug: v.projectSlug,
-        projectName: v.projectName,
-        thumbnailUrl: v.thumbnailUrl,
-        state: v.state,
-        processing: typeof v.processing === 'boolean' ? v.processing : v.state?.toLowerCase() === 'processing',
-        uploadedById: v.uploadedById,
-        uploadedBy: v.uploadedBy,
-        uploadedByAvatar: v.uploadedByAvatar,
-      }))
-      setItems(transformedItems)
-    } catch (err: unknown) {
-      if (!silent) {
-        setError(err instanceof Error ? err.message : 'Failed to load videos')
-      }
-    } finally {
-      if (!silent) {
-        setLoading(false)
-      }
-    }
-  }, [slug])
+    },
+    [slug]
+  );
 
   useEffect(() => {
-    fetchProjectAndVideos()
-  }, [fetchProjectAndVideos])
+    fetchProjectAndVideos();
+  }, [fetchProjectAndVideos]);
 
   useEffect(() => {
     if (projectNotFound || !slug) {
-      return
+      return;
     }
-    const hasProcessing = items.some(item => item.processing || item.state?.toLowerCase() === 'processing')
+    const hasProcessing = items.some(
+      (item) => item.processing || item.state?.toLowerCase() === "processing"
+    );
     if (!hasProcessing) {
-      return
+      return;
     }
 
     const intervalId = window.setInterval(() => {
-      fetchProjectAndVideos({ silent: true })
-    }, 1000)
+      fetchProjectAndVideos({ silent: true });
+    }, 1000);
 
     return () => {
-      window.clearInterval(intervalId)
-    }
-  }, [items, projectNotFound, slug, fetchProjectAndVideos])
+      window.clearInterval(intervalId);
+    };
+  }, [items, projectNotFound, slug, fetchProjectAndVideos]);
 
   // Show loading state while checking team access
   if (checkingTeam) {
@@ -480,12 +605,12 @@ function ProjectVideosPage() {
       <div className="flex items-center justify-center py-8">
         <div className="text-muted-foreground">Checking team access...</div>
       </div>
-    )
+    );
   }
 
   // Only show 404 if we've finished checking for team switching
   if (projectNotFound && !checkingTeam && hasAttemptedSwitch) {
-    return <NotFound />
+    return <NotFound />;
   }
 
   if (error) {
@@ -493,14 +618,23 @@ function ProjectVideosPage() {
       <div className="flex items-center justify-center py-8">
         <div className="text-destructive">Error: {error}</div>
       </div>
-    )
+    );
   }
 
   const descriptions: Record<string, string> = {
-    compass: 'Internal product direction and roadmap discussions.',
-    crypto: 'Explorations of blockchain features, wallets, and integrations.',
-    booking: 'End-to-end booking flow, payments, and partner onboarding.',
-    'daily-updates': 'Short standups and daily progress snapshots across teams.',
-  }
-  return <VideoGalleryPage title={projectName} items={items} description={descriptions[slug || ''] || ''} currentProjectSlug={slug || ''} loading={loading} />
+    compass: "Internal product direction and roadmap discussions.",
+    crypto: "Explorations of blockchain features, wallets, and integrations.",
+    booking: "End-to-end booking flow, payments, and partner onboarding.",
+    "daily-updates":
+      "Short standups and daily progress snapshots across teams.",
+  };
+  return (
+    <VideoGalleryPage
+      title={projectName}
+      items={items}
+      description={descriptions[slug || ""] || ""}
+      currentProjectSlug={slug || ""}
+      loading={loading}
+    />
+  );
 }

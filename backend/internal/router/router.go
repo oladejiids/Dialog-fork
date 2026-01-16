@@ -94,6 +94,9 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.GET("/me/quota", h.Quota)
 	protected.GET("/me/projects", h.MyProjects)
 	protected.GET("/me/activity-heatmap", h.ActivityHeatmap)
+	protected.POST("/me/start-day", h.StartMyDay)
+	protected.POST("/me/end-day", h.EndMyDay)
+	protected.GET("/me/day-stats", h.GetMyDayStats)
 
 	// Projects
 	protected.GET("/projects", h.ListProjects)
@@ -138,6 +141,8 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.GET("/teams/invitecode/:teamId", h.GenerateInviteCode)
 	protected.POST("/teams/join/:code", h.JoinTeam)
 	protected.GET("/teams/:teamId/members", h.ListTeamMembers)
+	protected.GET("/teams/:teamId/activity", h.GetTeamActivity)
+	protected.GET("/users/:userId/activity", h.GetUserActivityDetail)
 
 	// Videos
 	protected.GET("/projects/:slug/videos", h.ListProjectVideos)
@@ -147,6 +152,14 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.PATCH("/videos/:id", h.UpdateVideo)
 	protected.PATCH("/videos/:id/move", h.MoveVideo)
 	protected.DELETE("/videos/:id", h.DeleteVideo)
+
+	// Time Tracking Sessions
+	protected.POST("/sessions/start", h.StartSession)
+	protected.POST("/sessions/:id/pause", h.PauseSession)
+	protected.POST("/sessions/:id/resume", h.ResumeSession)
+	protected.PATCH("/sessions/:id/update", h.UpdateSession)
+	protected.POST("/sessions/:id/end", h.EndSession)
+	protected.POST("/sessions/:id/reflect", h.ReflectSession)
 	// Video share links
 	protected.POST("/videos/:id/sharelinks", h.CreateVideoShare)
 	protected.GET("/videos/:id/sharelinks", h.ListVideoShares)

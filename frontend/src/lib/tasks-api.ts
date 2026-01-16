@@ -4,6 +4,7 @@ import type {
   ApiTask,
   ApiTaskListResponse,
   ProjectMember,
+  ProjectOption,
   TaskActivity,
 } from "@/types/tasks";
 
@@ -230,4 +231,18 @@ export async function addTaskComment(
   if (!response.ok) {
     await throwApiError(response, "Failed to add comment");
   }
+}
+
+export async function fetchProjects(): Promise<{
+  items: ProjectOption[];
+  total: number;
+}> {
+  const response = await fetch(apiUrl("projects"), {
+    credentials: "include",
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    await throwApiError(response, "Failed to load projects");
+  }
+  return parseJSON<{ items: ProjectOption[]; total: number }>(response);
 }
