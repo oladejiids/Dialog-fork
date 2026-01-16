@@ -90,6 +90,10 @@ export default function TasksPage() {
   );
   const [activeTaskId, setActiveTaskId] = useState<number | null>(null);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [createTaskDefaults, setCreateTaskDefaults] = useState<
+    Partial<TaskFormState>
+  >({});
+
   const [viewMode, setViewMode] = useState<"list" | "grid">("list");
   const [projectMembers, setProjectMembers] = useState<
     Record<string, ProjectMember[]>
@@ -135,7 +139,7 @@ export default function TasksPage() {
 
       if (e.altKey && e.key.toLowerCase() === "t") {
         e.preventDefault();
-        setIsCreateOpen(true);
+        handleOpenCreate();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -382,6 +386,15 @@ export default function TasksPage() {
     } catch (err: any) {
       toast.error(err.message || "Duplicate failed", { id: tid });
     }
+  };
+
+  const handleOpenCreate = (status?: string, projectSlug?: string) => {
+    if (status && projectSlug) {
+      setCreateTaskDefaults({ state: status, projectSlug });
+    } else {
+      setCreateTaskDefaults({});
+    }
+    setIsCreateOpen(true);
   };
 
   const handleCreateSubtask = async (title: string, parentTask: TaskView) => {
@@ -674,7 +687,7 @@ export default function TasksPage() {
               </div>
 
               <Button
-                onClick={() => setIsCreateOpen(true)}
+                onClick={() => handleOpenCreate()}
                 className="h-9 px-4 bg-white text-black hover:bg-[#e5e5e5] rounded-[10px] flex items-center gap-2.5 font-medium text-sm transition-colors w-full sm:w-auto justify-center sm:justify-start mb-4 sm:mb-0"
               >
                 <Plus className="h-4 w-4 stroke-[3]" />
@@ -755,9 +768,7 @@ export default function TasksPage() {
                                   onCreateSubtask={() => {
                                     /* handle subtask */
                                   }}
-                                  onAddTask={() => {
-                                    setIsCreateOpen(true);
-                                  }}
+                                  onAddTask={handleOpenCreate}
                                   members={projectMembers[group.slug] || []}
                                   activeDragTaskId={activeDragTask?.id}
                                 />
@@ -780,9 +791,7 @@ export default function TasksPage() {
                                   onViewTask={(task) => {
                                     setActiveTaskId(task.id);
                                   }}
-                                  onAddTask={() => {
-                                    setIsCreateOpen(true);
-                                  }}
+                                  onAddTask={handleOpenCreate}
                                   members={projectMembers[group.slug] || []}
                                   activeDragTaskId={activeDragTask?.id}
                                 />
@@ -818,6 +827,7 @@ export default function TasksPage() {
       <TaskDialog
         open={isCreateOpen}
         onOpenChange={setIsCreateOpen}
+        initialDefaults={createTaskDefaults}
         onSubmit={async (v: TaskFormState) => {
           try {
             const payload: CreateTaskPayload = {

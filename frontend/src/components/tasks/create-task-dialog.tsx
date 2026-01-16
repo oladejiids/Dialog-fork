@@ -63,6 +63,7 @@ export function TaskDialog({
   ensureMembers,
   projectMembers,
   tasks,
+  initialDefaults,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -71,21 +72,22 @@ export function TaskDialog({
   ensureMembers: (slug: string) => Promise<void>;
   projectMembers: Record<string, any[]>;
   tasks: TaskView[];
+  initialDefaults?: Partial<TaskFormState>;
 }) {
   const [form, setForm] = useState<TaskFormState>({
-    projectSlug: projectOptions[0]?.slug || "",
-    title: "",
-    description: "",
-    state: "Todo",
-    priority: "medium",
-    label: "feature",
-    progress: 0,
-    assignees: [],
-    otherTags: [],
-    parentTaskNumber: null,
-    dueDate: null,
-    dependencies: [],
-    subTasks: [],
+    projectSlug: initialDefaults?.projectSlug || projectOptions[0]?.slug || "",
+    title: initialDefaults?.title || "",
+    description: initialDefaults?.description || "",
+    state: initialDefaults?.state || "Todo",
+    priority: initialDefaults?.priority || "medium",
+    label: initialDefaults?.label || "feature",
+    progress: initialDefaults?.progress || 0,
+    assignees: initialDefaults?.assignees || [],
+    otherTags: initialDefaults?.otherTags || [],
+    parentTaskNumber: initialDefaults?.parentTaskNumber || null,
+    dueDate: initialDefaults?.dueDate || null,
+    dependencies: initialDefaults?.dependencies || [],
+    subTasks: initialDefaults?.subTasks || [],
   });
 
   const [showSubTaskForm, setShowSubTaskForm] = useState(false);
@@ -100,20 +102,22 @@ export function TaskDialog({
   useEffect(() => {
     if (open) {
       setForm({
-        projectSlug: projectOptions[0]?.slug || "",
-        title: "",
-        description: "",
-        state: "Todo",
-        priority: "medium",
-        label: "feature",
-        progress: 0,
-        assignees: [],
-        otherTags: [],
-        parentTaskNumber: null,
-        dueDate: null,
-        dependencies: [],
-        subTasks: [],
+        projectSlug:
+          initialDefaults?.projectSlug || projectOptions[0]?.slug || "",
+        title: initialDefaults?.title || "",
+        description: initialDefaults?.description || "",
+        state: initialDefaults?.state || "Todo",
+        priority: initialDefaults?.priority || "medium",
+        label: initialDefaults?.label || "feature",
+        progress: initialDefaults?.progress || 0,
+        assignees: initialDefaults?.assignees || [],
+        otherTags: initialDefaults?.otherTags || [],
+        parentTaskNumber: initialDefaults?.parentTaskNumber || null,
+        dueDate: initialDefaults?.dueDate || null,
+        dependencies: initialDefaults?.dependencies || [],
+        subTasks: initialDefaults?.subTasks || [],
       });
+
       setShowSubTaskForm(false);
       setSubTaskInput({
         title: "",
