@@ -29,7 +29,6 @@ import {
   MoreHorizontal,
   Paperclip,
   Plus,
-  SquarePlus,
   Tag,
   Tags,
   X,
@@ -317,22 +316,22 @@ export function TaskDialog({
                     {form.assignees.length === 0
                       ? "Assignee"
                       : form.assignees.length === 1
-                      ? members.find((m) => m.id === form.assignees[0])?.name ||
-                        "1 Assignee"
+                      ? members.find((m) => m.userId === form.assignees[0])
+                          ?.name || "1 Assignee"
                       : `${form.assignees.length} Assignees`}
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent className="bg-[#0c0c0e] border-[#1f1f23] max-h-[200px] overflow-y-auto">
                   {members.map((m: any) => (
                     <DropdownMenuItem
-                      key={m.id}
+                      key={m.userId}
                       onSelect={(e) => {
                         e.preventDefault(); // Keep open for multi-select
                         setForm((f) => ({
                           ...f,
-                          assignees: f.assignees.includes(m.id)
-                            ? f.assignees.filter((id) => id !== m.id)
-                            : [...f.assignees, m.id],
+                          assignees: f.assignees.includes(m.userId)
+                            ? f.assignees.filter((id) => id !== m.userId)
+                            : [...f.assignees, m.userId],
                         }));
                       }}
                       className="text-xs flex items-center gap-2"
@@ -345,7 +344,7 @@ export function TaskDialog({
                         </AvatarFallback>
                       </Avatar>
                       <div className="flex-1">{m.name || m.email}</div>
-                      {form.assignees.includes(m.id) && (
+                      {form.assignees.includes(m.userId) && (
                         <Check className="h-3 w-3" />
                       )}
                     </DropdownMenuItem>
