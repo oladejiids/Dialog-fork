@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Command,
@@ -25,12 +26,16 @@ export function SubIssuesSection({
   allTasks,
   onUpdate,
   onNavigate,
+  onCreateSubtask,
 }: {
   task: TaskView;
   allTasks: TaskView[];
   onUpdate: (task: TaskView, payload: any) => Promise<void>;
   onNavigate: (id: number) => void;
+  onCreateSubtask: (title: string, parentTask: TaskView) => Promise<void>;
 }) {
+  const [searchValue, setSearchValue] = useState("");
+
   return (
     <>
       <div className="space-y-4">
@@ -108,14 +113,28 @@ export function SubIssuesSection({
               >
                 <Command className="bg-transparent">
                   <CommandInput
-                    placeholder="Search existing tasks..."
+                    placeholder="Search or create subtask..."
                     className="text-slate-200"
+                    value={searchValue}
+                    onValueChange={setSearchValue}
                   />
                   <CommandList>
                     <CommandEmpty className="text-slate-500 p-4 text-xs">
                       No tasks found.
                     </CommandEmpty>
                     <CommandGroup className="px-2 pb-2">
+                      {searchValue.trim() && (
+                        <CommandItem
+                          onSelect={() => {
+                            onCreateSubtask(searchValue, task);
+                            setSearchValue("");
+                          }}
+                          className="aria-selected:bg-white/5 cursor-pointer rounded-md py-2 text-blue-400"
+                        >
+                          <Plus className="mr-2 h-4 w-4" />
+                          Create subtask "{searchValue}"
+                        </CommandItem>
+                      )}
                       {allTasks
                         .filter(
                           (t: TaskView) =>

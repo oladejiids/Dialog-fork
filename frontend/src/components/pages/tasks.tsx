@@ -382,6 +382,23 @@ export default function TasksPage() {
     }
   };
 
+  const handleCreateSubtask = async (title: string, parentTask: TaskView) => {
+    try {
+      const payload: CreateTaskPayload = {
+        title,
+        projectSlug: parentTask.projectSlug,
+        state: "Todo",
+        progress: 0,
+        parentTaskNumber: parentTask.number,
+      };
+      await createTask(payload);
+      setRefreshNonce((n) => n + 1);
+      toast.success("Subtask created");
+    } catch (err: any) {
+      toast.error(err.message || "Failed to create subtask");
+    }
+  };
+
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor)
@@ -851,6 +868,7 @@ export default function TasksPage() {
         onClose={() => setActiveTaskId(null)}
         onNavigate={(id) => setActiveTaskId(id)}
         onUpdate={handleUpdateTask}
+        onCreateSubtask={handleCreateSubtask}
       />
     </div>
   );
