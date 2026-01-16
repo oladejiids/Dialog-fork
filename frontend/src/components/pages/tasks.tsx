@@ -157,7 +157,9 @@ export default function TasksPage() {
 
   // Fetch Tasks
   useEffect(() => {
-    setLoading(true);
+    if (tasks.length === 0) {
+      setLoading(true);
+    }
     fetchTasks({
       projectSlug: filters.project !== "all" ? filters.project : undefined,
       state: filters.status !== "all" ? filters.status : undefined,
