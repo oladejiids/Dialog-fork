@@ -1,31 +1,83 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { Button } from "@/components/ui/button";
-import { Video, Mic, Users, Link as LinkIcon } from "lucide-react";
-import { timeTrackingApi, type Session } from "@/lib/api/time-tracking";
+import {
+  Video,
+  Mic,
+  Users,
+  Plus,
+  X,
+  ChevronDown,
+  CheckCircle2,
+} from "lucide-react";
+import {
+  timeTrackingApi,
+  type Session,
+  type SessionTask,
+} from "@/lib/api/time-tracking";
+import { useMultipartUpload } from "@/hooks/use-multipart-upload";
+import { fetchProjectMembers } from "@/lib/tasks-api";
+import type { ProjectMember } from "@/types/tasks";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Input } from "@/components/ui/input";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { ScreenRecorder } from "@/components/partials/screen-recorder";
+import { supportsScreenRecording } from "@/lib/device-utils";
+import Progress from "@/components/ui/progress";
 
 interface ReflectSessionPopoverProps {
   session: Session;
   onComplete: () => void;
+  onUpdate?: () => void;
 }
 
 export function ReflectSessionPopover({
   session,
   onComplete,
+  onUpdate,
 }: ReflectSessionPopoverProps) {
   const [reflection, setReflection] = useState({
     textSummary: "",
     blocker: "none",
     blockerDescription: "",
     meetingLink: "",
+    collaborators: [] as string[],
+    waitingOnMemberId: "",
   });
   const [saving, setSaving] = useState(false);
+  const [members, setMembers] = useState<ProjectMember[]>([]);
+  const [searchMember, setSearchMember] = useState("");
+  const [recorderOpen, setRecorderOpen] = useState(false);
+  const [isScreenRecordingSupported, setIsScreenRecordingSupported] =
+    useState(true);
+
+  const { uploadVideo, isUploading } = useMultipartUpload();
+  const [uploadProgress, setUploadProgress] = useState<number>(0);
+  const [uploadedVideoId, setUploadedVideoId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setIsScreenRecordingSupported(supportsScreenRecording());
+  }, []);
+
+  // Load project members for collaborators and blockers
+  useEffect(() => {
+    const projectSlug = session.tasks?.[0]?.projectSlug;
+    if (projectSlug) {
+      fetchProjectMembers(projectSlug).then(setMembers).catch(console.error);
+    }
+  }, [session.tasks]);
 
   // Load draft from localStorage on mount
   useEffect(() => {
     const saved = localStorage.getItem(`reflection_draft_${session.id}`);
     if (saved) {
       try {
-        setReflection(JSON.parse(saved));
+        const parsed = JSON.parse(saved);
+        setReflection((prev) => ({ ...prev, ...parsed }));
       } catch (e) {
         console.error("Failed to parse reflection draft", e);
       }
@@ -43,7 +95,10 @@ export function ReflectSessionPopover({
   const handleSave = async () => {
     setSaving(true);
     try {
-      await timeTrackingApi.reflectSession(session.id, reflection);
+      await timeTrackingApi.reflectSession(session.id, {
+        ...reflection,
+        videoId: uploadedVideoId || undefined,
+      });
       localStorage.removeItem(`reflection_draft_${session.id}`);
       onComplete();
     } catch (error) {
@@ -53,34 +108,251 @@ export function ReflectSessionPopover({
     }
   };
 
+  const handleTaskProgressChange = async (
+    task: SessionTask,
+    progress: number,
+  ) => {
+    try {
+      await timeTrackingApi.updateSession(session.id, {
+        updateType: "progress",
+        progress,
+        projectSlug: task.projectSlug,
+        taskNumber: task.taskNumber,
+      });
+      onUpdate?.();
+    } catch (error) {
+      console.error("Failed to update task progress:", error);
+    }
+  };
+
+  const filteredMembers = useMemo(() => {
+    if (!searchMember) return [];
+    return members.filter(
+      (m) =>
+        m.name?.toLowerCase().includes(searchMember.toLowerCase()) ||
+        m.email?.toLowerCase().includes(searchMember.toLowerCase()),
+    );
+  }, [members, searchMember]);
+
+  const formatTime = (dateStr: string) => {
+    return new Date(dateStr).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  };
+
+  const durationHours = Math.floor(session.totalDurationSeconds / 3600);
+  const durationMinutes = Math.floor(
+    (session.totalDurationSeconds % 3600) / 60,
+  );
+
+  const mockMeetings = [
+    { id: "1", title: "Daily Standup", time: "09:30-10:00AM", attended: true },
+  ];
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const projectSlug = session.tasks?.[0]?.projectSlug || "general";
+    const title = `Reflection Update - Session ${session.sessionNumber}`;
+
+    const result = await uploadVideo(file, projectSlug, title, {
+      onProgress: (p) => setUploadProgress(p.progress),
+    });
+
+    if (result.success) {
+      setUploadedVideoId(result.videoId);
+    }
+  };
+
   return (
-    <div className="space-y-4 p-4">
-      <div className="flex items-center justify-between">
-        <h3 className="font-semibold text-lg">Session Reflection</h3>
-        <span className="text-xs text-muted-foreground">
-          Session {session.sessionNumber}
-        </span>
+    <div className="flex flex-col h-full bg-[#0F0F0F] text-white overflow-y-auto custom-scrollbar rounded-lg shadow-2xl border border-white/5">
+      {/* Header */}
+      <div className="p-4 border-b border-white/5 flex items-center justify-between sticky top-0 bg-[#0F0F0F] z-10">
+        <div>
+          <h2 className="text-lg font-semibold flex items-center gap-2">
+            Session Reflection
+          </h2>
+          <p className="text-xs text-muted-foreground flex items-center gap-1.5 mt-0.5">
+            {formatTime(session.startTime)} -{" "}
+            {session.endTime ? formatTime(session.endTime) : "Now"}
+            <span className="text-white/20">•</span>({durationHours}h{" "}
+            {durationMinutes}m active)
+          </p>
+        </div>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="text-white/40 hover:text-white"
+          onClick={() => onComplete()}
+        >
+          <X className="size-5" />
+        </Button>
       </div>
 
-      <div className="space-y-3">
-        <div className="flex gap-2">
-          <Button variant="outline" className="flex-1 h-20 flex flex-col gap-2">
-            <Video className="size-5" />
-            <span className="text-xs">Record Video</span>
-          </Button>
-          <Button variant="outline" className="flex-1 h-20 flex flex-col gap-2">
-            <Mic className="size-5" />
-            <span className="text-xs">Record Audio</span>
-          </Button>
+      <div className="p-4 space-y-6">
+        {/* Quick Update / Record Update */}
+        <div className="flex items-center justify-between">
+          <p className="text-sm font-medium text-white/70">
+            Quick update for this session
+          </p>
+          <div className="flex items-center gap-2">
+            {uploadedVideoId ? (
+              <div className="flex items-center gap-2 text-xs text-green-400 bg-green-400/10 px-2 py-1.5 rounded-md">
+                <CheckCircle2 className="size-3.5" />
+                Video uploaded
+              </div>
+            ) : isUploading ? (
+              <div className="w-24">
+                <Progress value={uploadProgress} className="h-1.5" />
+                <p className="text-[10px] text-center mt-1 text-white/40">
+                  Uploading...
+                </p>
+              </div>
+            ) : (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-9 border-white/10 bg-white/5 hover:bg-white/10 text-xs font-semibold"
+                  >
+                    <Video className="size-3.5 mr-2" />
+                    Record update
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="end"
+                  className="w-48 bg-[#1A1A1A] border-white/10"
+                >
+                  {isScreenRecordingSupported && (
+                    <DropdownMenuItem
+                      className="text-xs py-2.5 focus:bg-white/10 focus:text-white"
+                      onClick={() => setRecorderOpen(true)}
+                    >
+                      <Video className="size-3.5 mr-2" />
+                      Record update
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuItem className="text-xs py-2.5 focus:bg-white/10 focus:text-white relative">
+                    <input
+                      type="file"
+                      accept="video/*"
+                      onChange={handleFileUpload}
+                      className="absolute inset-0 opacity-0 cursor-pointer"
+                    />
+                    <Video className="size-3.5 mr-2" />
+                    Upload video
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+          </div>
         </div>
 
-        <div className="space-y-2">
-          <label className="text-sm font-medium">
-            What did you accomplish?
-          </label>
+        {/* Tasks Section */}
+        <div className="space-y-3">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-white/40">
+            Tasks worked on ({session.tasks?.length || 0})
+          </h3>
+          <div className="space-y-2.5">
+            {session.tasks?.map((task) => (
+              <div
+                key={task.id}
+                className="bg-white/5 border border-white/5 rounded-xl p-3.5 hover:border-white/10 transition-colors"
+              >
+                <div className="flex items-start justify-between mb-3">
+                  <div>
+                    <span className="text-[10px] font-bold text-white/30 uppercase mr-2">
+                      {task.projectSlug}-{task.taskNumber}
+                    </span>
+                    <p className="text-sm font-medium text-white/90 line-clamp-1">
+                      {task.taskTitle || "Untitled Task"}
+                    </p>
+                  </div>
+                  <div className="text-[10px] text-white/30 flex items-center gap-1.5">
+                    Mar 19{" "}
+                    <Avatar className="size-4.5">
+                      <AvatarFallback className="text-[8px]">U</AvatarFallback>
+                    </Avatar>
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-white/50">Update progress</span>
+                    <span className="font-bold text-white/90">
+                      {task.progress === 100
+                        ? "Completed"
+                        : `${task.progress}%`}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    value={task.progress}
+                    onChange={(e) =>
+                      handleTaskProgressChange(task, parseInt(e.target.value))
+                    }
+                    className="w-full h-1.5 bg-white/10 rounded-lg appearance-none cursor-pointer accent-white"
+                  />
+                </div>
+              </div>
+            ))}
+            <Button
+              variant="ghost"
+              size="sm"
+              className="w-full justify-start text-white/40 hover:text-white hover:bg-white/5 text-xs h-9"
+            >
+              <Plus className="size-3.5 mr-2" />
+              Add Task
+            </Button>
+          </div>
+        </div>
+
+        {/* Meeting Section */}
+        <div className="space-y-3 border-t border-white/5 pt-5 text-[1px]">
+          <h3 className="text-[12px] font-bold uppercase tracking-wider text-white/40">
+            Link to meeting{" "}
+            <span className="lowercase font-normal">optional</span>
+          </h3>
+          <div className="space-y-2">
+            {mockMeetings.map((meeting) => (
+              <div
+                key={meeting.id}
+                className="bg-white/[0.03] border border-white/5 rounded-xl px-4 py-3 flex items-center justify-between group hover:bg-white/[0.05] transition-colors"
+              >
+                <div>
+                  <p className="text-sm font-medium text-white/80">
+                    {meeting.title} ({meeting.time})
+                  </p>
+                </div>
+                <button className="text-[11px] font-medium text-white/40 hover:text-white underline underline-offset-4 decoration-white/20">
+                  I attended this meeting
+                </button>
+              </div>
+            ))}
+            <Button
+              variant="ghost"
+              size="sm"
+              className="w-full justify-start text-white/40 hover:text-white hover:bg-white/5 text-xs h-9"
+            >
+              <Plus className="size-3.5 mr-2" />
+              Link Meeting
+            </Button>
+          </div>
+        </div>
+
+        {/* Reflection Input */}
+        <div className="space-y-3 border-t border-white/5 pt-5">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-white/40">
+            what did you get done?{" "}
+            <span className="lowercase font-normal">optional</span>
+          </h3>
           <textarea
-            className="w-full bg-muted/50 rounded-md p-3 text-sm min-h-[100px] resize-none focus:ring-1 focus:ring-primary"
-            placeholder="Summary of your work..."
+            className="w-full bg-[#1A1A1A] border border-white/5 rounded-xl p-4 text-sm min-h-[120px] resize-none focus:outline-none focus:ring-1 focus:ring-white/20 placeholder:text-white/20"
+            placeholder="Enter your message"
             value={reflection.textSummary}
             onChange={(e) =>
               setReflection({ ...reflection, textSummary: e.target.value })
@@ -88,66 +360,222 @@ export function ReflectSessionPopover({
           />
         </div>
 
-        <div className="space-y-2">
-          <label className="text-sm font-medium">Collaborators</label>
-          <div className="flex items-center gap-2 bg-muted/50 rounded-md p-2">
-            <Users className="size-4 text-muted-foreground" />
-            <input
-              className="bg-transparent border-none text-sm w-full focus:outline-none"
-              placeholder="Add team members..."
-            />
-          </div>
+        {/* Voice Recording */}
+        <div className="space-y-3 border-t border-white/5 pt-5 text-[1px]">
+          <h3 className="text-[12px] font-bold uppercase tracking-wider text-white/40">
+            Use voice recording{" "}
+            <span className="lowercase font-normal">optional</span>
+          </h3>
+          <Button
+            variant="outline"
+            className="w-full h-11 border-white/10 bg-white/5 hover:bg-white/10 justify-start px-4 text-sm font-medium"
+          >
+            <Mic className="size-4 mr-3" />
+            Start Recording
+          </Button>
         </div>
 
-        <div className="space-y-2">
-          <label className="text-sm font-medium">Any blockers?</label>
-          <div className="flex gap-2">
-            {["none", "minor", "major"].map((level) => (
-              <Button
-                key={level}
-                variant={reflection.blocker === level ? "default" : "outline"}
-                size="sm"
-                className="flex-1 capitalize"
-                onClick={() => setReflection({ ...reflection, blocker: level })}
-              >
-                {level}
-              </Button>
-            ))}
-          </div>
-          {reflection.blocker !== "none" && (
-            <textarea
-              className="w-full bg-muted/30 rounded-md p-2 text-sm mt-2"
-              placeholder="Describe the blocker..."
-              value={reflection.blockerDescription}
-              onChange={(e) =>
-                setReflection({
-                  ...reflection,
-                  blockerDescription: e.target.value,
-                })
-              }
+        {/* Collaborators */}
+        <div className="space-y-3 border-t border-white/5 pt-5">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-white/40">
+            Collaborators{" "}
+            <span className="lowercase font-normal">optional</span>
+          </h3>
+          <div className="relative">
+            <div className="absolute left-4 top-1/2 -translate-y-1/2 text-white/30">
+              <Users className="size-4" />
+            </div>
+            <Input
+              className="pl-11 h-11 bg-[#1A1A1A] border-white/5 focus-visible:ring-1 focus-visible:ring-white/20 rounded-xl placeholder:text-white/20 text-sm"
+              placeholder="Search team members"
+              value={searchMember}
+              onChange={(e) => setSearchMember(e.target.value)}
             />
+            {filteredMembers.length > 0 && (
+              <div className="absolute top-full left-0 right-0 mt-2 bg-[#1A1A1A] border border-white/10 rounded-xl shadow-2xl z-20 max-h-48 overflow-y-auto overflow-x-hidden p-1.5 custom-scrollbar">
+                {filteredMembers.map((m) => (
+                  <button
+                    key={m.userId}
+                    className="w-full flex items-center gap-3 p-2.5 rounded-lg hover:bg-white/5 transition-colors text-left"
+                    onClick={() => {
+                      if (!reflection.collaborators.includes(m.userId)) {
+                        setReflection({
+                          ...reflection,
+                          collaborators: [
+                            ...reflection.collaborators,
+                            m.userId,
+                          ],
+                        });
+                      }
+                      setSearchMember("");
+                    }}
+                  >
+                    <Avatar className="size-7">
+                      <AvatarImage src={m.avatarUrl} />
+                      <AvatarFallback className="text-[10px]">
+                        {m.name?.charAt(0) || "U"}
+                      </AvatarFallback>
+                    </Avatar>
+                    <div>
+                      <p className="text-xs font-medium">
+                        {m.name || m.userName}
+                      </p>
+                      <p className="text-[10px] text-white/30">{m.email}</p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          {reflection.collaborators.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {reflection.collaborators.map((id) => {
+                const member = members.find((m) => m.userId === id);
+                return (
+                  <div
+                    key={id}
+                    className="flex items-center gap-2 bg-white/10 px-2 py-1.5 rounded-lg border border-white/5"
+                  >
+                    <Avatar className="size-5">
+                      <AvatarImage src={member?.avatarUrl} />
+                      <AvatarFallback className="text-[8px]">
+                        {member?.name?.charAt(0) || "U"}
+                      </AvatarFallback>
+                    </Avatar>
+                    <span className="text-[11px] font-medium">
+                      {member?.name || member?.userName}
+                    </span>
+                    <button
+                      onClick={() =>
+                        setReflection({
+                          ...reflection,
+                          collaborators: reflection.collaborators.filter(
+                            (c) => c !== id,
+                          ),
+                        })
+                      }
+                      className="text-white/30 hover:text-white"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           )}
         </div>
 
-        <div className="space-y-2">
-          <label className="text-sm font-medium">Related Meeting</label>
-          <div className="flex items-center gap-2 bg-muted/50 rounded-md p-2">
-            <LinkIcon className="size-4 text-muted-foreground" />
-            <input
-              className="bg-transparent border-none text-sm w-full focus:outline-none"
-              placeholder="Paste link if applicable..."
-              value={reflection.meetingLink}
-              onChange={(e) =>
-                setReflection({ ...reflection, meetingLink: e.target.value })
-              }
-            />
+        {/* Blockers */}
+        <div className="space-y-3 border-t border-white/5 pt-5 pb-4 text-[1px]">
+          <h3 className="text-[12px] font-bold uppercase tracking-wider text-white/40">
+            Blockers
+          </h3>
+          <div className="space-y-1.5">
+            {[
+              { id: "none", label: "None" },
+              { id: "waiting_someone", label: "Waiting on someone" },
+              { id: "waiting_dev", label: "Waiting on dev feedback" },
+              { id: "design_review", label: "Need design review" },
+              { id: "other", label: "Other" },
+            ].map((option) => (
+              <div key={option.id} className="space-y-2.5">
+                <label
+                  className={`flex items-center gap-3 px-1 py-1 cursor-pointer transition-colors group`}
+                  onClick={() =>
+                    setReflection({ ...reflection, blocker: option.id })
+                  }
+                >
+                  <div
+                    className={`size-5 rounded-full border flex items-center justify-center transition-all ${reflection.blocker === option.id ? "border-white bg-white" : "border-white/20 group-hover:border-white/40"}`}
+                  >
+                    {reflection.blocker === option.id && (
+                      <div className="size-2 rounded-full bg-[#0F0F0F]" />
+                    )}
+                  </div>
+                  <span
+                    className={`text-[13px] font-medium transition-colors ${reflection.blocker === option.id ? "text-white" : "text-white/50 group-hover:text-white/70"}`}
+                  >
+                    {option.label}
+                  </span>
+                </label>
+
+                {option.id === "waiting_someone" &&
+                  reflection.blocker === "waiting_someone" && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          variant="outline"
+                          className="h-11 border-white/5 bg-[#1A1A1A] justify-between px-4 text-sm font-normal text-white/40 hover:bg-white/5 hover:text-white rounded-xl ml-8 w-[calc(100%-32px)]"
+                        >
+                          {reflection.waitingOnMemberId
+                            ? members.find(
+                                (m) =>
+                                  m.userId === reflection.waitingOnMemberId,
+                              )?.name || "Team member"
+                            : "Select team member you are waiting on"}
+                          <ChevronDown className="size-4 opacity-30" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent className="w-64 bg-[#1A1A1A] border-white/10 max-h-48 overflow-y-auto custom-scrollbar">
+                        {members.map((m) => (
+                          <DropdownMenuItem
+                            key={m.userId}
+                            onClick={() =>
+                              setReflection({
+                                ...reflection,
+                                waitingOnMemberId: m.userId,
+                              })
+                            }
+                            className="flex items-center gap-3 py-2.5 px-3 focus:bg-white/10 cursor-pointer"
+                          >
+                            <Avatar className="size-6">
+                              <AvatarImage src={m.avatarUrl} />
+                              <AvatarFallback className="text-[9px]">
+                                {m.name?.charAt(0) || "U"}
+                              </AvatarFallback>
+                            </Avatar>
+                            <span className="text-xs font-medium">
+                              {m.name || m.userName}
+                            </span>
+                          </DropdownMenuItem>
+                        ))}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
+              </div>
+            ))}
           </div>
         </div>
       </div>
 
-      <Button className="w-full mt-4" onClick={handleSave} disabled={saving}>
-        {saving ? "Saving..." : "Finish Reflection"}
-      </Button>
+      {/* Footer Actions */}
+      <div className="p-4 pt-2 border-t border-white/5 grid grid-cols-2 gap-3 sticky bottom-0 bg-[#0F0F0F] z-10 shadow-[0_-10px_20px_rgba(0,0,0,0.5)]">
+        <Button
+          variant="outline"
+          className="h-11 border-white/10 bg-white/5 hover:bg-white/10 text-xs font-bold rounded-xl"
+          onClick={() => handleSave()}
+          disabled={saving}
+        >
+          {saving ? "Saving..." : "Save & take a break"}
+        </Button>
+        <Button
+          className="h-11 bg-white text-black hover:bg-white/90 text-xs font-bold rounded-xl"
+          onClick={() => handleSave()}
+          disabled={saving}
+        >
+          {saving ? "Saving..." : "Save reflection & continue"}
+        </Button>
+      </div>
+
+      <ScreenRecorder
+        open={recorderOpen}
+        projectSlug={session.tasks?.[0]?.projectSlug || "general"}
+        onClose={() => setRecorderOpen(false)}
+        onUploadComplete={(videoId: string) => {
+          setUploadedVideoId(videoId);
+          setRecorderOpen(false);
+        }}
+      />
     </div>
   );
 }

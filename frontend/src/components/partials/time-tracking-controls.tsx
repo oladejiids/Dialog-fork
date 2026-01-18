@@ -235,7 +235,7 @@ export function TimeTrackingControls() {
           </Button>
         </PopoverTrigger>
         <PopoverContent
-          className="w-[512px] p-0 bg-[#0A0A0A] border-[#1f1f23] rounded-2xl shadow-2xl"
+          className="w-[512px] p-0 bg-[#0A0A0A] border-[#1f1f23] rounded-2xl shadow-2xl mt-2 max-h-[calc(100vh-100px)] overflow-y-auto"
           align="end"
         >
           {showReflection ? (
@@ -1075,7 +1075,9 @@ function ActiveSessionView({
   const [isSwitchOpen, setIsSwitchOpen] = useState(false);
 
   const startTimeObj = new Date(session.startTime);
-  const isUpdateDisabled = false; // Always enabled for testing
+  const diffHours =
+    (new Date().getTime() - startTimeObj.getTime()) / (1000 * 60 * 60);
+  const isUpdateDisabled = diffHours < 2;
 
   const handlePauseResume = async () => {
     setPausing(true);
