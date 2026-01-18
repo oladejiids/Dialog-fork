@@ -9,14 +9,14 @@ import {
   Target,
   Pause,
   Play,
-  Square,
-  MapPin,
-  CheckCircle2,
   X,
   Sun,
   ChevronDown,
   Plus,
   Search,
+  LayoutGrid,
+  Lock,
+  PauseCircle,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -45,10 +45,25 @@ const DefaultIcon = L.icon({
 });
 L.Marker.prototype.options.icon = DefaultIcon;
 
+function getDistance(lat1: number, lon1: number, lat2: number, lon2: number) {
+  const R = 6371; // km
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.round(R * c);
+}
+
 export function TimeTrackingControls() {
   const [stats, setStats] = useState<DayStats | null>(null);
   const [activeSession, setActiveSession] = useState<Session | null>(null);
   const [lastSession, setLastSession] = useState<Session | null>(null);
+  const [daySessions, setDaySessions] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
   const [elapsed, setElapsed] = useState(0);
   const [showReflection, setShowReflection] = useState<Session | null>(null);
@@ -61,8 +76,9 @@ export function TimeTrackingControls() {
       const data = await timeTrackingApi.getDayStats(localDate);
       if (data) {
         setStats(data.stats);
+        setDaySessions(data.sessions);
         const active = data.sessions.find(
-          (s) => s.status === "active" || s.status === "paused"
+          (s) => s.status === "active" || s.status === "paused",
         );
         setActiveSession(active || null);
 
@@ -71,7 +87,7 @@ export function TimeTrackingControls() {
           .filter((s) => s.status === "ended")
           .sort(
             (a, b) =>
-              new Date(b.startTime).getTime() - new Date(a.startTime).getTime()
+              new Date(b.startTime).getTime() - new Date(a.startTime).getTime(),
           );
         setLastSession(endedSessions[0] || null);
       }
@@ -146,7 +162,7 @@ export function TimeTrackingControls() {
       } else {
         await timeTrackingApi.resumeSession(activeSession.id);
       }
-      fetchStats();
+      await fetchStats();
     } catch (error) {
       console.error("Failed to toggle pause:", error);
     }
@@ -206,6 +222,11 @@ export function TimeTrackingControls() {
               onPauseResume={handlePauseResume}
               elapsed={elapsed}
               formatTime={formatTime}
+              onUpdate={async () => {
+                await fetchStats();
+              }}
+              stats={stats}
+              daySessions={daySessions}
             />
           ) : (
             <StartSessionView
@@ -243,6 +264,10 @@ function StartSessionView({
     lat: 0,
     lng: 0,
   });
+  const [detectedLocation, setDetectedLocation] = useState<{
+    lat: number;
+    lng: number;
+  } | null>(null);
   const [starting, setStarting] = useState(false);
   const [search, setSearch] = useState("");
   const [searchResults, setSearchResults] = useState<ApiTask[]>([]);
@@ -291,11 +316,12 @@ function StartSessionView({
         async (pos) => {
           const { latitude: lat, longitude: lng } = pos.coords;
           setLocation((prev) => ({ ...prev, lat, lng }));
+          setDetectedLocation({ lat, lng });
 
           // Reverse geocode the detected location
           try {
             const res = await fetch(
-              `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`
+              `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`,
             );
             const data = await res.json();
             if (data && data.display_name) {
@@ -315,7 +341,7 @@ function StartSessionView({
           }
         },
         (err) => console.error("Geolocation failed:", err),
-        { enableHighAccuracy: true }
+        { enableHighAccuracy: true },
       );
     }
   }, []);
@@ -378,12 +404,12 @@ function StartSessionView({
             number: lastSession.tasks[0].taskNumber,
           }
         : selectedTask
-        ? {
-            id: selectedTask.id,
-            slug: selectedTask.projectSlug,
-            number: selectedTask.number,
-          }
-        : undefined;
+          ? {
+              id: selectedTask.id,
+              slug: selectedTask.projectSlug,
+              number: selectedTask.number,
+            }
+          : undefined;
 
     try {
       await timeTrackingApi.startSession({
@@ -395,7 +421,7 @@ function StartSessionView({
         projectSlug: taskToStart?.slug,
         taskNumber: taskToStart?.number,
       });
-      onStart();
+      await onStart();
     } catch (error) {
       console.error("Failed to start session:", error);
     } finally {
@@ -454,8 +480,8 @@ function StartSessionView({
                       try {
                         const res = await fetch(
                           `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
-                            mapSearch
-                          )}`
+                            mapSearch,
+                          )}`,
                         );
                         const data = await res.json();
                         setMapSearchResults(data);
@@ -481,8 +507,8 @@ function StartSessionView({
                   try {
                     const res = await fetch(
                       `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
-                        mapSearch
-                      )}`
+                        mapSearch,
+                      )}`,
                     );
                     const data = await res.json();
                     setMapSearchResults(data);
@@ -535,7 +561,7 @@ function StartSessionView({
                 setLocation((prev) => ({ ...prev, lat, lng }));
                 try {
                   const res = await fetch(
-                    `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`
+                    `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`,
                   );
                   const data = await res.json();
                   if (data && data.display_name) {
@@ -579,7 +605,7 @@ function StartSessionView({
             <button
               onClick={() =>
                 setMapType((prev) =>
-                  prev === "standard" ? "satellite" : "standard"
+                  prev === "standard" ? "satellite" : "standard",
                 )
               }
               className="bg-[#1A1A1A] border border-white/10 px-3 py-1.5 rounded-lg text-[13px] text-white hover:bg-[#222] transition-colors shadow-xl flex items-center gap-2"
@@ -598,6 +624,27 @@ function StartSessionView({
 
         {/* Footer */}
         <div className="p-6">
+          {detectedLocation &&
+            getDistance(
+              detectedLocation.lat,
+              detectedLocation.lng,
+              location.lat,
+              location.lng,
+            ) > 0 && (
+              <p className="text-[#707070] text-sm mb-4 text-center">
+                This address is{" "}
+                <span className="text-white font-medium">
+                  {getDistance(
+                    detectedLocation.lat,
+                    detectedLocation.lng,
+                    location.lat,
+                    location.lng,
+                  )}
+                  km
+                </span>{" "}
+                away from your detected location.
+              </p>
+            )}
           <Button
             className="w-full h-12 bg-white text-black hover:bg-[#E8E8E8] rounded-xl text-lg font-medium transition-colors"
             onClick={() => setView("default")}
@@ -610,10 +657,10 @@ function StartSessionView({
   }
 
   return (
-    <div className="p-6 space-y-6 text-white">
+    <div className="p-6 text-white space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h3 className="text-white font-semibold text-xl tracking-tight">
+          <h3 className="text-[#FAFAFA] font-semibold text-lg tracking-tight">
             {isFirstSession
               ? "Good morning"
               : `Session ${
@@ -621,7 +668,7 @@ function StartSessionView({
                 } – What are you focusing on next?`}
           </h3>
           {isFirstSession && (
-            <p className="text-muted-foreground text-[15px] mt-0.5">
+            <p className="text-[#A3A3A3] text-sm mt-1">
               We'll use this as your start of day and next task.
             </p>
           )}
@@ -659,7 +706,7 @@ function StartSessionView({
               Working on:
             </label>
             <div
-              className="flex items-center justify-between p-4 bg-[#1A1A1A] border border-white/10 rounded-xl cursor-pointer hover:bg-[#222] transition-colors group h-14"
+              className="flex items-center justify-between p-4 mt-2 bg-[#1A1A1A] border border-white/10 rounded-xl cursor-pointer hover:bg-[#222] transition-colors group h-14"
               onClick={() => setSelectedTask(null)}
             >
               <div className="flex items-center gap-4 flex-1 min-w-0">
@@ -696,7 +743,7 @@ function StartSessionView({
             <label className="text-[15px] font-medium text-white">
               What's your immediate next task?
             </label>
-            <div className="flex gap-2 relative">
+            <div className="flex gap-2 relative mt-2">
               <div className="relative flex-1">
                 <input
                   className="w-full bg-[#141414] border border-white/10 rounded-lg py-2.5 px-4 text-[15px] text-white placeholder:text-[#505050] focus:outline-none focus:ring-2 focus:ring-white/5 transition-all"
@@ -799,7 +846,7 @@ function StartSessionView({
                   <span className="text-[#707070] font-mono text-sm shrink-0">
                     {lastSession?.tasks?.[0]
                       ? `${lastSession.tasks[0].projectSlug.toUpperCase()}-${String(
-                          lastSession.tasks[0].taskNumber
+                          lastSession.tasks[0].taskNumber,
                         ).padStart(3, "0")}`
                       : "D-018"}
                   </span>
@@ -930,7 +977,7 @@ function StartSessionView({
         )}
       </div>
 
-      <div className="flex items-center gap-3 pt-4">
+      <div className="flex items-center gap-3">
         <Button
           variant="outline"
           className="flex-1 h-12 rounded-xl bg-transparent border-white/10 text-white hover:bg-white/5 text-lg font-medium"
@@ -956,15 +1003,29 @@ function ActiveSessionView({
   onPauseResume,
   elapsed,
   formatTime,
+  onUpdate,
+  stats,
+  daySessions,
 }: {
   session: Session;
   onEnd: (s: Session) => void;
   onPauseResume: () => Promise<void>;
   elapsed: number;
   formatTime: (s: number) => string;
+  onUpdate: () => Promise<void>;
+  stats: DayStats | null;
+  daySessions: Session[];
 }) {
   const [pausing, setPausing] = useState(false);
   const [ending, setEnding] = useState(false);
+  const [isSwitching, setIsSwitching] = useState(false);
+  const [isUpdateOpen, setIsUpdateOpen] = useState(false);
+  const [isSwitchOpen, setIsSwitchOpen] = useState(false);
+
+  const startTimeObj = new Date(session.startTime);
+  const diffHours =
+    (new Date().getTime() - startTimeObj.getTime()) / (1000 * 60 * 60);
+  const isUpdateDisabled = diffHours < 2;
 
   const handlePauseResume = async () => {
     setPausing(true);
@@ -987,60 +1048,527 @@ function ActiveSessionView({
     }
   };
 
+  const totalTodaySeconds =
+    (stats?.totalWorkedSeconds || 0) +
+    (session.status === "active" ? elapsed : session.totalDurationSeconds);
+
   return (
-    <div className="space-y-4">
+    <div className="bg-[#050505] text-white p-6 space-y-6 rounded-2xl shadow-2xl border border-white/5">
+      {/* Header */}
       <div className="flex items-center justify-between">
-        <h3 className="font-medium underline decoration-green-500 underline-offset-4 decoration-2">
-          Session {session.sessionNumber} Active
-        </h3>
-        <span className="text-sm font-mono bg-muted px-2 py-0.5 rounded">
-          {formatTime(elapsed)}
+        <h2 className="text-[17px] font-semibold tracking-tight text-white/90">
+          Tracking Activity
+        </h2>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="text-white/40 hover:text-white -mr-2 h-8 w-8"
+        >
+          <X className="size-4" />
+        </Button>
+      </div>
+
+      {/* Active Session Info */}
+      <div className="space-y-4">
+        <div className="flex items-center justify-between text-[13px] text-white/40">
+          <span>Active Session</span>
+        </div>
+
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <LayoutGrid className="size-4 text-white/60" />
+              <span className="font-medium text-[15px]">
+                Session {session.sessionNumber}
+              </span>
+              <span className="text-[14px] text-white/40 ml-1">
+                {formatTime(elapsed)} / 2h
+              </span>
+            </div>
+            <span className="text-[13px] text-white/40 font-mono">
+              {format(startTimeObj, "hh:mm a")}
+            </span>
+          </div>
+
+          <div className="bg-[#121212] border border-white/5 rounded-xl p-3.5 flex items-center justify-between group hover:bg-[#181818] transition-all cursor-pointer">
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="text-[13px] font-mono text-white/30 shrink-0">
+                {session.tasks?.[
+                  session.tasks.length - 1
+                ]?.projectSlug?.toUpperCase()}
+                -
+                {String(
+                  session.tasks?.[session.tasks.length - 1]?.taskNumber || 0,
+                ).padStart(3, "0")}
+              </span>
+              <span className="text-[14px] text-white/80 truncate">
+                {session.tasks?.[session.tasks.length - 1]?.taskTitle ||
+                  "General work"}
+              </span>
+            </div>
+            <div className="flex items-center gap-2.5 shrink-0 ml-2">
+              <span className="text-[12px] text-white/30">Mar 19</span>
+              <Avatar className="size-5 border border-white/10">
+                <AvatarFallback className="text-[8px] bg-white/10 text-white/40">
+                  ME
+                </AvatarFallback>
+              </Avatar>
+            </div>
+          </div>
+
+          <Popover open={isSwitchOpen} onOpenChange={setIsSwitchOpen}>
+            <PopoverTrigger asChild>
+              <button className="flex items-center gap-2 text-[14px] text-white/60 hover:text-white transition-colors pl-1">
+                <span>Switch Task</span>
+                <Plus className="size-3.5" />
+              </button>
+            </PopoverTrigger>
+            <PopoverContent
+              className="w-[440px] p-0 bg-transparent border-none shadow-none"
+              side="bottom"
+              align="start"
+              sideOffset={12}
+            >
+              <div className="bg-[#0A0A0A] border border-white/10 rounded-2xl shadow-2xl">
+                <div className="p-6 space-y-6">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-white font-medium">Switch Task</h3>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="text-white/40 hover:text-white -mr-2 h-8 w-8"
+                      onClick={() => setIsSwitchOpen(false)}
+                    >
+                      <X className="size-4" />
+                    </Button>
+                  </div>
+                  <TaskSelector
+                    onSelect={async (task) => {
+                      setIsSwitching(true);
+                      try {
+                        await timeTrackingApi.updateSession(session.id, {
+                          updateType: "text",
+                          content: `Switched to ${task.projectSlug}-${task.number}: ${task.title}`,
+                          newTaskID: task.id,
+                          projectSlug: task.projectSlug,
+                          taskNumber: task.number,
+                        });
+                        await onUpdate();
+                        setIsSwitchOpen(false);
+                      } catch (err) {
+                        console.error("Failed to switch task:", err);
+                      } finally {
+                        setIsSwitching(false);
+                      }
+                    }}
+                  />
+                  <Button
+                    variant="outline"
+                    className="w-full bg-[#121212] border-white/10 text-white/80"
+                    onClick={() => setIsSwitchOpen(false)}
+                    disabled={isSwitching}
+                  >
+                    {isSwitching ? "Switching..." : "Cancel"}
+                  </Button>
+                </div>
+              </div>
+            </PopoverContent>
+          </Popover>
+        </div>
+      </div>
+
+      <div className="h-px bg-white/5 mx-[-24px]" />
+
+      {/* Past Sessions */}
+      <div className="space-y-5">
+        <div className="text-[13px] text-white/40">Past Sessions (Today)</div>
+
+        <div className="space-y-6 max-h-[300px] overflow-y-auto pr-1 custom-scrollbar">
+          {daySessions
+            .filter((s) => s.id !== session.id && s.status === "ended")
+            .sort(
+              (a, b) =>
+                new Date(b.startTime).getTime() -
+                new Date(a.startTime).getTime(),
+            )
+            .map((ps) => (
+              <div key={ps.id} className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <LayoutGrid className="size-4 text-white/60" />
+                    <span className="font-medium text-[15px]">
+                      Session {ps.sessionNumber}
+                    </span>
+                    <span className="text-[14px] text-white/40 ml-1">
+                      {formatTime(ps.totalDurationSeconds)}
+                    </span>
+                  </div>
+                  <span className="text-[13px] text-white/40 font-mono">
+                    {format(new Date(ps.startTime), "hh:mma")}
+                    {ps.endTime
+                      ? ` - ${format(new Date(ps.endTime), "hh:mma")}`
+                      : ""}
+                  </span>
+                </div>
+                {ps.tasks?.map((t, idx) => (
+                  <div
+                    key={idx}
+                    className="bg-[#121212]/50 border border-white/5 rounded-xl p-3.5 flex items-center justify-between opacity-60 mt-2 first:mt-0"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="text-[13px] font-mono text-white/30">
+                        {t.projectSlug.toUpperCase()}-
+                        {String(t.taskNumber).padStart(3, "0")}
+                      </span>
+                      <span className="text-[14px] text-white/80 truncate">
+                        {t.taskTitle}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ))}
+          {daySessions.filter(
+            (s) => s.id !== session.id && s.status === "ended",
+          ).length === 0 && (
+            <p className="text-[13px] text-white/20 italic text-center py-4">
+              No past sessions today
+            </p>
+          )}
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between pt-1">
+        <span className="text-[15px] font-medium text-white/90">
+          Total today
+        </span>
+        <span className="text-[15px] font-medium text-white/90">
+          {formatTime(totalTodaySeconds)}
         </span>
       </div>
 
-      <div className="text-sm text-muted-foreground space-y-1">
-        <div className="flex items-center gap-2">
-          <MapPin className="size-3" />
-          {session.locationName || "Unknown location"}
-        </div>
-        <div className="flex items-center gap-2">
-          <CheckCircle2 className="size-3" />
-          {session.tasks?.[0]?.projectSlug
-            ? `${session.tasks[0].projectSlug} #${session.tasks[0].taskNumber}`
-            : "General work"}
-        </div>
-      </div>
+      <div className="h-px bg-white/5 mx-[-24px]" />
 
-      <div className="grid grid-cols-2 gap-2">
-        <Button
-          variant="outline"
-          size="sm"
-          className="w-full"
-          onClick={handlePauseResume}
-          disabled={pausing}
-        >
-          {session.status === "active" ? (
-            <Pause className="size-4 mr-2" />
-          ) : (
-            <Play className="size-4 mr-2" />
+      {/* Footer Buttons */}
+      <div className="flex items-center justify-between gap-3">
+        {session.status === "paused" ? (
+          <div className="flex gap-2 w-full">
+            <Button
+              className="flex-1 bg-white text-black hover:bg-white/90 h-[44px] rounded-xl font-medium text-[14px] flex items-center gap-2"
+              onClick={handlePauseResume}
+              disabled={pausing}
+            >
+              <Play className="size-4 fill-current" />
+              {pausing ? "Resuming..." : "Resume session"}
+            </Button>
+            <Button
+              variant="outline"
+              className="flex-1 bg-transparent border-white/10 text-white hover:bg-white/5 h-[44px] rounded-xl font-medium text-[14px]"
+              onClick={handleEnd}
+              disabled={ending}
+            >
+              {ending ? "Ending..." : "End & reflect session"}
+            </Button>
+          </div>
+        ) : (
+          <>
+            <Button
+              variant="outline"
+              className="bg-transparent border-white/10 text-white hover:bg-white/5 px-6 h-[44px] rounded-xl flex items-center gap-2.5 font-medium text-[14px]"
+              onClick={handlePauseResume}
+              disabled={pausing}
+            >
+              <PauseCircle className="size-[18px] text-red-500" />
+              Pause session
+            </Button>
+
+            <Popover open={isUpdateOpen} onOpenChange={setIsUpdateOpen}>
+              <PopoverTrigger asChild>
+                <Button
+                  className={`flex items-center gap-2 h-[44px] rounded-xl px-5 font-medium text-[14px] transition-all ${
+                    isUpdateDisabled
+                      ? "bg-white/10 text-white/20 cursor-not-allowed"
+                      : "bg-[#222] text-white hover:bg-[#333]"
+                  }`}
+                  disabled={isUpdateDisabled}
+                >
+                  <Lock className="size-4" />
+                  Add Update
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent
+                className="w-[440px] p-0 bg-transparent border-none shadow-none"
+                side="top"
+                align="end"
+                sideOffset={12}
+              >
+                <div className="bg-[#0A0A0A] border border-white/10 rounded-2xl shadow-2xl">
+                  <AddUpdateView
+                    session={session}
+                    onClose={() => setIsUpdateOpen(false)}
+                    onUpdate={onUpdate}
+                  />
+                </div>
+              </PopoverContent>
+            </Popover>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TaskSelector({
+  onSelect,
+}: {
+  onSelect: (task: ApiTask) => Promise<void> | void;
+}) {
+  const [search, setSearch] = useState("");
+  const [projects, setProjects] = useState<ProjectOption[]>([]);
+  const [selectedProject, setSelectedProject] = useState("all");
+  const [searchResults, setSearchResults] = useState<ApiTask[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [showResults, setShowResults] = useState(false);
+
+  useEffect(() => {
+    const loadProjects = async () => {
+      try {
+        const res = await fetchProjects();
+        setProjects(res.items);
+      } catch (err) {
+        console.error("Failed to load projects:", err);
+      }
+    };
+    loadProjects();
+  }, []);
+
+  useEffect(() => {
+    if (search.length > 1) {
+      const delayDebounceFn = setTimeout(async () => {
+        setSearching(true);
+        try {
+          const res = await fetchTasks({
+            search,
+            limit: 10,
+            projectSlug:
+              selectedProject === "all" ? undefined : selectedProject,
+          });
+          setSearchResults(res.items);
+          setShowResults(true);
+        } catch (err) {
+          console.error("Search failed:", err);
+        } finally {
+          setSearching(false);
+        }
+      }, 300);
+      return () => clearTimeout(delayDebounceFn);
+    } else {
+      setShowResults(false);
+    }
+  }, [search, selectedProject]);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex gap-2 relative">
+        <div className="relative flex-1">
+          <input
+            className="w-full bg-[#121212] border border-white/10 rounded-xl py-2.5 px-4 text-[14px] text-white placeholder:text-white/20 focus:outline-none focus:ring-1 focus:ring-white/10"
+            placeholder="Search /pick task..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          {searching && (
+            <div className="absolute right-3 top-3 animate-spin border-2 border-white/20 border-t-white rounded-full size-4" />
           )}
-          {session.status === "active" ? "Pause" : "Resume"}
-        </Button>
-        <Button
-          variant="destructive"
-          size="sm"
-          className="w-full"
-          onClick={handleEnd}
-          disabled={ending}
-        >
-          <Square className="size-4 mr-2" />
-          End Session
-        </Button>
+        </div>
+        <div className="relative shrink-0">
+          <select
+            value={selectedProject}
+            onChange={(e) => setSelectedProject(e.target.value)}
+            className="appearance-none bg-[#121212] border border-white/10 rounded-xl h-full px-3 pr-8 text-white text-[13px] focus:outline-none transition-all cursor-pointer min-w-[70px]"
+          >
+            <option value="all">All</option>
+            {projects.map((p) => (
+              <option key={p.slug} value={p.slug}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          <div className="absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none">
+            <ChevronDown className="size-3.5 text-white/40" />
+          </div>
+        </div>
+
+        {showResults && searchResults.length > 0 && (
+          <div className="absolute top-full left-0 right-0 mt-1 bg-[#1A1A1A] border border-white/10 rounded-lg shadow-2xl z-50 max-h-[300px] overflow-y-auto">
+            {searchResults.map((t) => (
+              <div
+                key={t.id}
+                onClick={async () => {
+                  const res = onSelect(t);
+                  if (res instanceof Promise) await res;
+                  setShowResults(false);
+                  setSearch("");
+                }}
+                className="p-3 hover:bg-white/5 cursor-pointer flex flex-col gap-0.5"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="text-white/40 font-mono text-xs">
+                    {t.projectSlug}-{t.number}
+                  </span>
+                  <span className="text-white text-sm">{t.title}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function AddUpdateView({
+  session,
+  onClose,
+  onUpdate,
+}: {
+  session: Session;
+  onClose: () => void;
+  onUpdate: () => Promise<void>;
+}) {
+  const [progress, setProgress] = useState(40);
+  const [selectedNextTask, setSelectedNextTask] = useState<ApiTask | null>(
+    null,
+  );
+  const [updating, setUpdating] = useState(false);
+
+  const activeTask = session.tasks?.[session.tasks.length - 1];
+
+  const handleUpdate = async (shouldSwitch: boolean) => {
+    setUpdating(true);
+    try {
+      // 1. Update progress of current task (if applicable)
+      // Note: We don't have a direct "update task progress" in timeTrackingApi,
+      // but we can send a session update with progress info.
+
+      const updateData: any = {
+        updateType: "text",
+        content: `Progress updated to ${progress}% ${selectedNextTask ? `. Switching to ${selectedNextTask.projectSlug}-${selectedNextTask.number}` : ""}`,
+      };
+
+      if (shouldSwitch && selectedNextTask) {
+        updateData.newTaskID = selectedNextTask.id;
+        updateData.projectSlug = selectedNextTask.projectSlug;
+        updateData.taskNumber = selectedNextTask.number;
+      }
+
+      await timeTrackingApi.updateSession(session.id, updateData);
+      await onUpdate();
+      onClose();
+    } catch (err) {
+      console.error("Failed to update session:", err);
+    } finally {
+      setUpdating(false);
+    }
+  };
+
+  return (
+    <div className="p-6 space-y-6">
+      <div className="space-y-4">
+        <label className="text-[13px] text-white/40">Current:</label>
+        <div className="bg-[#121212] border border-white/10 rounded-xl p-4">
+          <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="text-[13px] font-mono text-white/30 shrink-0">
+                {activeTask?.projectSlug?.toUpperCase()}-
+                {String(activeTask?.taskNumber || 0).padStart(3, "0")}
+              </span>
+              <span className="text-[14px] text-white/80 truncate">
+                {activeTask?.taskTitle || "General work"}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 ml-4">
+              <span className="text-[12px] text-white/30">Mar 19</span>
+              <Avatar className="size-5 border border-white/10">
+                <AvatarFallback className="text-[8px] bg-white/10 text-white/40">
+                  ME
+                </AvatarFallback>
+              </Avatar>
+            </div>
+          </div>
+
+          <div className="space-y-3 pt-2">
+            <div className="flex items-center justify-between text-[14px]">
+              <span className="text-white/80">Update progress</span>
+              <span className="text-white/40">{progress}%</span>
+            </div>
+            <div className="relative h-6 flex items-center">
+              <div className="absolute w-full h-1 bg-white/5 rounded-full" />
+              <div
+                className="absolute h-1 bg-white/20 rounded-full"
+                style={{ width: `${progress}%` }}
+              />
+              <input
+                type="range"
+                min="0"
+                max="100"
+                value={progress}
+                onChange={(e) => setProgress(parseInt(e.target.value))}
+                className="absolute w-full h-full opacity-0 cursor-pointer accent-white"
+              />
+              <div
+                className="absolute size-4 bg-white border-2 border-black rounded-full shadow-lg pointer-events-none transition-transform active:scale-125"
+                style={{ left: `calc(${progress}% - 8px)` }}
+              />
+            </div>
+          </div>
+        </div>
       </div>
 
-      <div className="pt-2 border-t">
-        <Button variant="ghost" size="sm" className="w-full text-xs h-8">
-          View Today's Timeline
+      <div className="space-y-3">
+        <label className="text-[13px] text-white/40">Next task:</label>
+        {selectedNextTask ? (
+          <div className="bg-[#121212] border border-white/10 rounded-xl p-3 flex items-center justify-between group">
+            <div className="flex items-center gap-3">
+              <span className="text-[13px] font-mono text-white/30">
+                {selectedNextTask.projectSlug.toUpperCase()}-
+                {selectedNextTask.number}
+              </span>
+              <span className="text-[14px] text-white/80">
+                {selectedNextTask.title}
+              </span>
+            </div>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-6 w-6 text-white/20 hover:text-red-400"
+              onClick={() => setSelectedNextTask(null)}
+            >
+              <X className="size-3" />
+            </Button>
+          </div>
+        ) : (
+          <TaskSelector onSelect={setSelectedNextTask} />
+        )}
+        <p className="text-[12px] text-white/30 italic">
+          Choose one concrete task that moves your nearest goal forward.
+        </p>
+      </div>
+
+      <div className="flex gap-3 pt-2">
+        <Button
+          className="flex-1 bg-[#222] text-white hover:bg-[#333] h-[48px] rounded-xl font-medium text-[15px]"
+          onClick={() => handleUpdate(false)}
+          disabled={updating}
+        >
+          {updating ? "Updating..." : "Continue Same Task"}
+        </Button>
+        <Button
+          className="flex-1 bg-white text-black hover:bg-white/90 h-[48px] rounded-xl font-medium text-[15px]"
+          onClick={() => handleUpdate(true)}
+          disabled={updating || !selectedNextTask}
+        >
+          Switch & Continue
         </Button>
       </div>
     </div>
