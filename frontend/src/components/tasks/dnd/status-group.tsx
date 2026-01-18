@@ -28,7 +28,7 @@ export function StatusGroup({
   onViewTask: (task: TaskView) => void;
   onDuplicateTask: (task: TaskView) => void;
   onCreateSubtask: (task: TaskView) => void;
-  onAddTask: () => void;
+  onAddTask: (status: string, projectSlug: string) => void;
   members: ProjectMember[];
   activeDragTaskId?: number | null;
 }) {
@@ -48,7 +48,7 @@ export function StatusGroup({
           </span>
         </div>
         <button
-          onClick={onAddTask}
+          onClick={() => onAddTask(status, projectSlug)}
           className="h-6 w-6 flex items-center justify-center rounded hover:bg-white/10 opacity-0 group-hover/status:opacity-100 transition-opacity"
         >
           <Plus className="h-4 w-4 text-slate-400" />

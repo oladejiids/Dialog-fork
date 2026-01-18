@@ -43,6 +43,7 @@ const ACTIVITY_ICONS: Record<string, any> = {
   parent_changed: GitCommit,
   dependency_added: LinkIcon,
   dependency_removed: LinkIcon,
+  progress_updated: Pencil,
 };
 
 export function ActivityTimeline({
@@ -363,6 +364,19 @@ export function ActivityTimeline({
                         {activity.type === "state_changed" && (
                           <span className="text-[#858699]">
                             changed status from{" "}
+                            <span className="text-[#EEEFFC] bg-white/[0.03] px-1.5 py-0.5 rounded">
+                              {activity.oldValue}
+                            </span>{" "}
+                            to{" "}
+                            <span className="text-[#EEEFFC] bg-white/[0.03] px-1.5 py-0.5 rounded">
+                              {activity.newValue}
+                            </span>
+                            .
+                          </span>
+                        )}
+                        {activity.type === "progress_updated" && (
+                          <span className="text-[#858699]">
+                            changed progress from{" "}
                             <span className="text-[#EEEFFC] bg-white/[0.03] px-1.5 py-0.5 rounded">
                               {activity.oldValue}
                             </span>{" "}

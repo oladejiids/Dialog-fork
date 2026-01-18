@@ -10,12 +10,14 @@ export function TaskDescription({
   projectMembers,
   onUpdate,
   onNavigate,
+  onCreateSubtask,
 }: {
   task: TaskView;
   allTasks: TaskView[];
   projectMembers: Record<string, ProjectMember[]>;
   onUpdate: (task: TaskView, payload: any) => Promise<void>;
   onNavigate: (id: number) => void;
+  onCreateSubtask: (title: string, parentTask: TaskView) => Promise<void>;
 }) {
   const [localTitle, setLocalTitle] = useState(task.title);
   const [localDescription, setLocalDescription] = useState(
@@ -112,6 +114,7 @@ export function TaskDescription({
         allTasks={allTasks}
         onUpdate={onUpdate}
         onNavigate={onNavigate}
+        onCreateSubtask={onCreateSubtask}
       />
     </>
   );

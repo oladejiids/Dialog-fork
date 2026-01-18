@@ -1,4 +1,5 @@
 import { apiUrl } from "@/lib/api";
+import { throwApiError } from "@/lib/error-handler";
 import type {
   ApiTask,
   ApiTaskListResponse,
@@ -76,7 +77,7 @@ export async function fetchTasks(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Failed to load tasks (${response.status})`);
+    await throwApiError(response, "Failed to load tasks");
   }
   return parseJSON<ApiTaskListResponse>(response);
 }
@@ -93,7 +94,7 @@ export async function fetchTaskByNumber(
     }
   );
   if (!response.ok) {
-    throw new Error(`Failed to load task (${response.status})`);
+    await throwApiError(response, "Failed to load task");
   }
   return parseJSON<ApiTask>(response);
 }
@@ -120,7 +121,7 @@ export async function createTask(payload: CreateTaskPayload): Promise<ApiTask> {
     body: JSON.stringify(payload),
   });
   if (!response.ok) {
-    throw new Error(`Failed to create task (${response.status})`);
+    await throwApiError(response, "Failed to create task");
   }
   return parseJSON<ApiTask>(response);
 }
@@ -153,21 +154,7 @@ export async function updateTask(
     }
   );
   if (!response.ok) {
-    const text = await response.text();
-    let message = `Failed to update task (${response.status})`;
-    if (text) {
-      try {
-        const parsed = JSON.parse(text);
-        if (parsed?.message) {
-          message = parsed.message;
-        } else {
-          message = text;
-        }
-      } catch {
-        message = text;
-      }
-    }
-    throw new Error(message);
+    await throwApiError(response, "Failed to update task");
   }
   return parseJSON<ApiTask>(response);
 }
@@ -184,7 +171,7 @@ export async function deleteTask(
     }
   );
   if (!response.ok) {
-    throw new Error(`Failed to delete task (${response.status})`);
+    await throwApiError(response, "Failed to delete task");
   }
 }
 
@@ -198,7 +185,7 @@ export async function fetchProjectMembers(
     signal,
   });
   if (!response.ok) {
-    throw new Error(`Failed to load project members (${response.status})`);
+    await throwApiError(response, "Failed to load project members");
   }
   return parseJSON<ProjectMember[]>(response);
 }
@@ -221,7 +208,7 @@ export async function fetchTaskActivity(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Failed to load activities (${response.status})`);
+    await throwApiError(response, "Failed to load activities");
   }
   return parseJSON<{ items: TaskActivity[]; total: number }>(response);
 }
@@ -241,6 +228,6 @@ export async function addTaskComment(
     }
   );
   if (!response.ok) {
-    throw new Error(`Failed to add comment (${response.status})`);
+    await throwApiError(response, "Failed to add comment");
   }
 }

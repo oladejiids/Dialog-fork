@@ -31,6 +31,7 @@ export function TaskSheetDetail({
   onClose,
   onNavigate,
   onUpdate,
+  onCreateSubtask,
 }: {
   taskId: number | null;
   tasks: TaskView[];
@@ -39,6 +40,7 @@ export function TaskSheetDetail({
   onClose: () => void;
   onNavigate: (id: number) => void;
   onUpdate: (task: any, payload: any) => Promise<void>;
+  onCreateSubtask: (title: string, parentTask: TaskView) => Promise<void>;
 }) {
   const task = useMemo(() => {
     if (taskId === null) return null;
@@ -137,6 +139,7 @@ export function TaskSheetDetail({
                 projectMembers={projectMembers}
                 onUpdate={onUpdate}
                 onNavigate={onNavigate}
+                onCreateSubtask={onCreateSubtask}
               />
             </TabsContent>
 

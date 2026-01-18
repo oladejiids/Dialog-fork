@@ -67,6 +67,23 @@ export function DescriptionProperties({
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<TaskView[]>([]);
   const [isSearching, setIsSearching] = useState(false);
+  const [tempProgress, setTempProgress] = useState(task.progress);
+
+  // Sync tempProgress when task.progress changes from outside (e.g. from server)
+  useEffect(() => {
+    setTempProgress(task.progress);
+  }, [task.progress]);
+
+  // Debounce onUpdate for progress
+  useEffect(() => {
+    if (tempProgress === task.progress) return;
+
+    const timer = setTimeout(() => {
+      onUpdate(task, { progress: tempProgress });
+    }, 500);
+
+    return () => clearTimeout(timer);
+  }, [tempProgress, task.progress, task, onUpdate]);
 
   useEffect(() => {
     if (searchQuery.length < 3) {
@@ -294,17 +311,15 @@ export function DescriptionProperties({
                 {/* Filled part */}
                 <div
                   className="absolute left-0 top-0 h-full bg-white transition-all duration-150"
-                  style={{ width: `${task.progress}%` }}
+                  style={{ width: `${tempProgress}%` }}
                 />
               </div>
               <input
                 type="range"
                 min="0"
                 max="100"
-                value={task.progress}
-                onChange={(e) =>
-                  onUpdate(task, { progress: parseInt(e.target.value) })
-                }
+                value={tempProgress}
+                onChange={(e) => setTempProgress(parseInt(e.target.value))}
                 className="relative w-full h-full bg-transparent appearance-none cursor-pointer z-10 
                           [&::-webkit-slider-thumb]:appearance-none 
                           [&::-webkit-slider-thumb]:w-3 
@@ -319,7 +334,7 @@ export function DescriptionProperties({
               />
             </div>
             <span className="text-[13px] font-mono text-[#858699] min-w-[36px] text-right">
-              {task.progress}%
+              {tempProgress}%
             </span>
           </div>
         </PropertyRow>

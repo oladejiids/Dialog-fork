@@ -29,7 +29,6 @@ import {
   MoreHorizontal,
   Paperclip,
   Plus,
-  SquarePlus,
   Tag,
   Tags,
   X,
@@ -64,6 +63,7 @@ export function TaskDialog({
   ensureMembers,
   projectMembers,
   tasks,
+  initialDefaults,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -72,21 +72,22 @@ export function TaskDialog({
   ensureMembers: (slug: string) => Promise<void>;
   projectMembers: Record<string, any[]>;
   tasks: TaskView[];
+  initialDefaults?: Partial<TaskFormState>;
 }) {
   const [form, setForm] = useState<TaskFormState>({
-    projectSlug: projectOptions[0]?.slug || "",
-    title: "",
-    description: "",
-    state: "Todo",
-    priority: "medium",
-    label: "feature",
-    progress: 0,
-    assignees: [],
-    otherTags: [],
-    parentTaskNumber: null,
-    dueDate: null,
-    dependencies: [],
-    subTasks: [],
+    projectSlug: initialDefaults?.projectSlug || projectOptions[0]?.slug || "",
+    title: initialDefaults?.title || "",
+    description: initialDefaults?.description || "",
+    state: initialDefaults?.state || "Todo",
+    priority: initialDefaults?.priority || "medium",
+    label: initialDefaults?.label || "feature",
+    progress: initialDefaults?.progress || 0,
+    assignees: initialDefaults?.assignees || [],
+    otherTags: initialDefaults?.otherTags || [],
+    parentTaskNumber: initialDefaults?.parentTaskNumber || null,
+    dueDate: initialDefaults?.dueDate || null,
+    dependencies: initialDefaults?.dependencies || [],
+    subTasks: initialDefaults?.subTasks || [],
   });
 
   const [showSubTaskForm, setShowSubTaskForm] = useState(false);
@@ -101,20 +102,22 @@ export function TaskDialog({
   useEffect(() => {
     if (open) {
       setForm({
-        projectSlug: projectOptions[0]?.slug || "",
-        title: "",
-        description: "",
-        state: "Todo",
-        priority: "medium",
-        label: "feature",
-        progress: 0,
-        assignees: [],
-        otherTags: [],
-        parentTaskNumber: null,
-        dueDate: null,
-        dependencies: [],
-        subTasks: [],
+        projectSlug:
+          initialDefaults?.projectSlug || projectOptions[0]?.slug || "",
+        title: initialDefaults?.title || "",
+        description: initialDefaults?.description || "",
+        state: initialDefaults?.state || "Todo",
+        priority: initialDefaults?.priority || "medium",
+        label: initialDefaults?.label || "feature",
+        progress: initialDefaults?.progress || 0,
+        assignees: initialDefaults?.assignees || [],
+        otherTags: initialDefaults?.otherTags || [],
+        parentTaskNumber: initialDefaults?.parentTaskNumber || null,
+        dueDate: initialDefaults?.dueDate || null,
+        dependencies: initialDefaults?.dependencies || [],
+        subTasks: initialDefaults?.subTasks || [],
       });
+
       setShowSubTaskForm(false);
       setSubTaskInput({
         title: "",
@@ -317,22 +320,22 @@ export function TaskDialog({
                     {form.assignees.length === 0
                       ? "Assignee"
                       : form.assignees.length === 1
-                      ? members.find((m) => m.id === form.assignees[0])?.name ||
-                        "1 Assignee"
+                      ? members.find((m) => m.userId === form.assignees[0])
+                          ?.name || "1 Assignee"
                       : `${form.assignees.length} Assignees`}
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent className="bg-[#0c0c0e] border-[#1f1f23] max-h-[200px] overflow-y-auto">
                   {members.map((m: any) => (
                     <DropdownMenuItem
-                      key={m.id}
+                      key={m.userId}
                       onSelect={(e) => {
                         e.preventDefault(); // Keep open for multi-select
                         setForm((f) => ({
                           ...f,
-                          assignees: f.assignees.includes(m.id)
-                            ? f.assignees.filter((id) => id !== m.id)
-                            : [...f.assignees, m.id],
+                          assignees: f.assignees.includes(m.userId)
+                            ? f.assignees.filter((id) => id !== m.userId)
+                            : [...f.assignees, m.userId],
                         }));
                       }}
                       className="text-xs flex items-center gap-2"
@@ -345,7 +348,7 @@ export function TaskDialog({
                         </AvatarFallback>
                       </Avatar>
                       <div className="flex-1">{m.name || m.email}</div>
-                      {form.assignees.includes(m.id) && (
+                      {form.assignees.includes(m.userId) && (
                         <Check className="h-3 w-3" />
                       )}
                     </DropdownMenuItem>
@@ -395,17 +398,6 @@ export function TaskDialog({
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent className="bg-[#18181b] border-[#27272a] min-w-[200px] p-1.5 shadow-xl">
-                  <DropdownMenuItem className="flex items-center justify-between text-[#e4e4e7] focus:bg-white/[0.08] rounded-md px-2 py-2 cursor-pointer transition-colors group">
-                    <div className="flex items-center gap-2.5">
-                      <SquarePlus className="h-3.5 w-3.5 text-[#a1a1aa] group-hover:text-white transition-colors" />
-                      <span className="text-[13px] font-medium">
-                        Created from
-                      </span>
-                    </div>
-                    <DropdownMenuShortcut className="text-[#52525b] text-[11px] font-medium tracking-tight">
-                      ⇧⌘P
-                    </DropdownMenuShortcut>
-                  </DropdownMenuItem>
                   {/* Set Due Date Sub-menu */}
                   <DropdownMenuSub>
                     <DropdownMenuSubTrigger className="flex items-center justify-between text-[#e4e4e7] focus:bg-white/[0.08] rounded-md px-2 py-2 cursor-pointer transition-colors group">

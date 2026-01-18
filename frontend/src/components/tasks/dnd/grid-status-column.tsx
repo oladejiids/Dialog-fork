@@ -20,7 +20,7 @@ export function GridStatusColumn({
   tasks: TaskView[];
   onUpdateTask: (task: TaskView, payload: Partial<UpdateTaskPayload>) => void;
   onViewTask: (task: TaskView) => void;
-  onAddTask: () => void;
+  onAddTask: (status: string, projectSlug: string) => void;
   members: ProjectMember[];
   activeDragTaskId?: number | null;
 }) {
@@ -38,7 +38,7 @@ export function GridStatusColumn({
         </div>
         <div className="flex items-center gap-1 opacity-0 group-hover/column:opacity-100 transition-opacity">
           <button
-            onClick={onAddTask}
+            onClick={() => onAddTask(status, projectSlug)}
             className="p-1 hover:bg-white/5 rounded-md transition-colors"
           >
             <Plus className="h-3.5 w-3.5 text-[#71717a]" />

@@ -69,7 +69,8 @@ export interface TaskActivity {
     | "due_date_updated"
     | "parent_changed"
     | "dependency_added"
-    | "dependency_removed";
+    | "dependency_removed"
+    | "progress_updated";
   userId: string;
   userName: string;
   userAvatar?: string;
