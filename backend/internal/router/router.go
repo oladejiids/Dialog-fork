@@ -97,6 +97,7 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.POST("/me/start-day", h.StartMyDay)
 	protected.POST("/me/end-day", h.EndMyDay)
 	protected.GET("/me/day-stats", h.GetMyDayStats)
+	protected.DELETE("/me/day-activity", h.WipeDayActivity)
 
 	// Projects
 	protected.GET("/projects", h.ListProjects)

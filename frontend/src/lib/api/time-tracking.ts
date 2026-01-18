@@ -17,6 +17,9 @@ export interface SessionTask {
   projectSlug: string;
   taskNumber: number;
   taskTitle?: string;
+  progress: number;
+  state?: string;
+  durationSeconds: number;
   userName?: string;
 }
 
@@ -45,6 +48,7 @@ export interface Session {
   userId: string;
   teamId: string;
   startTime: string;
+  lastActiveAt: string;
   endTime?: string;
   pausedAt?: string;
   totalDurationSeconds: number;
@@ -73,9 +77,11 @@ export const timeTrackingApi = {
     }),
 
   getDayStats: (date: string) =>
-    apiRequest<{ stats: DayStats; sessions: Session[] }>(
-      `/me/day-stats?date=${date}`
-    ),
+    apiRequest<{
+      stats: DayStats;
+      sessions: Session[];
+      pendingReflections: Session[];
+    }>(`/me/day-stats?date=${date}`),
 
   startSession: (data: {
     localDate: string;
@@ -107,10 +113,12 @@ export const timeTrackingApi = {
       updateType: string;
       content?: string;
       videoId?: string;
+      progress?: number;
+      state?: string;
       newTaskID?: number;
       projectSlug?: string;
       taskNumber?: number;
-    }
+    },
   ) =>
     apiRequest<void>(`/sessions/${sessionId}/update`, {
       method: "PATCH",
@@ -131,10 +139,15 @@ export const timeTrackingApi = {
   getTeamActivity: (
     teamId: string,
     period: "day" | "week" | "month" = "day",
-    date: string
+    date: string,
   ) =>
     apiRequest<any>(`/teams/${teamId}/activity?period=${period}&date=${date}`),
 
   getUserActivity: (userId: string, date: string) =>
     apiRequest<Session[]>(`/users/${userId}/activity?date=${date}`),
+
+  wipeDayActivity: (date: string) =>
+    apiRequest<void>(`/me/day-activity?date=${date}`, {
+      method: "DELETE",
+    }),
 };

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Video, Mic, Users, Link as LinkIcon } from "lucide-react";
 import { timeTrackingApi, type Session } from "@/lib/api/time-tracking";
@@ -20,10 +20,31 @@ export function ReflectSessionPopover({
   });
   const [saving, setSaving] = useState(false);
 
+  // Load draft from localStorage on mount
+  useEffect(() => {
+    const saved = localStorage.getItem(`reflection_draft_${session.id}`);
+    if (saved) {
+      try {
+        setReflection(JSON.parse(saved));
+      } catch (e) {
+        console.error("Failed to parse reflection draft", e);
+      }
+    }
+  }, [session.id]);
+
+  // Save draft to localStorage on change
+  useEffect(() => {
+    localStorage.setItem(
+      `reflection_draft_${session.id}`,
+      JSON.stringify(reflection),
+    );
+  }, [reflection, session.id]);
+
   const handleSave = async () => {
     setSaving(true);
     try {
       await timeTrackingApi.reflectSession(session.id, reflection);
+      localStorage.removeItem(`reflection_draft_${session.id}`);
       onComplete();
     } catch (error) {
       console.error("Failed to save reflection:", error);
@@ -33,7 +54,7 @@ export function ReflectSessionPopover({
   };
 
   return (
-    <div className="space-y-4 w-96 p-4">
+    <div className="space-y-4 p-4">
       <div className="flex items-center justify-between">
         <h3 className="font-semibold text-lg">Session Reflection</h3>
         <span className="text-xs text-muted-foreground">

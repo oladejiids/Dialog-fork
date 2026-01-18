@@ -31,6 +31,7 @@ type Session struct {
 	UserID           string        `gorm:"type:char(36);not null;index" json:"userId"`
 	TeamID           string        `gorm:"type:char(36);not null;index" json:"teamId"`
 	StartTime        time.Time     `gorm:"not null" json:"startTime"`
+	LastActiveAt     time.Time     `gorm:"not null" json:"lastActiveAt"`
 	EndTime          *time.Time    `json:"endTime,omitempty"`
 	PausedAt         *time.Time    `json:"pausedAt,omitempty"`
 	TotalDurationSec int64         `gorm:"not null;default:0" json:"totalDurationSeconds"`
@@ -54,14 +55,17 @@ func (s *Session) BeforeCreate(tx *gorm.DB) error {
 }
 
 type SessionTask struct {
-	ID          uint      `gorm:"primaryKey" json:"id"`
-	SessionID   uuid.UUID `gorm:"type:char(36);index;not null" json:"sessionId"`
-	TaskID      uint      `gorm:"index;not null" json:"taskId"`
-	ProjectSlug string    `gorm:"size:255;not null" json:"projectSlug"`
-	TaskNumber  int64     `gorm:"not null" json:"taskNumber"`
-	TaskTitle   string    `gorm:"size:255" json:"taskTitle"`
-	UserName    string    `gorm:"size:255" json:"userName"`
-	CreatedAt   time.Time `json:"createdAt"`
+	ID              uint      `gorm:"primaryKey" json:"id"`
+	SessionID       uuid.UUID `gorm:"type:char(36);index;not null" json:"sessionId"`
+	TaskID          uint      `gorm:"index;not null" json:"taskId"`
+	ProjectSlug     string    `gorm:"size:255;not null" json:"projectSlug"`
+	TaskNumber      int64     `gorm:"not null" json:"taskNumber"`
+	TaskTitle       string    `gorm:"size:255" json:"taskTitle"`
+	Progress        int       `gorm:"not null;default:0" json:"progress"`
+	State           string    `gorm:"size:32" json:"state"`
+	DurationSeconds int64     `gorm:"not null;default:0" json:"durationSeconds"`
+	UserName        string    `gorm:"size:255" json:"userName"`
+	CreatedAt       time.Time `json:"createdAt"`
 }
 
 type SessionUpdate struct {

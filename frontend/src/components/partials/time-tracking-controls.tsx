@@ -65,6 +65,7 @@ export function TimeTrackingControls() {
   const [lastSession, setLastSession] = useState<Session | null>(null);
   const [daySessions, setDaySessions] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
+  const [wiping, setWiping] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [showReflection, setShowReflection] = useState<Session | null>(null);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
@@ -90,6 +91,13 @@ export function TimeTrackingControls() {
               new Date(b.startTime).getTime() - new Date(a.startTime).getTime(),
           );
         setLastSession(endedSessions[0] || null);
+
+        // Handle pending reflections - auto prompt if no active session
+        if (!active && data.pendingReflections?.length > 0) {
+          setShowReflection(data.pendingReflections[0]);
+        } else {
+          setShowReflection(null);
+        }
       }
     } catch (error) {
       console.error("Failed to fetch day stats:", error);
@@ -104,12 +112,14 @@ export function TimeTrackingControls() {
 
   useEffect(() => {
     if (activeSession?.status === "active") {
-      const start = new Date(activeSession.startTime).getTime();
-      const totalInitial = activeSession.totalDurationSeconds * 1000;
+      const lastActiveAt = new Date(activeSession.lastActiveAt).getTime();
+      const totalAccumulated = activeSession.totalDurationSeconds * 1000;
 
       const updateElapsed = () => {
         const now = Date.now();
-        setElapsed(Math.floor((totalInitial + (now - start)) / 1000));
+        setElapsed(
+          Math.floor((totalAccumulated + (now - lastActiveAt)) / 1000),
+        );
       };
 
       updateElapsed();
@@ -143,6 +153,27 @@ export function TimeTrackingControls() {
       setStats(data);
     } catch (error) {
       console.error("Failed to start day:", error);
+    }
+  };
+
+  const handleWipe = async () => {
+    if (
+      !confirm(
+        "Are you sure you want to WIPE all your activity for today? This cannot be undone.",
+      )
+    )
+      return;
+    setWiping(true);
+    try {
+      await timeTrackingApi.wipeDayActivity(localDate);
+      await fetchStats();
+      setActiveSession(null);
+      setStats(null);
+      setDaySessions([]);
+    } catch (error) {
+      console.error("Failed to wipe activity:", error);
+    } finally {
+      setWiping(false);
     }
   };
 
@@ -227,6 +258,7 @@ export function TimeTrackingControls() {
               }}
               stats={stats}
               daySessions={daySessions}
+              onWipe={handleWipe}
             />
           ) : (
             <StartSessionView
@@ -235,6 +267,8 @@ export function TimeTrackingControls() {
               localDate={localDate}
               handleStartDay={handleStartDay}
               lastSession={lastSession}
+              onWipe={handleWipe}
+              disableNewSession={showReflection !== null}
             />
           )}
         </PopoverContent>
@@ -249,12 +283,16 @@ function StartSessionView({
   localDate,
   handleStartDay,
   lastSession,
+  onWipe,
+  disableNewSession,
 }: {
   stats: DayStats | null;
   onStart: () => Promise<void>;
   localDate: string;
   handleStartDay: () => Promise<void>;
   lastSession: Session | null;
+  onWipe: () => Promise<void>;
+  disableNewSession?: boolean;
 }) {
   const [view, setView] = useState<"default" | "map">("default");
   const [selectedTask, setSelectedTask] = useState<ApiTask | null>(null);
@@ -675,6 +713,14 @@ function StartSessionView({
         </div>
         <Button
           variant="ghost"
+          size="sm"
+          className="h-7 px-2 text-[11px] text-red-500/70 hover:text-red-500 hover:bg-red-500/10 ml-auto mr-2"
+          onClick={onWipe}
+        >
+          Wipe Stats
+        </Button>
+        <Button
+          variant="ghost"
           size="icon"
           className="text-muted-foreground hover:text-white -mr-2"
         >
@@ -988,9 +1034,13 @@ function StartSessionView({
         <Button
           className="flex-[2] h-12 rounded-xl bg-[#E8E8E8] text-black hover:bg-white text-lg font-medium transition-colors"
           onClick={handleStart}
-          disabled={starting}
+          disabled={starting || disableNewSession}
         >
-          {starting ? "Starting..." : "Save & Start Session"}
+          {starting
+            ? "Starting..."
+            : disableNewSession
+              ? "Pending Reflection"
+              : "Save & Start Session"}
         </Button>
       </div>
     </div>
@@ -1006,6 +1056,7 @@ function ActiveSessionView({
   onUpdate,
   stats,
   daySessions,
+  onWipe,
 }: {
   session: Session;
   onEnd: (s: Session) => void;
@@ -1015,6 +1066,7 @@ function ActiveSessionView({
   onUpdate: () => Promise<void>;
   stats: DayStats | null;
   daySessions: Session[];
+  onWipe: () => Promise<void>;
 }) {
   const [pausing, setPausing] = useState(false);
   const [ending, setEnding] = useState(false);
@@ -1023,9 +1075,7 @@ function ActiveSessionView({
   const [isSwitchOpen, setIsSwitchOpen] = useState(false);
 
   const startTimeObj = new Date(session.startTime);
-  const diffHours =
-    (new Date().getTime() - startTimeObj.getTime()) / (1000 * 60 * 60);
-  const isUpdateDisabled = diffHours < 2;
+  const isUpdateDisabled = false; // Always enabled for testing
 
   const handlePauseResume = async () => {
     setPausing(true);
@@ -1061,6 +1111,14 @@ function ActiveSessionView({
         </h2>
         <Button
           variant="ghost"
+          size="sm"
+          className="h-7 px-2 text-[11px] text-red-500/70 hover:text-red-500 hover:bg-red-500/10 ml-auto mr-2"
+          onClick={onWipe}
+        >
+          Wipe Stats
+        </Button>
+        <Button
+          variant="ghost"
           size="icon"
           className="text-white/40 hover:text-white -mr-2 h-8 w-8"
         >
@@ -1090,29 +1148,62 @@ function ActiveSessionView({
             </span>
           </div>
 
-          <div className="bg-[#121212] border border-white/5 rounded-xl p-3.5 flex items-center justify-between group hover:bg-[#181818] transition-all cursor-pointer">
-            <div className="flex items-center gap-3 min-w-0">
-              <span className="text-[13px] font-mono text-white/30 shrink-0">
-                {session.tasks?.[
-                  session.tasks.length - 1
-                ]?.projectSlug?.toUpperCase()}
-                -
-                {String(
-                  session.tasks?.[session.tasks.length - 1]?.taskNumber || 0,
-                ).padStart(3, "0")}
-              </span>
-              <span className="text-[14px] text-white/80 truncate">
-                {session.tasks?.[session.tasks.length - 1]?.taskTitle ||
-                  "General work"}
-              </span>
+          <div className="space-y-4">
+            <div className="flex items-center justify-between text-[13px] text-white/40">
+              <span>Tasks worked on ({session.tasks?.length || 0})</span>
             </div>
-            <div className="flex items-center gap-2.5 shrink-0 ml-2">
-              <span className="text-[12px] text-white/30">Mar 19</span>
-              <Avatar className="size-5 border border-white/10">
-                <AvatarFallback className="text-[8px] bg-white/10 text-white/40">
-                  ME
-                </AvatarFallback>
-              </Avatar>
+
+            <div className="space-y-3">
+              {session.tasks?.map((t, idx) => (
+                <div
+                  key={idx}
+                  className="bg-[#121212] border border-white/5 rounded-xl p-4 space-y-4 group hover:bg-[#181818] transition-all"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="text-[13px] font-mono text-white/30 shrink-0">
+                        {t.projectSlug?.toUpperCase()}-
+                        {String(t.taskNumber || 0).padStart(3, "0")}
+                      </span>
+                      <span className="text-[14px] text-white/80 truncate font-medium">
+                        {t.taskTitle || "General work"}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2.5 shrink-0 ml-2">
+                      <span className="text-[12px] text-white/30">
+                        {format(new Date(session.startTime), "MMM d")}
+                      </span>
+                      <Avatar className="size-5 border border-white/10">
+                        <AvatarFallback className="text-[8px] bg-white/10 text-white/40">
+                          ME
+                        </AvatarFallback>
+                      </Avatar>
+                    </div>
+                  </div>
+
+                  {/* <div className="space-y-2.5">
+                    <div className="flex items-center justify-between text-[13px]">
+                      <span className="text-white/40">Update progress</span>
+                      <span className="text-white/60">
+                        {t.progress === 100 ? "Completed" : `${t.progress}%`}
+                      </span>
+                    </div>
+                    <div className="relative h-1.5 w-full bg-white/5 rounded-full overflow-hidden">
+                      <div
+                        className="absolute h-full bg-white/20 rounded-full transition-all duration-500"
+                        style={{ width: `${t.progress}%` }}
+                      />
+                      {idx === (session.tasks?.length || 0) - 1 &&
+                        session.status === "active" && (
+                          <div
+                            className="absolute h-3 w-3 bg-white border-2 border-black rounded-full shadow-lg top-1/2 -translate-y-1/2 -mt-px pointer-events-none"
+                            style={{ left: `calc(${t.progress}% - 6px)` }}
+                          />
+                        )}
+                    </div>
+                  </div> */}
+                </div>
+              ))}
             </div>
           </div>
 
@@ -1427,6 +1518,15 @@ function TaskSelector({
   );
 }
 
+const TASK_STATES = [
+  { name: "Backlog", color: "slate" },
+  { name: "Todo", color: "blue" },
+  { name: "In Progress", color: "amber" },
+  { name: "Review", color: "purple" },
+  { name: "Blocked", color: "red" },
+  { name: "Done", color: "green" },
+];
+
 function AddUpdateView({
   session,
   onClose,
@@ -1436,24 +1536,25 @@ function AddUpdateView({
   onClose: () => void;
   onUpdate: () => Promise<void>;
 }) {
-  const [progress, setProgress] = useState(40);
+  const activeTask = session.tasks?.[session.tasks.length - 1];
+
+  const [progress, setProgress] = useState(activeTask?.progress || 0);
+  const [taskState, setTaskState] = useState(
+    activeTask?.state || "In Progress",
+  );
   const [selectedNextTask, setSelectedNextTask] = useState<ApiTask | null>(
     null,
   );
   const [updating, setUpdating] = useState(false);
 
-  const activeTask = session.tasks?.[session.tasks.length - 1];
-
   const handleUpdate = async (shouldSwitch: boolean) => {
     setUpdating(true);
     try {
-      // 1. Update progress of current task (if applicable)
-      // Note: We don't have a direct "update task progress" in timeTrackingApi,
-      // but we can send a session update with progress info.
-
       const updateData: any = {
         updateType: "text",
-        content: `Progress updated to ${progress}% ${selectedNextTask ? `. Switching to ${selectedNextTask.projectSlug}-${selectedNextTask.number}` : ""}`,
+        content: `Updated ${activeTask?.taskTitle || "task"} - ${progress}% (${taskState})${selectedNextTask ? `. Switching to ${selectedNextTask.projectSlug}-${selectedNextTask.number}` : ""}`,
+        progress,
+        state: taskState,
       };
 
       if (shouldSwitch && selectedNextTask) {
@@ -1476,7 +1577,7 @@ function AddUpdateView({
     <div className="p-6 space-y-6">
       <div className="space-y-4">
         <label className="text-[13px] text-white/40">Current:</label>
-        <div className="bg-[#121212] border border-white/10 rounded-xl p-4">
+        <div className="bg-[#121212] border border-white/10 rounded-xl p-4 mt-2">
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-3 min-w-0">
               <span className="text-[13px] font-mono text-white/30 shrink-0">
@@ -1488,7 +1589,9 @@ function AddUpdateView({
               </span>
             </div>
             <div className="flex items-center gap-2 shrink-0 ml-4">
-              <span className="text-[12px] text-white/30">Mar 19</span>
+              <span className="text-[12px] text-white/30">
+                {format(new Date(session.startTime), "MMM d")}
+              </span>
               <Avatar className="size-5 border border-white/10">
                 <AvatarFallback className="text-[8px] bg-white/10 text-white/40">
                   ME
@@ -1497,29 +1600,56 @@ function AddUpdateView({
             </div>
           </div>
 
-          <div className="space-y-3 pt-2">
-            <div className="flex items-center justify-between text-[14px]">
-              <span className="text-white/80">Update progress</span>
-              <span className="text-white/40">{progress}%</span>
+          <div className="space-y-4 pt-2">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between text-[13px]">
+                <span className="text-white/40 font-medium">Task Status</span>
+                <span className="text-white/60">{taskState}</span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {TASK_STATES.map((s) => (
+                  <button
+                    key={s.name}
+                    onClick={() => setTaskState(s.name)}
+                    className={`px-3 py-1.5 rounded-lg text-[12px] font-medium transition-all ${
+                      taskState === s.name
+                        ? "bg-white text-black scale-105 shadow-lg"
+                        : "bg-[#1a1a1a] text-white/40 hover:text-white hover:bg-[#252525]"
+                    }`}
+                  >
+                    {s.name}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="relative h-6 flex items-center">
-              <div className="absolute w-full h-1 bg-white/5 rounded-full" />
-              <div
-                className="absolute h-1 bg-white/20 rounded-full"
-                style={{ width: `${progress}%` }}
-              />
-              <input
-                type="range"
-                min="0"
-                max="100"
-                value={progress}
-                onChange={(e) => setProgress(parseInt(e.target.value))}
-                className="absolute w-full h-full opacity-0 cursor-pointer accent-white"
-              />
-              <div
-                className="absolute size-4 bg-white border-2 border-black rounded-full shadow-lg pointer-events-none transition-transform active:scale-125"
-                style={{ left: `calc(${progress}% - 8px)` }}
-              />
+
+            <div className="space-y-3">
+              <div className="flex items-center justify-between text-[13px]">
+                <span className="text-white/40 font-medium">
+                  Update progress
+                </span>
+                <span className="text-white/60">{progress}%</span>
+              </div>
+              <div className="relative h-6 flex items-center">
+                <div className="absolute w-full h-1.5 bg-white/5 rounded-full" />
+                <div
+                  className="absolute h-1.5 bg-white/20 rounded-full transition-all"
+                  style={{ width: `${progress}%` }}
+                />
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="5"
+                  value={progress}
+                  onChange={(e) => setProgress(parseInt(e.target.value))}
+                  className="absolute w-full h-full opacity-0 cursor-pointer accent-white"
+                />
+                <div
+                  className="absolute size-4 bg-white border-2 border-black rounded-full shadow-lg pointer-events-none transition-transform active:scale-125"
+                  style={{ left: `calc(${progress}% - 8px)` }}
+                />
+              </div>
             </div>
           </div>
         </div>
@@ -1527,21 +1657,22 @@ function AddUpdateView({
 
       <div className="space-y-3">
         <label className="text-[13px] text-white/40">Next task:</label>
+        <div className="mt-2" />
         {selectedNextTask ? (
           <div className="bg-[#121212] border border-white/10 rounded-xl p-3 flex items-center justify-between group">
-            <div className="flex items-center gap-3">
-              <span className="text-[13px] font-mono text-white/30">
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="text-[13px] font-mono text-white/30 shrink-0">
                 {selectedNextTask.projectSlug.toUpperCase()}-
                 {selectedNextTask.number}
               </span>
-              <span className="text-[14px] text-white/80">
+              <span className="text-[14px] text-white/80 truncate">
                 {selectedNextTask.title}
               </span>
             </div>
             <Button
               variant="ghost"
               size="icon"
-              className="h-6 w-6 text-white/20 hover:text-red-400"
+              className="h-6 w-6 text-white/20 hover:text-red-400 shrink-0"
               onClick={() => setSelectedNextTask(null)}
             >
               <X className="size-3" />
@@ -1558,14 +1689,20 @@ function AddUpdateView({
       <div className="flex gap-3 pt-2">
         <Button
           className="flex-1 bg-[#222] text-white hover:bg-[#333] h-[48px] rounded-xl font-medium text-[15px]"
-          onClick={() => handleUpdate(false)}
+          onClick={() => {
+            handleUpdate(false);
+            onClose();
+          }}
           disabled={updating}
         >
           {updating ? "Updating..." : "Continue Same Task"}
         </Button>
         <Button
           className="flex-1 bg-white text-black hover:bg-white/90 h-[48px] rounded-xl font-medium text-[15px]"
-          onClick={() => handleUpdate(true)}
+          onClick={() => {
+            handleUpdate(true);
+            onClose();
+          }}
           disabled={updating || !selectedNextTask}
         >
           Switch & Continue

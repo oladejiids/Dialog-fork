@@ -114,11 +114,13 @@ func (h *Handler) StartSession(c *gin.Context) {
 	}
 
 	sessionNumber := stats.TotalSessions + 1
+	now := time.Now()
 
 	session := models.Session{
 		UserID:        userID,
 		TeamID:        teamID,
-		StartTime:     time.Now(),
+		StartTime:     now,
+		LastActiveAt:  now,
 		Status:        models.SessionStatusActive,
 		LocationName:  req.LocationName,
 		LocationLat:   req.Lat,
@@ -133,22 +135,21 @@ func (h *Handler) StartSession(c *gin.Context) {
 		}
 
 		if req.TaskID != 0 {
-			var taskTitle string
 			var task models.Task
-			if err := tx.Select("title").First(&task, req.TaskID).Error; err == nil {
-				taskTitle = task.Title
-			}
-
-			st := models.SessionTask{
-				SessionID:   session.ID,
-				TaskID:      req.TaskID,
-				ProjectSlug: req.ProjectSlug,
-				TaskNumber:  req.TaskNumber,
-				TaskTitle:   taskTitle,
-				UserName:    h.getUserName(userID),
-			}
-			if err := tx.Create(&st).Error; err != nil {
-				return err
+			if err := tx.Select("title", "progress", "state").First(&task, req.TaskID).Error; err == nil {
+				st := models.SessionTask{
+					SessionID:   session.ID,
+					TaskID:      req.TaskID,
+					ProjectSlug: req.ProjectSlug,
+					TaskNumber:  req.TaskNumber,
+					TaskTitle:   task.Title,
+					Progress:    task.Progress,
+					State:       task.State,
+					UserName:    h.getUserName(userID),
+				}
+				if err := tx.Create(&st).Error; err != nil {
+					return err
+				}
 			}
 		}
 
@@ -187,12 +188,30 @@ func (h *Handler) PauseSession(c *gin.Context) {
 	}
 
 	now := time.Now()
-	duration := int64(now.Sub(session.StartTime).Seconds())
-	session.TotalDurationSec += duration
-	session.Status = models.SessionStatusPaused
-	session.PausedAt = &now
+	duration := int64(now.Sub(session.LastActiveAt).Seconds())
 
-	if err := h.DB.Save(&session).Error; err != nil {
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		session.TotalDurationSec += duration
+		session.Status = models.SessionStatusPaused
+		session.PausedAt = &now
+
+		if err := tx.Save(&session).Error; err != nil {
+			return err
+		}
+
+		// Also update the last SessionTask
+		var lastTask models.SessionTask
+		if err := tx.Where("session_id = ?", session.ID).Order("created_at desc").First(&lastTask).Error; err == nil {
+			lastTask.DurationSeconds += duration
+			if err := tx.Save(&lastTask).Error; err != nil {
+				return err
+			}
+		}
+
+		return nil
+	})
+
+	if err != nil {
 		respondError(c, http.StatusInternalServerError, "could not pause session")
 		return
 	}
@@ -218,7 +237,7 @@ func (h *Handler) ResumeSession(c *gin.Context) {
 	}
 
 	session.Status = models.SessionStatusActive
-	session.StartTime = time.Now() // Reset start time to now to track next active chunk
+	session.LastActiveAt = time.Now() // Reset active chunk anchor
 	session.PausedAt = nil
 
 	if err := h.DB.Save(&session).Error; err != nil {
@@ -239,6 +258,8 @@ func (h *Handler) UpdateSession(c *gin.Context) {
 		UpdateType  string  `json:"updateType"` // text, audio, video
 		Content     string  `json:"content"`
 		VideoID     *string `json:"videoId"`
+		Progress    int     `json:"progress"`
+		State       string  `json:"state"`
 		NewTaskID   uint    `json:"newTaskID"`
 		ProjectSlug string  `json:"projectSlug"`
 		TaskNumber  int64   `json:"taskNumber"`
@@ -255,6 +276,8 @@ func (h *Handler) UpdateSession(c *gin.Context) {
 	}
 
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		now := time.Now()
+
 		if req.Content != "" || req.VideoID != nil {
 			update := models.SessionUpdate{
 				SessionID:  session.ID,
@@ -267,23 +290,64 @@ func (h *Handler) UpdateSession(c *gin.Context) {
 			}
 		}
 
-		if req.NewTaskID != 0 {
-			var taskTitle string
-			var task models.Task
-			if err := tx.Select("title").First(&task, req.NewTaskID).Error; err == nil {
-				taskTitle = task.Title
+		var lastTask models.SessionTask
+		hasLastTask := tx.Where("session_id = ?", session.ID).Order("created_at desc").First(&lastTask).Error == nil
+
+		// 1. Update progress and state if provided
+		if (req.Progress != 0 || req.State != "") && hasLastTask {
+			taskUpdates := make(map[string]interface{})
+			if req.Progress != 0 {
+				lastTask.Progress = req.Progress
+				taskUpdates["progress"] = req.Progress
+			}
+			if req.State != "" {
+				lastTask.State = req.State
+				taskUpdates["state"] = req.State
 			}
 
-			st := models.SessionTask{
-				SessionID:   session.ID,
-				TaskID:      req.NewTaskID,
-				ProjectSlug: req.ProjectSlug,
-				TaskNumber:  req.TaskNumber,
-				TaskTitle:   taskTitle,
-				UserName:    h.getUserName(userID),
-			}
-			if err := tx.Create(&st).Error; err != nil {
+			// Update the overall task
+			if err := tx.Model(&models.Task{}).Where("id = ?", lastTask.TaskID).Updates(taskUpdates).Error; err != nil {
 				return err
+			}
+		}
+
+		// 2. Handle task switch or just update duration of current task
+		if hasLastTask && session.Status == models.SessionStatusActive {
+			duration := int64(now.Sub(session.LastActiveAt).Seconds())
+			lastTask.DurationSeconds += duration
+			session.TotalDurationSec += duration
+			session.LastActiveAt = now
+
+			if err := tx.Save(&session).Error; err != nil {
+				return err
+			}
+			if err := tx.Save(&lastTask).Error; err != nil {
+				return err
+			}
+		} else if hasLastTask && req.Progress != 0 {
+			// Just save progress if not active (duration already accounted for when paused)
+			if err := tx.Save(&lastTask).Error; err != nil {
+				return err
+			}
+		}
+
+		// 3. Create new task if switching
+		if req.NewTaskID != 0 {
+			var task models.Task
+			if err := tx.Select("title", "progress", "state").First(&task, req.NewTaskID).Error; err == nil {
+				st := models.SessionTask{
+					SessionID:   session.ID,
+					TaskID:      req.NewTaskID,
+					ProjectSlug: req.ProjectSlug,
+					TaskNumber:  req.TaskNumber,
+					TaskTitle:   task.Title,
+					Progress:    task.Progress,
+					State:       task.State,
+					UserName:    h.getUserName(userID),
+				}
+				if err := tx.Create(&st).Error; err != nil {
+					return err
+				}
 			}
 		}
 
@@ -316,17 +380,32 @@ func (h *Handler) EndSession(c *gin.Context) {
 	}
 
 	now := time.Now()
+	var duration int64
 	if session.Status == models.SessionStatusActive {
-		duration := int64(now.Sub(session.StartTime).Seconds())
-		session.TotalDurationSec += duration
+		duration = int64(now.Sub(session.LastActiveAt).Seconds())
 	}
 
-	session.Status = models.SessionStatusEnded
-	session.EndTime = &now
-
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		if session.Status == models.SessionStatusActive {
+			session.TotalDurationSec += duration
+		}
+
+		session.Status = models.SessionStatusEnded
+		session.EndTime = &now
+
 		if err := tx.Save(&session).Error; err != nil {
 			return err
+		}
+
+		// Also update the last SessionTask if we were active
+		if duration > 0 {
+			var lastTask models.SessionTask
+			if err := tx.Where("session_id = ?", session.ID).Order("created_at desc").First(&lastTask).Error; err == nil {
+				lastTask.DurationSeconds += duration
+				if err := tx.Save(&lastTask).Error; err != nil {
+					return err
+				}
+			}
 		}
 
 		// Update day stats total duration
@@ -422,9 +501,17 @@ func (h *Handler) GetMyDayStats(c *gin.Context) {
 		return
 	}
 
+	var pendingReflections []models.Session
+	for _, s := range sessions {
+		if s.Status == models.SessionStatusEnded && s.Reflection == nil {
+			pendingReflections = append(pendingReflections, s)
+		}
+	}
+
 	c.JSON(http.StatusOK, gin.H{
-		"stats":    stats,
-		"sessions": sessions,
+		"stats":              stats,
+		"sessions":           sessions,
+		"pendingReflections": pendingReflections,
 	})
 }
 
@@ -494,4 +581,53 @@ func (h *Handler) GetUserActivityDetail(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, sessions)
+}
+
+// WipeDayActivity deletes all sessions and stats for a specific day
+// DELETE /me/day-activity
+func (h *Handler) WipeDayActivity(c *gin.Context) {
+	userID := c.GetString("user.subject")
+	date := c.Query("date") // YYYY-MM-DD
+	if date == "" {
+		respondError(c, http.StatusBadRequest, "date is required")
+		return
+	}
+
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		// 1. Delete sessions (cascading will handle SessionTask, SessionUpdate, etc. if set up)
+		// We'll explicitly delete related entities just to be safe if GORM cascade isn't fully configured
+		var sessions []models.Session
+		if err := tx.Where("user_id = ? AND local_date = ?", userID, date).Find(&sessions).Error; err != nil {
+			return err
+		}
+
+		for _, s := range sessions {
+			if err := tx.Where("session_id = ?", s.ID).Delete(&models.SessionTask{}).Error; err != nil {
+				return err
+			}
+			if err := tx.Where("session_id = ?", s.ID).Delete(&models.SessionUpdate{}).Error; err != nil {
+				return err
+			}
+			if err := tx.Where("session_id = ?", s.ID).Delete(&models.SessionReflection{}).Error; err != nil {
+				return err
+			}
+			if err := tx.Delete(&s).Error; err != nil {
+				return err
+			}
+		}
+
+		// 2. Delete DayStats
+		if err := tx.Where("user_id = ? AND local_date = ?", userID, date).Delete(&models.DayStats{}).Error; err != nil {
+			return err
+		}
+
+		return nil
+	})
+
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "could not wipe activity")
+		return
+	}
+
+	c.Status(http.StatusNoContent)
 }
