@@ -18,6 +18,7 @@
 Ascents Dialog is a comprehensive video management and collaboration platform designed for teams. It enables secure video uploads, processing, sharing, and collaboration with features like automated captioning, AI-powered summaries, and granular access controls.
 
 ### ✨ Key Features
+
 - 🎥 **Video Management**: Upload, process, and organize videos within team projects
   - Project thumbnail uploads with cloud storage
   - Video metadata extraction and duration calculation
@@ -186,6 +187,9 @@ API_BASE_URL=http://localhost:8080  # Used for signed URLs
 ```bash
 cd frontend
 
+# Copy environment template and configure
+cp .env.example .env
+
 # Install dependencies
 npm install
 
@@ -288,6 +292,7 @@ npm run build
 ### API Documentation
 
 When the backend is running, access the Swagger documentation at:
+
 - **Swagger UI**: `http://localhost:8080/swagger/index.html`
 
 ### Database Migrations
@@ -311,7 +316,7 @@ db.AutoMigrate(
 ### Video Upload & Processing
 
 - **Multipart Uploads**: Large files supported via chunked uploads
-- **Automatic Processing**: 
+- **Automatic Processing**:
   - Thumbnail generation at 1-second mark
   - Duration extraction
   - Metadata parsing
@@ -355,11 +360,13 @@ db.AutoMigrate(
 ### AI-Powered Features
 
 #### Automated Captioning
+
 - **Providers**: Google Cloud Speech-to-Text or OpenAI Whisper
 - **Multi-language Support**: Automatic language detection
 - **VTT Output**: WebVTT format for web video players
 
 #### Video Summaries
+
 - **OpenAI Integration**: GPT-powered video summaries from transcripts
 - **Contextual Summaries**: Timestamp-aware content analysis
 
@@ -402,12 +409,14 @@ db.AutoMigrate(
 ### Storage Providers
 
 #### Local Storage
+
 ```env
 STORAGE_PROVIDER=local
 LOCAL_STORAGE_ROOT=./data/storage
 ```
 
 #### Amazon S3
+
 ```env
 STORAGE_PROVIDER=s3
 S3_BUCKET=your-bucket-name
@@ -417,6 +426,7 @@ AWS_SECRET_ACCESS_KEY=...
 ```
 
 #### Google Cloud Storage
+
 ```env
 STORAGE_PROVIDER=gcp
 GCP_BUCKET=your-bucket-name
@@ -438,12 +448,14 @@ Configure your Hanko instance and update the API URL in both backend `.env` and 
 ### AI Services
 
 #### Google Cloud Speech-to-Text
+
 ```env
 TRANSCRIPT_PROVIDER=google
 GOOGLE_APPLICATION_CREDENTIALS=gcp.json
 ```
 
 #### OpenAI (Whisper + GPT)
+
 ```env
 TRANSCRIPT_PROVIDER=openai
 SUMMARY_PROVIDER=openai
@@ -453,6 +465,7 @@ OPENAI_API_KEY=sk-...
 ### Video Transcoding
 
 #### Local FFmpeg (Default)
+
 ```env
 TRANSCODE_PROVIDER=ffmpeg
 TRANSCODE_TARGET_RESOLUTIONS=1080p,720p,480p
@@ -461,6 +474,7 @@ MAX_CONCURRENT_TRANSCODES=1
 ```
 
 #### Google Cloud Transcoder (Production)
+
 ```env
 TRANSCODE_PROVIDER=gcp
 TRANSCODE_TARGET_RESOLUTIONS=1080p,720p,480p
@@ -471,6 +485,7 @@ TRANSCODE_LOCATION=us-central1
 ```
 
 #### Transcoding Options
+
 ```env
 # Retry configuration
 TRANSCODE_MAX_RETRIES=3              # Max retry attempts (default: 3)
@@ -490,6 +505,7 @@ TRANSCODE_PROVIDER=skip
 ### Docker Deployment (Recommended)
 
 The entire application stack is containerized with Docker Compose, including:
+
 - **Application Services**: PostgreSQL, Go Backend, Vite Frontend, Nginx reverse proxy
 - **LiveKit Services**: Caddy (Layer 4 SNI proxy), Redis, LiveKit Server, LiveKit Egress
 - **Health Checks**: Automated dependency management with health checks
@@ -553,6 +569,7 @@ cd livekit
 ### Manual Deployment
 
 1. **Build Frontend**:
+
 ```bash
 cd frontend
 npm run build
@@ -560,6 +577,7 @@ npm run build
 ```
 
 2. **Build Backend**:
+
 ```bash
 cd backend
 go build -o backend .
@@ -665,6 +683,7 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 ### v0.41b - December 10, 2025
 
 #### 🐳 Docker Deployment & Infrastructure
+
 - **Complete Docker Containerization**: Multi-service Docker Compose setup
   - Services: PostgreSQL, Go Backend, Vite Frontend, Nginx reverse proxy
   - Health checks for service orchestration (postgres, backend health endpoint)
@@ -678,6 +697,7 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 - **External Network**: `ascents-network` for cross-stack communication
 
 #### 📡 LiveKit Real-Time Communication
+
 - **Full LiveKit Integration**: WebRTC infrastructure for real-time features
   - LiveKit Server (port 7880) for WebRTC signaling
   - LiveKit Egress for recording and streaming
@@ -693,6 +713,7 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
   - Updates Caddy configuration on deployment
 
 #### 🚀 Deployment Automation
+
 - **GCP Deployment Script**: Automated deployment to Google Cloud VMs
   - Tarball creation with all required files
   - Transfer via `gcloud compute scp/ssh`
@@ -705,6 +726,7 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
   - Network configuration with external Docker network
 
 #### ✅ Task Management System
+
 - **Complete Task CRUD**: Full task management with backend and frontend
   - Task handlers and models with database integration
   - Project-based task organization
@@ -721,6 +743,7 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
   - Updated Radix UI packages
 
 #### 🛠️ Technical Improvements
+
 - Multi-stage Dockerfile builds for optimized images
 - Backend and nginx log directories mounted to host
 - Proper dependency chains with health check conditions
@@ -733,6 +756,7 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 ### v0.4.0 - November 28, 2025
 
 #### 🎯 New Features
+
 - **Multi-Quality Video Transcoding**: Automatic encoding to multiple resolutions for optimal playback
   - Configurable target resolutions (1080p, 720p, 480p, 360p) via `TRANSCODE_TARGET_RESOLUTIONS`
   - AV1 codec encoding with FFmpeg for superior compression efficiency
@@ -754,6 +778,7 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
   - Transcoding backfill for videos uploaded before transcoding was enabled
 
 #### ⚡ Performance Improvements
+
 - **Concurrent Transcoding Control**: Configurable limits for transcoding jobs
   - `MAX_CONCURRENT_TRANSCODES` environment variable to prevent resource exhaustion
   - Semaphore-based slot management for both FFmpeg and GCP providers
@@ -762,6 +787,7 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
   - Team-level quota accounting for transcoded content
 
 #### 🛠️ Technical Changes
+
 - Added `TranscodedVersions` map to Video model storing resolution → version metadata
 - Added `StreamManifests` JSON field for HLS/DASH manifest references
 - New `transcode_worker.go` with provider abstraction (ffmpeg, gcp, mock, skip)
@@ -777,6 +803,7 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 ### v0.3.0 - November 10, 2025
 
 #### 🎯 New Features
+
 - **Anonymous Viewer Tracking**: Full analytics support for viewers accessing videos via share links
   - IP-based identification displayed as "Anonymous (IP address)"
   - Separate tracking endpoints for anonymous viewers
@@ -789,6 +816,7 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
   - Consistent attribution across home page, project views, and listings
 
 #### 🐛 Bug Fixes
+
 - **Project Member Management**: Fixed transfer ownership button appearing for non-owners
   - Removed incorrect super admin override in member listing UI
   - Transfer ownership now only visible to actual project owners
@@ -801,12 +829,14 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
   - All 49 project icons now render correctly in sidebar
 
 #### ⚡ Performance Improvements
+
 - **Real-time Analytics**: Immediate segment flushing on user interactions
   - Segments sent on pause, seek, and playback rate changes
   - Reduced latency for watch activity updates
   - Applies to both authenticated and anonymous viewers
 
 #### 🛠️ Technical Changes
+
 - Added `AnonymousViewerID` and `ShareLinkID` fields to `VideoWatchSegment` model
 - New public endpoints: `POST /share/:id/watch-segments` and `POST /share/:id/watch-session`
 - Enhanced `useVideoWatchTracker` hook with share link support
@@ -818,19 +848,23 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 ### v0.2d - November 8, 2025
 
 #### 🎨 UI/UX Enhancements
+
 - Refined watch-activity cards to match metrics styling while keeping a compact, scrollable layout for large viewer lists.
 - Added per-viewer session counts ahead of the "Last watched" label for quick context.
 
 #### 📊 Watch Analytics
+
 - Fixed timeline scaling to lock against the canonical video duration and avoid bar resizing as new data streams in.
 - Merged overlapping segments into continuous bands and enabled precise seeking by clicking anywhere within a segment.
 - Inline speed labels now render directly in each segment, keeping multi-speed sessions readable.
 
 #### 🛠️ Tracking Reliability
+
 - Prevented skipped ranges from being recorded as watched by cutting segments on seeks, pauses, and rate changes.
 - Halted new segment uploads once a viewer's merged coverage spans the full video, reducing redundant requests.
 
 #### ✨ New Feature
+
 - Introduced in-browser screen-share recording so teams can capture and upload walkthroughs without leaving the site.
 
 ---
@@ -851,6 +885,7 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 ## 📞 Support
 
 For questions, issues, or feature requests:
+
 - Open an issue on [GitHub](https://github.com/IDS-Company/Ascents-Dialog/issues)
 - Contact the development team
 

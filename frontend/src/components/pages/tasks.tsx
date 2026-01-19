@@ -86,9 +86,29 @@ export default function TasksPage() {
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(
-    new Set()
+    new Set(),
   );
   const [activeTaskId, setActiveTaskId] = useState<number | null>(null);
+  const [collapsedTasks, setCollapsedTasks] = useState<Set<number>>(() => {
+    const stored = localStorage.getItem("collapsedTasks");
+    return stored ? new Set(JSON.parse(stored)) : new Set();
+  });
+
+  useEffect(() => {
+    localStorage.setItem(
+      "collapsedTasks",
+      JSON.stringify(Array.from(collapsedTasks)),
+    );
+  }, [collapsedTasks]);
+
+  const toggleTaskCollapse = useCallback((taskId: number) => {
+    setCollapsedTasks((prev) => {
+      const next = new Set(prev);
+      if (next.has(taskId)) next.delete(taskId);
+      else next.add(taskId);
+      return next;
+    });
+  }, []);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [createTaskDefaults, setCreateTaskDefaults] = useState<
     Partial<TaskFormState>
@@ -153,7 +173,7 @@ export default function TasksPage() {
       .then((d) => {
         const items = d.items || [];
         setProjects(
-          items.map((i: any) => ({ slug: i.slug, name: i.name || i.slug }))
+          items.map((i: any) => ({ slug: i.slug, name: i.name || i.slug })),
         );
       })
       .catch((e) => console.error("Projects load failed", e));
@@ -186,7 +206,7 @@ export default function TasksPage() {
       let count = 0;
       for (const t of list) {
         const isAssigned = (t.assignees || []).some(
-          (a) => a.userId === profile.id
+          (a) => a.userId === profile.id,
         );
         if (isAssigned) count++;
         if (t.children) count += countMine(t.children);
@@ -198,7 +218,7 @@ export default function TasksPage() {
 
   const projectLookup = useMemo(
     () => new Map(projects.map((p) => [p.slug, p.name])),
-    [projects]
+    [projects],
   );
 
   const allTaskViews = useMemo(() => {
@@ -206,8 +226,8 @@ export default function TasksPage() {
       buildTaskView(
         t,
         projectLookup.get(t.projectSlug) || t.projectSlug,
-        projectMembers
-      )
+        projectMembers,
+      ),
     );
   }, [tasks, projectLookup, projectMembers]);
 
@@ -256,14 +276,14 @@ export default function TasksPage() {
         tasks.reduce(
           (acc, t) =>
             acc + t.children.filter((c) => c.stateSlug === "done").length,
-          0
+          0,
         );
       const blocked =
         tasks.filter((t) => t.stateSlug === "blocked").length +
         tasks.reduce(
           (acc, t) =>
             acc + t.children.filter((c) => c.stateSlug === "blocked").length,
-          0
+          0,
         );
       const avg =
         total === 0
@@ -272,7 +292,7 @@ export default function TasksPage() {
               tasks.reduce(
                 (acc, t) =>
                   acc + t.children.reduce((s, c) => s + c.progress, 0),
-                0
+                0,
               )) /
             total;
 
@@ -299,7 +319,7 @@ export default function TasksPage() {
         console.warn("Members load failed", e);
       }
     },
-    [projectMembers]
+    [projectMembers],
   );
 
   useEffect(() => {
@@ -324,8 +344,8 @@ export default function TasksPage() {
         buildTaskView(
           t,
           projectLookup.get(t.projectSlug) || t.projectSlug,
-          projectMembers
-        )
+          projectMembers,
+        ),
       );
       setSearchResults(results);
     });
@@ -335,7 +355,7 @@ export default function TasksPage() {
 
   const handleUpdateTask = async (
     task: TaskView,
-    payload: Partial<UpdateTaskPayload>
+    payload: Partial<UpdateTaskPayload>,
   ) => {
     try {
       const finalPayload = { ...payload };
@@ -416,7 +436,7 @@ export default function TasksPage() {
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(KeyboardSensor)
+    useSensor(KeyboardSensor),
   );
 
   const [activeDragTask, setActiveDragTask] = useState<TaskView | null>(null);
@@ -463,10 +483,10 @@ export default function TasksPage() {
           await updateTask(
             sourceTaskData.projectSlug,
             sourceTaskData.number,
-            updates
+            updates,
           );
           toast.success(
-            updates.state ? `Moved to ${targetStatus}` : "Moved to root"
+            updates.state ? `Moved to ${targetStatus}` : "Moved to root",
           );
           setRefreshNonce((n) => n + 1);
         } catch (err: any) {
@@ -591,7 +611,7 @@ export default function TasksPage() {
                   "p-1.5 rounded-lg transition-all",
                   viewMode === "list"
                     ? "bg-[#27272a] text-white shadow-sm ring-1 ring-white/5"
-                    : "text-[#71717a] hover:text-slate-300"
+                    : "text-[#71717a] hover:text-slate-300",
                 )}
               >
                 <List className="h-4 w-4" />
@@ -602,7 +622,7 @@ export default function TasksPage() {
                   "p-1.5 rounded-lg transition-all",
                   viewMode === "grid"
                     ? "bg-[#27272a] text-white shadow-sm ring-1 ring-white/5"
-                    : "text-[#71717a] hover:text-slate-300"
+                    : "text-[#71717a] hover:text-slate-300",
                 )}
               >
                 <LayoutGrid className="h-4 w-4" />
@@ -621,7 +641,7 @@ export default function TasksPage() {
                   "px-4 py-1.5 text-xs font-bold rounded-[8px] transition-colors",
                   filters.view === "all"
                     ? "bg-[#0A0A0A] text-white"
-                    : "text-[#71717a] hover:text-slate-300"
+                    : "text-[#71717a] hover:text-slate-300",
                 )}
               >
                 All tasks
@@ -632,14 +652,14 @@ export default function TasksPage() {
                   "px-4 py-1.5 text-xs font-medium transition-colors flex items-center gap-2 rounded-[8px]",
                   filters.view === "mine"
                     ? "bg-[#0A0A0A] text-white font-bold"
-                    : "text-[#71717a] hover:text-slate-300"
+                    : "text-[#71717a] hover:text-slate-300",
                 )}
               >
                 My tasks
                 <span
                   className={cn(
                     "text-[10px] font-bold",
-                    filters.view === "mine" ? "text-white" : "text-[#71717a]"
+                    filters.view === "mine" ? "text-white" : "text-[#71717a]",
                   )}
                 >
                   {myTasksCount}
@@ -743,11 +763,11 @@ export default function TasksPage() {
                                 : STATUS_PRESETS.filter(
                                     (s) =>
                                       ["Todo", "In Progress", "Done"].includes(
-                                        s
+                                        s,
                                       ) ||
                                       group.tasks.some(
-                                        (t) => t.stateSlug === toStateSlug(s)
-                                      )
+                                        (t) => t.stateSlug === toStateSlug(s),
+                                      ),
                                   )
                               ).map((status) => (
                                 <StatusGroup
@@ -755,7 +775,7 @@ export default function TasksPage() {
                                   status={status}
                                   projectSlug={group.slug}
                                   tasks={group.tasks.filter(
-                                    (t) => t.stateSlug === toStateSlug(status)
+                                    (t) => t.stateSlug === toStateSlug(status),
                                   )}
                                   onUpdateTask={handleUpdateTask}
                                   onDeleteTask={handleDelete}
@@ -771,6 +791,8 @@ export default function TasksPage() {
                                   onAddTask={handleOpenCreate}
                                   members={projectMembers[group.slug] || []}
                                   activeDragTaskId={activeDragTask?.id}
+                                  collapsedTasks={collapsedTasks}
+                                  onToggleCollapse={toggleTaskCollapse}
                                 />
                               ))}
                             </div>
@@ -785,7 +807,7 @@ export default function TasksPage() {
                                   status={status}
                                   projectSlug={group.slug}
                                   tasks={group.tasks.filter(
-                                    (t) => t.stateSlug === toStateSlug(status)
+                                    (t) => t.stateSlug === toStateSlug(status),
                                   )}
                                   onUpdateTask={handleUpdateTask}
                                   onViewTask={(task) => {

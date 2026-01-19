@@ -2,7 +2,13 @@ import type { UpdateTaskPayload } from "@/lib/tasks-api";
 import { cn } from "@/lib/utils";
 import type { ProjectMember, TaskView } from "@/types/tasks";
 import { useDraggable, useDroppable } from "@dnd-kit/core";
-import { CalendarIcon, CornerDownRight, GripVertical } from "lucide-react";
+import {
+  CalendarIcon,
+  ChevronDown,
+  ChevronRight,
+  CornerDownRight,
+  GripVertical,
+} from "lucide-react";
 import {
   InlineAssigneeEdit,
   InlineLabelEdit,
@@ -18,7 +24,7 @@ import { MAX_SUBTASK_DEPTH } from "@/constants/tasks";
 function onSaveTitle(
   val: string,
   task: TaskView,
-  onUpdate: (p: Partial<UpdateTaskPayload>) => void
+  onUpdate: (p: Partial<UpdateTaskPayload>) => void,
 ) {
   if (val.trim() && val !== task.title) {
     onUpdate({ title: val.trim() });
@@ -29,7 +35,7 @@ function handleToggleAssignee(
   id: string,
   checked: boolean,
   task: TaskView,
-  onUpdate: (p: Partial<UpdateTaskPayload>) => void
+  onUpdate: (p: Partial<UpdateTaskPayload>) => void,
 ) {
   const nextIds = new Set(task.assigneeIds);
   if (checked) nextIds.add(id);
@@ -48,6 +54,8 @@ export function DraggableTaskRow({
   depth = 0,
   activeDragTaskId,
   isLast,
+  isCollapsed,
+  onToggleCollapse,
 }: {
   task: TaskView;
   onUpdate: (payload: Partial<UpdateTaskPayload>) => void;
@@ -59,6 +67,8 @@ export function DraggableTaskRow({
   depth?: number;
   activeDragTaskId?: number | null;
   isLast?: boolean;
+  isCollapsed?: boolean;
+  onToggleCollapse?: () => void;
 }) {
   const {
     attributes,
@@ -90,7 +100,7 @@ export function DraggableTaskRow({
           "group flex items-center gap-2 sm:gap-3 py-2.5 hover:bg-white/[0.02] transition-all px-4 relative",
           isDragging && "opacity-30",
           isOver && "bg-primary/10 ring-1 ring-primary/30 rounded-lg",
-          depth > 0 && "ml-6 sm:ml-8"
+          depth > 0 && "ml-6 sm:ml-8",
         )}
       >
         <div
@@ -103,9 +113,27 @@ export function DraggableTaskRow({
 
         <div
           title={task.displayId}
-          className="w-12 sm:w-16 text-[12px] sm:text-[13px] font-mono text-[#858699] tabular-nums truncate"
+          className="flex items-center gap-1.5 w-16 sm:w-20"
         >
-          {task.displayId}
+          {task.hasChildren && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleCollapse?.();
+              }}
+              className="p-0.5 hover:bg-white/10 rounded transition-colors"
+            >
+              {isCollapsed ? (
+                <ChevronRight className="h-3.5 w-3.5 text-[#858699]" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5 text-[#858699]" />
+              )}
+            </button>
+          )}
+          {!task.hasChildren && depth === 0 && <div className="w-5" />}
+          <span className="text-[12px] sm:text-[13px] font-mono text-[#858699] tabular-nums truncate">
+            {task.displayId}
+          </span>
         </div>
 
         <div className="hidden md:flex items-center gap-2">
