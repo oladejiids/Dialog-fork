@@ -1089,10 +1089,10 @@ function ActiveSessionView({
   const [isSwitchOpen, setIsSwitchOpen] = useState(false);
 
   const startTimeObj = new Date(session.startTime);
-  // const diffHours =
-  //   (new Date().getTime() - startTimeObj.getTime()) / (1000 * 60 * 60);
-  // const isUpdateDisabled = diffHours < 2;
-  const isUpdateDisabled = false;
+  const diffHours =
+    (new Date().getTime() - startTimeObj.getTime()) / (1000 * 60 * 60);
+  const isUpdateDisabled = diffHours < 2;
+  // const isUpdateDisabled = false;
 
   const handlePauseResume = async () => {
     setPausing(true);
