@@ -32,6 +32,7 @@ import { supportsScreenRecording } from "@/lib/device-utils";
 import { TaskSelector } from "@/components/partials/task-selector";
 import type { ApiTask } from "@/types/tasks";
 import Progress from "@/components/ui/progress";
+import { useAuth } from "@/context/AuthContext";
 
 interface ReflectSessionPopoverProps {
   session: Session;
@@ -60,7 +61,9 @@ export function ReflectSessionPopover({
     useState(true);
 
   const { uploadVideo, isUploading } = useMultipartUpload();
+  const { profile } = useAuth();
   const [uploadProgress, setUploadProgress] = useState<number>(0);
+
   const [uploadedVideoId, setUploadedVideoId] = useState<string | null>(
     session.reflection?.videoId || null,
   );
@@ -217,10 +220,11 @@ export function ReflectSessionPopover({
     if (!searchMember) return [];
     return members.filter(
       (m) =>
-        m.name?.toLowerCase().includes(searchMember.toLowerCase()) ||
-        m.email?.toLowerCase().includes(searchMember.toLowerCase()),
+        m.userId !== profile?.id &&
+        (m.name?.toLowerCase().includes(searchMember.toLowerCase()) ||
+          m.email?.toLowerCase().includes(searchMember.toLowerCase())),
     );
-  }, [members, searchMember]);
+  }, [members, searchMember, profile?.id]);
 
   const formatTime = (dateStr: string) => {
     return new Date(dateStr).toLocaleTimeString([], {
