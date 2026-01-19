@@ -70,6 +70,8 @@ export function TimeTrackingControls() {
   const [elapsed, setElapsed] = useState(0);
   const [showReflection, setShowReflection] = useState<Session | null>(null);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const [showTimeTrackingControls, setShowTimeTrackingControls] =
+    useState(false);
 
   const localDate = format(new Date(), "yyyy-MM-dd");
 
@@ -202,7 +204,10 @@ export function TimeTrackingControls() {
 
   return (
     <div className="flex items-center gap-2">
-      <Popover>
+      <Popover
+        open={showTimeTrackingControls}
+        onOpenChange={setShowTimeTrackingControls}
+      >
         <PopoverTrigger asChild>
           <Button
             variant="default"
@@ -245,9 +250,10 @@ export function TimeTrackingControls() {
           {showReflection ? (
             <ReflectSessionPopover
               session={showReflection}
-              onComplete={() => {
+              onComplete={(takeBreak) => {
                 setShowReflection(null);
                 fetchStats();
+                if (takeBreak) setShowTimeTrackingControls(false);
               }}
             />
           ) : activeSession ? (

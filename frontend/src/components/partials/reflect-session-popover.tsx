@@ -33,7 +33,7 @@ import Progress from "@/components/ui/progress";
 
 interface ReflectSessionPopoverProps {
   session: Session;
-  onComplete: () => void;
+  onComplete: (takeBreak: boolean) => void;
   onUpdate?: () => void;
 }
 
@@ -101,7 +101,7 @@ export function ReflectSessionPopover({
     );
   }, [reflection, session.id]);
 
-  const handleSave = async () => {
+  const handleSave = async (takeBreak: boolean) => {
     setSaving(true);
     try {
       let videoId = uploadedVideoId;
@@ -135,7 +135,7 @@ export function ReflectSessionPopover({
         videoId: videoId || undefined,
       });
       localStorage.removeItem(`reflection_draft_${session.id}`);
-      onComplete();
+      onComplete(takeBreak);
     } catch (error) {
       console.error("Failed to save reflection:", error);
     } finally {
@@ -666,7 +666,7 @@ export function ReflectSessionPopover({
         <Button
           variant="outline"
           className="h-11 border-white/10 bg-white/5 hover:bg-white/10 text-xs font-bold rounded-xl"
-          onClick={() => handleSave()}
+          onClick={() => handleSave(true)}
           disabled={saving}
         >
           {isUploading
@@ -677,7 +677,7 @@ export function ReflectSessionPopover({
         </Button>
         <Button
           className="h-11 bg-white text-black hover:bg-white/90 text-xs font-bold rounded-xl"
-          onClick={() => handleSave()}
+          onClick={() => handleSave(false)}
           disabled={saving}
         >
           {isUploading
