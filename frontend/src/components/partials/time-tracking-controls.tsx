@@ -35,6 +35,7 @@ import L from "leaflet";
 import markerIcon from "leaflet/dist/images/marker-icon.png";
 import markerIconRetina from "leaflet/dist/images/marker-icon-2x.png";
 import markerShadow from "leaflet/dist/images/marker-shadow.png";
+import { cn } from "@/lib/utils";
 
 const DefaultIcon = L.icon({
   iconUrl: markerIcon,
@@ -65,7 +66,7 @@ export function TimeTrackingControls() {
   const [lastSession, setLastSession] = useState<Session | null>(null);
   const [daySessions, setDaySessions] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
-  const [wiping, setWiping] = useState(false);
+  const [_, setWiping] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [showReflection, setShowReflection] = useState<Session | null>(null);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
@@ -235,7 +236,10 @@ export function TimeTrackingControls() {
           </Button>
         </PopoverTrigger>
         <PopoverContent
-          className="w-[512px] p-0 bg-[#0A0A0A] border-[#1f1f23] rounded-2xl shadow-2xl mt-2 max-h-[calc(100vh-100px)] overflow-y-auto"
+          className={cn(
+            "w-[512px] p-0 bg-[#0A0A0A] border-[#1f1f23] rounded-2xl shadow-2xl mt-2",
+            showReflection && "max-h-[calc(100vh-100px)] overflow-y-auto",
+          )}
           align="end"
         >
           {showReflection ? (
@@ -336,13 +340,13 @@ function StartSessionView({
       timeZoneName: "short",
     }).formatToParts(date);
     const tzAbbr = parts.find((p) => p.type === "timeZoneName")?.value || "";
-    const offsetParts = new Intl.DateTimeFormat("en-US", {
-      timeZoneName: "shortOffset",
-    }).formatToParts(date);
-    const tzOffset =
-      offsetParts
-        .find((p) => p.type === "timeZoneName")
-        ?.value?.replace("GMT", "") || "";
+    // const offsetParts = new Intl.DateTimeFormat("en-US", {
+    //   timeZoneName: "shortOffset",
+    // }).formatToParts(date);
+    // const tzOffset =
+    //   offsetParts
+    //     .find((p) => p.type === "timeZoneName")
+    //     ?.value?.replace("GMT", "") || "";
     // return `${timeStr}, ${tzAbbr}${tzOffset ? " " + tzOffset : ""}`;
     return `${timeStr}, ${tzAbbr}`;
   };
@@ -695,7 +699,7 @@ function StartSessionView({
   }
 
   return (
-    <div className="p-6 text-white space-y-6">
+    <div className="bg-[#050505] text-white p-6 space-y-6 rounded-2xl shadow-2xl border border-white/5">
       <div className="flex items-center justify-between">
         <div>
           <h3 className="text-[#FAFAFA] font-semibold text-lg tracking-tight">
@@ -825,7 +829,7 @@ function StartSessionView({
 
               {showResults && (
                 <div
-                  className="absolute top-full left-0 right-0 mt-1 bg-[#1A1A1A] border border-white/10 rounded-lg shadow-2xl z-50 max-h-[300px] overflow-y-auto"
+                  className="absolute top-full left-0 right-0 mt-1 bg-[#1A1A1A] border border-white/10 rounded-lg shadow-2xl z-[1001] max-h-[300px] overflow-y-auto"
                   onMouseLeave={() => setShowResults(false)}
                 >
                   {searchResults.map((t) => (
@@ -979,7 +983,7 @@ function StartSessionView({
 
                   {showResults && (
                     <div
-                      className="absolute top-full left-0 right-0 mt-1 bg-[#1A1A1A] border border-white/10 rounded-lg shadow-2xl z-50 max-h-[300px] overflow-y-auto"
+                      className="absolute top-full left-0 right-0 mt-1 bg-[#1A1A1A] border border-white/10 rounded-lg shadow-2xl z-[1001] max-h-[300px] overflow-y-auto"
                       onMouseLeave={() => setShowResults(false)}
                     >
                       {searchResults.map((t) => (
@@ -1075,9 +1079,10 @@ function ActiveSessionView({
   const [isSwitchOpen, setIsSwitchOpen] = useState(false);
 
   const startTimeObj = new Date(session.startTime);
-  const diffHours =
-    (new Date().getTime() - startTimeObj.getTime()) / (1000 * 60 * 60);
-  const isUpdateDisabled = diffHours < 2;
+  // const diffHours =
+  //   (new Date().getTime() - startTimeObj.getTime()) / (1000 * 60 * 60);
+  // const isUpdateDisabled = diffHours < 2;
+  const isUpdateDisabled = false;
 
   const handlePauseResume = async () => {
     setPausing(true);
