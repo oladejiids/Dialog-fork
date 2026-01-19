@@ -221,7 +221,7 @@ export function ReflectSessionPopover({
           variant="ghost"
           size="icon"
           className="text-white/40 hover:text-white"
-          onClick={() => onComplete()}
+          onClick={() => onComplete(true)}
         >
           <X className="size-5" />
         </Button>
