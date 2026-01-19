@@ -10,7 +10,9 @@ import {
   fetchTaskByNumber,
   fetchTasks,
   updateTask,
+  createTask,
   type UpdateTaskPayload,
+  type CreateTaskPayload,
 } from "@/lib/tasks-api";
 import { buildTaskView } from "../tasks/util";
 import { TaskActivity } from "../tasks/tabs/task-activity";
@@ -95,6 +97,23 @@ export default function TaskDetail() {
     }
   };
 
+  const handleCreateSubtask = async (title: string, parentTask: TaskView) => {
+    try {
+      const payload: CreateTaskPayload = {
+        title,
+        projectSlug: parentTask.projectSlug,
+        state: "Todo",
+        progress: 0,
+        parentTaskNumber: parentTask.number,
+      };
+      await createTask(payload);
+      toast.success("Subtask created");
+      refreshTask(true);
+    } catch (err: any) {
+      toast.error(err.message || "Failed to create subtask");
+    }
+  };
+
   const handleCopyLink = () => {
     if (!task) return;
     const url = `${window.location.origin}/tasks/${task.projectSlug}/${task.number}`;
@@ -172,6 +191,7 @@ export default function TaskDetail() {
               projectMembers={projectMembers}
               onUpdate={handleUpdateTask}
               onNavigate={handleNavigate}
+              onCreateSubtask={handleCreateSubtask}
             />
           </div>
 

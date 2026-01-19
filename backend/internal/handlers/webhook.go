@@ -112,10 +112,17 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 		return
 	}
 
-	slog.Info("Received LiveKit webhook",
+	// Log webhook event with safe nil checks
+	logFields := []interface{}{
 		"event", webhookData.Event,
-		"room", webhookData.Room.Name,
-		"participant", webhookData.Participant.Identity)
+	}
+	if webhookData.Room != nil {
+		logFields = append(logFields, "room", webhookData.Room.Name)
+	}
+	if webhookData.Participant != nil {
+		logFields = append(logFields, "participant", webhookData.Participant.Identity)
+	}
+	slog.Info("Received LiveKit webhook", logFields...)
 
 	// Extract Egress info if present (used for recording events)
 	egressID := ""
