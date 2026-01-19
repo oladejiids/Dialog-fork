@@ -29,6 +29,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ScreenRecorder } from "@/components/partials/screen-recorder";
 import { supportsScreenRecording } from "@/lib/device-utils";
+import { TaskSelector } from "@/components/partials/task-selector";
+import type { ApiTask } from "@/types/tasks";
 import Progress from "@/components/ui/progress";
 
 interface ReflectSessionPopoverProps {
@@ -69,6 +71,10 @@ export function ReflectSessionPopover({
     duration: number;
     recordedAt: Date;
   } | null>(null);
+  const [isAddingTask, setIsAddingTask] = useState(false);
+  const [localProgress, setLocalProgress] = useState<Record<number, number>>(
+    {},
+  );
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -103,6 +109,38 @@ export function ReflectSessionPopover({
       JSON.stringify(reflection),
     );
   }, [reflection, session.id]);
+
+  // Debounced progress updates
+  useEffect(() => {
+    const timers: Record<number, NodeJS.Timeout> = {};
+
+    Object.entries(localProgress).forEach(([idStr, progress]) => {
+      const id = parseInt(idStr);
+      const task = session.tasks?.find((t) => t.id === id);
+      if (!task) return;
+
+      // Skip if progress is same as session (synced)
+      if (task.progress === progress) return;
+
+      timers[id] = setTimeout(async () => {
+        try {
+          await timeTrackingApi.updateSession(session.id, {
+            updateType: "progress",
+            progress,
+            projectSlug: task.projectSlug,
+            taskNumber: task.taskNumber,
+          });
+          onUpdate?.();
+        } catch (err) {
+          console.error("Failed to update task progress:", err);
+        }
+      }, 500);
+    });
+
+    return () => {
+      Object.values(timers).forEach(clearTimeout);
+    };
+  }, [localProgress, session.id, onUpdate, session.tasks]);
 
   const handleSave = async (takeBreak: boolean) => {
     setSaving(true);
@@ -152,20 +190,26 @@ export function ReflectSessionPopover({
     }
   };
 
-  const handleTaskProgressChange = async (
-    task: SessionTask,
-    progress: number,
-  ) => {
+  const handleTaskProgressChange = (task: SessionTask, progress: number) => {
+    setLocalProgress((prev) => ({
+      ...prev,
+      [task.id]: progress,
+    }));
+  };
+
+  const handleAddTask = async (task: ApiTask) => {
     try {
       await timeTrackingApi.updateSession(session.id, {
-        updateType: "progress",
-        progress,
+        updateType: "text",
+        content: `Added task: ${task.projectSlug}-${task.number}`,
+        newTaskID: task.id,
         projectSlug: task.projectSlug,
-        taskNumber: task.taskNumber,
+        taskNumber: task.number,
       });
+      setIsAddingTask(false);
       onUpdate?.();
     } catch (error) {
-      console.error("Failed to update task progress:", error);
+      console.error("Failed to add task:", error);
     }
   };
 
@@ -419,16 +463,16 @@ export function ReflectSessionPopover({
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="text-white/50">Update progress</span>
                     <span className="font-bold text-white/90">
-                      {task.progress === 100
+                      {(localProgress[task.id] ?? task.progress) === 100
                         ? "Completed"
-                        : `${task.progress}%`}
+                        : `${localProgress[task.id] ?? task.progress}%`}
                     </span>
                   </div>
                   <input
                     type="range"
                     min="0"
                     max="100"
-                    value={task.progress}
+                    value={localProgress[task.id] ?? task.progress}
                     onChange={(e) =>
                       handleTaskProgressChange(task, parseInt(e.target.value))
                     }
@@ -437,14 +481,34 @@ export function ReflectSessionPopover({
                 </div>
               </div>
             ))}
-            <Button
-              variant="ghost"
-              size="sm"
-              className="w-full justify-start text-white/40 hover:text-white hover:bg-white/5 text-xs h-9"
-            >
-              <Plus className="size-3.5 mr-2" />
-              Add Task
-            </Button>
+            {isAddingTask ? (
+              <div className="bg-[#121212] border border-white/5 rounded-xl p-3.5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-white/40">
+                    Select a task to add
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-6 w-6 text-white/40 hover:text-white"
+                    onClick={() => setIsAddingTask(false)}
+                  >
+                    <X className="size-3.5" />
+                  </Button>
+                </div>
+                <TaskSelector onSelect={handleAddTask} />
+              </div>
+            ) : (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="w-full justify-start text-white/40 hover:text-white hover:bg-white/5 text-xs h-9"
+                onClick={() => setIsAddingTask(true)}
+              >
+                <Plus className="size-3.5 mr-2" />
+                Add Task
+              </Button>
+            )}
           </div>
         </div>
 
