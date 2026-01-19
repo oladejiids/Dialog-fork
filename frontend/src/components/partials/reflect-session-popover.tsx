@@ -151,8 +151,6 @@ export function ReflectSessionPopover({
       let videoId = uploadedVideoId;
 
       if (recordedBlob && recordedMetadata) {
-        const projectSlug = session.tasks?.[0]?.projectSlug || "general";
-
         // If it's a recording from ScreenRecorder, it's a Blob.
         // If it's from manual file upload, it's a File.
         const isBlob = !(recordedBlob instanceof File);
@@ -164,7 +162,7 @@ export function ReflectSessionPopover({
 
         const result = await uploadVideo(
           file,
-          projectSlug,
+          "reflections",
           recordedMetadata.title,
           {
             duration: recordedMetadata.duration,
