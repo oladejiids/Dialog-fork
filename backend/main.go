@@ -172,6 +172,11 @@ func main() {
 	callActivator := jobs.NewScheduledCallActivator(dbase)
 	callActivator.Start(ctx)
 	slog.Info("Scheduled call activator started")
+	// turbo
+	// Start session monitor job
+	sessionMonitor := jobs.NewSessionMonitorJob(dbase)
+	sessionMonitor.Start(ctx)
+	slog.Info("Session monitor job started")
 
 	// Initialize Services & Jobs
 	lkService, err := services.NewLiveKitService()
