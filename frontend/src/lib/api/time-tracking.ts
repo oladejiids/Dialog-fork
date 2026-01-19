@@ -40,6 +40,7 @@ export interface SessionReflection {
   collaborators?: any;
   blocker: string;
   blockerDescription?: string;
+  waitingOnMemberId?: string;
   meetingLink?: string;
 }
 

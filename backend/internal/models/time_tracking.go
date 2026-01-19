@@ -85,6 +85,7 @@ type SessionReflection struct {
 	Collaborators      datatypes.JSON `gorm:"type:json" json:"collaborators,omitempty"`
 	Blocker            BlockerStatus  `gorm:"size:50;not null;default:'none'" json:"blocker"`
 	BlockerDescription *string        `gorm:"type:text" json:"blockerDescription,omitempty"`
+	WaitingOnMemberID  *string        `gorm:"size:36" json:"waitingOnMemberId,omitempty"`
 	MeetingLink        *string        `gorm:"size:1024" json:"meetingLink,omitempty"`
 	CreatedAt          time.Time      `json:"createdAt"`
 }

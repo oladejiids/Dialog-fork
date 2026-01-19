@@ -447,6 +447,7 @@ func (h *Handler) ReflectSession(c *gin.Context) {
 		Collaborators      datatypes.JSON `json:"collaborators"`
 		Blocker            string         `json:"blocker"`
 		BlockerDescription *string        `json:"blockerDescription"`
+		WaitingOnMemberID  *string        `json:"waitingOnMemberId"`
 		MeetingLink        *string        `json:"meetingLink"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -468,6 +469,7 @@ func (h *Handler) ReflectSession(c *gin.Context) {
 		Collaborators:      req.Collaborators,
 		Blocker:            models.BlockerStatus(req.Blocker),
 		BlockerDescription: req.BlockerDescription,
+		WaitingOnMemberID:  req.WaitingOnMemberID,
 		MeetingLink:        req.MeetingLink,
 	}
 

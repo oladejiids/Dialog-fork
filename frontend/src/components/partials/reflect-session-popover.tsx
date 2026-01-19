@@ -695,9 +695,16 @@ export function ReflectSessionPopover({
               <div key={option.id} className="space-y-2.5">
                 <label
                   className={`flex items-center gap-3 px-1 py-1 cursor-pointer transition-colors group`}
-                  onClick={() =>
-                    setReflection({ ...reflection, blocker: option.id })
-                  }
+                  onClick={() => {
+                    const updates: any = { blocker: option.id };
+                    if (option.id === "none") {
+                      updates.waitingOnMemberId = "";
+                      updates.blockerDescription = "";
+                    } else if (option.id !== "waiting_someone") {
+                      updates.waitingOnMemberId = "";
+                    }
+                    setReflection({ ...reflection, ...updates });
+                  }}
                 >
                   <div
                     className={`size-5 rounded-full border flex items-center justify-center transition-all ${reflection.blocker === option.id ? "border-white bg-white" : "border-white/20 group-hover:border-white/40"}`}
@@ -755,6 +762,24 @@ export function ReflectSessionPopover({
                         ))}
                       </DropdownMenuContent>
                     </DropdownMenu>
+                  )}
+
+                {option.id !== "none" &&
+                  option.id !== "waiting_someone" &&
+                  reflection.blocker === option.id && (
+                    <div className="ml-8 w-[calc(100%-32px)]">
+                      <Input
+                        className="h-11 bg-[#1A1A1A] border-white/5 focus-visible:ring-1 focus-visible:ring-white/20 rounded-xl placeholder:text-white/20 text-sm"
+                        placeholder="Extra details (optional)"
+                        value={reflection.blockerDescription}
+                        onChange={(e) =>
+                          setReflection({
+                            ...reflection,
+                            blockerDescription: e.target.value,
+                          })
+                        }
+                      />
+                    </div>
                   )}
               </div>
             ))}
