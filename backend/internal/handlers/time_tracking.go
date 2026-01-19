@@ -425,6 +425,12 @@ func (h *Handler) EndSession(c *gin.Context) {
 		return
 	}
 
+	// Preload associations before returning
+	if err := h.DB.Preload("Tasks").Preload("Updates").Preload("Reflection").First(&session, "id = ?", session.ID).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error preloading session")
+		return
+	}
+
 	c.JSON(http.StatusOK, session)
 }
 

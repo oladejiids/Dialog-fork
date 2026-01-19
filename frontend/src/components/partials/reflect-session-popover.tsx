@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Video,
@@ -59,7 +59,9 @@ export function ReflectSessionPopover({
 
   const { uploadVideo, isUploading } = useMultipartUpload();
   const [uploadProgress, setUploadProgress] = useState<number>(0);
-  const [uploadedVideoId, setUploadedVideoId] = useState<string | null>(null);
+  const [uploadedVideoId, setUploadedVideoId] = useState<string | null>(
+    session.reflection?.videoId || null,
+  );
 
   const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
   const [recordedMetadata, setRecordedMetadata] = useState<{
@@ -67,6 +69,7 @@ export function ReflectSessionPopover({
     duration: number;
     recordedAt: Date;
   } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setIsScreenRecordingSupported(supportsScreenRecording());
@@ -108,9 +111,15 @@ export function ReflectSessionPopover({
 
       if (recordedBlob && recordedMetadata) {
         const projectSlug = session.tasks?.[0]?.projectSlug || "general";
-        const file = new File([recordedBlob], `recording_${Date.now()}.webm`, {
-          type: "video/webm",
-        });
+
+        // If it's a recording from ScreenRecorder, it's a Blob.
+        // If it's from manual file upload, it's a File.
+        const isBlob = !(recordedBlob instanceof File);
+        const file = isBlob
+          ? new File([recordedBlob], `recording_${Date.now()}.webm`, {
+              type: "video/webm",
+            })
+          : (recordedBlob as File);
 
         const result = await uploadVideo(
           file,
@@ -118,7 +127,7 @@ export function ReflectSessionPopover({
           recordedMetadata.title,
           {
             duration: recordedMetadata.duration,
-            isScreenRecording: true,
+            isScreenRecording: isBlob,
             onProgress: (p) => setUploadProgress(p.progress),
           },
         );
@@ -191,15 +200,29 @@ export function ReflectSessionPopover({
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const projectSlug = session.tasks?.[0]?.projectSlug || "general";
+    // Set blob and basic metadata immediately for responsiveness
+    setRecordedBlob(file);
+    const initialMetadata = {
+      title,
+      duration: 0,
+      recordedAt: new Date(file.lastModified),
+    };
+    setRecordedMetadata(initialMetadata);
 
-    const result = await uploadVideo(file, projectSlug, title, {
-      onProgress: (p) => setUploadProgress(p.progress),
-    });
-
-    if (result.success) {
-      setUploadedVideoId(result.videoId);
-    }
+    // Then extract duration asynchronously
+    const video = document.createElement("video");
+    video.preload = "metadata";
+    video.onloadedmetadata = () => {
+      window.URL.revokeObjectURL(video.src);
+      setRecordedMetadata({
+        ...initialMetadata,
+        duration: video.duration,
+      });
+    };
+    video.onerror = () => {
+      console.error("Failed to load video metadata");
+    };
+    video.src = URL.createObjectURL(file);
   };
 
   return (
@@ -260,13 +283,10 @@ export function ReflectSessionPopover({
                         Record update
                       </DropdownMenuItem>
                     )}
-                    <DropdownMenuItem className="text-xs py-2.5 focus:bg-white/10 focus:text-white relative">
-                      <input
-                        type="file"
-                        accept="video/*"
-                        onChange={handleFileUpload}
-                        className="absolute inset-0 opacity-0 cursor-pointer"
-                      />
+                    <DropdownMenuItem
+                      className="text-xs py-2.5 focus:bg-white/10 focus:text-white cursor-pointer"
+                      onClick={() => fileInputRef.current?.click()}
+                    >
                       <Video className="size-3.5 mr-2" />
                       Upload video
                     </DropdownMenuItem>
@@ -305,7 +325,7 @@ export function ReflectSessionPopover({
                   setRecordedMetadata(null);
                 }}
                 className="absolute top-4 right-4 text-white/20 hover:text-red-400 p-1.5 rounded-lg hover:bg-white/5 transition-all"
-                title="Remove recording"
+                title="Remove video"
               >
                 <Trash2 className="size-4" />
               </button>
@@ -322,11 +342,15 @@ export function ReflectSessionPopover({
                     </span>
                     <span className="text-white/10">•</span>
                     <span>
-                      Recorded today at{" "}
+                      {recordedBlob instanceof File ? "Modified" : "Recorded"}{" "}
+                      at{" "}
                       {recordedMetadata.recordedAt.toLocaleTimeString([], {
                         hour: "2-digit",
                         minute: "2-digit",
                       })}
+                      {recordedMetadata.recordedAt.toDateString() !==
+                        new Date().toDateString() &&
+                        ` on ${recordedMetadata.recordedAt.toLocaleDateString()}`}
                     </span>
                   </div>
                 </div>
@@ -706,6 +730,14 @@ export function ReflectSessionPopover({
           setUploadedVideoId(videoId);
           setRecorderOpen(false);
         }}
+      />
+      <input
+        type="file"
+        ref={fileInputRef}
+        id="reflection-file-upload"
+        accept="video/*"
+        onChange={handleFileUpload}
+        className="hidden"
       />
     </div>
   );
