@@ -513,10 +513,15 @@ export function ReflectSessionPopover({
         </div>
 
         {/* Meeting Section */}
-        <div className="space-y-3 border-t border-white/5 pt-5 text-[1px]">
-          <h3 className="text-[12px] font-bold uppercase tracking-wider text-white/40">
-            Link to meeting{" "}
-            <span className="lowercase font-normal">optional</span>
+        <div className="space-y-3 border-t border-white/5 pt-5 text-[1px] opacity-60">
+          <h3 className="text-[12px] font-bold uppercase tracking-wider text-white/40 flex items-center justify-between">
+            <span>
+              Link to meeting{" "}
+              <span className="lowercase font-normal">optional</span>
+            </span>
+            <span className="text-[10px] bg-white/5 px-2 py-0.5 rounded text-white/40 font-medium normal-case tracking-normal">
+              Coming Soon
+            </span>
           </h3>
           <div className="space-y-2">
             {mockMeetings.map((meeting) => (
@@ -529,7 +534,10 @@ export function ReflectSessionPopover({
                     {meeting.title} ({meeting.time})
                   </p>
                 </div>
-                <button className="text-[11px] font-medium text-white/40 hover:text-white underline underline-offset-4 decoration-white/20">
+                <button
+                  disabled
+                  className="text-[11px] font-medium text-white/20 underline underline-offset-4 decoration-white/10 cursor-not-allowed"
+                >
                   I attended this meeting
                 </button>
               </div>
@@ -537,7 +545,8 @@ export function ReflectSessionPopover({
             <Button
               variant="ghost"
               size="sm"
-              className="w-full justify-start text-white/40 hover:text-white hover:bg-white/5 text-xs h-9"
+              disabled
+              className="w-full justify-start text-white/20 hover:bg-transparent text-xs h-9 cursor-not-allowed"
             >
               <Plus className="size-3.5 mr-2" />
               Link Meeting
