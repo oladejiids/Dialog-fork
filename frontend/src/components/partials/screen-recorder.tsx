@@ -39,6 +39,7 @@ import {
 
 interface ScreenRecorderProps {
   open: boolean;
+  defaultTitle?: string;
   onClose: () => void;
   projectSlug?: string;
   onUploadComplete?: (videoId: string) => void;
@@ -46,6 +47,7 @@ interface ScreenRecorderProps {
 
 export function ScreenRecorder({
   open,
+  defaultTitle,
   onClose,
   projectSlug,
   onUploadComplete,
@@ -532,6 +534,7 @@ export function ScreenRecorder({
       {showRecordingModal && (
         <RecordingModal
           open={showRecordingModal}
+          defaultTitle={defaultTitle}
           onClose={handleRecordingModalClose}
           isRecording={isRecording}
           isPaused={isPaused}

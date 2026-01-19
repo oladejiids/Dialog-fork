@@ -150,12 +150,13 @@ export function ReflectSessionPopover({
     { id: "1", title: "Daily Standup", time: "09:30-10:00AM", attended: true },
   ];
 
+  const title = `Reflection Update - Session ${session.sessionNumber}`;
+
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     const projectSlug = session.tasks?.[0]?.projectSlug || "general";
-    const title = `Reflection Update - Session ${session.sessionNumber}`;
 
     const result = await uploadVideo(file, projectSlug, title, {
       onProgress: (p) => setUploadProgress(p.progress),
@@ -216,7 +217,7 @@ export function ReflectSessionPopover({
                   <Button
                     variant="outline"
                     size="sm"
-                    className="h-9 border-white/10 bg-white/5 hover:bg-white/10 text-xs font-semibold"
+                    className="h-9 border-white/10 bg-white/5 hover:bg-white/10 text-xs font-semibold cursor-pointer"
                   >
                     <Video className="size-3.5 mr-2" />
                     Record update
@@ -228,7 +229,7 @@ export function ReflectSessionPopover({
                 >
                   {isScreenRecordingSupported && (
                     <DropdownMenuItem
-                      className="text-xs py-2.5 focus:bg-white/10 focus:text-white"
+                      className="text-xs py-2.5 focus:bg-white/10 focus:text-white cursor-pointer"
                       onClick={() => setRecorderOpen(true)}
                     >
                       <Video className="size-3.5 mr-2" />
@@ -569,6 +570,7 @@ export function ReflectSessionPopover({
 
       <ScreenRecorder
         open={recorderOpen}
+        defaultTitle={title || "Recording"}
         projectSlug={session.tasks?.[0]?.projectSlug || "general"}
         onClose={() => setRecorderOpen(false)}
         onUploadComplete={(videoId: string) => {
