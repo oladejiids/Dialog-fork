@@ -20,6 +20,8 @@ import {
     Volume2,
     VolumeX,
     MoreVertical,
+    Captions,
+    CaptionsOff,
 } from 'lucide-react';
 import {
     AlertDialog,
@@ -65,6 +67,8 @@ interface CustomControlBarProps {
     isOrganizer?: boolean;
     canRecord?: boolean;
     onDisconnect?: () => void;
+    captionsEnabled?: boolean;
+    onToggleCaptions?: () => void;
 }
 
 export function CustomControlBar({
@@ -81,7 +85,9 @@ export function CustomControlBar({
     isRecordingLoading,
     isOrganizer: _isOrganizer,
     canRecord,
-    onDisconnect
+    onDisconnect,
+    captionsEnabled = true,
+    onToggleCaptions,
 }: CustomControlBarProps) {
     const { isMuted, isVideoOff, toggleMute: contextToggleMute, toggleVideo: contextToggleVideo, callIdUuid, meetingCode } = useCall();
     
@@ -643,6 +649,23 @@ export function CustomControlBar({
                                     </Button>
                                 )}
 
+                                {onToggleCaptions && (
+                                    <Button
+                                        onClick={() => {
+                                            onToggleCaptions();
+                                            setIsMobileMenuOpen(false);
+                                        }}
+                                        variant={captionsEnabled ? "secondary" : "ghost"}
+                                        className={cn(
+                                            "flex flex-col h-auto py-4 gap-2",
+                                            captionsEnabled && "bg-primary/10 text-primary"
+                                        )}
+                                    >
+                                        {captionsEnabled ? <Captions className="size-6" /> : <CaptionsOff className="size-6" />}
+                                        <span className="text-xs">Captions</span>
+                                    </Button>
+                                )}
+
                                 <Button
                                     onClick={() => {
                                         onToggleChat();
@@ -930,6 +953,21 @@ export function CustomControlBar({
                                 title="Share"
                             >
                                 <Share2 className="size-5" />
+                            </Button>
+                        )}
+
+                        {onToggleCaptions && (
+                            <Button
+                                onClick={onToggleCaptions}
+                                variant={captionsEnabled ? "secondary" : "ghost"}
+                                size="icon"
+                                className={cn(
+                                    "rounded-full size-10 hover:bg-muted",
+                                    captionsEnabled && "bg-primary/10 text-primary hover:bg-primary/20"
+                                )}
+                                title={captionsEnabled ? "Turn off captions" : "Turn on captions"}
+                            >
+                                {captionsEnabled ? <Captions className="size-5" /> : <CaptionsOff className="size-5" />}
                             </Button>
                         )}
 

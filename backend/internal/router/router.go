@@ -252,7 +252,7 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.GET("/calls/:id/users/:user_id/activities", h.GetUserCallActivities)
 	protected.POST("/calls/:id/activities", h.LogActivityFromFrontend)
 	protected.POST("/calls/:id/activities/recalculate-durations", h.RecalculateCallDurations)
-	
+
 	// Hand raise and emoji reactions
 	protected.POST("/calls/:id/hand-raise", h.UpdateHandRaise)
 	protected.POST("/calls/:id/emoji-reaction", h.SendEmojiReaction)
@@ -276,6 +276,15 @@ func New(db *gorm.DB) *gin.Engine {
 
 	// LiveKit webhook (no auth required - LiveKit will call this)
 	api.POST("/webhooks/livekit/egress", h.HandleLiveKitWebhook)
+
+	// Transcription webhook (no auth required - Python agent will call this)
+	api.POST("/webhooks/livekit/transcripts", h.HandleTranscriptWebhook)
+	api.POST("/webhooks/livekit/transcripts/lock/acquire", h.AcquireTranscriptionLock)
+	api.POST("/webhooks/livekit/transcripts/lock/release", h.ReleaseTranscriptionLock)
+
+	// Transcript routes (authenticated)
+	protected.GET("/calls/:id/transcript", h.GetCallTranscript)
+	protected.GET("/calls/:id/transcript/export", h.ExportCallTranscript)
 
 	return r
 }

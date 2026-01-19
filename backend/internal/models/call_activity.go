@@ -15,6 +15,7 @@ const (
 	ActivityTypeMicChange        ActivityType = "mic_change"
 	ActivityTypeSpeakerChange    ActivityType = "speaker_change"
 	ActivityTypeCameraChange     ActivityType = "camera_change"
+	ActivityTypeCaptionChange    ActivityType = "caption_change"
 	ActivityTypeScreenShareStart ActivityType = "screen_share_start"
 	ActivityTypeScreenShareStop  ActivityType = "screen_share_stop"
 	ActivityTypeHandRaise        ActivityType = "hand_raise"

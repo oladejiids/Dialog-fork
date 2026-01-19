@@ -147,6 +147,10 @@ func main() {
 		&models.CallActivity{},
 		&models.CallParticipationSummary{},
 		&models.TaskActivity{},
+		&models.Transcript{},
+		&models.TranscriptSegment{},
+		&models.TranscriptSpeaker{},
+		&models.TranscriptionAgentLock{},
 	); err != nil {
 		slog.Error("auto migrate", "err", err)
 		os.Exit(1)
