@@ -43,6 +43,8 @@ interface ScreenRecorderProps {
   onClose: () => void;
   projectSlug?: string;
   onUploadComplete?: (videoId: string) => void;
+  onReady?: (blob: Blob, metadata: { title: string; duration: number }) => void;
+  deferredUpload?: boolean;
 }
 
 export function ScreenRecorder({
@@ -51,6 +53,8 @@ export function ScreenRecorder({
   onClose,
   projectSlug,
   onUploadComplete,
+  onReady,
+  deferredUpload,
 }: ScreenRecorderProps) {
   const { profile } = useAuth();
   const [microphoneEnabled, setMicrophoneEnabled] = useState(false);
@@ -548,6 +552,8 @@ export function ScreenRecorder({
           onDelete={handleDelete}
           defaultProjectSlug={projectSlug}
           onUploadComplete={onUploadComplete || handleUploadComplete}
+          onReady={onReady}
+          deferredUpload={deferredUpload}
           blockNavigation={isRecording || isPaused}
         />
       )}

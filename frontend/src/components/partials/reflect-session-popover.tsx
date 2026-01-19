@@ -8,6 +8,8 @@ import {
   X,
   ChevronDown,
   CheckCircle2,
+  Trash2,
+  FolderOpen,
 } from "lucide-react";
 import {
   timeTrackingApi,
@@ -59,6 +61,13 @@ export function ReflectSessionPopover({
   const [uploadProgress, setUploadProgress] = useState<number>(0);
   const [uploadedVideoId, setUploadedVideoId] = useState<string | null>(null);
 
+  const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
+  const [recordedMetadata, setRecordedMetadata] = useState<{
+    title: string;
+    duration: number;
+    recordedAt: Date;
+  } | null>(null);
+
   useEffect(() => {
     setIsScreenRecordingSupported(supportsScreenRecording());
   }, []);
@@ -95,9 +104,35 @@ export function ReflectSessionPopover({
   const handleSave = async () => {
     setSaving(true);
     try {
+      let videoId = uploadedVideoId;
+
+      if (recordedBlob && recordedMetadata) {
+        const projectSlug = session.tasks?.[0]?.projectSlug || "general";
+        const file = new File([recordedBlob], `recording_${Date.now()}.webm`, {
+          type: "video/webm",
+        });
+
+        const result = await uploadVideo(
+          file,
+          projectSlug,
+          recordedMetadata.title,
+          {
+            duration: recordedMetadata.duration,
+            isScreenRecording: true,
+            onProgress: (p) => setUploadProgress(p.progress),
+          },
+        );
+
+        if (result.success) {
+          videoId = result.videoId;
+        } else {
+          throw new Error(result.error || "Failed to upload video");
+        }
+      }
+
       await timeTrackingApi.reflectSession(session.id, {
         ...reflection,
-        videoId: uploadedVideoId || undefined,
+        videoId: videoId || undefined,
       });
       localStorage.removeItem(`reflection_draft_${session.id}`);
       onComplete();
@@ -193,63 +228,140 @@ export function ReflectSessionPopover({
       </div>
 
       <div className="p-4 space-y-6">
-        {/* Quick Update / Record Update */}
-        <div className="flex items-center justify-between">
-          <p className="text-sm font-medium text-white/70">
-            Quick update for this session
-          </p>
-          <div className="flex items-center gap-2">
-            {uploadedVideoId ? (
-              <div className="flex items-center gap-2 text-xs text-green-400 bg-green-400/10 px-2 py-1.5 rounded-md">
-                <CheckCircle2 className="size-3.5" />
-                Video uploaded
-              </div>
-            ) : isUploading ? (
-              <div className="w-24">
-                <Progress value={uploadProgress} className="h-1.5" />
-                <p className="text-[10px] text-center mt-1 text-white/40">
-                  Uploading...
-                </p>
-              </div>
-            ) : (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-9 border-white/10 bg-white/5 hover:bg-white/10 text-xs font-semibold cursor-pointer"
-                  >
-                    <Video className="size-3.5 mr-2" />
-                    Record update
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                  align="end"
-                  className="w-48 bg-[#1A1A1A] border-white/10"
-                >
-                  {isScreenRecordingSupported && (
-                    <DropdownMenuItem
-                      className="text-xs py-2.5 focus:bg-white/10 focus:text-white cursor-pointer"
-                      onClick={() => setRecorderOpen(true)}
+        {/* Quick Update / Record Update / Video Summary */}
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <p className="text-sm font-medium text-white/70">
+              Quick update for this session
+            </p>
+            {!recordedBlob && !uploadedVideoId && !isUploading && (
+              <div className="flex items-center gap-2">
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-9 border-white/10 bg-white/5 hover:bg-white/10 text-xs font-semibold cursor-pointer"
                     >
                       <Video className="size-3.5 mr-2" />
                       Record update
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    align="end"
+                    className="w-48 bg-[#1A1A1A] border-white/10"
+                  >
+                    {isScreenRecordingSupported && (
+                      <DropdownMenuItem
+                        className="text-xs py-2.5 focus:bg-white/10 focus:text-white cursor-pointer"
+                        onClick={() => setRecorderOpen(true)}
+                      >
+                        <Video className="size-3.5 mr-2" />
+                        Record update
+                      </DropdownMenuItem>
+                    )}
+                    <DropdownMenuItem className="text-xs py-2.5 focus:bg-white/10 focus:text-white relative">
+                      <input
+                        type="file"
+                        accept="video/*"
+                        onChange={handleFileUpload}
+                        className="absolute inset-0 opacity-0 cursor-pointer"
+                      />
+                      <Video className="size-3.5 mr-2" />
+                      Upload video
                     </DropdownMenuItem>
-                  )}
-                  <DropdownMenuItem className="text-xs py-2.5 focus:bg-white/10 focus:text-white relative">
-                    <input
-                      type="file"
-                      accept="video/*"
-                      onChange={handleFileUpload}
-                      className="absolute inset-0 opacity-0 cursor-pointer"
-                    />
-                    <Video className="size-3.5 mr-2" />
-                    Upload video
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            )}
+            {isUploading && (
+              <div className="flex flex-col items-end gap-1.5 min-w-[120px]">
+                <div className="flex items-center gap-2 text-[10px] font-medium text-white/40">
+                  <span>Uploading</span>
+                  <span className="text-white/20">•</span>
+                  <span className="text-white/60">
+                    {Math.round(uploadProgress)}%
+                  </span>
+                </div>
+                <Progress
+                  value={uploadProgress}
+                  className="h-1.5 w-full bg-white/5"
+                />
+              </div>
+            )}
+            {uploadedVideoId && (
+              <div className="flex items-center gap-2 text-xs text-green-400 bg-green-400/10 px-2.5 py-1.5 rounded-lg border border-green-400/20">
+                <CheckCircle2 className="size-3.5" />
+                Video uploaded
+              </div>
             )}
           </div>
+
+          {recordedBlob && recordedMetadata && (
+            <div className="bg-[#141414] border border-white/5 rounded-xl p-4 relative group hover:border-white/10 transition-colors">
+              <button
+                onClick={() => {
+                  setRecordedBlob(null);
+                  setRecordedMetadata(null);
+                }}
+                className="absolute top-4 right-4 text-white/20 hover:text-red-400 p-1.5 rounded-lg hover:bg-white/5 transition-all"
+                title="Remove recording"
+              >
+                <Trash2 className="size-4" />
+              </button>
+
+              <div className="space-y-4">
+                <div className="space-y-1 pr-10">
+                  <h4 className="text-sm font-semibold text-white/90 truncate">
+                    {recordedMetadata.title}
+                  </h4>
+                  <div className="flex items-center gap-2 text-[11px] text-white/40 lowercase font-medium">
+                    <span>
+                      Duration {Math.floor(recordedMetadata.duration / 60)}m{" "}
+                      {Math.floor(recordedMetadata.duration % 60)}s
+                    </span>
+                    <span className="text-white/10">•</span>
+                    <span>
+                      Recorded today at{" "}
+                      {recordedMetadata.recordedAt.toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-2 px-3 py-2 bg-white/5 rounded-lg w-fit">
+                    <FolderOpen className="size-3.5 text-white/30" />
+                    <span className="text-xs font-medium text-white/60">
+                      Project
+                    </span>
+                    <span className="text-xs font-semibold text-white/90">
+                      {session.tasks?.[0]?.projectSlug
+                        ? session.tasks[0].projectSlug.charAt(0).toUpperCase() +
+                          session.tasks[0].projectSlug.slice(1)
+                        : "General"}
+                    </span>
+                  </div>
+                  {isUploading && (
+                    <div className="flex-1 max-w-[140px] space-y-1.5">
+                      <div className="flex items-center justify-between text-[10px] font-bold text-white/30 uppercase">
+                        <span>Uploading</span>
+                        <span className="text-white/50">
+                          {Math.round(uploadProgress)}%
+                        </span>
+                      </div>
+                      <Progress
+                        value={uploadProgress}
+                        className="h-1 bg-white/10"
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Tasks Section */}
@@ -557,14 +669,22 @@ export function ReflectSessionPopover({
           onClick={() => handleSave()}
           disabled={saving}
         >
-          {saving ? "Saving..." : "Save & take a break"}
+          {isUploading
+            ? `Uploading ${Math.round(uploadProgress)}%`
+            : saving
+              ? "Saving..."
+              : "Save & take a break"}
         </Button>
         <Button
           className="h-11 bg-white text-black hover:bg-white/90 text-xs font-bold rounded-xl"
           onClick={() => handleSave()}
           disabled={saving}
         >
-          {saving ? "Saving..." : "Save reflection & continue"}
+          {isUploading
+            ? `Uploading ${Math.round(uploadProgress)}%`
+            : saving
+              ? "Saving..."
+              : "Save reflection & continue"}
         </Button>
       </div>
 
@@ -572,7 +692,16 @@ export function ReflectSessionPopover({
         open={recorderOpen}
         defaultTitle={title || "Recording"}
         projectSlug={session.tasks?.[0]?.projectSlug || "general"}
+        deferredUpload={true}
         onClose={() => setRecorderOpen(false)}
+        onReady={(blob, metadata) => {
+          setRecordedBlob(blob);
+          setRecordedMetadata({
+            ...metadata,
+            recordedAt: new Date(),
+          });
+          setRecorderOpen(false);
+        }}
         onUploadComplete={(videoId: string) => {
           setUploadedVideoId(videoId);
           setRecorderOpen(false);

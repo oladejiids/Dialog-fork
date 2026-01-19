@@ -44,6 +44,8 @@ interface RecordingModalProps {
   onDelete: () => void;
   defaultProjectSlug?: string;
   onUploadComplete?: (videoId: string) => void;
+  onReady?: (blob: Blob, metadata: { title: string; duration: number }) => void;
+  deferredUpload?: boolean;
   blockNavigation?: boolean;
 }
 
@@ -85,6 +87,8 @@ export function RecordingModal({
   onDelete,
   defaultProjectSlug,
   onUploadComplete,
+  onReady,
+  deferredUpload = false,
   blockNavigation = true,
 }: RecordingModalProps) {
   const { uploadVideo, isUploading } = useMultipartUpload();
@@ -322,6 +326,15 @@ export function RecordingModal({
         type: videoBlob.type || "video/webm",
       },
     );
+
+    if (deferredUpload) {
+      if (videoBlob) {
+        onReady?.(videoBlob, { title: title.trim(), duration: duration });
+        cleanupBlob();
+        onClose();
+      }
+      return;
+    }
 
     try {
       // For screen recordings, always use timer duration (what user saw)
@@ -730,7 +743,9 @@ export function RecordingModal({
                 ? "Uploading…"
                 : uploadProgress?.stage === "done"
                   ? "Done"
-                  : "Upload"}
+                  : deferredUpload
+                    ? "Use recording"
+                    : "Upload"}
             </Button>
           </div>
         </div>
