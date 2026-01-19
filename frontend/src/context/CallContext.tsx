@@ -100,7 +100,13 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const updateParticipants = useCallback((currentRoom: Room) => {
     const remotes = Array.from(currentRoom.remoteParticipants.values());
     const visibleRemotes = remotes.filter(p => {
+      // Filter out recording bots
       if (p.identity && p.identity.startsWith('recording-bot-')) {
+        return false;
+      }
+      // Filter out transcription agents
+      // Transcription agents have identity like "agent-AJ_..." (assigned by LiveKit) or "transcription-agent-..."
+      if (p.identity && (p.identity.startsWith('agent-AJ_') || p.identity.startsWith('transcription-agent-'))) {
         return false;
       }
       // @ts-expect-error - isHidden might not be in types

@@ -285,7 +285,7 @@ func (h *Handler) GetUserCallActivities(c *gin.Context) {
 
 // Unified activity logging request
 type LogActivityAPIRequest struct {
-	ActivityType   string          `json:"activityType" binding:"required"` // "device_switch", "speaker_toggle", "mic_toggle", "camera_toggle"
+	ActivityType   string          `json:"activityType" binding:"required"` // "device_switch", "speaker_toggle", "mic_toggle", "camera_toggle", "caption_toggle"
 	Action         string          `json:"action,omitempty"`                // For toggles: "mute"/"unmute", "enable"/"disable"
 	DeviceType     string          `json:"deviceType,omitempty"`            // "microphone", "speaker", "camera"
 	DeviceID       string          `json:"deviceId,omitempty"`
@@ -347,7 +347,7 @@ func (h *Handler) LogActivityFromFrontend(c *gin.Context) {
 			return
 		}
 
-	case "speaker_toggle", "mic_toggle", "camera_toggle":
+	case "speaker_toggle", "mic_toggle", "camera_toggle", "caption_toggle":
 		if err := h.handleDeviceToggle(callID, userID, &apiReq); err != nil {
 			respondError(c, http.StatusInternalServerError, err.Error())
 			return
@@ -390,6 +390,30 @@ func (h *Handler) handleDeviceSwitch(callID, userID uuid.UUID, apiReq *LogActivi
 }
 
 func (h *Handler) handleDeviceToggle(callID, userID uuid.UUID, apiReq *LogActivityAPIRequest) error {
+	// Handle caption toggle separately (not a device type)
+	if apiReq.ActivityType == "caption_toggle" {
+		var action models.ToggleAction
+		switch apiReq.Action {
+		case "disable":
+			action = models.ToggleActionDisable
+		case "enable":
+			action = models.ToggleActionEnable
+		default:
+			return fmt.Errorf("invalid action for caption toggle: %s (must be enable/disable)", apiReq.Action)
+		}
+
+		state := "disabled"
+		if action == models.ToggleActionEnable {
+			state = "enabled"
+		}
+
+		details := &models.ActivityDetails{
+			State: state,
+		}
+
+		return h.ActivityService.LogActivity(callID, userID, models.ActivityTypeCaptionChange, details)
+	}
+
 	// Determine device type from activity type or explicit deviceType field
 	var deviceTypeStr string
 	switch apiReq.ActivityType {

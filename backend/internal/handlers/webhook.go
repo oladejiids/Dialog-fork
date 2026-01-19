@@ -112,6 +112,18 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 		return
 	}
 
+	// Log webhook event with safe nil checks
+	logFields := []interface{}{
+		"event", webhookData.Event,
+	}
+	if webhookData.Room != nil {
+		logFields = append(logFields, "room", webhookData.Room.Name)
+	}
+	if webhookData.Participant != nil {
+		logFields = append(logFields, "participant", webhookData.Participant.Identity)
+	}
+	slog.Info("Received LiveKit webhook", logFields...)
+
 	// Extract Egress info if present (used for recording events)
 	egressID := ""
 	status := ""
@@ -179,6 +191,56 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 		} else {
 			// Not empty, ensure last_empty_at is nil
 			updates["last_empty_at"] = nil
+
+			// Check for transcription agent and dispatch if missing (only on participant_joined)
+			if webhookData.Event == "participant_joined" {
+				slog.Info("Checking for transcription agent",
+					"room", webhookData.Room.Name,
+					"human_count", humanCount,
+					"total_participants", len(participants))
+
+				// Count existing agents to prevent multiple dispatches
+				agentCount := 0
+				for _, p := range participants {
+					if strings.HasPrefix(p.Identity, "agent-AJ_") {
+						agentCount++
+					}
+				}
+
+				slog.Info("Agent count check",
+					"room", webhookData.Room.Name,
+					"agent_count", agentCount,
+					"total_participants", len(participants))
+
+				if agentCount == 0 {
+					// Double-check using the service method
+					hasAgent, err := h.LiveKit.HasTranscriptionAgent(webhookData.Room.Name)
+					if err != nil {
+						slog.Warn("Failed to check transcription agent presence",
+							"error", err,
+							"room", webhookData.Room.Name)
+					} else if !hasAgent {
+						slog.Info("No agent found, attempting to dispatch",
+							"room", webhookData.Room.Name,
+							"agent_count_from_check", 0)
+						if err := h.LiveKit.DispatchTranscriptionAgent(webhookData.Room.Name); err != nil {
+							slog.Error("Failed to dispatch transcription agent",
+								"error", err,
+								"room", webhookData.Room.Name)
+						} else {
+							slog.Info("Successfully dispatched transcription agent after participant joined",
+								"room", webhookData.Room.Name)
+						}
+					} else {
+						slog.Info("Transcription agent found via service check, skipping dispatch",
+							"room", webhookData.Room.Name)
+					}
+				} else {
+					slog.Info("Transcription agent(s) already present, skipping dispatch",
+						"room", webhookData.Room.Name,
+						"agent_count", agentCount)
+				}
+			}
 		}
 
 		h.DB.Model(&call).Updates(updates)
@@ -196,6 +258,35 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 					if err := h.ActivityService.LogJoin(call.ID, userID); err != nil {
 						slog.Error("Failed to log participant join activity", "err", err, "identity", identity)
 					}
+
+					// Upsert CallParticipant with user_id to ensure mapping exists
+					var participant models.CallParticipant
+					result := h.DB.Where("call_id = ? AND participant_identity = ?", call.ID, identity).
+						First(&participant)
+
+					if result.Error == gorm.ErrRecordNotFound {
+						// Create new participant record if it doesn't exist
+						participant = models.CallParticipant{
+							CallID:              call.ID,
+							ParticipantIdentity: identity,
+							UserID:              &userID,
+							DisplayName:         webhookData.Participant.Name,
+						}
+						if err := h.DB.Create(&participant).Error; err != nil {
+							slog.Error("Failed to create CallParticipant from webhook", "err", err, "identity", identity, "call_id", call.ID)
+						} else {
+							slog.Info("Created CallParticipant from webhook", "identity", identity, "user_id", userID, "call_id", call.ID)
+						}
+					} else if result.Error == nil && participant.UserID == nil {
+						// Update existing participant with user_id if missing
+						participant.UserID = &userID
+						if err := h.DB.Save(&participant).Error; err != nil {
+							slog.Error("Failed to update CallParticipant user_id", "err", err, "identity", identity, "call_id", call.ID)
+						} else {
+							slog.Info("Updated CallParticipant with user_id from webhook", "identity", identity, "user_id", userID, "call_id", call.ID)
+						}
+					}
+
 				case "participant_left":
 					if err := h.ActivityService.LogLeave(call.ID, userID); err != nil {
 						slog.Error("Failed to log participant leave activity", "err", err, "identity", identity)
@@ -212,9 +303,6 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 					slog.Error("failed to update participant left_at", "err", err, "identity", identity)
 				}
 			}
-			// Note: participant_joined is handled by JoinCall API creating the record.
-			// If we wanted to be robust against rejoins skipping API, we could upsert here,
-			// but JoinCall API is the gatekeeper.
 		}
 
 		c.JSON(http.StatusOK, gin.H{"message": "Participant event processed"})
