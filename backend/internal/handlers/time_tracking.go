@@ -385,6 +385,14 @@ func (h *Handler) EndSession(c *gin.Context) {
 		duration = int64(now.Sub(session.LastActiveAt).Seconds())
 	}
 
+	// Enforce minimum session duration of 2 hours
+	totalDuration := session.TotalDurationSec + duration
+	const minDurationSec = 2 * 3600
+	if totalDuration < minDurationSec {
+		respondError(c, http.StatusBadRequest, "session must be at least 2 hours long before ending")
+		return
+	}
+
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
 		if session.Status == models.SessionStatusActive {
 			session.TotalDurationSec += duration

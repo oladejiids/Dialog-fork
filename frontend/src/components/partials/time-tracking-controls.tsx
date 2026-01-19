@@ -1091,8 +1091,8 @@ function ActiveSessionView({
   const startTimeObj = new Date(session.startTime);
   const diffHours =
     (new Date().getTime() - startTimeObj.getTime()) / (1000 * 60 * 60);
-  const isUpdateDisabled = diffHours < 2;
-  // const isUpdateDisabled = false;
+  const isReflectionDisabled = diffHours < 2;
+  const isUpdateDisabled = false;
 
   const handlePauseResume = async () => {
     setPausing(true);
@@ -1373,7 +1373,7 @@ function ActiveSessionView({
               variant="outline"
               className="flex-1 bg-transparent border-white/10 text-white hover:bg-white/5 h-[44px] rounded-xl font-medium text-[14px]"
               onClick={handleEnd}
-              disabled={ending}
+              disabled={ending || isReflectionDisabled}
             >
               {ending ? "Ending..." : "End & reflect session"}
             </Button>
