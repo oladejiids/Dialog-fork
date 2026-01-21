@@ -754,7 +754,8 @@ export function ReflectSessionPopover({
                           {reflection.waitingOnMemberId
                             ? members.find(
                                 (m) =>
-                                  m.userId === reflection.waitingOnMemberId,
+                                  m.userId === reflection.waitingOnMemberId &&
+                                  m.userId !== profile?.id,
                               )?.name || "Team member"
                             : "Select team member you are waiting on"}
                           <ChevronDown className="size-4 opacity-30" />
