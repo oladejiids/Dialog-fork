@@ -152,4 +152,28 @@ export const timeTrackingApi = {
     apiRequest<void>(`/me/day-activity?date=${date}`, {
       method: "DELETE",
     }),
+
+  getTeamTrackingLatest: () =>
+    apiRequest<{
+      year: number;
+      month: number;
+      users: {
+        userId: string;
+        name: string;
+        avatarUrl: string;
+        status: "active" | "paused" | "offline";
+        lastActiveAt?: string;
+        monthlyStats: Record<
+          number,
+          {
+            totalWorkedSec: number;
+            sessions: number;
+            uploads: number;
+            views: number;
+            gmTime?: string;
+            endOfDayAt?: string;
+          }
+        >;
+      }[];
+    }>("/me/team-tracking"),
 };

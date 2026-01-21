@@ -655,3 +655,209 @@ func (h *Handler) WipeDayActivity(c *gin.Context) {
 
 	c.Status(http.StatusNoContent)
 }
+
+// GetTeamActivityTracking returns detailed time tracking data for all team members
+// GET /me/team-tracking
+func (h *Handler) GetTeamActivityTracking(c *gin.Context) {
+	teamID := c.GetString("team.id")
+
+	// Get current month boundaries
+	now := time.Now()
+	year, month, _ := now.Date()
+	firstOfMonth := time.Date(year, month, 1, 0, 0, 0, 0, time.UTC)
+	lastOfMonth := firstOfMonth.AddDate(0, 1, 0).Add(-time.Second)
+
+	// Fetch team members
+	var members []models.TeamMember
+	if err := h.DB.Where("team_id = ?", teamID).Find(&members).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	userIDs := make([]string, len(members))
+	for i, m := range members {
+		userIDs[i] = m.UserID
+	}
+
+	// Fetch users (for avatars and last authed)
+	var users []models.User
+	h.DB.Where("id IN ?", userIDs).Find(&users)
+	userBaseMap := make(map[string]models.User)
+	for _, u := range users {
+		userBaseMap[u.ID] = u
+	}
+
+	// Fetch active/paused sessions
+	var activeSessions []models.Session
+	h.DB.Where("user_id IN ? AND status IN ?", userIDs, []string{"active", "paused"}).Find(&activeSessions)
+	sessionMap := make(map[string]models.Session)
+	for _, s := range activeSessions {
+		sessionMap[s.UserID] = s
+	}
+
+	// Fetch DayStats for the current month
+	var allStats []models.DayStats
+	h.DB.Where("user_id IN ? AND local_date >= ? AND local_date <= ?",
+		userIDs, firstOfMonth.Format("2006-01-02"), lastOfMonth.Format("2006-01-02")).
+		Find(&allStats)
+
+	// Fetch Upload counts per day per user for the month
+	type UserDayCount struct {
+		UserID string
+		Day    int
+		Count  int64
+	}
+
+	dbName := h.DB.Dialector.Name()
+	var uploadDaySQL, viewDaySQL string
+	if dbName == "postgres" {
+		uploadDaySQL = "EXTRACT(DAY FROM created_at)::INTEGER as day"
+		viewDaySQL = "EXTRACT(DAY FROM video_views.created_at)::INTEGER as day"
+	} else {
+		uploadDaySQL = "CAST(strftime('%d', created_at) AS INTEGER) as day"
+		viewDaySQL = "CAST(strftime('%d', video_views.created_at) AS INTEGER) as day"
+	}
+
+	var uploadResults []UserDayCount
+	h.DB.Model(&models.Video{}).
+		Select("uploaded_by_id as user_id, "+uploadDaySQL+", COUNT(*) as count").
+		Where("team_id = ? AND uploaded_by_id IN ? AND created_at >= ? AND created_at <= ?",
+			teamID, userIDs, firstOfMonth, lastOfMonth).
+		Group("user_id, day").
+		Scan(&uploadResults)
+
+	var viewResults []UserDayCount
+	h.DB.Table("video_views").
+		Select("video_views.user_id, "+viewDaySQL+", COUNT(*) as count").
+		Joins("JOIN videos ON video_views.video_id = videos.id").
+		Where("videos.team_id = ? AND video_views.user_id IN ? AND video_views.created_at >= ? AND video_views.created_at <= ?",
+			teamID, userIDs, firstOfMonth, lastOfMonth).
+		Group("video_views.user_id, day").
+		Scan(&viewResults)
+
+	// Fetch last ended session for each user to determine offline lastActiveAt
+	type LastSession struct {
+		UserID  string
+		EndTime *time.Time
+	}
+	var lastSessions []LastSession
+	h.DB.Model(&models.Session{}).
+		Select("user_id, MAX(end_time) as end_time").
+		Where("user_id IN ? AND status = 'ended'", userIDs).
+		Group("user_id").
+		Scan(&lastSessions)
+	lastSessionMap := make(map[string]*time.Time)
+	for _, ls := range lastSessions {
+		lastSessionMap[ls.UserID] = ls.EndTime
+	}
+
+	// Build response structures
+	type DayTrackingInfo struct {
+		TotalWorkedSec int64      `json:"totalWorkedSec"`
+		Sessions       int        `json:"sessions"`
+		Uploads        int        `json:"uploads"`
+		Views          int        `json:"views"`
+		GMTime         *time.Time `json:"gmTime"`
+		EndOfDayAt     *time.Time `json:"endOfDayAt"`
+	}
+
+	type UserTrackingInfo struct {
+		UserID       string                  `json:"userId"`
+		Name         string                  `json:"name"`
+		AvatarURL    string                  `json:"avatarUrl"`
+		Status       string                  `json:"status"` // active, paused, offline
+		LastActiveAt *time.Time              `json:"lastActiveAt"`
+		MonthlyStats map[int]DayTrackingInfo `json:"monthlyStats"`
+	}
+
+	response := make([]UserTrackingInfo, 0, len(members))
+	for _, member := range members {
+		u := userBaseMap[member.UserID]
+		avatar := ""
+		if u.AvatarURL != nil {
+			avatar = *u.AvatarURL
+		}
+
+		name := member.Name
+		if member.Name == member.Email {
+			name = h.getUserName(member.UserID)
+		}
+
+		info := UserTrackingInfo{
+			UserID:       member.UserID,
+			Name:         name,
+			AvatarURL:    avatar,
+			MonthlyStats: make(map[int]DayTrackingInfo),
+		}
+
+		// Status and LastActiveAt
+		if s, active := sessionMap[member.UserID]; active {
+			info.Status = string(s.Status)
+			info.LastActiveAt = &now // Ongoing or paused is considered active "nowish" for the card
+		} else {
+			info.Status = "offline"
+			lastActive := u.LastAuthedAt
+			if lastEnd := lastSessionMap[member.UserID]; lastEnd != nil {
+				if lastActive == nil || lastEnd.After(*lastActive) {
+					lastActive = lastEnd
+				}
+			}
+			info.LastActiveAt = lastActive
+		}
+
+		// Populate monthly stats from DayStats
+		for _, stat := range allStats {
+			if stat.UserID == member.UserID {
+				t, _ := time.Parse("2006-01-02", stat.LocalDate)
+				day := t.Day()
+				dInfo := info.MonthlyStats[day]
+				dInfo.TotalWorkedSec = stat.TotalWorkedSec
+				dInfo.Sessions = stat.TotalSessions
+				dInfo.GMTime = &stat.GoodMorningAt
+				dInfo.EndOfDayAt = stat.EndOfDayAt
+				info.MonthlyStats[day] = dInfo
+			}
+		}
+
+		// Add current session duration to today's stats if active
+		todayStr := now.Format("2006-01-02")
+		if s, active := sessionMap[member.UserID]; active && s.LocalDate == todayStr {
+			day := now.Day()
+			dInfo := info.MonthlyStats[day]
+
+			duration := int64(0)
+			if s.Status == models.SessionStatusActive {
+				duration = int64(now.Sub(s.LastActiveAt).Seconds())
+			}
+			dInfo.TotalWorkedSec += (s.TotalDurationSec + duration)
+			// TotalSessions is already updated in DB when session starts
+			info.MonthlyStats[day] = dInfo
+		}
+
+		// Populate uploads
+		for _, res := range uploadResults {
+			if res.UserID == member.UserID {
+				dInfo := info.MonthlyStats[res.Day]
+				dInfo.Uploads = int(res.Count)
+				info.MonthlyStats[res.Day] = dInfo
+			}
+		}
+
+		// Populate views
+		for _, res := range viewResults {
+			if res.UserID == member.UserID {
+				dInfo := info.MonthlyStats[res.Day]
+				dInfo.Views = int(res.Count)
+				info.MonthlyStats[res.Day] = dInfo
+			}
+		}
+
+		response = append(response, info)
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"year":  year,
+		"month": month,
+		"users": response,
+	})
+}
