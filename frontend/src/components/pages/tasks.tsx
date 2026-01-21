@@ -19,6 +19,8 @@ import {
   Search,
   LayoutGrid,
   List,
+  ChevronsDownUp,
+  ChevronsUpDown,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -108,6 +110,10 @@ export default function TasksPage() {
       else next.add(taskId);
       return next;
     });
+  }, []);
+
+  const handleExpandAll = useCallback(() => {
+    setCollapsedTasks(new Set());
   }, []);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [createTaskDefaults, setCreateTaskDefaults] = useState<
@@ -254,6 +260,22 @@ export default function TasksPage() {
 
     return filtered;
   }, [allTaskViews, filters.priority, filters.view, profile?.id]);
+
+  const handleCollapseAll = useCallback(() => {
+    const idsWithChildren = new Set<number>();
+    const collectIds = (list: TaskView[]) => {
+      for (const t of list) {
+        if (t.hasChildren) {
+          idsWithChildren.add(t.id);
+        }
+        if (t.children.length > 0) {
+          collectIds(t.children);
+        }
+      }
+    };
+    collectIds(taskViews);
+    setCollapsedTasks(idsWithChildren);
+  }, [taskViews]);
 
   const projectGroups = useMemo(() => {
     const groupsMap = new Map<string, TaskView[]>();
@@ -605,6 +627,21 @@ export default function TasksPage() {
             </div>
 
             <div className="flex items-center bg-[#18181b] p-1 rounded-xl border border-[#27272a] h-9">
+              <button
+                onClick={handleCollapseAll}
+                title="Collapse All"
+                className="p-1.5 rounded-lg text-[#71717a] hover:text-slate-300 hover:bg-[#27272a] transition-all"
+              >
+                <ChevronsDownUp className="h-4 w-4" />
+              </button>
+              <button
+                onClick={handleExpandAll}
+                title="Expand All"
+                className="p-1.5 rounded-lg text-[#71717a] hover:text-slate-300 hover:bg-[#27272a] transition-all"
+              >
+                <ChevronsUpDown className="h-4 w-4" />
+              </button>
+              <div className="w-px h-4 bg-[#27272a] mx-1" />
               <button
                 onClick={() => setViewMode("list")}
                 className={cn(
