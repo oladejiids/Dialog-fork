@@ -265,8 +265,12 @@ function ActivityCard({
     const m = Math.floor((seconds % 3600) / 60);
     return `${h}h ${m}m`;
   };
+  const tzAbbr =
+    new Intl.DateTimeFormat("en-US", { timeZoneName: "short" })
+      .formatToParts(new Date())
+      .find((part) => part.type === "timeZoneName")?.value || "Local";
 
-  const currentLocalTime = format(new Date(), "h:mm aa 'IST'"); // Simplified timezone
+  const displayTime = `${format(new Date(), "h:mm aa")} ${tzAbbr}`;
 
   return (
     <Card className="bg-[#11111199] border-2 border-[#FFFFFF1C] text-white p-4 rounded-[16px] shadow-lg flex flex-col gap-4 min-w-[325px]">
@@ -275,7 +279,7 @@ function ActivityCard({
           <h3 className="text-3xl font-medium tracking-tight">{user.name}</h3>
           <p className="text-gray-300 text-sm font-light">
             {formatLastActive(user.status, user.lastActiveAt)} Local:{" "}
-            {currentLocalTime}
+            {displayTime}
           </p>
         </div>
         <Avatar className="size-16 border-2 border-white/20 mb-4">
