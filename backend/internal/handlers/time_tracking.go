@@ -255,14 +255,15 @@ func (h *Handler) UpdateSession(c *gin.Context) {
 	userID := c.GetString("user.subject")
 
 	var req struct {
-		UpdateType  string  `json:"updateType"` // text, audio, video
-		Content     string  `json:"content"`
-		VideoID     *string `json:"videoId"`
-		Progress    int     `json:"progress"`
-		State       string  `json:"state"`
-		NewTaskID   uint    `json:"newTaskID"`
-		ProjectSlug string  `json:"projectSlug"`
-		TaskNumber  int64   `json:"taskNumber"`
+		UpdateType          string  `json:"updateType"` // text, audio, video
+		Content             string  `json:"content"`
+		VideoID             *string `json:"videoId"`
+		Progress            int     `json:"progress"`
+		State               string  `json:"state"`
+		NewTaskID           uint    `json:"newTaskID"`
+		RemoveSessionTaskID uint    `json:"removeSessionTaskID"`
+		ProjectSlug         string  `json:"projectSlug"`
+		TaskNumber          int64   `json:"taskNumber"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		respondError(c, http.StatusBadRequest, "invalid request")
@@ -348,6 +349,13 @@ func (h *Handler) UpdateSession(c *gin.Context) {
 				if err := tx.Create(&st).Error; err != nil {
 					return err
 				}
+			}
+		}
+
+		// 4. Handle task removal
+		if req.RemoveSessionTaskID != 0 {
+			if err := tx.Where("id = ? AND session_id = ?", req.RemoveSessionTaskID, session.ID).Delete(&models.SessionTask{}).Error; err != nil {
+				return err
 			}
 		}
 

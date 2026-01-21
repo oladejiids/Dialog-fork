@@ -117,6 +117,7 @@ export const timeTrackingApi = {
       progress?: number;
       state?: string;
       newTaskID?: number;
+      removeSessionTaskID?: number;
       projectSlug?: string;
       taskNumber?: number;
     },

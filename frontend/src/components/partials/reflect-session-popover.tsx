@@ -214,6 +214,19 @@ export function ReflectSessionPopover({
     }
   };
 
+  const handleRemoveTask = async (taskID: number) => {
+    try {
+      await timeTrackingApi.updateSession(session.id, {
+        updateType: "text",
+        content: `Removed task`,
+        removeSessionTaskID: taskID,
+      });
+      onUpdate?.();
+    } catch (error) {
+      console.error("Failed to remove task:", error);
+    }
+  };
+
   const filteredMembers = useMemo(() => {
     if (!searchMember) return [];
     return members.filter(
@@ -454,11 +467,23 @@ export function ReflectSessionPopover({
                       {task.taskTitle || "Untitled Task"}
                     </p>
                   </div>
-                  <div className="text-[10px] text-white/30 flex items-center gap-1.5">
-                    Mar 19{" "}
-                    <Avatar className="size-4.5">
-                      <AvatarFallback className="text-[8px]">U</AvatarFallback>
-                    </Avatar>
+                  <div className="flex items-center gap-2">
+                    <div className="text-[10px] text-white/30 flex items-center gap-1.5">
+                      Mar 19{" "}
+                      <Avatar className="size-4.5">
+                        <AvatarFallback className="text-[8px]">
+                          U
+                        </AvatarFallback>
+                      </Avatar>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 text-white/20 hover:text-red-400 hover:bg-red-400/10"
+                      onClick={() => handleRemoveTask(task.id)}
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
                   </div>
                 </div>
                 <div className="space-y-2">
