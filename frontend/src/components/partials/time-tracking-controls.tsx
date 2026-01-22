@@ -264,6 +264,7 @@ export function TimeTrackingControls() {
             <ActiveSessionView
               session={activeSession}
               onEnd={(s) => setShowReflection(s)}
+              onClose={() => setShowTimeTrackingControls(false)}
               onPauseResume={handlePauseResume}
               elapsed={elapsed}
               formatTime={formatTime}
@@ -278,6 +279,7 @@ export function TimeTrackingControls() {
             <StartSessionView
               stats={stats}
               onStart={fetchStats}
+              onClose={() => setShowTimeTrackingControls(false)}
               localDate={localDate}
               handleStartDay={handleStartDay}
               lastSession={lastSession}
@@ -298,6 +300,7 @@ function StartSessionView({
   handleStartDay,
   lastSession,
   onWipe,
+  onClose,
   disableNewSession,
 }: {
   stats: DayStats | null;
@@ -306,6 +309,7 @@ function StartSessionView({
   handleStartDay: () => Promise<void>;
   lastSession: Session | null;
   onWipe: () => Promise<void>;
+  onClose: () => void;
   disableNewSession?: boolean;
 }) {
   const [view, setView] = useState<"default" | "map">("default");
@@ -737,6 +741,7 @@ function StartSessionView({
           variant="ghost"
           size="icon"
           className="text-muted-foreground hover:text-white -mr-2"
+          onClick={onClose}
         >
           <X className="size-5" />
         </Button>
@@ -1041,7 +1046,7 @@ function StartSessionView({
         <Button
           variant="outline"
           className="flex-1 h-12 rounded-xl bg-transparent border-white/10 text-white hover:bg-white/5 text-lg font-medium"
-          onClick={() => {}}
+          onClick={onClose}
         >
           Cancel
         </Button>
@@ -1071,6 +1076,7 @@ function ActiveSessionView({
   stats,
   daySessions,
   onWipe,
+  onClose,
 }: {
   session: Session;
   onEnd: (s: Session) => void;
@@ -1081,6 +1087,7 @@ function ActiveSessionView({
   stats: DayStats | null;
   daySessions: Session[];
   onWipe: () => Promise<void>;
+  onClose: () => void;
 }) {
   const [pausing, setPausing] = useState(false);
   const [ending, setEnding] = useState(false);
@@ -1138,6 +1145,7 @@ function ActiveSessionView({
           variant="ghost"
           size="icon"
           className="text-white/40 hover:text-white -mr-2 h-8 w-8"
+          onClick={onClose}
         >
           <X className="size-4" />
         </Button>
