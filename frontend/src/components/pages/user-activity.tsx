@@ -104,7 +104,7 @@ export default function UserActivityPage() {
   return (
     <div className="flex flex-1 flex-col gap-4 p-4 bg-[#0a0a0a] text-white min-h-[calc[100vh-120px]]">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div className="flex items-center gap-2">
           <Button
             variant="ghost"
@@ -119,8 +119,8 @@ export default function UserActivityPage() {
           </h1>
         </div>
 
-        <div className="flex items-center gap-6">
-          <div className="flex items-center gap-3 text-[#FFFFFF99] text-sm font-medium">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 sm:gap-6 w-full sm:w-auto">
+          <div className="flex flex-wrap items-center gap-3 text-[#FFFFFF99] text-sm font-medium">
             <div className="flex items-center gap-2">
               <Sunrise className="size-5 text-white" />
               <span>{currentLocation}</span>
@@ -132,7 +132,7 @@ export default function UserActivityPage() {
           {canEndAndReflect && (
             <Button
               variant="outline"
-              className="border-[#ef4444] text-white hover:bg-[#ef44441a] hover:text-white rounded-xl px-6 h-10 font-medium bg-transparent"
+              className="w-full sm:w-auto border-[#ef4444] text-white hover:bg-[#ef44441a] hover:text-white rounded-xl px-6 h-10 font-medium bg-transparent"
             >
               End & Reflect Session
             </Button>
@@ -140,9 +140,9 @@ export default function UserActivityPage() {
         </div>
       </div>
 
-      <div className="bg-[#171717] p-2 rounded-[12px] 2xl:h-[calc(100vh-160px)] flex flex-col">
+      <div className="bg-[#171717] p-2 rounded-[12px] lg:h-[calc(100vh-160px)] flex flex-col overflow-y-auto">
         {/* Stats Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 md:gap-4 gap-2">
           <StatCard
             label={
               isToday(selectedDate) ? "Today" : format(selectedDate, "MMM d")
@@ -171,17 +171,17 @@ export default function UserActivityPage() {
         </div>
 
         {/* Day Picker */}
-        <div className="flex items-center justify-between py-3 w-full max-w-3xl mx-auto">
+        <div className="flex items-center justify-between py-3 w-full max-w-3xl mx-auto gap-2">
           <Button
             variant="ghost"
             size="icon"
             onClick={() => setSelectedDate(subDays(selectedDate, 1))}
-            className="text-white/10 hover:text-white transition-colors p-0"
+            className="text-white/10 hover:text-white transition-colors p-0 shrink-0"
           >
-            <ChevronLeft className="size-8" />
+            <ChevronLeft className="size-6 sm:size-8" />
           </Button>
-
-          <div className="flex items-center gap-16">
+ 
+          <div className="flex items-center gap-4 sm:gap-16 overflow-x-auto no-scrollbar">
             {Array.from({ length: 7 }).map((_, i) => {
               // Center the selectedDate; index 3 is selected
               const dayOffset = i - 3;
@@ -189,20 +189,20 @@ export default function UserActivityPage() {
               const isSelected =
                 format(dayDate, "yyyy-MM-dd") === format(selectedDate, "yyyy-MM-dd");
               return (
-                <DayItem isSelected={isSelected} date={dayDate} onClick={() => setSelectedDate(dayDate)}/>
+                <DayItem key={i} isSelected={isSelected} date={dayDate} onClick={() => setSelectedDate(dayDate)}/>
               );
             })}
           </div>
-
-          <div className="flex items-center gap-6">
+ 
+          <div className="flex items-center gap-2 sm:gap-6 shrink-0">
             <Popover>
               <PopoverTrigger asChild>
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="bg-[#222] border border-white/5 text-white hover:bg-white/10 rounded-xl size-12"
+                  className="bg-[#222] border border-white/5 text-white hover:bg-white/10 rounded-xl size-10 sm:size-12"
                 >
-                  <CalendarIcon className="size-6" />
+                  <CalendarIcon className="size-5 sm:size-6" />
                 </Button>
               </PopoverTrigger>
               <PopoverContent className="w-auto p-0 bg-[#1a1a1a] border-[#FFFFFF1C] text-white">
@@ -220,7 +220,7 @@ export default function UserActivityPage() {
               onClick={() => setSelectedDate(addDays(selectedDate, 1))}
               className="text-white/10 hover:text-white transition-colors p-0"
             >
-              <ChevronRight className="size-8" />
+              <ChevronRight className="size-6 sm:size-8" />
             </Button>
           </div>
         </div>
@@ -228,7 +228,7 @@ export default function UserActivityPage() {
         {/* Main Content Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-2 flex-1 min-h-[200px]">
           {/* Work Timeline */}
-          <Card className="bg-[#11111199] border border-[#FFFFFF1C] py-2 px-3 rounded-[4px] h-full gap-4">
+          <Card className="bg-[#11111199] border border-[#FFFFFF1C] py-2 px-3 rounded-[4px] min-h-[200px] h-full gap-4">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold">Work Timeline</h2>
               <div className="flex items-center gap-4 text-xs text-[#FFFFFF99]">
@@ -255,7 +255,7 @@ export default function UserActivityPage() {
                 tasks
               </span>
             </div>
-            <div className="space-y-1 mt-2 max-h-[calc(100vh-700px)] min-h-[150px] overflow-y-auto">
+            <div className="space-y-1 mt-2 max-h-[300px] lg:max-h-[calc(100vh-700px)] min-h-[150px] overflow-y-auto">
               {sessions
                 .flatMap((s) => s.tasks || [])
                 .map((task, i) => (
@@ -310,9 +310,9 @@ export default function UserActivityPage() {
 
         {/* Sessions Section */}
         <div className="space-y-2 p-3 bg-[#161716] border border-white/7 rounded-[4px] mt-2">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
             <h2 className="text-sm font-semibold">Sessions</h2>
-            <div className="flex items-center gap-2 text-[#FFFFFF99] text-sm font-light">
+            <div className="flex flex-wrap items-center gap-1 sm:gap-2 text-[#FFFFFF99] text-xs sm:text-sm font-light">
               <span>{format(selectedDate, "EEE MMM d")}</span>
               <span className="mx-1">•</span>
               <span>
@@ -327,7 +327,7 @@ export default function UserActivityPage() {
               </span>
             </div>
           </div>
-          <div className="flex max-w-[calc(100vw-340px)] flex-nowrap overflow-x-auto gap-3">
+          <div className="flex w-full lg:max-w-[calc(100vw-340px)] flex-nowrap overflow-x-auto gap-3 pb-2">
             {sessions.map((session, i) => (
               <SessionCard key={session.id} session={session} index={i + 1} />
             ))}
@@ -527,23 +527,23 @@ function SessionCard({ session, index }: { session: Session; index: number }) {
   const handleCarouselDotClick = (idx: number) => setTaskIndex(idx);
 
   return (
-    <Card className="bg-[#171717] border border-[#404040] p-3 rounded-xl flex flex-col min-w-[500px] max-w-full h-auto shadow-none gap-1">
+    <Card className="bg-[#171717] border border-[#404040] p-3 rounded-xl flex flex-col w-full md:min-w-[500px] md:max-w-[500px] shrink-0 h-auto shadow-none gap-2">
       {/* Top Row: Time, Session, View Reflection */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-2">
             <Badge
               variant="outline"
-              className="px-2 py-0.5 bg-[#E5E5E5] text-[#171717] text-xs font-normal rounded-[8px]"
+              className="px-2 py-0.5 bg-[#E5E5E5] text-[#171717] text-[10px] sm:text-xs font-normal rounded-[8px] whitespace-nowrap"
             >
               {timeLabel}
             </Badge>
-            <span className="text-base font-semibold text-[#FAFAFA]">{`Session ${index}`}</span>
+            <span className="text-sm sm:text-base font-semibold text-[#FAFAFA] whitespace-nowrap">{`Session ${index}`}</span>
           </div>
         </div>
         <Button
           variant="link"
-          className="text-[#FAFAFA] text-sm h-auto min-h-0 p-0 hover:text-white leading-tight ml-2 underline cursor-pointer hover:text-[#0BEC34] disabled:opacity-50 disabled:cursor-not-allowed disabled:no-underline"
+          className="text-[#FAFAFA] text-xs sm:text-sm h-auto min-h-0 p-0 hover:text-white leading-tight underline cursor-pointer hover:text-[#0BEC34] disabled:opacity-50 disabled:cursor-not-allowed disabled:no-underline text-left sm:text-right"
           onClick={() => {
             if (session.reflection?.videoId) {
               navigate(`/projects/reflections/${session.reflection.videoId}`);
@@ -633,18 +633,12 @@ function SessionCard({ session, index }: { session: Session; index: number }) {
                     {tasks[taskIndex].projectSlug?.toUpperCase() || "D"}-
                     {tasks[taskIndex].taskNumber}
                   </span>
-                  <span
-                    className="text-sm text-[#f3f3f3] truncate"
-                    style={{
-                      maxWidth: "220px",
-                      overflow: "hidden",
-                      whiteSpace: "nowrap",
-                      textOverflow: "ellipsis",
-                    }}
-                    title={tasks[taskIndex].taskTitle}
-                  >
-                    {tasks[taskIndex].taskTitle}
-                  </span>
+                    <span
+                      className="text-sm text-[#f3f3f3] truncate flex-1"
+                      title={tasks[taskIndex].taskTitle}
+                    >
+                      {tasks[taskIndex].taskTitle}
+                    </span>
                 </div>
                 <span className="text-xs text-[#c3c3c3] font-mono">
                   {tasks[taskIndex].progress}% &rarr; 100%
@@ -681,56 +675,58 @@ function SessionCard({ session, index }: { session: Session; index: number }) {
       </div>
 
       {/* Video & Blockers */}
-      <div className="mt-2 flex items-center gap-3">
-        {/* Blockers label */}
-        <span className="text-[14px] font-semibold text-[#c3c3c3]">
-          Blockers
-        </span>
-        <div className="flex items-center gap-2">
-          <span className="ml-1 text-[14px] font-normal text-white leading-none">
-            {session.reflection?.blocker === "waiting_for_someone" ||
-            session.reflection?.blocker === "waiting_someone"
-              ? "Waiting on"
-              : session.reflection?.blocker || "None"}
+      <div className="mt-2 flex flex-col sm:flex-row sm:items-center gap-3">
+        <div className="flex items-center gap-3">
+          {/* Blockers label */}
+          <span className="text-[14px] font-semibold text-[#c3c3c3]">
+            Blockers
           </span>
-          {session.reflection?.waitingOnMemberDetails && (
-            <TooltipProvider>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    onClick={() =>
-                      navigate(
-                        `/activity/${session.reflection?.waitingOnMemberDetails?.id}`,
-                      )
-                    }
-                    className="transition-transform hover:scale-110 focus:outline-none"
-                  >
-                    <Avatar className="size-6 border border-white/10 cursor-pointer">
-                      <AvatarImage
-                        src={session.reflection.waitingOnMemberDetails.avatarUrl}
-                      />
-                      <AvatarFallback className="text-[10px] bg-[#222]">
-                        {session.reflection.waitingOnMemberDetails.name.charAt(
-                          0,
-                        )}
-                      </AvatarFallback>
-                    </Avatar>
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent className="bg-[#1a1a1a] border-[#222] text-white">
-                  <p>{session.reflection.waitingOnMemberDetails.name}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
-          )}
+          <div className="flex items-center gap-2">
+            <span className="text-[14px] font-normal text-white leading-none">
+              {session.reflection?.blocker === "waiting_for_someone" ||
+              session.reflection?.blocker === "waiting_someone"
+                ? "Waiting on"
+                : session.reflection?.blocker || "None"}
+            </span>
+            {session.reflection?.waitingOnMemberDetails && (
+              <TooltipProvider>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      onClick={() =>
+                        navigate(
+                          `/activity/${session.reflection?.waitingOnMemberDetails?.id}`,
+                        )
+                      }
+                      className="transition-transform hover:scale-110 focus:outline-none"
+                    >
+                      <Avatar className="size-6 border border-white/10 cursor-pointer">
+                        <AvatarImage
+                          src={session.reflection.waitingOnMemberDetails.avatarUrl}
+                        />
+                        <AvatarFallback className="text-[10px] bg-[#222]">
+                          {session.reflection.waitingOnMemberDetails.name.charAt(
+                            0,
+                          )}
+                        </AvatarFallback>
+                      </Avatar>
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent className="bg-[#1a1a1a] border-[#222] text-white">
+                    <p>{session.reflection.waitingOnMemberDetails.name}</p>
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+            )}
+          </div>
         </div>
         {reflectionHasVideo && (
-          <div className="flex items-center gap-2 bg-[#232323] rounded-full px-2.5 py-1 ml-auto flex-1 max-w-[220px] min-w-0">
-            <Play className="size-4 text-white opacity-95" />
+          <div className="flex items-center gap-2 bg-[#232323] rounded-full px-2.5 py-1 sm:ml-auto w-full sm:w-auto max-w-[220px] min-w-0">
+            <Play className="size-4 text-white opacity-95 shrink-0" />
             <div className="h-2 bg-[#373737] flex-1 rounded-full overflow-hidden mx-1">
               <div className="h-full bg-white/70 w-1/3 transition-all duration-100" />
             </div>
-            <span className="text-xs text-[#e3e3e3] font-mono whitespace-nowrap">
+            <span className="text-xs text-[#e3e3e3] font-mono whitespace-nowrap shrink-0">
               {videoCurrent} / {videoDuration}
             </span>
           </div>
