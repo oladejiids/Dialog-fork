@@ -229,19 +229,6 @@ export default function UserActivityPage() {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-2 flex-1 min-h-[200px]">
           {/* Work Timeline */}
           <Card className="bg-[#11111199] border border-[#FFFFFF1C] py-2 px-3 rounded-[4px] min-h-[200px] h-full gap-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold">Work Timeline</h2>
-              <div className="flex items-center gap-4 text-xs text-[#FFFFFF99]">
-                <div className="flex items-center gap-1.5">
-                  <div className="size-2 rounded-full bg-white/40" />
-                  <span>Start</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <div className="size-2 rounded-full bg-white" />
-                  <span>Reflection</span>
-                </div>
-              </div>
-            </div>
             <Timeline sessions={sessions} />
           </Card>
 
@@ -394,99 +381,197 @@ function Timeline({ sessions }: { sessions: Session[] }) {
     (a, b) => parseISO(a.startTime).getTime() - parseISO(b.startTime).getTime(),
   );
 
+  // Calculate window from first session start to last session end (or now)
+  const firstSession = sortedSessions[0];
+  const lastSession = sortedSessions[sortedSessions.length - 1];
+
+  if (!firstSession) {
+    return (
+      <div className="h-full flex flex-col gap-4">
+        <TimelineHeader />
+        <div className="flex-1 flex items-center justify-center text-white/20 text-xs italic">
+          No sessions to display
+        </div>
+      </div>
+    );
+  }
+
+  const windowStart = parseISO(firstSession.startTime);
+  const windowEnd = lastSession?.endTime
+    ? parseISO(lastSession.endTime)
+    : lastSession?.status === "active"
+      ? new Date()
+      : parseISO(lastSession?.lastActiveAt || lastSession?.startTime);
+
+  // Buffer the window by 30 mins on each side
+  const viewStart = subDays(windowStart, 0).setMinutes(
+    windowStart.getMinutes() - 30,
+  );
+  const viewEnd = subDays(windowEnd, 0).setMinutes(windowEnd.getMinutes() + 30);
+  const totalDuration = viewEnd - viewStart;
+
+  const getPosition = (date: Date) => {
+    const pos = ((date.getTime() - viewStart) / totalDuration) * 100;
+    return Math.max(0, Math.min(100, pos));
+  };
+
   return (
-    <div className="relative h-full w-full pb-4">
-      {/* Time axis */}
-      <div className="absolute inset-x-0 bottom-0 h-px bg-white/10" />
-      <div className="flex justify-between px-2 text-[10px] text-white/20 uppercase tracking-tighter">
-        <span>6 AM</span>
-        <span>9 AM</span>
-        <span>12 PM</span>
-        <span>3 PM</span>
-        <span>6 PM</span>
-        <span>9 PM</span>
-      </div>
+    <div className="flex flex-col h-full gap-4 select-none pb-8">
+      <TimelineHeader />
 
-      {/* Grid lines */}
-      <div className="absolute inset-x-0 top-0 bottom-6 flex justify-between px-2">
-        {Array.from({ length: 13 }).map((_, i) => (
-          <div key={i} className="w-px bg-white/5 h-full relative" />
-        ))}
-      </div>
+      <div className="relative h-64 mt-4">
+        {/* Decorative dots top row */}
+        <div className="absolute top-0 left-0 right-0 flex justify-between px-2 overflow-hidden items-center h-4">
+          {Array.from({ length: 60 }).map((_, i) => (
+            <div key={i} className="size-0.5 rounded-full bg-white/20 shrink-0 mx-1" />
+          ))}
+        </div>
 
-      {/* Main Timeline Bar */}
-      <div className="absolute inset-x-2 top-1/2 -translate-y-1/2 h-1 bg-white/10 rounded-full" />
+        {/* Decorative dots bottom row */}
+        <div className="absolute bottom-12 left-0 right-0 flex justify-between px-2 overflow-hidden items-center h-4">
+          {Array.from({ length: 60 }).map((_, i) => (
+            <div key={i} className="size-0.5 rounded-full bg-white/20 shrink-0 mx-1" />
+          ))}
+        </div>
 
-      {/* Sessions and Gaps */}
-      <div className="absolute inset-x-2 top-1/2 -translate-y-1/2 h-1 w-[calc(100%-16px)]">
+        {/* Main horizontal axis line */}
+        <div className="absolute top-1/2 left-0 right-0 h-px bg-white/10 -translate-y-1/2" />
+
+        {/* Ruler Ticks */}
+        <div className="absolute inset-0 flex justify-between pointer-events-none px-2">
+          {Array.from({ length: 13 }).map((_, i) => (
+            <div
+              key={i}
+              className="w-px bg-white/10 h-full absolute top-0"
+              style={{ left: `${(i / 12) * 100}%` }}
+            >
+              <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-px h-12 bg-white/20" />
+            </div>
+          ))}
+        </div>
+
+        {/* Sessions and Gaps */}
         {sortedSessions.map((session, i) => {
           const start = parseISO(session.startTime);
-          const end = session.endTime ? parseISO(session.endTime) : new Date();
+          const end = session.endTime ? parseISO(session.endTime) : (session.status === "active" ? new Date() : parseISO(session.lastActiveAt));
+          const startPos = getPosition(start);
+          const endPos = getPosition(end);
+          const midPos = (startPos + endPos) / 2;
 
-          // Assuming 6AM to 9PM window (15 hours)
-          const windowStart = 6 * 60;
-          const windowDuration = 15 * 60;
-
-          const startMinutes = start.getHours() * 60 + start.getMinutes();
-          const endMinutes = end.getHours() * 60 + end.getMinutes();
-
-          const left = Math.max(
-            0,
-            ((startMinutes - windowStart) / windowDuration) * 100,
-          );
-          const width = Math.min(
-            100 - left,
-            ((endMinutes - startMinutes) / windowDuration) * 100,
-          );
-
-          if (left >= 100 || left + width <= 0) return null;
-
-          // Calculate gap since last session
-          let gapLeft = 0;
-          let gapWidth = 0;
+          // Gap since last session
+          let gapStartPos = 0;
+          let gapEndPos = 0;
+          let hasGap = false;
           if (i > 0) {
             const prevEnd = parseISO(
               sortedSessions[i - 1].endTime ||
                 sortedSessions[i - 1].lastActiveAt,
             );
-            const prevEndMinutes =
-              prevEnd.getHours() * 60 + prevEnd.getMinutes();
-            gapLeft = ((prevEndMinutes - windowStart) / windowDuration) * 100;
-            gapWidth = left - gapLeft;
+            if (start.getTime() - prevEnd.getTime() > 60000) {
+              gapStartPos = getPosition(prevEnd);
+              gapEndPos = startPos;
+              hasGap = true;
+            }
           }
 
           return (
             <div key={session.id}>
-              {/* Gap (Red) */}
-              {gapWidth > 0 && (
+              {/* Session Line (White) */}
+              <div
+                className="absolute top-1/2 -translate-y-1/2 h-[2px] bg-white z-10 shadow-[0_0_8px_rgba(255,255,255,0.3)]"
+                style={{
+                  left: `${startPos}%`,
+                  width: `${endPos - startPos}%`,
+                }}
+              />
+
+              {/* Gap Line (Red) */}
+              {hasGap && (
                 <div
-                  className="absolute h-1 bg-[#ef4444] rounded-full opacity-50"
-                  style={{ left: `${gapLeft}%`, width: `${gapWidth}%` }}
+                  className="absolute top-1/2 -translate-y-1/2 h-[2px] bg-[#ef4444] z-10"
+                  style={{
+                    left: `${gapStartPos}%`,
+                    width: `${gapEndPos - gapStartPos}%`,
+                  }}
                 />
               )}
 
-              {/* Session (White) */}
-              <div
-                className="absolute h-1 bg-white rounded-full group cursor-pointer"
-                style={{ left: `${left}%`, width: `${Math.max(0.5, width)}%` }}
-              >
-                <div className="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-1/2 size-4 rounded-full bg-white/20 flex items-center justify-center">
-                  <div className="size-1.5 rounded-full bg-white" />
-                </div>
-                {i === sortedSessions.length - 1 && (
-                  <div className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 size-4 rounded-full bg-white/20 flex items-center justify-center">
-                    <div className="size-1.5 rounded-full bg-white" />
+              {/* Pause/Resume Pill for Gap - positioned below the bottom dots */}
+              {hasGap && (gapEndPos - gapStartPos) > 1 && (
+                <div 
+                  className="absolute bottom-0 flex flex-col items-center -translate-x-1/2 z-20 group"
+                  style={{ left: `${(gapStartPos + gapEndPos) / 2}%` }}
+                >
+                  <div className="w-px h-12 bg-white/5 mb-1" />
+                  <div className="bg-[#1a1a1a] border border-white/10 rounded-xl px-3 py-1 flex items-center gap-2 whitespace-nowrap shadow-2xl">
+                     <div className="w-[1px] h-3 bg-[#ef4444] rounded-full" />
+                     <span className="text-[10px] text-white/80 font-medium">
+                        Pause({format(parseISO(sortedSessions[i-1].endTime || sortedSessions[i-1].lastActiveAt), "h:mm aa")}) | Resume({format(start, "h:mm aa")})
+                     </span>
                   </div>
-                )}
-
-                <div className="opacity-0 group-hover:opacity-100 absolute -top-10 left-1/2 -translate-x-1/2 bg-white text-black px-2 py-1 rounded text-[10px] font-bold whitespace-nowrap transition-opacity z-10 border border-black/10 shadow-lg">
-                  S{i + 1}: {format(start, "h:mm aa")} -{" "}
-                  {session.endTime ? format(end, "h:mm aa") : "now"}
                 </div>
+              )}
+
+              {/* Session Marker and Label (S1, S2...) */}
+              <div
+                className="absolute top-[calc(50%-80px)] -translate-x-1/2 text-white/20 text-[11px] font-bold uppercase tracking-[0.2em]"
+                style={{ left: `${midPos}%` }}
+              >
+                S{i + 1}
+              </div>
+
+              {/* Start Marker (Circle) */}
+              <div
+                className="absolute top-1/2 -translate-y-1/2 flex flex-col items-center -translate-x-1/2 z-30"
+                style={{ left: `${startPos}%` }}
+              >
+                <div className="absolute bottom-8 mb-2 text-[10px] font-bold text-white/70 whitespace-nowrap bg-black/40 px-1.5 py-0.5 rounded backdrop-blur-sm shadow-sm">{format(start, "h:mm aa")}</div>
+                <div className="size-3.5 rounded-full bg-white/20 flex items-center justify-center border border-white/20">
+                  <div className="size-1.5 rounded-full bg-white shadow-[0_0_12px_rgba(255,255,255,1)]" />
+                </div>
+              </div>
+
+              {/* End Marker (Diamond) */}
+              <div
+                className="absolute top-1/2 -translate-y-1/2 flex flex-col items-center -translate-x-1/2 z-30"
+                style={{ left: `${endPos}%` }}
+              >
+                {/* Only show end time if it's the last session or if it's not too crowded */}
+                {(endPos - startPos > 8 || i === sortedSessions.length - 1) && (
+                  <div className="absolute bottom-8 mb-2 text-[10px] font-bold text-white/70 whitespace-nowrap bg-black/40 px-1.5 py-0.5 rounded backdrop-blur-sm shadow-sm">{format(end, "h:mm aa")}</div>
+                )}
+                
+                {session.status === "active" ? (
+                  <div className="size-3.5 rounded-full bg-white/10 flex items-center justify-center border border-white/5 animate-pulse">
+                     <div className="size-2 rounded-full bg-white/30" />
+                  </div>
+                ) : (
+                  <div className="size-2.5 bg-white rotate-45 border border-black shadow-[0_0_10px_rgba(255,255,255,0.6)]" />
+                )}
               </div>
             </div>
           );
         })}
+      </div>
+    </div>
+  );
+}
+
+function TimelineHeader() {
+  return (
+    <div className="flex items-center justify-between">
+      <h2 className="text-sm font-semibold">Work Timeline</h2>
+      <div className="flex items-center gap-4 text-xs text-[#FFFFFF99]">
+        <div className="flex items-center gap-1.5">
+          <div className="size-3 rounded-full bg-white/20 flex items-center justify-center">
+            <div className="size-1.5 rounded-full bg-white" />
+          </div>
+          <span className="bg-[#222] px-2 py-0.5 rounded-md text-[10px]">Start</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <div className="size-2 bg-white rotate-45" />
+          <span className="bg-[#222] px-2 py-0.5 rounded-md text-[10px]">Reflection</span>
+        </div>
       </div>
     </div>
   );
