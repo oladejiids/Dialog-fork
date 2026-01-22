@@ -702,7 +702,7 @@ function StartSessionView({
               </p>
             )}
           <Button
-            className="w-full h-12 bg-white text-black hover:bg-[#E8E8E8] rounded-xl text-lg font-medium transition-colors"
+            className="w-full px-4 py-2 rounded-lg bg-[#E8E8E8] text-black hover:bg-white text-sm font-medium transition-colors"
             onClick={() => setView("default")}
           >
             Save & Close
@@ -1042,16 +1042,16 @@ function StartSessionView({
         )}
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="flex items-center justify-between">
         <Button
           variant="outline"
-          className="flex-1 h-12 rounded-xl bg-transparent border-white/10 text-white hover:bg-white/5 text-lg font-medium"
+          className="px-4 py-2 rounded-lg bg-transparent border-white/10 text-white hover:bg-white/5 text-sm font-medium"
           onClick={onClose}
         >
           Cancel
         </Button>
         <Button
-          className="flex-[2] h-12 rounded-xl bg-[#E8E8E8] text-black hover:bg-white text-lg font-medium transition-colors"
+          className="px-4 py-2 rounded-lg bg-[#E8E8E8] text-black hover:bg-white text-sm font-medium transition-colors"
           onClick={handleStart}
           disabled={starting || disableNewSession}
         >
@@ -1370,7 +1370,7 @@ function ActiveSessionView({
         {session.status === "paused" ? (
           <div className="flex gap-2 w-full">
             <Button
-              className="flex-1 bg-white text-black hover:bg-white/90 h-[44px] rounded-xl font-medium text-[14px] flex items-center gap-2"
+              className="flex-1 px-4 py-2 rounded-lg bg-[#E8E8E8] text-black hover:bg-white text-sm font-medium transition-colors flex items-center gap-2"
               onClick={handlePauseResume}
               disabled={pausing}
             >
@@ -1379,7 +1379,7 @@ function ActiveSessionView({
             </Button>
             <Button
               variant="outline"
-              className="flex-1 bg-transparent border-white/10 text-white hover:bg-white/5 h-[44px] rounded-xl font-medium text-[14px]"
+              className="flex-1 px-4 py-2 rounded-lg bg-transparent border-white/10 text-white hover:bg-white/5 text-sm font-medium transition-colors"
               onClick={handleEnd}
               disabled={ending || isReflectionDisabled}
             >
@@ -1390,7 +1390,7 @@ function ActiveSessionView({
           <>
             <Button
               variant="outline"
-              className="bg-transparent border-white/10 text-white hover:bg-white/5 px-6 h-[44px] rounded-xl flex items-center gap-2.5 font-medium text-[14px]"
+              className="px-4 py-2 rounded-lg bg-transparent border-white/10 text-white hover:bg-white/5 text-sm font-medium transition-colors flex items-center gap-2.5"
               onClick={handlePauseResume}
               disabled={pausing}
             >
@@ -1401,10 +1401,10 @@ function ActiveSessionView({
             <Popover open={isUpdateOpen} onOpenChange={setIsUpdateOpen}>
               <PopoverTrigger asChild>
                 <Button
-                  className={`flex items-center gap-2 h-[44px] rounded-xl px-5 font-medium text-[14px] transition-all ${
+                  className={`px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 ${
                     isUpdateDisabled
                       ? "bg-white/10 text-white/20 cursor-not-allowed"
-                      : "bg-[#222] text-white hover:bg-[#333]"
+                      : "bg-[#222] text-white hover:bg-[#444]"
                   }`}
                   disabled={isUpdateDisabled}
                 >
@@ -1604,7 +1604,7 @@ function AddUpdateView({
 
       <div className="flex gap-3 pt-2">
         <Button
-          className="flex-1 bg-[#222] text-white hover:bg-[#333] h-[48px] rounded-xl font-medium text-[15px]"
+          className="flex-1 px-4 py-2 rounded-lg bg-[#222] text-white hover:bg-[#444] text-sm font-medium transition-colors"
           onClick={() => {
             handleUpdate(false);
             onClose();
@@ -1614,14 +1614,14 @@ function AddUpdateView({
           {updating ? "Updating..." : "Continue Same Task"}
         </Button>
         <Button
-          className="flex-1 bg-white text-black hover:bg-white/90 h-[48px] rounded-xl font-medium text-[15px]"
+          className="flex-1 px-4 py-2 rounded-lg bg-[#E8E8E8] text-black hover:bg-white text-sm font-medium transition-colors"
           onClick={() => {
             handleUpdate(true);
             onClose();
           }}
           disabled={updating || !selectedNextTask}
         >
-          Switch & Continue
+          {updating ? "Switching..." : "Switch & Continue"}
         </Button>
       </div>
     </div>

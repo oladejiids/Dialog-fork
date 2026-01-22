@@ -815,7 +815,7 @@ export function ReflectSessionPopover({
       <div className="p-4 pt-2 border-t border-white/5 grid grid-cols-2 gap-3 sticky bottom-0 bg-[#0F0F0F] z-10 shadow-[0_-10px_20px_rgba(0,0,0,0.5)]">
         <Button
           variant="outline"
-          className="h-11 border-white/10 bg-white/5 hover:bg-white/10 text-xs font-bold rounded-xl"
+          className="px-4 py-2 rounded-lg bg-transparent border-white/10 text-white hover:bg-white/5 text-sm font-medium transition-colors"
           onClick={() => handleSave(true)}
           disabled={saving}
         >
@@ -826,7 +826,7 @@ export function ReflectSessionPopover({
               : "Save & take a break"}
         </Button>
         <Button
-          className="h-11 bg-white text-black hover:bg-white/90 text-xs font-bold rounded-xl"
+          className="px-4 py-2 rounded-lg bg-[#E8E8E8] text-black hover:bg-white text-sm font-medium transition-colors"
           onClick={() => handleSave(false)}
           disabled={saving}
         >
