@@ -89,6 +89,9 @@ type SessionReflection struct {
 	WaitingOnMemberID  *string        `gorm:"size:36" json:"waitingOnMemberId,omitempty"`
 	MeetingLink        *string        `gorm:"size:1024" json:"meetingLink,omitempty"`
 	CreatedAt          time.Time      `json:"createdAt"`
+
+	CollaboratorDetails    []User `gorm:"-" json:"collaboratorDetails,omitempty"`
+	WaitingOnMemberDetails *User  `gorm:"-" json:"waitingOnMemberDetails,omitempty"`
 }
 
 type DayStats struct {

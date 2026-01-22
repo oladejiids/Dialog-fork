@@ -15,7 +15,7 @@ const LoginPage = lazy(() => import("./components/pages/login"));
 const SignupWithInvitePage = lazy(() =>
   import("@/components/pages/signup-with-invite").then((m) => ({
     default: m.SignupWithInvitePage,
-  }))
+  })),
 );
 const HomeAnon = lazy(() => import("@/components/pages/home-anon"));
 const Home = lazy(() => import("@/components/pages/home"));
@@ -23,10 +23,10 @@ const OnboardingPage = lazy(() => import("@/components/pages/onboarding"));
 const ShareResolver = lazy(() => import("@/components/pages/share-resolver"));
 const SharedVideoPlayer = lazy(() => import("@/components/pages/shared-video"));
 const SharedProjectPage = lazy(
-  () => import("@/components/pages/shared-project")
+  () => import("@/components/pages/shared-project"),
 );
 const VideoGalleryPage = lazy(
-  () => import("@/components/pages/video-gallery-page")
+  () => import("@/components/pages/video-gallery-page"),
 );
 const AllVideosPage = lazy(() => import("@/components/pages/all-videos"));
 const ProjectsIndexPage = lazy(() => import("@/components/pages/projects"));
@@ -37,23 +37,24 @@ const NotFound = lazy(() => import("@/components/pages/not-found"));
 const AuthCallbackPage = lazy(() => import("@/components/pages/auth-callback"));
 const InvitePage = lazy(() => import("@/components/pages/invite"));
 const ProjectSettingsPage = lazy(
-  () => import("@/components/pages/project-settings")
+  () => import("@/components/pages/project-settings"),
 );
 const CalendarPage = lazy(() => import("@/components/pages/calendar"));
 const TasksPage = lazy(() => import("@/components/pages/tasks"));
 const TaskDetail = lazy(() => import("@/components/pages/task-detail"));
 const UsersPage = lazy(() => import("@/components/pages/users"));
 const UserVideosPage = lazy(() => import("@/components/pages/user-videos"));
-const ActivityPage = lazy(() => import("@/components/pages/activity"));
+const ActivityPage = lazy(() => import("./components/pages/activity"));
+const UserActivityPage = lazy(() => import("./components/pages/user-activity"));
 const UserActivityTimeline = lazy(
-  () => import("@/components/pages/activity-timeline")
+  () => import("@/components/pages/activity-timeline"),
 );
 const TeamActivityFeed = lazy(
-  () => import("@/components/pages/team-activity-feed")
+  () => import("@/components/pages/team-activity-feed"),
 );
 const CallsHome = lazy(() => import("@/components/pages/calls-home"));
 const ActiveCallsPage = lazy(
-  () => import("@/components/pages/active-calls-page")
+  () => import("@/components/pages/active-calls-page"),
 );
 const LiveCall = lazy(() => import("@/components/pages/live-call"));
 const SharedCall = lazy(() => import("@/components/pages/shared-call"));
@@ -234,6 +235,7 @@ function App() {
             />
             {/* Insights routes -> Coming Soon */}
             <Route path="/activity" element={<ActivityPage />} />
+            <Route path="/activity/:userId" element={<UserActivityPage />} />
             <Route path="/activity/feed" element={<TeamActivityFeed />} />
             <Route path="/summaries" element={<ComingSoon />} />
             <Route path="/summaries/*" element={<ComingSoon />} />
@@ -328,7 +330,7 @@ function MyVideosPage() {
       } catch (err: unknown) {
         if (!silent) {
           setError(
-            err instanceof Error ? err.message : "Failed to load videos"
+            err instanceof Error ? err.message : "Failed to load videos",
           );
         }
       } finally {
@@ -337,7 +339,7 @@ function MyVideosPage() {
         }
       }
     },
-    [profile?.name, profile?.picture]
+    [profile?.name, profile?.picture],
   );
 
   useEffect(() => {
@@ -346,7 +348,7 @@ function MyVideosPage() {
 
   useEffect(() => {
     const hasProcessing = items.some(
-      (item) => item.processing || item.state?.toLowerCase() === "processing"
+      (item) => item.processing || item.state?.toLowerCase() === "processing",
     );
     if (!hasProcessing) {
       return;
@@ -417,7 +419,7 @@ function ProjectVideosPage() {
 
       console.log(
         "[ProjectTeamSwitch] Starting team switch attempt for project:",
-        slug
+        slug,
       );
       setCheckingTeam(true);
       setHasAttemptedSwitch(true);
@@ -428,12 +430,12 @@ function ProjectVideosPage() {
           apiUrl(`projects/${slug}/info`),
           {
             credentials: "include",
-          }
+          },
         );
 
         console.log(
           "[ProjectTeamSwitch] Project info response status:",
-          projectInfoResponse.status
+          projectInfoResponse.status,
         );
 
         if (!projectInfoResponse.ok) {
@@ -466,7 +468,7 @@ function ProjectVideosPage() {
         // Switch to the team that owns this project
         console.log(
           "[ProjectTeamSwitch] Attempting to switch to team:",
-          projectInfo.teamId
+          projectInfo.teamId,
         );
         const switchResponse = await fetch(apiUrl("/teams/switch"), {
           method: "POST",
@@ -477,7 +479,7 @@ function ProjectVideosPage() {
 
         console.log(
           "[ProjectTeamSwitch] Switch response status:",
-          switchResponse.status
+          switchResponse.status,
         );
 
         if (switchResponse.ok) {
@@ -563,7 +565,7 @@ function ProjectVideosPage() {
       } catch (err: unknown) {
         if (!silent) {
           setError(
-            err instanceof Error ? err.message : "Failed to load videos"
+            err instanceof Error ? err.message : "Failed to load videos",
           );
         }
       } finally {
@@ -572,7 +574,7 @@ function ProjectVideosPage() {
         }
       }
     },
-    [slug]
+    [slug],
   );
 
   useEffect(() => {
@@ -584,7 +586,7 @@ function ProjectVideosPage() {
       return;
     }
     const hasProcessing = items.some(
-      (item) => item.processing || item.state?.toLowerCase() === "processing"
+      (item) => item.processing || item.state?.toLowerCase() === "processing",
     );
     if (!hasProcessing) {
       return;

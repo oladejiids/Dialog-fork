@@ -38,6 +38,16 @@ export interface SessionReflection {
   audioUrl?: string;
   textSummary?: string;
   collaborators?: any;
+  collaboratorDetails?: {
+    id: string;
+    name: string;
+    avatarUrl?: string;
+  }[];
+  waitingOnMemberDetails?: {
+    id: string;
+    name: string;
+    avatarUrl?: string;
+  };
   blocker: string;
   blockerDescription?: string;
   waitingOnMemberId?: string;
@@ -62,6 +72,65 @@ export interface Session {
   tasks?: SessionTask[];
   updates?: SessionUpdate[];
   reflection?: SessionReflection;
+}
+
+// Types for getUserTrackingLatest
+export interface UserTrackingMonthlyStats {
+  totalWorkedSec: number;
+  sessions: number;
+  uploads: number;
+  views: number;
+  gmTime?: string;
+  endOfDayAt?: string;
+}
+
+export interface UserTrackingUser {
+  userId: string;
+  name: string;
+  avatarUrl: string;
+  status: "active" | "paused" | "offline";
+  lastActiveAt?: string;
+  monthlyStats: Record<number, UserTrackingMonthlyStats>;
+}
+
+export interface UserTrackingLatest {
+  year: number;
+  month: number;
+  users: UserTrackingUser[];
+}
+
+// Types for getUserStats
+export interface UserStatsToday {
+  totalSeconds: number;
+  sessions: number;
+  target: number;
+}
+
+export interface UserStatsPeriod {
+  totalSeconds: number;
+  lastWeekSeconds?: number;
+  lastMonthSeconds?: number;
+  vsLastWeek?: number;
+  vsLastMonth?: number;
+}
+
+export interface UserStatsAllTime {
+  totalSeconds: number;
+}
+
+export interface UserStats {
+  today: UserStatsToday;
+  thisWeek: {
+    totalSeconds: number;
+    lastWeekSeconds: number;
+    vsLastWeek: number;
+  };
+  thisMonth: {
+    totalSeconds: number;
+    lastMonthSeconds: number;
+    vsLastMonth: number;
+  };
+  allTime: UserStatsAllTime;
 }
 
 export const timeTrackingApi = {
@@ -153,27 +222,9 @@ export const timeTrackingApi = {
       method: "DELETE",
     }),
 
-  getTeamTrackingLatest: () =>
-    apiRequest<{
-      year: number;
-      month: number;
-      users: {
-        userId: string;
-        name: string;
-        avatarUrl: string;
-        status: "active" | "paused" | "offline";
-        lastActiveAt?: string;
-        monthlyStats: Record<
-          number,
-          {
-            totalWorkedSec: number;
-            sessions: number;
-            uploads: number;
-            views: number;
-            gmTime?: string;
-            endOfDayAt?: string;
-          }
-        >;
-      }[];
-    }>("/me/team-tracking"),
+  getUserTrackingLatest: () =>
+    apiRequest<UserTrackingLatest>("/me/team-tracking"),
+
+  getUserStats: (userId: string, date: string) =>
+    apiRequest<UserStats>(`/users/${userId}/stats?date=${date}`),
 };

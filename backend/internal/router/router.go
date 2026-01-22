@@ -145,6 +145,7 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.GET("/teams/:teamId/members", h.ListTeamMembers)
 	protected.GET("/teams/:teamId/activity", h.GetTeamActivity)
 	protected.GET("/users/:userId/activity", h.GetUserActivityDetail)
+	protected.GET("/users/:userId/stats", h.GetUserStats)
 
 	// Videos
 	protected.GET("/projects/:slug/videos", h.ListProjectVideos)

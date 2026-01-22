@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
@@ -525,6 +526,8 @@ func (h *Handler) GetMyDayStats(c *gin.Context) {
 		return
 	}
 
+	h.enrichSessionsWithCollaborators(sessions)
+
 	var pendingReflections []models.Session
 	for _, s := range sessions {
 		if s.Status == models.SessionStatusEnded && s.Reflection == nil {
@@ -604,7 +607,67 @@ func (h *Handler) GetUserActivityDetail(c *gin.Context) {
 		return
 	}
 
+	h.enrichSessionsWithCollaborators(sessions)
+
 	c.JSON(http.StatusOK, sessions)
+}
+
+func (h *Handler) enrichSessionsWithCollaborators(sessions []models.Session) {
+	collabIDsMap := make(map[string]bool)
+	for _, s := range sessions {
+		if s.Reflection != nil {
+			if len(s.Reflection.Collaborators) > 0 {
+				var ids []string
+				if err := json.Unmarshal(s.Reflection.Collaborators, &ids); err == nil {
+					for _, id := range ids {
+						collabIDsMap[id] = true
+					}
+				}
+			}
+			if s.Reflection.WaitingOnMemberID != nil && *s.Reflection.WaitingOnMemberID != "" {
+				collabIDsMap[*s.Reflection.WaitingOnMemberID] = true
+			}
+		}
+	}
+
+	if len(collabIDsMap) == 0 {
+		return
+	}
+
+	var ids []string
+	for id := range collabIDsMap {
+		ids = append(ids, id)
+	}
+
+	var users []models.User
+	if err := h.DB.Where("id IN ?", ids).Find(&users).Error; err != nil {
+		return
+	}
+
+	userMap := make(map[string]models.User)
+	for _, u := range users {
+		userMap[u.ID] = u
+	}
+
+	for i := range sessions {
+		if sessions[i].Reflection != nil {
+			if len(sessions[i].Reflection.Collaborators) > 0 {
+				var ids []string
+				if err := json.Unmarshal(sessions[i].Reflection.Collaborators, &ids); err == nil {
+					for _, id := range ids {
+						if u, ok := userMap[id]; ok {
+							sessions[i].Reflection.CollaboratorDetails = append(sessions[i].Reflection.CollaboratorDetails, u)
+						}
+					}
+				}
+			}
+			if sessions[i].Reflection.WaitingOnMemberID != nil && *sessions[i].Reflection.WaitingOnMemberID != "" {
+				if u, ok := userMap[*sessions[i].Reflection.WaitingOnMemberID]; ok {
+					sessions[i].Reflection.WaitingOnMemberDetails = &u
+				}
+			}
+		}
+	}
 }
 
 // WipeDayActivity deletes all sessions and stats for a specific day
@@ -860,4 +923,95 @@ func (h *Handler) GetTeamActivityTracking(c *gin.Context) {
 		"month": month,
 		"users": response,
 	})
+}
+
+// GetUserStats returns summary stats for a user (Today, Week, Month, All Time)
+// GET /users/:userId/stats
+func (h *Handler) GetUserStats(c *gin.Context) {
+	userId := c.Param("userId")
+	dateStr := c.Query("date") // YYYY-MM-DD
+	if dateStr == "" {
+		dateStr = time.Now().Format("2006-01-02")
+	}
+
+	targetDate, err := time.Parse("2006-01-02", dateStr)
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "invalid date format")
+		return
+	}
+
+	// Calculate boundaries
+	startOfWeek := targetDate.AddDate(0, 0, -int(targetDate.Weekday()))
+	lastWeekStart := startOfWeek.AddDate(0, 0, -7)
+	lastWeekEnd := startOfWeek.Add(-time.Second)
+
+	startOfMonth := time.Date(targetDate.Year(), targetDate.Month(), 1, 0, 0, 0, 0, time.UTC)
+	lastMonthStart := startOfMonth.AddDate(0, -1, 0)
+	lastMonthEnd := startOfMonth.Add(-time.Second)
+
+	var stats struct {
+		Today struct {
+			TotalSeconds int64 `json:"totalSeconds"`
+			Sessions     int   `json:"sessions"`
+			Target       int   `json:"target"`
+		} `json:"today"`
+		ThisWeek struct {
+			TotalSeconds int64   `json:"totalSeconds"`
+			LastWeek     int64   `json:"lastWeekSeconds"`
+			VsLastWeek   float64 `json:"vsLastWeek"`
+		} `json:"thisWeek"`
+		ThisMonth struct {
+			TotalSeconds int64   `json:"totalSeconds"`
+			LastMonth    int64   `json:"lastMonthSeconds"`
+			VsLastMonth  float64 `json:"vsLastMonth"`
+		} `json:"thisMonth"`
+		AllTime struct {
+			TotalSeconds int64 `json:"totalSeconds"`
+		} `json:"allTime"`
+	}
+
+	stats.Today.Target = 4 // Default target
+
+	// Query DayStats
+	var todayStats models.DayStats
+	h.DB.Where("user_id = ? AND local_date = ?", userId, dateStr).First(&todayStats)
+	stats.Today.TotalSeconds = todayStats.TotalWorkedSec
+	stats.Today.Sessions = todayStats.TotalSessions
+
+	// This Week
+	h.DB.Model(&models.DayStats{}).
+		Where("user_id = ? AND local_date >= ? AND local_date <= ?",
+			userId, startOfWeek.Format("2006-01-02"), targetDate.Format("2006-01-02")).
+		Select("COALESCE(SUM(total_worked_sec), 0)").Scan(&stats.ThisWeek.TotalSeconds)
+
+	h.DB.Model(&models.DayStats{}).
+		Where("user_id = ? AND local_date >= ? AND local_date <= ?",
+			userId, lastWeekStart.Format("2006-01-02"), lastWeekEnd.Format("2006-01-02")).
+		Select("COALESCE(SUM(total_worked_sec), 0)").Scan(&stats.ThisWeek.LastWeek)
+
+	if stats.ThisWeek.LastWeek > 0 {
+		stats.ThisWeek.VsLastWeek = float64(stats.ThisWeek.TotalSeconds-stats.ThisWeek.LastWeek) / float64(stats.ThisWeek.LastWeek) * 100
+	}
+
+	// This Month
+	h.DB.Model(&models.DayStats{}).
+		Where("user_id = ? AND local_date >= ? AND local_date <= ?",
+			userId, startOfMonth.Format("2006-01-02"), targetDate.Format("2006-01-02")).
+		Select("COALESCE(SUM(total_worked_sec), 0)").Scan(&stats.ThisMonth.TotalSeconds)
+
+	h.DB.Model(&models.DayStats{}).
+		Where("user_id = ? AND local_date >= ? AND local_date <= ?",
+			userId, lastMonthStart.Format("2006-01-02"), lastMonthEnd.Format("2006-01-02")).
+		Select("COALESCE(SUM(total_worked_sec), 0)").Scan(&stats.ThisMonth.LastMonth)
+
+	if stats.ThisMonth.LastMonth > 0 {
+		stats.ThisMonth.VsLastMonth = float64(stats.ThisMonth.TotalSeconds-stats.ThisMonth.LastMonth) / float64(stats.ThisMonth.LastMonth) * 100
+	}
+
+	// All Time
+	h.DB.Model(&models.DayStats{}).
+		Where("user_id = ?", userId).
+		Select("SUM(total_worked_sec)").Scan(&stats.AllTime.TotalSeconds)
+
+	c.JSON(http.StatusOK, stats)
 }

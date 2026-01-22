@@ -30,6 +30,8 @@ import {
 } from "date-fns";
 import { Badge } from "@/components/ui/badge";
 
+import { Link } from "react-router-dom";
+
 type DayTrackingInfo = {
   totalWorkedSec: number;
   sessions: number;
@@ -66,7 +68,7 @@ export default function ActivityPage() {
     if (!profile?.team?.id) return;
     setLoading(true);
     try {
-      const data = await timeTrackingApi.getTeamTrackingLatest();
+      const data = await timeTrackingApi.getUserTrackingLatest();
       setTrackingData(data);
     } catch (error) {
       console.error("Failed to fetch tracking data:", error);
@@ -273,90 +275,96 @@ function ActivityCard({
   const displayTime = `${format(new Date(), "h:mm aa")} ${tzAbbr}`;
 
   return (
-    <Card className="bg-[#11111199] border-2 border-[#FFFFFF1C] text-white p-4 rounded-[16px] shadow-lg flex flex-col gap-4 min-w-[325px]">
-      <div className="flex justify-between items-start">
-        <div className="space-y-1">
-          <h3 className="text-3xl font-medium tracking-tight">{user.name}</h3>
-          <p className="text-gray-300 text-sm font-light">
-            {formatLastActive(user.status, user.lastActiveAt)} Local:{" "}
-            {displayTime}
-          </p>
-        </div>
-        <Avatar className="size-16 border-2 border-white/20 mb-4">
-          <AvatarImage src={user.avatarUrl} width={40} height={40} />
-          <AvatarFallback className="bg-gray-400 text-xl text-white">
-            {user.name.slice(0, 1)}
-          </AvatarFallback>
-        </Avatar>
-      </div>
-
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <span className="text-[#FFFFFF99] tracking-wider text-xs">GM</span>
-          <span className="text-xs text-[#FFFFFF]">{gmTime}</span>
+    <Link
+      to={`/activity/${user.userId}`}
+      className="block transition-transform hover:scale-[1.01] active:scale-[0.99]"
+    >
+      <Card className="bg-[#11111199] border-2 border-[#FFFFFF1C] text-white p-4 rounded-[16px] shadow-lg flex flex-col gap-4 min-w-[325px]">
+        <div className="flex justify-between items-start">
+          <div className="space-y-1">
+            <h3 className="text-3xl font-medium tracking-tight">{user.name}</h3>
+            <p className="text-gray-300 text-sm font-light">
+              {formatLastActive(user.status, user.lastActiveAt)} Local:{" "}
+              {displayTime}
+            </p>
+          </div>
+          <Avatar className="size-16 border-2 border-white/20 mb-4">
+            <AvatarImage src={user.avatarUrl} width={40} height={40} />
+            <AvatarFallback className="bg-gray-400 text-xl text-white">
+              {user.name.slice(0, 1)}
+            </AvatarFallback>
+          </Avatar>
         </div>
 
-        <div className="flex gap-2">
-          {user.status === "active" && (
-            <Badge className="bg-[#1a2b3c] text-[#0ea5e9] border-none hover:bg-[#1a2b3c] px-3 py-1 flex items-center gap-1.5 font-normal">
-              <div className="size-1.5 rounded-full bg-[#0ea5e9]" />
-              In meeting
-            </Badge>
-          )}
-          {todayData?.endOfDayAt ? (
-            <Badge className="bg-[#162a1c] text-[#22c55e] border-none hover:bg-[#162a1c] px-3 py-1 flex items-center gap-1.5 font-normal">
-              <div className="size-1.5 rounded-full bg-[#22c55e]" />
-              EOD Done
-            </Badge>
-          ) : todayData ? (
-            <Badge className="bg-[#162a1c] text-[#22c55e] border-none hover:bg-[#162a1c] px-3 py-1 flex items-center gap-1.5 font-normal">
-              <div className="size-1.5 rounded-full bg-[#22c55e]" />
-              {formatDuration(todayData.totalWorkedSec)} / {todayData.sessions}
-            </Badge>
-          ) : null}
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="text-[#FFFFFF99] tracking-wider text-xs">GM</span>
+            <span className="text-xs text-[#FFFFFF]">{gmTime}</span>
+          </div>
+
+          <div className="flex gap-2">
+            {user.status === "active" && (
+              <Badge className="bg-[#1a2b3c] text-[#0ea5e9] border-none hover:bg-[#1a2b3c] px-3 py-1 flex items-center gap-1.5 font-normal">
+                <div className="size-1.5 rounded-full bg-[#0ea5e9]" />
+                In meeting
+              </Badge>
+            )}
+            {todayData?.endOfDayAt ? (
+              <Badge className="bg-[#162a1c] text-[#22c55e] border-none hover:bg-[#162a1c] px-3 py-1 flex items-center gap-1.5 font-normal">
+                <div className="size-1.5 rounded-full bg-[#22c55e]" />
+                EOD Done
+              </Badge>
+            ) : todayData ? (
+              <Badge className="bg-[#162a1c] text-[#22c55e] border-none hover:bg-[#162a1c] px-3 py-1 flex items-center gap-1.5 font-normal">
+                <div className="size-1.5 rounded-full bg-[#22c55e]" />
+                {formatDuration(todayData.totalWorkedSec)} /{" "}
+                {todayData.sessions}
+              </Badge>
+            ) : null}
+          </div>
         </div>
-      </div>
 
-      <div className="flex items-center justify-between h-12 mt-auto">
-        {days.map((date) => {
-          const day = date.getDate();
-          const data = user.monthlyStats[day];
-          const workedHours = (data?.totalWorkedSec || 0) / 3600;
+        <div className="flex items-center justify-between h-12 mt-auto">
+          {days.map((date) => {
+            const day = date.getDate();
+            const data = user.monthlyStats[day];
+            const workedHours = (data?.totalWorkedSec || 0) / 3600;
 
-          let colorClass = "bg-[#4a4a4a]"; // Empty/Default
-          if (data && workedHours > 0) {
-            if (workedHours >= 8) colorClass = "bg-[#4BE087]";
-            else if (workedHours >= 4) colorClass = "bg-[#FFE331]";
-            else if (workedHours <= 2) colorClass = "bg-[#F25B55]";
-            else colorClass = "bg-[#4a4a4a]"; // Or another color for 2-4h
-          }
+            let colorClass = "bg-[#4a4a4a]"; // Empty/Default
+            if (data && workedHours > 0) {
+              if (workedHours >= 8) colorClass = "bg-[#4BE087]";
+              else if (workedHours >= 4) colorClass = "bg-[#FFE331]";
+              else if (workedHours <= 2) colorClass = "bg-[#F25B55]";
+              else colorClass = "bg-[#4a4a4a]"; // Or another color for 2-4h
+            }
 
-          const isFutureDate = isFuture(date);
-          const isTodayDate = isToday(date);
+            const isFutureDate = isFuture(date);
+            const isTodayDate = isToday(date);
 
-          return (
-            <TooltipProvider key={day}>
-              <Tooltip delayDuration={0}>
-                <TooltipTrigger asChild>
-                  <div
-                    className={`flex-1 max-w-[2px] rounded-full transition-all duration-300 cursor-pointer ${colorClass} ${isFutureDate ? "opacity-20" : "hover:scale-y-125"}`}
-                    style={{ height: isTodayDate ? "100%" : "80%" }}
-                  />
-                </TooltipTrigger>
-                {!isFutureDate && data && (
-                  <TooltipContent
-                    side="top"
-                    className="p-0 border-none shadow-xl rounded-xl z-50"
-                  >
-                    <DayPopover data={data} date={date} />
-                  </TooltipContent>
-                )}
-              </Tooltip>
-            </TooltipProvider>
-          );
-        })}
-      </div>
-    </Card>
+            return (
+              <TooltipProvider key={day}>
+                <Tooltip delayDuration={0}>
+                  <TooltipTrigger asChild>
+                    <div
+                      className={`flex-1 max-w-[2px] rounded-full transition-all duration-300 cursor-pointer ${colorClass} ${isFutureDate ? "opacity-20" : "hover:scale-y-125"}`}
+                      style={{ height: isTodayDate ? "100%" : "80%" }}
+                    />
+                  </TooltipTrigger>
+                  {!isFutureDate && data && (
+                    <TooltipContent
+                      side="top"
+                      className="p-0 border-none shadow-xl rounded-xl z-50"
+                    >
+                      <DayPopover data={data} date={date} />
+                    </TooltipContent>
+                  )}
+                </Tooltip>
+              </TooltipProvider>
+            );
+          })}
+        </div>
+      </Card>
+    </Link>
   );
 }
 
