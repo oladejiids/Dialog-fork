@@ -203,6 +203,21 @@ export function TimeTrackingControls() {
     }
   };
 
+  const handleEndDayAction = async (date: string) => {
+    if (
+      !confirm(
+        "Are you sure you want to end your day? All active or paused sessions will also be ended.",
+      )
+    )
+      return;
+    try {
+      await timeTrackingApi.endDay(date);
+      await fetchStats();
+    } catch (error) {
+      console.error("Failed to end day:", error);
+    }
+  };
+
   return (
     <div className="flex items-center gap-2">
       <Popover
@@ -274,6 +289,7 @@ export function TimeTrackingControls() {
               stats={stats}
               daySessions={daySessions}
               onWipe={handleWipe}
+              onEndDay={() => handleEndDayAction(localDate)}
             />
           ) : (
             <StartSessionView
@@ -284,6 +300,7 @@ export function TimeTrackingControls() {
               handleStartDay={handleStartDay}
               lastSession={lastSession}
               onWipe={handleWipe}
+              onEndDay={() => handleEndDayAction(localDate)}
               disableNewSession={showReflection !== null}
             />
           )}
@@ -301,6 +318,7 @@ function StartSessionView({
   lastSession,
   onWipe,
   onClose,
+  onEndDay,
   disableNewSession,
 }: {
   stats: DayStats | null;
@@ -310,6 +328,7 @@ function StartSessionView({
   lastSession: Session | null;
   onWipe: () => Promise<void>;
   onClose: () => void;
+  onEndDay: () => Promise<void>;
   disableNewSession?: boolean;
 }) {
   const [view, setView] = useState<"default" | "map">("default");
@@ -729,10 +748,20 @@ function StartSessionView({
             </p>
           )}
         </div>
+        {stats && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 px-2 text-[11px] text-orange-500/70 hover:text-orange-500 hover:bg-orange-500/10 ml-auto mr-0"
+            onClick={onEndDay}
+          >
+            End Day
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="sm"
-          className="h-7 px-2 text-[11px] text-red-500/70 hover:text-red-500 hover:bg-red-500/10 ml-auto mr-2"
+          className="h-7 px-2 text-[11px] text-red-500/70 hover:text-red-500 hover:bg-red-500/10 ml-2 mr-2 hidden"
           onClick={onWipe}
         >
           Wipe Stats
@@ -1077,6 +1106,7 @@ function ActiveSessionView({
   daySessions,
   onWipe,
   onClose,
+  onEndDay,
 }: {
   session: Session;
   onEnd: (s: Session) => void;
@@ -1088,6 +1118,7 @@ function ActiveSessionView({
   daySessions: Session[];
   onWipe: () => Promise<void>;
   onClose: () => void;
+  onEndDay: () => Promise<void>;
 }) {
   const [pausing, setPausing] = useState(false);
   const [ending, setEnding] = useState(false);
@@ -1136,7 +1167,15 @@ function ActiveSessionView({
         <Button
           variant="ghost"
           size="sm"
-          className="h-7 px-2 text-[11px] text-red-500/70 hover:text-red-500 hover:bg-red-500/10 ml-auto mr-2"
+          className="h-7 px-2 text-[11px] text-orange-500/70 hover:text-orange-500 hover:bg-orange-500/10 ml-auto mr-0"
+          onClick={onEndDay}
+        >
+          End Day
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-7 px-2 text-[11px] text-red-500/70 hover:text-red-500 hover:bg-red-500/10 ml-2 mr-2 hidden"
           onClick={onWipe}
         >
           Wipe Stats

@@ -24,29 +24,38 @@ func (h *Handler) StartMyDay(c *gin.Context) {
 		return
 	}
 
-	var stats models.DayStats
-	err := h.DB.Where("user_id = ? AND local_date = ?", userID, req.LocalDate).First(&stats).Error
-	if err == nil {
-		c.JSON(http.StatusOK, stats)
-		return
-	}
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		// Auto-end any previous active days
+		if err := h.autoEndActiveDays(userID, tx); err != nil {
+			return err
+		}
 
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		var stats models.DayStats
+		err := tx.Where("user_id = ? AND local_date = ?", userID, req.LocalDate).First(&stats).Error
+		if err == nil {
+			return nil // Already started
+		}
+
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+
+		stats = models.DayStats{
+			UserID:        userID,
+			LocalDate:     req.LocalDate,
+			GoodMorningAt: time.Now(),
+		}
+
+		return tx.Create(&stats).Error
+	})
+
+	if err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
 
-	stats = models.DayStats{
-		UserID:        userID,
-		LocalDate:     req.LocalDate,
-		GoodMorningAt: time.Now(),
-	}
-
-	if err := h.DB.Create(&stats).Error; err != nil {
-		respondError(c, http.StatusInternalServerError, "could not start day")
-		return
-	}
-
+	var stats models.DayStats
+	h.DB.Where("user_id = ? AND local_date = ?", userID, req.LocalDate).First(&stats)
 	c.JSON(http.StatusCreated, stats)
 }
 
@@ -62,20 +71,43 @@ func (h *Handler) EndMyDay(c *gin.Context) {
 		return
 	}
 
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		var stats models.DayStats
+		if err := tx.Where("user_id = ? AND local_date = ?", userID, req.LocalDate).First(&stats).Error; err != nil {
+			return err
+		}
+
+		now := time.Now()
+		stats.EndOfDayAt = &now
+
+		if err := tx.Save(&stats).Error; err != nil {
+			return err
+		}
+
+		// Also end any active/paused sessions for this day
+		var sessions []models.Session
+		if err := tx.Where("user_id = ? AND local_date = ? AND status IN ?", userID, req.LocalDate, []string{string(models.SessionStatusActive), string(models.SessionStatusPaused)}).Find(&sessions).Error; err == nil {
+			for i := range sessions {
+				if err := h.endSessionInternal(tx, &sessions[i], now); err != nil {
+					return err
+				}
+			}
+		}
+
+		return nil
+	})
+
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			respondError(c, http.StatusNotFound, "day not started")
+		} else {
+			respondError(c, http.StatusInternalServerError, "could not end day")
+		}
+		return
+	}
+
 	var stats models.DayStats
-	if err := h.DB.Where("user_id = ? AND local_date = ?", userID, req.LocalDate).First(&stats).Error; err != nil {
-		respondError(c, http.StatusNotFound, "day not started")
-		return
-	}
-
-	now := time.Now()
-	stats.EndOfDayAt = &now
-
-	if err := h.DB.Save(&stats).Error; err != nil {
-		respondError(c, http.StatusInternalServerError, "could not end day")
-		return
-	}
-
+	h.DB.Where("user_id = ? AND local_date = ?", userID, req.LocalDate).First(&stats)
 	c.JSON(http.StatusOK, stats)
 }
 
@@ -98,13 +130,40 @@ func (h *Handler) StartSession(c *gin.Context) {
 		return
 	}
 
-	// Ensure day is started
+	// Midnight Continuity: Check for an active day first
 	var stats models.DayStats
-	if err := h.DB.Where("user_id = ? AND local_date = ?", userID, req.LocalDate).First(&stats).Error; err != nil {
-		// Auto-start day if not started?
-		// User said "start my day" button reveals popover, so day should be started.
-		respondError(c, http.StatusBadRequest, "day not started")
-		return
+	activeDayErr := h.DB.Where("user_id = ? AND end_of_day_at IS NULL", userID).Order("good_morning_at desc").First(&stats).Error
+
+	if activeDayErr == nil {
+		// Check if it's stale (started > 24h ago)
+		if time.Since(stats.GoodMorningAt) > 24*time.Hour {
+			// Auto end stale day
+			h.DB.Transaction(func(tx *gorm.DB) error {
+				now := time.Now()
+				stats.EndOfDayAt = &now
+				tx.Save(&stats)
+				// Also end sessions
+				var sessions []models.Session
+				if err := tx.Where("user_id = ? AND local_date = ? AND status IN ?", userID, stats.LocalDate, []string{"active", "paused"}).Find(&sessions).Error; err == nil {
+					for i := range sessions {
+						h.endSessionInternal(tx, &sessions[i], now)
+					}
+				}
+				return nil
+			})
+			activeDayErr = gorm.ErrRecordNotFound
+		}
+	}
+
+	effectiveLocalDate := req.LocalDate
+	if activeDayErr == nil {
+		effectiveLocalDate = stats.LocalDate
+	} else {
+		// Ensure requested day is started if we couldn't find/use an active one
+		if err := h.DB.Where("user_id = ? AND local_date = ?", userID, req.LocalDate).First(&stats).Error; err != nil {
+			respondError(c, http.StatusBadRequest, "day not started")
+			return
+		}
 	}
 
 	// Check for active session
@@ -127,7 +186,7 @@ func (h *Handler) StartSession(c *gin.Context) {
 		LocationLat:   req.Lat,
 		LocationLng:   req.Lng,
 		SessionNumber: sessionNumber,
-		LocalDate:     req.LocalDate,
+		LocalDate:     effectiveLocalDate,
 	}
 
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
@@ -403,38 +462,7 @@ func (h *Handler) EndSession(c *gin.Context) {
 	}
 
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
-		if session.Status == models.SessionStatusActive {
-			session.TotalDurationSec += duration
-		}
-
-		session.Status = models.SessionStatusEnded
-		session.EndTime = &now
-
-		if err := tx.Save(&session).Error; err != nil {
-			return err
-		}
-
-		// Also update the last SessionTask if we were active
-		if duration > 0 {
-			var lastTask models.SessionTask
-			if err := tx.Where("session_id = ?", session.ID).Order("created_at desc").First(&lastTask).Error; err == nil {
-				lastTask.DurationSeconds += duration
-				if err := tx.Save(&lastTask).Error; err != nil {
-					return err
-				}
-			}
-		}
-
-		// Update day stats total duration
-		var stats models.DayStats
-		if err := tx.Where("user_id = ? AND local_date = ?", userID, session.LocalDate).First(&stats).Error; err == nil {
-			stats.TotalWorkedSec += session.TotalDurationSec
-			if err := tx.Save(&stats).Error; err != nil {
-				return err
-			}
-		}
-
-		return nil
+		return h.endSessionInternal(tx, &session, now)
 	})
 
 	if err != nil {
@@ -511,11 +539,19 @@ func (h *Handler) GetMyDayStats(c *gin.Context) {
 	var stats models.DayStats
 	if err := h.DB.Where("user_id = ? AND local_date = ?", userID, date).First(&stats).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			c.JSON(http.StatusOK, nil)
+			// Midnight continuity: if requesting "today" but no stats, look for an active "yesterday"
+			activeDayErr := h.DB.Where("user_id = ? AND end_of_day_at IS NULL", userID).Order("good_morning_at desc").First(&stats).Error
+			if activeDayErr == nil && time.Since(stats.GoodMorningAt) < 24*time.Hour {
+				// Use this active day
+				date = stats.LocalDate
+			} else {
+				c.JSON(http.StatusOK, nil)
+				return
+			}
+		} else {
+			respondError(c, http.StatusInternalServerError, "db error")
 			return
 		}
-		respondError(c, http.StatusInternalServerError, "db error")
-		return
 	}
 
 	var sessions []models.Session
@@ -668,6 +704,73 @@ func (h *Handler) enrichSessionsWithCollaborators(sessions []models.Session) {
 			}
 		}
 	}
+}
+
+func (h *Handler) endSessionInternal(tx *gorm.DB, session *models.Session, now time.Time) error {
+	if session.Status == models.SessionStatusEnded {
+		return nil
+	}
+
+	var duration int64
+	if session.Status == models.SessionStatusActive {
+		duration = int64(now.Sub(session.LastActiveAt).Seconds())
+		session.TotalDurationSec += duration
+	}
+
+	session.Status = models.SessionStatusEnded
+	session.EndTime = &now
+
+	if err := tx.Save(session).Error; err != nil {
+		return err
+	}
+
+	// Update last SessionTask if active
+	if duration > 0 {
+		var lastTask models.SessionTask
+		if err := tx.Where("session_id = ?", session.ID).Order("created_at desc").First(&lastTask).Error; err == nil {
+			lastTask.DurationSeconds += duration
+			if err := tx.Save(&lastTask).Error; err != nil {
+				return err
+			}
+		}
+	}
+
+	// Update day stats
+	var stats models.DayStats
+	if err := tx.Where("user_id = ? AND local_date = ?", session.UserID, session.LocalDate).First(&stats).Error; err == nil {
+		stats.TotalWorkedSec += session.TotalDurationSec
+		if err := tx.Save(&stats).Error; err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (h *Handler) autoEndActiveDays(userID string, tx *gorm.DB) error {
+	var activeStats []models.DayStats
+	if err := tx.Where("user_id = ? AND end_of_day_at IS NULL", userID).Find(&activeStats).Error; err != nil {
+		return err
+	}
+
+	now := time.Now()
+	for i := range activeStats {
+		activeStats[i].EndOfDayAt = &now
+		if err := tx.Save(&activeStats[i]).Error; err != nil {
+			return err
+		}
+
+		// Also end any active/paused sessions for this day
+		var sessions []models.Session
+		if err := tx.Where("user_id = ? AND local_date = ? AND status IN ?", userID, activeStats[i].LocalDate, []string{string(models.SessionStatusActive), string(models.SessionStatusPaused)}).Find(&sessions).Error; err == nil {
+			for j := range sessions {
+				if err := h.endSessionInternal(tx, &sessions[j], now); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // WipeDayActivity deletes all sessions and stats for a specific day
