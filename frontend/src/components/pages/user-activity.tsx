@@ -255,7 +255,7 @@ export default function UserActivityPage() {
                 tasks
               </span>
             </div>
-            <div className="space-y-1 mt-2 max-h-[300px] lg:max-h-[calc(100vh-700px)] min-h-[150px] overflow-y-auto">
+            <div className="space-y-1 mt-2 max-h-[300px] lg:max-h-[calc(100vh-720px)] min-h-[150px] overflow-y-auto">
               {sessions
                 .flatMap((s) => s.tasks || [])
                 .map((task, i) => (

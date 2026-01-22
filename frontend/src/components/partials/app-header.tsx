@@ -259,7 +259,7 @@ export default function AppHeader() {
                       <Link to={c.to}>{c.label}</Link>
                     </BreadcrumbLink>
                   ) : (
-                    <BreadcrumbPage>{c.label}</BreadcrumbPage>
+                    <BreadcrumbPage className="whitespace-nowrap overflow-hidden text-ellipsis max-w-24 md:max-w-none">{c.label}</BreadcrumbPage>
                   )}
                 </BreadcrumbItem>
                 {i < crumbs.length - 1 && (
