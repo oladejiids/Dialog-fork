@@ -1,5 +1,5 @@
 import type { ProjectMember, TaskView } from "@/types/tasks";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "../ui/button";
@@ -50,6 +50,8 @@ export function TaskSheetDetail({
   onCreateSubtask: (title: string, parentTask: TaskView) => Promise<void>;
   onDelete: (task: TaskView) => Promise<void>;
 }) {
+  const [activeTab, setActiveTab] = useState("description");
+
   const task = useMemo(() => {
     if (taskId === null) return null;
     const findInTree = (list: TaskView[]): TaskView | null => {
@@ -114,7 +116,7 @@ export function TaskSheetDetail({
 
         <div className="flex-1 overflow-y-auto px-6 py-4 space-y-8">
           {/* Tabs & Meta Actions */}
-          <Tabs defaultValue="description">
+          <Tabs value={activeTab} onValueChange={setActiveTab}>
             <div className="flex items-center justify-between">
               <TabsList className="bg-[#262626] h-9 p-0.5 max-w-max">
                 <TabsTrigger
@@ -173,7 +175,9 @@ export function TaskSheetDetail({
 
             <TabsContent value="activity" className="space-y-8 mt-6">
               {/* Created from meeting */}
-              <TaskActivity task={task} nonce={activityRefreshNonce} />
+              {activeTab === "activity" && (
+                <TaskActivity task={task} nonce={activityRefreshNonce} />
+              )}
             </TabsContent>
           </Tabs>
         </div>

@@ -246,3 +246,28 @@ export async function fetchProjects(): Promise<{
   }
   return parseJSON<{ items: ProjectOption[]; total: number }>(response);
 }
+
+export type TaskReflectionVideo = {
+  id: string;
+  title: string;
+  createdAt: string;
+  projectSlug: string;
+  thumbnailUrl: string;
+};
+
+export async function fetchTaskReflectionVideos(
+  projectSlug: string,
+  number: number
+): Promise<{ items: TaskReflectionVideo[] }> {
+  const response = await fetch(
+    apiUrl(`projects/${projectSlug}/tasks/${number}/reflection-videos`),
+    {
+      credentials: "include",
+      cache: "no-store",
+    }
+  );
+  if (!response.ok) {
+    await throwApiError(response, "Failed to load reflection videos");
+  }
+  return parseJSON<{ items: TaskReflectionVideo[] }>(response);
+}
