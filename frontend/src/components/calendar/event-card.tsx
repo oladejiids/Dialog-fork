@@ -63,8 +63,13 @@ export default function EventCard({
           <div className="flex-1 min-w-0">
             <div className="font-medium line-clamp-1">{event.title}</div>
             {event.uploadedBy && (
-              <div className="text-[10px] opacity-75 line-clamp-1">
-                {event.uploadedBy}
+              <div className="text-[10px] opacity-75 line-clamp-1 flex items-center justify-between gap-1">
+                <span className="truncate">{event.uploadedBy}</span>
+                {event.type === 'video' && event.startTime && (
+                  <span className="flex-shrink-0 opacity-60">
+                    {format(new Date(event.startTime), 'HH:mm')}
+                  </span>
+                )}
               </div>
             )}
           </div>
@@ -111,9 +116,15 @@ export default function EventCard({
                     {event.uploadedBy.charAt(0).toUpperCase()}
                   </AvatarFallback>
                 </Avatar>
-                <span className="opacity-75 line-clamp-1">
-                  {event.uploadedBy}
-                </span>
+                <div className="flex flex-col min-w-0">
+                  <span className="opacity-75 line-clamp-1">
+                    {event.uploadedBy}
+                  </span>
+                  <span className="text-[9px] opacity-60">
+                    {event.startTime && format(new Date(event.startTime), 'HH:mm')}
+                    {event.endTime && ` - ${format(new Date(event.endTime), 'HH:mm')}`}
+                  </span>
+                </div>
               </div>
             )}
             {event.projectName && (

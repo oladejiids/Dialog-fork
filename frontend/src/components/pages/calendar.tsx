@@ -209,25 +209,47 @@ export default function CalendarPage() {
       const videosData = coerceArrayResponse<VideoApiResponse>(videosPayload)
 
       // Convert videos to calendar events
-      const videoEvents: CalendarEvent[] = videosData.map((video) => ({
-        id: `video-${video.id}`,
-        type: 'video',
-        title: video.title,
-        projectSlug: video.projectSlug,
-        projectName: video.projectName,
-        startTime: video.createdAt,
-        allDay: true,
-        createdAt: video.createdAt,
-        videoId: video.id,
-        videoThumbnailUrl: video.thumbnailUrl,
-        videoViews: video.views,
-        videoComments: video.comments,
-        videoShares: video.shares,
-        videoDuration: video.duration,
-        uploadedBy: video.uploadedBy,
-        uploadedByAvatar: video.uploadedByAvatar,
-        processing: video.processing,
-      }))
+      const videoEvents: CalendarEvent[] = videosData.map((video) => {
+        const start = new Date(video.createdAt)
+        
+        // Parse duration (expected format "HH:MM:SS" or "MM:SS")
+        let durationMs = 30 * 60 * 1000 // Default 30 mins
+        if (video.duration) {
+          const parts = video.duration.split(':').map(Number)
+          let seconds = 0
+          if (parts.length === 3) {
+            seconds = parts[0] * 3600 + parts[1] * 60 + parts[2]
+          } else if (parts.length === 2) {
+            seconds = parts[0] * 60 + parts[1]
+          }
+          if (seconds > 0) {
+            durationMs = Math.max(seconds * 1000, 30 * 60 * 1000) // At least 30 mins
+          }
+        }
+        
+        const end = new Date(start.getTime() + durationMs)
+
+        return {
+          id: `video-${video.id}`,
+          type: 'video',
+          title: video.title,
+          projectSlug: video.projectSlug,
+          projectName: video.projectName,
+          startTime: video.createdAt,
+          endTime: end.toISOString(),
+          allDay: false,
+          createdAt: video.createdAt,
+          videoId: video.id,
+          videoThumbnailUrl: video.thumbnailUrl,
+          videoViews: video.views,
+          videoComments: video.comments,
+          videoShares: video.shares,
+          videoDuration: video.duration,
+          uploadedBy: video.uploadedBy,
+          uploadedByAvatar: video.uploadedByAvatar,
+          processing: video.processing,
+        }
+      })
 
       // Convert scheduled calls to calendar events
       let callEvents: CalendarEvent[] = []
@@ -505,7 +527,7 @@ export default function CalendarPage() {
       return event.allDay === true
     })
 
-    const timedEvents = overlappingEvents
+    const timedBucket = overlappingEvents
       .filter((event) => !allDayEvents.includes(event))
       .map((event) => {
         const start = new Date(event.startTime)
@@ -519,19 +541,68 @@ export default function CalendarPage() {
         if (compareDateKeys(startKey, dayData.date) < 0) startMinutes = 0
         if (compareDateKeys(endKey, dayData.date) > 0) endMinutes = 24 * 60
 
-        const durationMinutes = Math.max(endMinutes - startMinutes, 30) // minimum 30 minutes for visibility
-
         return {
           event,
           startMinutes,
-          durationMinutes,
+          endMinutes,
+          durationMinutes: Math.max(endMinutes - startMinutes, 30),
         }
       })
+      .sort((a, b) => a.startMinutes - b.startMinutes || (b.endMinutes - b.startMinutes) - (a.endMinutes - a.startMinutes))
+
+    // Simple packing algorithm: assign columns to overlapping events
+    type TimedItem = typeof timedBucket[number]
+    const timedEvents: (TimedItem & { columnIndex: number; clusterIndex: number })[] = []
+    const clusters: TimedItem[][] = []
+    
+    timedBucket.forEach((item) => {
+      // Find a cluster this item overlaps with
+      let clusterIndex = clusters.findIndex(cluster => 
+        cluster.some(cItem => item.startMinutes < cItem.endMinutes && item.endMinutes > cItem.startMinutes)
+      )
+      
+      if (clusterIndex === -1) {
+        clusterIndex = clusters.length
+        clusters.push([item])
+      } else {
+        clusters[clusterIndex].push(item)
+      }
+      
+      // Assign column within the cluster
+      const clusterEvents = timedEvents.filter(e => e.clusterIndex === clusterIndex)
+      let columnIndex = 0
+      while (true) {
+        const hasOverlap = clusterEvents.some(e => 
+          e.columnIndex === columnIndex && 
+          item.startMinutes < e.endMinutes && 
+          item.endMinutes > e.startMinutes
+        )
+        if (!hasOverlap) break
+        columnIndex++
+      }
+      
+      timedEvents.push({ ...item, columnIndex, clusterIndex })
+    })
+
+    // Calculate width and left based on total columns in EACH cluster
+    const clusterMaxColumns = clusters.map((_, idx) => {
+      const eventsInCluster = timedEvents.filter(e => e.clusterIndex === idx)
+      return Math.max(...eventsInCluster.map(e => e.columnIndex), 0) + 1
+    })
+
+    const timedEventsWithLayout = timedEvents.map((item) => {
+      const maxCols = clusterMaxColumns[item.clusterIndex]
+      return {
+        ...item,
+        width: `${100 / maxCols}%`,
+        left: `${(item.columnIndex / maxCols) * 100}%`,
+      }
+    })
 
     return {
       dayData,
       allDayEvents,
-      timedEvents,
+      timedEvents: timedEventsWithLayout,
     }
   })
 
@@ -808,13 +879,15 @@ export default function CalendarPage() {
                   <div className="grid grid-cols-7 h-full">
                     {weekDayEvents.map(({ dayData, timedEvents }) => (
                       <div key={dayData.date} className="relative">
-                        {timedEvents.map(({ event, startMinutes, durationMinutes }) => (
+                        {timedEvents.map(({ event, startMinutes, durationMinutes, left, width }) => (
                           <div
                             key={`${event.id}-time-${dayData.date}`}
-                            className="absolute left-1 right-1 pointer-events-auto z-20"
+                            className="absolute pointer-events-auto z-20"
                             style={{
                               top: `${startMinutes}px`,
                               height: `${durationMinutes}px`,
+                              left: left,
+                              width: `calc(${width} - 2px)`, // slight padding to prevent cards from touching
                               zIndex: 20, // keep events above the current time line
                             }}
                           >
