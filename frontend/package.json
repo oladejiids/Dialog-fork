@@ -33,6 +33,7 @@
     "@teamhanko/hanko-elements": "^2.1.1",
     "@types/qrcode": "^1.5.5",
     "@vidstack/react": "^1.12.13",
+    "@xyflow/react": "^12.10.0",
     "axios": "^1.11.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

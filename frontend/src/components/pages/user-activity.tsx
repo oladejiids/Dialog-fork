@@ -31,6 +31,8 @@ import {
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { TaskHoverPreview } from "@/components/tasks/task-hover-preview";
+import SessionVisualView from "@/components/visual/session-visual-view";
+import { Maximize2 } from "lucide-react";
 
 export default function UserActivityPage() {
   const { userId } = useParams<{ userId: string }>();
@@ -41,6 +43,7 @@ export default function UserActivityPage() {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
   const [userName, setUserName] = useState("User");
+  const [visualViewOpen, setVisualViewOpen] = useState(false);
 
   const isOwnProfile = profile?.id === userId;
   const latestSession =
@@ -297,8 +300,9 @@ export default function UserActivityPage() {
 
         {/* Sessions Section */}
         <div className="space-y-2 p-3 bg-[#161716] border border-white/7 rounded-[4px] mt-2">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold">Sessions</h2>
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold">Sessions</h2>
+          <div className="flex flex-wrap items-center gap-2">
             <div className="flex flex-wrap items-center gap-1 sm:gap-2 text-[#FFFFFF99] text-xs sm:text-sm font-light">
               <span>{format(selectedDate, "EEE MMM d")}</span>
               <span className="mx-1">•</span>
@@ -313,7 +317,21 @@ export default function UserActivityPage() {
                 reflections
               </span>
             </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-[#0BEC34] hover:bg-[#0BEC341a] h-7 px-2 gap-1.5 text-xs font-medium"
+              onClick={() => {
+                if (sessions.length > 0) {
+                  setVisualViewOpen(true);
+                }
+              }}
+            >
+              <Maximize2 className="size-3.5" />
+              Visual View
+            </Button>
           </div>
+        </div>
           <div className="flex w-full lg:max-w-[calc(100vw-340px)] flex-nowrap overflow-x-auto gap-3 pb-2">
             {sessions.map((session, i) => (
               <SessionCard key={session.id} session={session} index={i + 1} />
@@ -326,6 +344,13 @@ export default function UserActivityPage() {
           </div>
         </div>
       </div>
+
+      {visualViewOpen && (
+          <SessionVisualView 
+            sessions={sessions}
+            onClose={() => setVisualViewOpen(false)}
+          />
+        )}
     </div>
   );
 }
