@@ -623,8 +623,8 @@ export default function EventCreationDialog({
                     />
                   </PopoverAnchor>
                   {showParticipantDropdown && (
-                    <PopoverContent className="w-full p-0" align="start">
-                      <Command>
+                    <PopoverContent className="w-full p-0" align="start" onOpenAutoFocus={(e) => e.preventDefault()}>
+                      <Command shouldFilter={false}>
                         <CommandList>
                           {isSearching ? (
                             <div className="p-4 text-center text-sm text-muted-foreground">
