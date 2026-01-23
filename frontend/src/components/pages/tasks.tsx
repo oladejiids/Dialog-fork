@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
+import { useDialog } from "@/context/DialogContext";
 import { useAuth } from "@/context/AuthContext";
 import {
   DndContext,
@@ -70,6 +71,7 @@ import { TaskSheetDetail } from "../tasks/sheet-detail";
 // --- Main Page Component ---
 
 export default function TasksPage() {
+  const { confirm } = useDialog();
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   useEffect(() => {
@@ -409,7 +411,12 @@ export default function TasksPage() {
   };
 
   const handleDelete = async (task: TaskView) => {
-    if (!confirm("Are you sure?")) return;
+    const ok = await confirm({
+      title: "Delete Task",
+      message: "Are you sure you want to delete this task? This action cannot be undone.",
+      variant: "destructive",
+    });
+    if (!ok) return;
     try {
       await deleteTask(task.projectSlug, task.number);
       toast.success("Task deleted");

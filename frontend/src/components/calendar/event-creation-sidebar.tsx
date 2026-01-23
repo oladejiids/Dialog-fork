@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useDialog } from '@/context/DialogContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -63,6 +64,7 @@ export default function EventCreationSidebar({
   mode = 'create',
   onEventUpdated,
 }: EventCreationSidebarProps) {
+  const { alert } = useDialog()
   const isEditingMeeting = mode === 'edit' && eventToEdit?.type === 'meeting'
   const [eventType, setEventType] = useState<'meeting' | 'task'>('meeting')
   const [title, setTitle] = useState('')

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useDialog } from "@/context/DialogContext";
 import { createPortal } from "react-dom";
 import {
   ChevronsUpDown,
@@ -112,6 +113,7 @@ type PropTeam = {
 };
 
 export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
+  const { alert } = useDialog();
   const { isMobile } = useSidebar();
   const [teams, setTeams] = React.useState<BackendTeam[]>([]);
   const [activeTeam, setActiveTeam] = React.useState<BackendTeam | null>(null);

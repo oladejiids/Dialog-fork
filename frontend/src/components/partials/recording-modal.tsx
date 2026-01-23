@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
+import { useDialog } from "@/context/DialogContext";
 import { toast } from "sonner";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
@@ -94,6 +95,7 @@ export function RecordingModal({
   deferredUpload = false,
   blockNavigation = true,
 }: RecordingModalProps) {
+  const { confirm } = useDialog();
   const { uploadVideo, isUploading } = useMultipartUpload();
   const [title, setTitle] = useState("");
   const [projectSlug, setProjectSlug] = useState(defaultProjectSlug || "");
@@ -446,13 +448,14 @@ export function RecordingModal({
     handleUpload();
   }, [retryCount, handleUpload]);
 
-  const handleClose = useCallback(() => {
+  const handleClose = useCallback(async () => {
     if (blockNavigation && (isRecording || isPaused)) {
-      if (
-        !confirm(
-          "Recording is in progress. Do you want to stop and discard the recording?",
-        )
-      ) {
+      const ok = await confirm({
+        title: "Stop Recording?",
+        message: "Recording is in progress. Do you want to stop and discard the recording?",
+        variant: "destructive",
+      });
+      if (!ok) {
         return;
       }
       onStop();

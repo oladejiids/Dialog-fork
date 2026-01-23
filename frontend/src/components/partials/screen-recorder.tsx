@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect } from "react";
+import { useDialog } from "@/context/DialogContext";
 import { createPortal } from "react-dom";
 import {
   Play,
@@ -56,6 +57,7 @@ export function ScreenRecorder({
   onReady,
   deferredUpload,
 }: ScreenRecorderProps) {
+  const { confirm } = useDialog();
   const { profile } = useAuth();
   const [microphoneEnabled, setMicrophoneEnabled] = useState(false);
   const [systemAudioEnabled, setSystemAudioEnabled] = useState(false);
@@ -225,19 +227,20 @@ export function ScreenRecorder({
     onClose();
   }, [stopRecording, onClose]);
 
-  const handleClose = useCallback(() => {
+  const handleClose = useCallback(async () => {
     if (isRecording || isPaused) {
-      if (
-        !confirm(
-          "Recording is in progress. Do you want to stop and discard the recording?",
-        )
-      ) {
+      const ok = await confirm({
+        title: "Stop Recording?",
+        message: "Recording is in progress. Do you want to stop and discard the recording?",
+        variant: "destructive",
+      });
+      if (!ok) {
         return;
       }
       stopRecording();
     }
     onClose();
-  }, [isRecording, isPaused, stopRecording, onClose]);
+  }, [isRecording, isPaused, stopRecording, onClose, confirm]);
 
   const showSetup =
     (status === "idle" || status === "stopped") &&

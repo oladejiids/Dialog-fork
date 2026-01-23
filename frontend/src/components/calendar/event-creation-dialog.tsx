@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useDialog } from '@/context/DialogContext'
 import {
   Dialog,
   DialogContent,
@@ -72,6 +73,7 @@ export default function EventCreationDialog({
   mode = 'create',
   onEventUpdated,
 }: EventCreationDialogProps) {
+  const { alert } = useDialog()
   const isEditingMeeting = mode === 'edit' && eventToEdit?.type === 'meeting'
   const [eventType, setEventType] = useState<'meeting' | 'task'>('meeting')
   const [title, setTitle] = useState('')

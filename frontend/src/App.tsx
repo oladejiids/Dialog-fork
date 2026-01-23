@@ -9,6 +9,7 @@ import AppHeader from "@/components/partials/app-header";
 import type { VideoItem } from "@/components/partials/video-gallery";
 import { Toaster } from "@/components/ui/sonner";
 import { PiPCallOverlay } from "@/components/call/pip-call-overlay";
+import { GlobalDialog } from "@/components/partials/global-dialog";
 
 // Lazy load all page components for code splitting
 const LoginPage = lazy(() => import("./components/pages/login"));
@@ -148,6 +149,7 @@ function App() {
     return (
       <main className="min-h-svh">
         <Toaster />
+        <GlobalDialog />
         <Suspense fallback={<PageLoader />}>
           <Routes>
             <Route path="/" element={<HomeAnon />} />
@@ -181,6 +183,7 @@ function App() {
     return (
       <main className="min-h-svh">
         <Toaster />
+        <GlobalDialog />
         <Suspense fallback={<PageLoader />}>
           <Routes>
             <Route path="/onboarding" element={<OnboardingPage />} />
@@ -195,6 +198,7 @@ function App() {
   return (
     <SidebarProvider>
       <Toaster />
+      <GlobalDialog />
       <AppSidebar />
       <SidebarInset>
         <AppHeader />

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useDialog } from '@/context/DialogContext'
 import type { CalendarEvent } from '@/types/calendar-event'
 import {
   Sheet,
@@ -26,6 +27,7 @@ export default function EventDetailSheet({
   onOpenChange,
   onEdit,
 }: EventDetailSheetProps) {
+  const { confirm, alert } = useDialog()
   const { profile } = useAuth()
   const [isDeleting, setIsDeleting] = useState(false)
   if (!event) return null
@@ -84,7 +86,12 @@ export default function EventDetailSheet({
 
   const handleDelete = async () => {
     if (!event.callId && !event.meetingCode) return
-    if (!window.confirm('Delete this meeting? This cannot be undone.')) return
+    const ok = await confirm({
+      title: 'Delete Meeting',
+      message: 'Delete this meeting? This cannot be undone.',
+      variant: 'destructive',
+    })
+    if (!ok) return
     setIsDeleting(true)
     try {
       const res = await fetch(`/api/v1/calls/${event.callId ?? event.meetingCode}`, {
@@ -97,7 +104,6 @@ export default function EventDetailSheet({
         throw new Error(msg || 'Failed to delete meeting')
       }
 
-      window.dispatchEvent(new CustomEvent('calendar:events-changed'))
       onOpenChange(false)
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Failed to delete meeting')

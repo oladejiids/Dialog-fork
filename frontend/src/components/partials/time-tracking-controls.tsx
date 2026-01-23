@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from "react";
 import { Button } from "@/components/ui/button";
+import { useDialog } from "@/context/DialogContext";
 import {
   Popover,
   PopoverContent,
@@ -62,6 +63,7 @@ function getDistance(lat1: number, lon1: number, lat2: number, lon2: number) {
 }
 
 export function TimeTrackingControls() {
+  const { confirm } = useDialog();
   const [stats, setStats] = useState<DayStats | null>(null);
   const [activeSession, setActiveSession] = useState<Session | null>(null);
   const [lastSession, setLastSession] = useState<Session | null>(null);
@@ -161,12 +163,12 @@ export function TimeTrackingControls() {
   };
 
   const handleWipe = async () => {
-    if (
-      !confirm(
-        "Are you sure you want to WIPE all your activity for today? This cannot be undone.",
-      )
-    )
-      return;
+    const ok = await confirm({
+      title: "Wipe Day Activity",
+      message: "Are you sure you want to WIPE all your activity for today? This cannot be undone.",
+      variant: "destructive",
+    });
+    if (!ok) return;
     setWiping(true);
     try {
       await timeTrackingApi.wipeDayActivity(localDate);
@@ -204,12 +206,11 @@ export function TimeTrackingControls() {
   };
 
   const handleEndDayAction = async (date: string) => {
-    if (
-      !confirm(
-        "Are you sure you want to end your day? All active or paused sessions will also be ended.",
-      )
-    )
-      return;
+    const ok = await confirm({
+      title: "End Day",
+      message: "Are you sure you want to end your day? All active or paused sessions will also be ended.",
+    });
+    if (!ok) return;
     try {
       await timeTrackingApi.endDay(date);
       await fetchStats();
