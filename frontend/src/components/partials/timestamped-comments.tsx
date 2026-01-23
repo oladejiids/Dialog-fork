@@ -139,7 +139,7 @@ function CommentThread({
               {!readOnly && (
                 <button
                   onClick={() => onReplyClick(comment.id)}
-                  className="text-xs text-muted-foreground hover:text-foreground mt-1.5 inline-flex items-center gap-1"
+                  className="text-xs text-muted-foreground hover:text-foreground mt-1.5 inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Reply className="h-3 w-3" />
                   Reply
@@ -377,6 +377,12 @@ export function TimestampedCommentsPanel({
       }
     }
   }, [highlightedCommentId])
+
+  useEffect(() => {
+    if (replyingToId && textareaRef.current) {
+      textareaRef.current.focus()
+    }
+  }, [replyingToId])
 
   const insertMention = useCallback((user: { id: string; name: string }) => {
     if (mentionTriggerIndex === null) return
