@@ -940,6 +940,7 @@ export default function TasksPage() {
         onNavigate={(id) => setActiveTaskId(id)}
         onUpdate={handleUpdateTask}
         onCreateSubtask={handleCreateSubtask}
+        onDelete={handleDelete}
       />
     </div>
   );

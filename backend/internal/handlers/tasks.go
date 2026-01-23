@@ -1222,7 +1222,7 @@ func (h *Handler) DeleteTaskByNumber(c *gin.Context) {
 		return
 	}
 
-	if _, ok := h.ensureProjectPermission(c, projectSlug, true); !ok {
+	if _, ok := h.ensureProjectPermission(c, projectSlug, false); !ok {
 		return
 	}
 
@@ -1236,7 +1236,30 @@ func (h *Handler) DeleteTaskByNumber(c *gin.Context) {
 		return
 	}
 
-	if err := h.DB.Delete(&task).Error; err != nil {
+	err = h.DB.Transaction(func(tx *gorm.DB) error {
+		// Delete related data that might not be cascaded at DB level
+		if err := tx.Where("task_id = ?", task.ID).Delete(&models.TaskActivity{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("task_id = ?", task.ID).Delete(&models.SessionTask{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("task_id = ?", task.ID).Delete(&models.Notification{}).Error; err != nil {
+			return err
+		}
+		// Dependencies are cascaded in model now, but manual cleanup ensures it works even without migration
+		if err := tx.Where("task_id = ? OR depends_on_task_id = ?", task.ID, task.ID).Delete(&models.TaskDependency{}).Error; err != nil {
+			return err
+		}
+
+		// Finally delete the task
+		if err := tx.Delete(&task).Error; err != nil {
+			return err
+		}
+		return nil
+	})
+
+	if err != nil {
 		respondError(c, http.StatusInternalServerError, "could not delete task")
 		return
 	}
