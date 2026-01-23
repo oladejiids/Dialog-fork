@@ -164,6 +164,11 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.PATCH("/sessions/:id/update", h.UpdateSession)
 	protected.POST("/sessions/:id/end", h.EndSession)
 	protected.POST("/sessions/:id/reflect", h.ReflectSession)
+	// Reflection video tasks
+	protected.GET("/videos/:id/reflection-tasks", h.GetReflectionTasks)
+	protected.POST("/videos/:id/reflection-tasks", h.AddReflectionTask)
+	protected.PATCH("/videos/:id/reflection-tasks/:taskId", h.UpdateReflectionTask)
+	protected.DELETE("/videos/:id/reflection-tasks/:taskId", h.UnlinkReflectionTask)
 	// Video share links
 	protected.POST("/videos/:id/sharelinks", h.CreateVideoShare)
 	protected.GET("/videos/:id/sharelinks", h.ListVideoShares)

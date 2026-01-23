@@ -1118,3 +1118,152 @@ func (h *Handler) GetUserStats(c *gin.Context) {
 
 	c.JSON(http.StatusOK, stats)
 }
+
+// GetReflectionTasks returns tasks associated with the session that owns this reflection video
+// GET /videos/:id/reflection-tasks
+func (h *Handler) GetReflectionTasks(c *gin.Context) {
+	videoID := c.Param("id")
+
+	var reflection models.SessionReflection
+	if err := h.DB.Where("video_id = ?", videoID).First(&reflection).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusOK, []models.SessionTask{})
+			return
+		}
+		respondError(c, http.StatusInternalServerError, "db error fetching reflection")
+		return
+	}
+
+	var tasks []models.SessionTask
+	if err := h.DB.Where("session_id = ?", reflection.SessionID).Order("created_at asc").Find(&tasks).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error fetching tasks")
+		return
+	}
+
+	c.JSON(http.StatusOK, tasks)
+}
+
+// AddReflectionTask links an existing task to the reflection session
+// POST /videos/:id/reflection-tasks
+func (h *Handler) AddReflectionTask(c *gin.Context) {
+	videoID := c.Param("id")
+	userID := c.GetString("user.subject")
+
+	var req struct {
+		TaskID      uint   `json:"taskId" binding:"required"`
+		ProjectSlug string `json:"projectSlug" binding:"required"`
+		TaskNumber  int64  `json:"taskNumber" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondError(c, http.StatusBadRequest, "invalid request")
+		return
+	}
+
+	var reflection models.SessionReflection
+	if err := h.DB.Where("video_id = ?", videoID).First(&reflection).Error; err != nil {
+		respondError(c, http.StatusNotFound, "reflection not found")
+		return
+	}
+
+	var task models.Task
+	if err := h.DB.Select("title", "progress", "state").First(&task, req.TaskID).Error; err != nil {
+		respondError(c, http.StatusNotFound, "task not found")
+		return
+	}
+
+	st := models.SessionTask{
+		SessionID:   reflection.SessionID,
+		TaskID:      req.TaskID,
+		ProjectSlug: req.ProjectSlug,
+		TaskNumber:  req.TaskNumber,
+		TaskTitle:   task.Title,
+		Progress:    task.Progress,
+		State:       task.State,
+		UserName:    h.getUserName(userID),
+	}
+
+	if err := h.DB.Create(&st).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "could not add task to reflection")
+		return
+	}
+
+	c.JSON(http.StatusCreated, st)
+}
+
+// UpdateReflectionTask updates progress/state of a linked task
+// PATCH /videos/:id/reflection-tasks/:taskId
+func (h *Handler) UpdateReflectionTask(c *gin.Context) {
+	videoID := c.Param("id")
+	sessionTaskID := c.Param("taskId") // This is the ID of the SessionTask record
+
+	var req struct {
+		Progress int    `json:"progress"`
+		State    string `json:"state"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondError(c, http.StatusBadRequest, "invalid request")
+		return
+	}
+
+	var reflection models.SessionReflection
+	if err := h.DB.Where("video_id = ?", videoID).First(&reflection).Error; err != nil {
+		respondError(c, http.StatusNotFound, "reflection not found")
+		return
+	}
+
+	var st models.SessionTask
+	if err := h.DB.Where("id = ? AND session_id = ?", sessionTaskID, reflection.SessionID).First(&st).Error; err != nil {
+		respondError(c, http.StatusNotFound, "task not found in this reflection")
+		return
+	}
+
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		updates := make(map[string]interface{})
+		if req.Progress != 0 {
+			st.Progress = req.Progress
+			updates["progress"] = req.Progress
+		}
+		if req.State != "" {
+			st.State = req.State
+			updates["state"] = req.State
+		}
+
+		if len(updates) > 0 {
+			if err := tx.Save(&st).Error; err != nil {
+				return err
+			}
+			// Also update the main task
+			if err := tx.Model(&models.Task{}).Where("id = ?", st.TaskID).Updates(updates).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "could not update task")
+		return
+	}
+
+	c.JSON(http.StatusOK, st)
+}
+
+// UnlinkReflectionTask removes a task from the reflection session
+// DELETE /videos/:id/reflection-tasks/:taskId
+func (h *Handler) UnlinkReflectionTask(c *gin.Context) {
+	videoID := c.Param("id")
+	sessionTaskID := c.Param("taskId")
+
+	var reflection models.SessionReflection
+	if err := h.DB.Where("video_id = ?", videoID).First(&reflection).Error; err != nil {
+		respondError(c, http.StatusNotFound, "reflection not found")
+		return
+	}
+
+	if err := h.DB.Where("id = ? AND session_id = ?", sessionTaskID, reflection.SessionID).Delete(&models.SessionTask{}).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "could not unlink task")
+		return
+	}
+
+	c.Status(http.StatusNoContent)
+}

@@ -87,6 +87,20 @@ export interface WatcherEntry {
   lastWatchedAt: string
 }
 
+export interface SessionTask {
+  id: number
+  sessionId: string
+  taskId: number
+  projectSlug: string
+  taskNumber: number
+  taskTitle: string
+  progress: number
+  state: string
+  durationSeconds: number
+  userName: string
+  createdAt: string
+}
+
 const hasTranscodedOutputs = (video?: VideoDetail | null): boolean => {
   if (!video) {
     return false
@@ -492,6 +506,7 @@ export function useVideoDetail(videoId: string) {
   const [transcript, setTranscript] = useState<Transcript>({ text: '', segments: [] })
   const [metrics, setMetrics] = useState<VideoMetrics | null>(null)
   const [watchers, setWatchers] = useState<WatcherEntry[]>([])
+  const [reflectionTasks, setReflectionTasks] = useState<SessionTask[]>([])
   const [timelineDurationSeconds, setTimelineDurationSeconds] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -587,6 +602,23 @@ export function useVideoDetail(videoId: string) {
       }
     }
   }, [videoId, timelineDurationSeconds, seedTimelineDuration])
+
+  const fetchReflectionTasks = useCallback(async (options: { silent?: boolean } = {}): Promise<void> => {
+    if (!videoId) return
+    try {
+      const response = await fetch(apiUrl(`videos/${videoId}/reflection-tasks`), {
+        credentials: 'include',
+        cache: 'no-store',
+      })
+      if (!response.ok) return
+      const data = await response.json()
+      setReflectionTasks(data)
+    } catch (err) {
+      if (!options.silent) {
+        console.warn('[ReflectionTasks] Error loading reflection tasks', err)
+      }
+    }
+  }, [videoId])
 
   const fetchVideoDetail = useCallback(async (options: { silent?: boolean; includeAncillary?: boolean } = {}) => {
     const { silent = false, includeAncillary = !silent } = options
@@ -703,6 +735,12 @@ export function useVideoDetail(videoId: string) {
         fetchWatchers({ silent: true }).catch(() => {
           /* no-op */
         })
+
+        if (videoData.projectSlug === 'reflections') {
+          fetchReflectionTasks({ silent: true }).catch(() => {
+            /* no-op */
+          })
+        }
       }
     } catch (err) {
       if (!silent) {
@@ -1003,8 +1041,58 @@ export function useVideoDetail(videoId: string) {
     updateVideo,
     deleteVideo,
     trackView,
+    addReflectionTask: async (taskId: number, projectSlug: string, taskNumber: number): Promise<boolean> => {
+      if (!videoId) return false
+      try {
+        const response = await fetch(apiUrl(`videos/${videoId}/reflection-tasks`), {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ taskId, projectSlug, taskNumber })
+        })
+        if (!response.ok) return false
+        const newTask = await response.json()
+        setReflectionTasks(prev => [...prev, newTask])
+        return true
+      } catch {
+        return false
+      }
+    },
+    updateReflectionTask: async (sessionTaskId: number, progress: number, state: string): Promise<boolean> => {
+      if (!videoId) return false
+      try {
+        const response = await fetch(apiUrl(`videos/${videoId}/reflection-tasks/${sessionTaskId}`), {
+          method: 'PATCH',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ progress, state })
+        })
+        if (!response.ok) return false
+        const updatedTask = await response.json()
+        setReflectionTasks(prev => prev.map(t => t.id === sessionTaskId ? updatedTask : t))
+        return true
+      } catch {
+        return false
+      }
+    },
+    unlinkReflectionTask: async (sessionTaskId: number): Promise<boolean> => {
+      if (!videoId) return false
+      try {
+        const response = await fetch(apiUrl(`videos/${videoId}/reflection-tasks/${sessionTaskId}`), {
+          method: 'DELETE',
+          credentials: 'include',
+        })
+        if (!response.ok) return false
+        setReflectionTasks(prev => prev.filter(t => t.id !== sessionTaskId))
+        return true
+      } catch {
+        return false
+      }
+    },
     refetch,
     refreshWatchers: fetchWatchers,
+    refreshReflectionTasks: fetchReflectionTasks,
+    reflectionTasks,
     isProcessing: computedProcessing,
     isTranscoding: computedTranscoding,
   }
