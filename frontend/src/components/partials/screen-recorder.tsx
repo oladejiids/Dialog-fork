@@ -212,6 +212,13 @@ export function ScreenRecorder({
     resetRecording();
   }, [resetRecording]);
 
+  const handleLoadSavedVideo = useCallback(
+    (blob: Blob) => {
+      setRecordedBlob(blob);
+    },
+    [setRecordedBlob],
+  );
+
   const handleDelete = useCallback(() => {
     stopRecording();
     setRecordedBlob(null);
@@ -553,6 +560,7 @@ export function ScreenRecorder({
           defaultProjectSlug={projectSlug}
           onUploadComplete={onUploadComplete || handleUploadComplete}
           onReady={onReady}
+          onLoadSavedVideo={handleLoadSavedVideo}
           deferredUpload={deferredUpload}
           blockNavigation={isRecording || isPaused}
         />

@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   Trash2,
   FolderOpen,
+  RotateCcw,
 } from "lucide-react";
 import {
   timeTrackingApi,
@@ -33,6 +34,8 @@ import { TaskSelector } from "@/components/partials/task-selector";
 import type { ApiTask } from "@/types/tasks";
 import Progress from "@/components/ui/progress";
 import { useAuth } from "@/context/AuthContext";
+import { videoStorage } from "@/lib/video-storage";
+import { toast } from "sonner";
 
 interface ReflectSessionPopoverProps {
   session: Session;
@@ -78,6 +81,7 @@ export function ReflectSessionPopover({
   const [localProgress, setLocalProgress] = useState<Record<number, number>>(
     {},
   );
+  const [hasSavedVideo, setHasSavedVideo] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -104,6 +108,15 @@ export function ReflectSessionPopover({
       }
     }
   }, [session.id]);
+
+  // Check for saved video on mount
+  useEffect(() => {
+    const checkSaved = async () => {
+      const saved = await videoStorage.hasSavedVideo();
+      setHasSavedVideo(saved);
+    };
+    checkSaved();
+  }, []);
 
   // Save draft to localStorage on change
   useEffect(() => {
@@ -183,6 +196,7 @@ export function ReflectSessionPopover({
         videoId: videoId || undefined,
       });
       localStorage.removeItem(`reflection_draft_${session.id}`);
+      await videoStorage.clearVideo();
       onComplete(takeBreak);
     } catch (error) {
       console.error("Failed to save reflection:", error);
@@ -284,6 +298,24 @@ export function ReflectSessionPopover({
     video.src = URL.createObjectURL(file);
   };
 
+  const handleLoadLast = async () => {
+    try {
+      const saved = await videoStorage.getLastVideo();
+      if (saved) {
+        setRecordedBlob(saved.blob);
+        setRecordedMetadata({
+          title: saved.metadata.title,
+          duration: saved.metadata.duration,
+          recordedAt: new Date(saved.metadata.recordedAt),
+        });
+        toast.success("Loaded last saved recording");
+      }
+    } catch (err) {
+      console.error("Failed to load last recording:", err);
+      toast.error("Failed to load saved recording");
+    }
+  };
+
   return (
     <div className="flex flex-col h-full bg-[#0F0F0F] text-white overflow-y-auto custom-scrollbar rounded-lg shadow-2xl border border-white/5">
       {/* Header */}
@@ -349,6 +381,15 @@ export function ReflectSessionPopover({
                       <Video className="size-3.5 mr-2" />
                       Upload video
                     </DropdownMenuItem>
+                    {hasSavedVideo && (
+                      <DropdownMenuItem
+                        className="text-xs py-2.5 focus:bg-white/10 focus:text-white cursor-pointer"
+                        onClick={handleLoadLast}
+                      >
+                        <RotateCcw className="size-3.5 mr-2" />
+                        Load last recording
+                      </DropdownMenuItem>
+                    )}
                   </DropdownMenuContent>
                 </DropdownMenu>
               </div>

@@ -27,6 +27,7 @@ import {
   RECORDING_FILENAME_PREFIX,
   RECORDING_FILE_EXTENSION,
 } from "@/constants/recording";
+import { videoStorage } from "@/lib/video-storage";
 
 interface RecordingModalProps {
   open: boolean;
@@ -45,6 +46,7 @@ interface RecordingModalProps {
   defaultProjectSlug?: string;
   onUploadComplete?: (videoId: string) => void;
   onReady?: (blob: Blob, metadata: { title: string; duration: number }) => void;
+  onLoadSavedVideo?: (blob: Blob, metadata: { title: string; duration: number }) => void;
   deferredUpload?: boolean;
   blockNavigation?: boolean;
 }
@@ -88,6 +90,7 @@ export function RecordingModal({
   defaultProjectSlug,
   onUploadComplete,
   onReady,
+  onLoadSavedVideo,
   deferredUpload = false,
   blockNavigation = true,
 }: RecordingModalProps) {
@@ -111,7 +114,49 @@ export function RecordingModal({
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showDiscardVideoConfirm, setShowDiscardVideoConfirm] = useState(false);
   const [videoDuration, setVideoDuration] = useState<number | null>(null);
+  const [hasSavedVideo, setHasSavedVideo] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const checkSaved = async () => {
+      const saved = await videoStorage.hasSavedVideo();
+      setHasSavedVideo(saved);
+    };
+    if (open) checkSaved();
+  }, [open]);
+
+  const handleSaveForLater = async () => {
+    if (!videoBlob) return;
+    try {
+      await videoStorage.saveVideo(videoBlob, {
+        title: title || defaultTitle || "Untitled Recording",
+        duration: duration,
+        recordedAt: new Date().toISOString(),
+        type: videoBlob.type,
+        projectSlug: projectSlug || undefined,
+      });
+      toast.success("Recording saved locally. You can load it next time.");
+      cleanupBlob();
+      onClose();
+    } catch (err) {
+      console.error("Failed to save for later:", err);
+      toast.error("Failed to save recording locally.");
+    }
+  };
+
+  const handleLoadLast = async () => {
+    try {
+      const saved = await videoStorage.getLastVideo();
+      if (saved && onLoadSavedVideo) {
+        onLoadSavedVideo(saved.blob, {
+          title: saved.metadata.title,
+          duration: saved.metadata.duration,
+        });
+      }
+    } catch (err) {
+      console.error("Failed to load last recording:", err);
+    }
+  };
 
   useEffect(() => {
     if (blockNavigation && (isRecording || isPaused) && open) {
@@ -355,6 +400,7 @@ export function RecordingModal({
 
       if (result.success) {
         cleanupBlob();
+        await videoStorage.clearVideo();
         onUploadComplete?.(result.videoId);
         onClose();
         if (projectSlug) {
@@ -621,8 +667,14 @@ export function RecordingModal({
                 </div>
               </>
             ) : (
-              <div className="flex items-center justify-center h-64 bg-muted">
+              <div className="flex items-center justify-center h-64 bg-muted flex-col gap-4">
                 <p className="text-muted-foreground">No video available</p>
+                {hasSavedVideo && !isRecording && !isPaused && (
+                  <Button variant="outline" size="sm" onClick={handleLoadLast}>
+                    <RotateCcw className="mr-2 h-4 w-4" />
+                    Load Last Recording
+                  </Button>
+                )}
               </div>
             )}
           </div>
@@ -849,6 +901,13 @@ export function RecordingModal({
                 <Button variant="outline" onClick={handleCancelClose}>
                   Cancel
                 </Button>
+                <Button
+                  variant="secondary"
+                  onClick={handleSaveForLater}
+                  className="bg-blue-600 hover:bg-blue-700 text-white border-none"
+                >
+                  Save and Close
+                </Button>
                 <Button variant="destructive" onClick={handleConfirmClose}>
                   Discard
                 </Button>
@@ -884,6 +943,13 @@ export function RecordingModal({
                   onClick={() => setShowDiscardVideoConfirm(false)}
                 >
                   Cancel
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={handleSaveForLater}
+                  className="bg-blue-600 hover:bg-blue-700 text-white border-none"
+                >
+                  Save and Close
                 </Button>
                 <Button variant="destructive" onClick={handleConfirmClose}>
                   Discard Recording
