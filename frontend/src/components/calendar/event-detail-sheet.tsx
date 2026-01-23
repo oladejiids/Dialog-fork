@@ -20,12 +20,14 @@ interface EventDetailSheetProps {
   event: CalendarEvent | null
   onOpenChange: (open: boolean) => void
   onEdit?: (event: CalendarEvent) => void
+  onDelete?: (event: CalendarEvent) => void
 }
 
 export default function EventDetailSheet({
   event,
   onOpenChange,
   onEdit,
+  onDelete,
 }: EventDetailSheetProps) {
   const { confirm, alert } = useDialog()
   const { profile } = useAuth()
@@ -94,16 +96,21 @@ export default function EventDetailSheet({
     if (!ok) return
     setIsDeleting(true)
     try {
-      const res = await fetch(`/api/v1/calls/${event.callId ?? event.meetingCode}`, {
+      const response = await fetch(`/api/v1/calls/${event.callId ?? event.meetingCode}`, {
         method: 'DELETE',
         credentials: 'include',
       })
 
-      if (!res.ok) {
-        const msg = await res.text()
+      if (!response.ok) {
+        const msg = await response.text()
         throw new Error(msg || 'Failed to delete meeting')
       }
 
+      if (onDelete) {
+        onDelete(event)
+      }
+
+      window.dispatchEvent(new CustomEvent('calendar:events-changed'))
       onOpenChange(false)
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Failed to delete meeting')

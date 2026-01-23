@@ -1454,6 +1454,9 @@ export default function CalendarPage() {
           if (!open) setSelectedEvent(null)
         }}
         onEdit={beginEdit}
+        onDelete={(deletedEvent) => {
+          setEvents((prev) => prev.filter((e) => e.id !== deletedEvent.id))
+        }}
       />
     </div>
   )
