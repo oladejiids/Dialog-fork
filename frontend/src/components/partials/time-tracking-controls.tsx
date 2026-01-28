@@ -344,6 +344,7 @@ function StartSessionView({
     lat: number;
     lng: number;
   } | null>(null);
+  const [isDetecting, setIsDetecting] = useState(true);
   const [starting, setStarting] = useState(false);
   const [search, setSearch] = useState("");
   const [searchResults, setSearchResults] = useState<ApiTask[]>([]);
@@ -411,14 +412,26 @@ function StartSessionView({
                 name:
                   city && country ? `${city}, ${country}` : data.display_name,
               }));
+            } else {
+              setLocation((prev) => ({ ...prev, name: "Unknown location" }));
             }
           } catch (e) {
             console.error("Reverse geocoding failed", e);
+            setLocation((prev) => ({ ...prev, name: "Unknown location" }));
+          } finally {
+            setIsDetecting(false);
           }
         },
-        (err) => console.error("Geolocation failed:", err),
+        (err) => {
+          console.error("Geolocation failed:", err);
+          setIsDetecting(false);
+          setLocation((prev) => ({ ...prev, name: "Unknown location" }));
+        },
         { enableHighAccuracy: true },
       );
+    } else {
+      setIsDetecting(false);
+      setLocation((prev) => ({ ...prev, name: "Unknown location" }));
     }
   }, []);
 
@@ -1083,13 +1096,15 @@ function StartSessionView({
         <Button
           className="px-4 py-2 rounded-lg bg-[#E8E8E8] text-black hover:bg-white text-sm font-medium transition-colors"
           onClick={handleStart}
-          disabled={starting || disableNewSession}
+          disabled={starting || disableNewSession || isDetecting}
         >
           {starting
             ? "Starting..."
             : disableNewSession
               ? "Pending Reflection"
-              : "Save & Start Session"}
+              : isDetecting
+                ? "Detecting..."
+                : "Save & Start Session"}
         </Button>
       </div>
     </div>
