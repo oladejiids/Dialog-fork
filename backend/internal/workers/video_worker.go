@@ -218,6 +218,12 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 // ProcessVideo starts processing a video in a goroutine
 func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 	go func() {
+		// Check if already being processed
+		if w.isProcessing(videoID) {
+			slog.Info("Video already being processed, skipping duplicate request", "video_id", videoID, "team_id", teamID)
+			return
+		}
+
 		// Acquire a processing slot (blocks if all slots are in use)
 		w.processingSlots <- struct{}{}
 		defer func() {
