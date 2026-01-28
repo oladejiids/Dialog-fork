@@ -40,6 +40,16 @@ type TaskAssignee struct {
 	AssignedAt time.Time `json:"assignedAt"`
 }
 
+// TaskDependency represents a link where one task depends on another.
+type TaskDependency struct {
+	ID              uint      `gorm:"primaryKey" json:"id"`
+	TeamID          string    `gorm:"size:36;index;not null" json:"teamId"`
+	ProjectSlug     string    `gorm:"size:255;not null;index:idx_task_dep_proj" json:"projectSlug"`
+	TaskID          uint      `gorm:"not null;index:idx_task_dep_task" json:"taskId"`             // The task that HAS the dependency
+	DependsOnTaskID uint      `gorm:"not null;index:idx_task_dep_depends" json:"dependsOnTaskID"` // The task that MUST be done first
+	CreatedAt       time.Time `json:"createdAt"`
+}
+
 // TaskSequence stores the next issue-style number per project.
 type TaskSequence struct {
 	ID          uint      `gorm:"primaryKey" json:"id"`

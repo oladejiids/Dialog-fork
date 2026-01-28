@@ -39,6 +39,7 @@ interface CallState {
   hasJoined: boolean;
   isConnecting: boolean;
   isRecording: boolean;
+  isRecordingStarting: boolean;
   egressId: string | null;
   isOrganizer: boolean;
   projectRole: string | null;
@@ -84,6 +85,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isConnecting, setIsConnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isRecording, setIsRecording] = useState(false);
+  const [isRecordingStarting, setIsRecordingStarting] = useState(false);
   const [egressId, setEgressId] = useState<string | null>(null);
   const [isOrganizer, setIsOrganizer] = useState(false);
   const [projectRole, setProjectRole] = useState<string | null>(null);
@@ -92,11 +94,19 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isVideoOff, setIsVideoOff] = useState(false);
   const [conflictState, setConflictState] = useState<ConflictState | null>(null);
   const roomRef = useRef<Room | null>(null);
+  const isTogglingRecordingRef = useRef<boolean>(false);
+  const recordingStartTimeRef = useRef<number | null>(null);
 
   const updateParticipants = useCallback((currentRoom: Room) => {
     const remotes = Array.from(currentRoom.remoteParticipants.values());
     const visibleRemotes = remotes.filter(p => {
+      // Filter out recording bots
       if (p.identity && p.identity.startsWith('recording-bot-')) {
+        return false;
+      }
+      // Filter out transcription agents
+      // Transcription agents have identity like "agent-AJ_..." (assigned by LiveKit) or "transcription-agent-..."
+      if (p.identity && (p.identity.startsWith('agent-AJ_') || p.identity.startsWith('transcription-agent-'))) {
         return false;
       }
       // @ts-expect-error - isHidden might not be in types
@@ -503,35 +513,95 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const toggleRecording = useCallback(async () => {
     if (!meetingCode || !room) return;
 
+    // Prevent duplicate start/stop requests
+    if (isTogglingRecordingRef.current) {
+      console.log('[Recording] Toggle already in progress, ignoring duplicate request');
+      return;
+    }
+
+    isTogglingRecordingRef.current = true;
+
     try {
       if (isRecording && egressId) {
+        // Check if minimum recording time has elapsed (15 seconds)
+        const MIN_RECORDING_TIME = 15000; // 15 seconds in milliseconds
+        const now = Date.now();
+        const startTime = recordingStartTimeRef.current;
+        
+        if (startTime) {
+          const elapsed = now - startTime;
+          if (elapsed < MIN_RECORDING_TIME) {
+            const remaining = Math.ceil((MIN_RECORDING_TIME - elapsed) / 1000);
+            console.log(`[Recording] ⏳ Pipeline still initializing, wait ${remaining}s more`);
+            toast.info(`Recording is starting... please wait ${remaining} more seconds`, { 
+              duration: 3000 
+            });
+            isTogglingRecordingRef.current = false;
+            return; // Block stop request
+          }
+        }
+
+        console.log('[Recording] 🛑 Stopping recording', {
+          egressId,
+          elapsed: startTime ? `${((now - startTime) / 1000).toFixed(1)}s` : 'unknown',
+        });
+        
         const url = `/calls/${meetingCode}/recording/stop?egressId=${encodeURIComponent(egressId)}`;
         await apiRequest(url, { method: 'POST' });
 
-        const encoder = new TextEncoder();
-        const payload = encoder.encode(JSON.stringify({ type: 'recording', status: 'stopped' }));
-        await room.localParticipant.publishData(payload, { reliable: true });
-
+        // Backend broadcasts the stopped message and terminates the call
+        // Don't try to publishData here - room is being closed by backend
+        // Update state optimistically for immediate UI feedback
         setIsRecording(false);
         setEgressId(null);
+        recordingStartTimeRef.current = null;
+        
+        console.log('[Recording] ✅ Recording stopped successfully');
       } else {
+        console.log('[Recording] ▶️  Starting recording', { 
+          meetingCode, 
+          timestamp: new Date().toISOString() 
+        });
+        
+        setIsRecordingStarting(true);
+        recordingStartTimeRef.current = Date.now();
+        
         const response = await apiRequest<{ egressId: string }>(
           `/calls/${meetingCode}/recording/start`,
           { method: 'POST' }
         );
 
-        const encoder = new TextEncoder();
-        const payload = encoder.encode(JSON.stringify({ type: 'recording', status: 'started' }));
-        await room.localParticipant.publishData(payload, { reliable: true });
+        console.log('[Recording] 🎬 Recording API success', { 
+          egressId: response.egressId,
+          timestamp: new Date().toISOString()
+        });
 
+        // Backend broadcasts the started message to all participants
+        // The dataReceived handler will update state when backend broadcast arrives
+        // We set local state optimistically for immediate UI feedback
         setEgressId(response.egressId);
         setIsRecording(true);
+
+        // After 15 seconds, clear "starting" state
+        setTimeout(() => {
+          console.log('[Recording] ✅ Pipeline fully initialized');
+          setIsRecordingStarting(false);
+        }, 15000);
       }
     } catch (err) {
-      console.error('Failed to toggle recording:', err);
+      console.error('[Recording] ❌ Failed to toggle recording:', err);
+      
+      // Reset recording starting state on error
+      if (isRecordingStarting) {
+        setIsRecordingStarting(false);
+        recordingStartTimeRef.current = null;
+      }
+      
       throw err;
+    } finally {
+      isTogglingRecordingRef.current = false;
     }
-  }, [room, meetingCode, isRecording, egressId]);
+  }, [room, meetingCode, isRecording, egressId, isRecordingStarting]);
 
   useEffect(() => {
     const isOnCallPage = location.pathname.startsWith('/live-call/');
@@ -555,6 +625,18 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         if (message.type === 'recording' && message.status) {
           setIsRecording(message.status === 'started');
+          
+          // Sync egressId across all participants
+          if (message.status === 'started' && message.egressId) {
+            setEgressId(message.egressId);
+            setIsRecordingStarting(false); // Clear starting state when broadcast confirms
+            console.log('[Recording] Synced egressId from broadcast:', message.egressId);
+          } else if (message.status === 'stopped') {
+            setEgressId(null);
+            setIsRecordingStarting(false); // Ensure starting state is cleared
+            recordingStartTimeRef.current = null;
+            console.log('[Recording] Cleared egressId from broadcast');
+          }
         } else if (message.type === 'call_ended') {
           if (isNavigatingRef.current) {
             leaveCall();
@@ -622,6 +704,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       hasJoined,
       isConnecting,
       isRecording,
+      isRecordingStarting,
       egressId,
       isOrganizer,
       projectRole,
@@ -648,6 +731,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     hasJoined,
     isConnecting,
     isRecording,
+    isRecordingStarting,
     egressId,
     isOrganizer,
     projectRole,

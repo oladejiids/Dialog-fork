@@ -31,6 +31,7 @@ const InvitePage = lazy(() => import('@/components/pages/invite'));
 const ProjectSettingsPage = lazy(() => import('@/components/pages/project-settings'));
 const CalendarPage = lazy(() => import('@/components/pages/calendar'));
 const TasksPage = lazy(() => import('@/components/pages/tasks'));
+const TaskDetail = lazy(() => import('@/components/pages/task-detail'));
 const UsersPage = lazy(() => import('@/components/pages/users'));
 const UserVideosPage = lazy(() => import('@/components/pages/user-videos'));
 const ActivityPage = lazy(() => import('@/components/pages/activity'));
@@ -77,12 +78,12 @@ function App() {
       if (location.pathname.startsWith('/onboarding')) {
         return;
       }
-      
+
       // Skip if on signup page (user is in the middle of signup flow)
       if (location.pathname.startsWith('/signup')) {
         return;
       }
-      
+
       // First, fetch user's teams
       fetch(apiUrl('/teams'), { credentials: 'include' })
         .then(res => {
@@ -188,6 +189,7 @@ function App() {
             <Route path="/calendar" element={<CalendarPage />} />
             {/* Tasks route */}
             <Route path="/tasks" element={<TasksPage />} />
+            <Route path="/tasks/:projectSlug/:taskNumber" element={<TaskDetail />} />
             {/* Users routes */}
             <Route path="/users" element={<UsersPage />} />
             <Route path="/users/:userId" element={<UserVideosPage />} />

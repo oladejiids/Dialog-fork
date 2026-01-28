@@ -28,6 +28,8 @@ interface ChatMessage {
     replyToId?: string;
     createdAt: string;
     timestamp?: number;
+    commentType?: string;
+    segmentId?: string; // Actual segment ID for deduplication
 
     replyTo?: {
         senderName: string;
@@ -84,8 +86,46 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                 if (!res.ok) throw new Error('Failed to load chat');
                 const comments = await res.json();
                 
-                // Convert Comments to ChatMessage format for display
-                const chatMessages: ChatMessage[] = comments.map((comment: any) => ({
+                console.log('[ChatOverlay] Fetched comments from API:', {
+                    total: comments.length,
+                    breakdown: {
+                        chat: comments.filter((c: any) => c.commentType === 'chat').length,
+                        transcript: comments.filter((c: any) => c.commentType === 'transcript').length,
+                    },
+                    comments: comments.map((c: any) => ({
+                        id: c.id,
+                        type: c.commentType,
+                        text: c.text?.substring(0, 30),
+                        timestampSec: c.timestampSec,
+                        createdAt: c.createdAt,
+                        sender: c.author?.name || 'unknown',
+                    })),
+                });
+                
+                // Convert Comments and Transcript Segments to ChatMessage format for display
+                const chatMessages: ChatMessage[] = comments.map((comment: any) => {
+                    // Handle transcript segments (commentType === 'transcript')
+                    if (comment.commentType === 'transcript') {
+                        // Extract actual segment ID from virtual ID (format: "transcript-{uuid}")
+                        const segmentId = comment.id.startsWith('transcript-') 
+                            ? comment.id.replace('transcript-', '')
+                            : undefined;
+                        return {
+                            id: comment.id,
+                            senderName: comment.author?.name || comment.transcriptSegment?.speakerName || 'Speaker',
+                            senderIdentity: comment.authorId || comment.transcriptSegment?.participantIdentity || '',
+                            text: comment.text,
+                            isBot: false,
+                            replyToId: comment.parentCommentId,
+                            createdAt: comment.createdAt,
+                            timestamp: comment.timestampSec ? comment.timestampSec * 1000 : undefined,
+                            avatarUrl: comment.author?.avatarUrl,
+                            commentType: 'transcript',
+                            segmentId: segmentId,
+                        };
+                    }
+                    // Handle regular chat messages
+                    return {
                     id: comment.id,
                     senderName: comment.author?.name || comment.author || 'Unknown',
                     senderIdentity: comment.authorId || comment.author?.id || '',
@@ -93,11 +133,81 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                     isBot: false,
                     replyToId: comment.parentCommentId,
                     createdAt: comment.createdAt,
-                    timestamp: comment.timestampSec,
+                        timestamp: comment.timestampSec ? comment.timestampSec * 1000 : undefined,
                     avatarUrl: comment.author?.avatarUrl,
-                }));
+                        commentType: comment.commentType || 'chat',
+                    };
+                });
                 
-                setMessages(chatMessages);
+                // Sort strictly by createdAt (when created) for all message types
+                // This ensures chronological order regardless of type (chat, transcript, reply)
+                chatMessages.sort((a, b) => {
+                    const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+                    const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+                    return timeA - timeB;
+                });
+                
+                console.log('[ChatOverlay] After sorting:', {
+                    total: chatMessages.length,
+                    sorted: chatMessages.map(m => ({
+                        id: m.id,
+                        type: m.commentType,
+                        text: m.text?.substring(0, 30),
+                        timestamp: m.timestamp,
+                        createdAt: m.createdAt,
+                        sortTime: (m.commentType === 'transcript' && m.timestamp) 
+                            ? m.timestamp 
+                            : (m.createdAt ? new Date(m.createdAt).getTime() : 0),
+                        sender: m.senderName,
+                    })),
+                });
+                
+                // Merge with existing messages and deduplicate by segmentId (for transcripts) or id (for chat)
+                setMessages(prev => {
+                    const existingMap = new Map<string, ChatMessage>();
+                    
+                    // Add existing messages to map, keyed by segmentId (for transcripts) or id (for chat)
+                    prev.forEach(msg => {
+                        const key = msg.commentType === 'transcript' && msg.segmentId 
+                            ? `segment-${msg.segmentId}` 
+                            : `id-${msg.id}`;
+                        existingMap.set(key, msg);
+                    });
+                    
+                    // Add new messages from API, skipping duplicates
+                    let addedCount = 0;
+                    let skippedCount = 0;
+                    chatMessages.forEach(msg => {
+                        const key = msg.commentType === 'transcript' && msg.segmentId 
+                            ? `segment-${msg.segmentId}` 
+                            : `id-${msg.id}`;
+                        
+                        if (!existingMap.has(key)) {
+                            existingMap.set(key, msg);
+                            addedCount++;
+                        } else {
+                            skippedCount++;
+                        }
+                    });
+                    
+                    console.log('[ChatOverlay] Merged messages:', {
+                        existing: prev.length,
+                        fromApi: chatMessages.length,
+                        added: addedCount,
+                        skipped: skippedCount,
+                        final: existingMap.size,
+                    });
+                    
+                    // Convert map back to array and sort strictly by createdAt
+                    const merged = Array.from(existingMap.values());
+                    merged.sort((a, b) => {
+                        const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+                        const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+                        return timeA - timeB;
+                    });
+                    
+                    return merged;
+                });
             } catch (err) {
                 console.error("Failed to fetch chat history", err);
             }
@@ -161,7 +271,7 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
     }, [mentionTriggerIndex, mentionQuery, newMessage]);
 
 
-    // Listen for P2P chat messages
+    // Listen for P2P chat messages and transcript segments
     useEffect(() => {
         if (!room) return;
 
@@ -188,8 +298,83 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                     };
 
                     setMessages(prev => {
-                        if (prev.some(m => m.id === newMsg.id)) return prev;
-                        return [...prev, newMsg];
+                        if (prev.some(m => m.id === newMsg.id)) {
+                            console.log('[ChatOverlay] Duplicate chat message detected, skipping:', newMsg.id);
+                            return prev;
+                        }
+                        console.log('[ChatOverlay] Adding new chat message:', {
+                            id: newMsg.id,
+                            text: newMsg.text?.substring(0, 30),
+                            createdAt: newMsg.createdAt,
+                            timestamp: newMsg.timestamp,
+                            replyToId: newMsg.replyToId,
+                        });
+                        const updated = [...prev, newMsg];
+                        // Sort strictly by createdAt (when created) for all message types
+                        updated.sort((a, b) => {
+                            const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+                            const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+                            return timeA - timeB;
+                        });
+                        return updated;
+                    });
+                } else if (json.type === 'transcript') {
+                    const transcriptId = json.id || `transcript-${json.sequenceNumber || Date.now()}`;
+                    const segmentId = json.segmentId || (transcriptId.startsWith('transcript-') ? transcriptId.replace('transcript-', '') : undefined);
+                    const newMsg: ChatMessage = {
+                        id: transcriptId,
+                        senderName: json.speakerName || 'Speaker',
+                        senderIdentity: json.participantIdentity || '',
+                        text: json.text,
+                        isBot: false,
+                        createdAt: json.createdAt || new Date().toISOString(), // Use actual createdAt from backend
+                        timestamp: json.startTimeMs || Date.now(),
+                        commentType: 'transcript',
+                        segmentId: segmentId,
+                    };
+
+                    console.log('[ChatOverlay] Received real-time transcript:', {
+                        id: transcriptId,
+                        segmentId: segmentId,
+                        text: json.text?.substring(0, 30),
+                        startTimeMs: json.startTimeMs,
+                        sequenceNumber: json.sequenceNumber,
+                        speakerName: json.speakerName,
+                    });
+
+                    setMessages(prev => {
+                        // Deduplicate by segmentId (actual UUID) or virtual ID - same transcript segment should not appear twice
+                        const existing = segmentId 
+                            ? prev.find(m => m.segmentId === segmentId || m.id === transcriptId)
+                            : prev.find(m => m.id === transcriptId);
+                        if (existing) {
+                            console.log('[ChatOverlay] Duplicate transcript detected, skipping:', {
+                                virtualId: transcriptId,
+                                segmentId: segmentId,
+                                existing: {
+                                    id: existing.id,
+                                    segmentId: existing.segmentId,
+                                    text: existing.text?.substring(0, 30),
+                                    timestamp: existing.timestamp,
+                                },
+                                incoming: {
+                                    id: transcriptId,
+                                    segmentId: segmentId,
+                                    text: json.text?.substring(0, 30),
+                                    timestamp: json.startTimeMs,
+                                },
+                            });
+                            return prev;
+                        }
+                        console.log('[ChatOverlay] Adding new transcript, current count:', prev.length);
+                        const updated = [...prev, newMsg];
+                        // Sort strictly by createdAt (when created) for all message types
+                        updated.sort((a, b) => {
+                            const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+                            const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+                            return timeA - timeB;
+                        });
+                        return updated;
                     });
                 }
             } catch (error) {

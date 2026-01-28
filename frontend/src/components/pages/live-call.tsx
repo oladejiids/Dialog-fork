@@ -28,6 +28,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useSidebar } from '@/components/ui/sidebar';
+import { activityTracker } from '@/lib/activity-tracker';
 
 import { LiveCallLayout } from '@/components/livekit/live-call-layout';
 import { CustomVideoConference } from '@/components/livekit/custom-video-conference';
@@ -579,10 +580,12 @@ export default function LiveCall() {
     hasJoined,
     isConnecting,
     isRecording,
+    isRecordingStarting,
     isOrganizer,
     canRecord,
     isMinimized,
     error: callError,
+    callIdUuid,
     joinCall,
     leaveCall,
     minimizeCall,
@@ -592,6 +595,38 @@ export default function LiveCall() {
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
   const seenMessageIds = useRef<Set<string>>(new Set());
+  
+  // Caption configuration
+  const [captionStackSize, setCaptionStackSize] = useState(3);
+  const captionDisplayStartRef = useRef<Map<string, number>>(new Map());
+  
+  // Caption type with age and opacity
+  type LiveCaption = {
+    text: string;
+    speakerName: string;
+    timestamp: number;
+    speakerId?: string;
+    age?: number;
+    opacity?: number;
+  };
+  
+  const [liveCaptions, setLiveCaptions] = useState<LiveCaption[]>([]);
+  const [captionsEnabled, setCaptionsEnabled] = useState(true);
+  const captionTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const lastCaptionUpdateRef = useRef<number>(0);
+  const captionsInitializedRef = useRef<boolean>(false);
+  
+  // Detect screen size for responsive stack size
+  useEffect(() => {
+    const updateStackSize = () => {
+      const isMobile = window.innerWidth < 768;
+      setCaptionStackSize(isMobile ? 2 : 3);
+    };
+    
+    updateStackSize();
+    window.addEventListener('resize', updateStackSize);
+    return () => window.removeEventListener('resize', updateStackSize);
+  }, []);
 
   // Inactivity State
   const [showInactivityWarning, setShowInactivityWarning] = useState(false);
@@ -667,6 +702,99 @@ export default function LiveCall() {
         const strData = decoder.decode(payload);
         const json = JSON.parse(strData);
 
+        // Handle transcript captions - optimized for fast updates with smooth transitions
+        if (json.type === 'transcript') {
+          const now = Date.now();
+          lastCaptionUpdateRef.current = now;
+          
+          // Calculate opacity based on age
+          const calculateOpacity = (age: number): number => {
+            if (age < 2000) return 1.0;      // 0-2s: Full opacity
+            if (age < 4000) return 0.7;      // 2-4s: 70% opacity
+            if (age < 6000) return 0.4;      // 4-6s: 40% opacity
+            return 0;                        // 6s+: Remove
+          };
+          
+          setLiveCaptions((prev: LiveCaption[]) => {
+            const newCaption: LiveCaption = {
+              text: json.text,
+              speakerName: json.speakerName || 'Unknown',
+              timestamp: json.startTimeMs || now,
+              speakerId: json.speakerId || json.speakerName || 'unknown',
+              age: 0,
+              opacity: 1.0
+            };
+            
+            // Track display start time for new caption
+            const captionKey = `${newCaption.speakerId}-${newCaption.timestamp}`;
+            if (!captionDisplayStartRef.current.has(captionKey)) {
+              captionDisplayStartRef.current.set(captionKey, now);
+            }
+            
+            const minDisplayDuration = 2000; // Minimum 2 seconds display
+            const maxAge = 6000; // Maximum 6 seconds age
+            
+            // Filter captions: keep if within threshold AND (new OR displayed long enough)
+            const validCaptions = prev.filter(caption => {
+              const age = now - caption.timestamp;
+              if (age > maxAge) return false; // Remove if older than 6 seconds
+              
+              const captionKey = `${caption.speakerId}-${caption.timestamp}`;
+              const displayStart = captionDisplayStartRef.current.get(captionKey) || caption.timestamp;
+              const displayAge = now - displayStart;
+              
+              // Keep if within 5 second threshold AND (displayed for min duration OR still new)
+              return age <= 5000 && (displayAge >= minDisplayDuration || age < 2000);
+            });
+            
+            // Calculate age and opacity for all captions
+            const captionsWithOpacity = validCaptions.map(caption => {
+              const age = now - caption.timestamp;
+              return {
+                ...caption,
+                age: age,
+                opacity: calculateOpacity(age)
+              };
+            }).filter(c => c.opacity > 0);
+            
+            // Check if same speaker - update their caption, otherwise add new
+            const existingIndex = captionsWithOpacity.findIndex(c => c.speakerId === newCaption.speakerId);
+            if (existingIndex >= 0) {
+              // Update existing speaker's caption
+              const updated = [...captionsWithOpacity];
+              updated[existingIndex] = {
+                ...newCaption,
+                age: 0,
+                opacity: 1.0
+              };
+              return updated.sort((a, b) => a.timestamp - b.timestamp);
+            } else {
+              // New speaker or different speaker - add to list
+              const updated = [...captionsWithOpacity, {
+                ...newCaption,
+                age: 0,
+                opacity: 1.0
+              }];
+              // Keep max configured concurrent speakers (3 desktop, 2 mobile)
+              return updated.sort((a, b) => a.timestamp - b.timestamp).slice(-captionStackSize);
+            }
+          });
+          
+          // Clear existing timeout and set new one (5 seconds instead of 3.5)
+          if (captionTimeoutRef.current) {
+            clearTimeout(captionTimeoutRef.current);
+          }
+          captionTimeoutRef.current = setTimeout(() => {
+            const timeSinceLastUpdate = Date.now() - lastCaptionUpdateRef.current;
+            if (timeSinceLastUpdate >= 5000) {
+              setLiveCaptions([]);
+              captionDisplayStartRef.current.clear();
+            }
+          }, 5000);
+          
+          return;
+        }
+
         if (json.type === 'chat') {
           // Skip bot messages
           if (json.isBot) return;
@@ -714,13 +842,45 @@ export default function LiveCall() {
     }
   }, [isChatOpen]);
 
+  // Log initial caption state when joining call
+  useEffect(() => {
+    if (hasJoined && callIdUuid && !captionsInitializedRef.current) {
+      captionsInitializedRef.current = true;
+      // Log initial caption enabled state
+      activityTracker.logActivity(callIdUuid, {
+        activityType: 'caption_toggle',
+        action: 'enable',
+      }).catch(err => {
+        console.error('[LiveCall] Failed to log initial caption state:', err);
+      });
+    } else if (!hasJoined) {
+      captionsInitializedRef.current = false;
+    }
+  }, [hasJoined, callIdUuid]);
+
   // Reset unread count when leaving call
   useEffect(() => {
     if (!hasJoined) {
       setUnreadChatCount(0);
       seenMessageIds.current.clear();
+      setLiveCaptions([]);
+      captionDisplayStartRef.current.clear();
+      if (captionTimeoutRef.current) {
+        clearTimeout(captionTimeoutRef.current);
+        captionTimeoutRef.current = null;
+      }
     }
   }, [hasJoined]);
+
+  // Cleanup caption timeout on unmount
+  useEffect(() => {
+    return () => {
+      if (captionTimeoutRef.current) {
+        clearTimeout(captionTimeoutRef.current);
+      }
+      captionDisplayStartRef.current.clear();
+    };
+  }, []);
 
 
   // Inactivity Timer
@@ -1020,6 +1180,7 @@ export default function LiveCall() {
       onToggleChat={() => setIsChatOpen(!isChatOpen)}
       meetingCode={meetingCode}
       isRecording={isRecording}
+      isRecordingStarting={isRecordingStarting}
     >
       <div className="w-full h-full flex flex-col bg-background">
         <div className={cn(
@@ -1027,6 +1188,50 @@ export default function LiveCall() {
           "overflow-hidden"
         )}>
           <CustomVideoConference participants={participants} room={room} />
+          
+          {/* Live Captions Overlay - Smooth transitions with fade + slide, content-based width */}
+          {captionsEnabled && liveCaptions.length > 0 && (
+            <div className="absolute bottom-20 left-0 right-0 z-30 pointer-events-none flex justify-center">
+              <div className="flex flex-col gap-1 items-center">
+                {liveCaptions.map((caption, index) => {
+                  const isNewest = index === liveCaptions.length - 1;
+                  const opacity = caption.opacity ?? 1.0;
+                  
+                  return (
+                    <div
+                      key={`${caption.speakerId}-${caption.timestamp}-${index}`}
+                      className={cn(
+                        "bg-black/40 backdrop-blur-xl text-white rounded-md px-3 py-1.5",
+                        "text-xs font-medium leading-tight",
+                        "shadow-2xl border border-white/10",
+                        "transition-all duration-300 ease-out",
+                        "inline-flex items-center gap-1.5",
+                        "max-w-[90vw]",
+                        isNewest && "animate-in fade-in slide-in-from-bottom-2"
+                      )}
+                      style={{
+                        opacity,
+                        transform: `translateY(${index * -4}px)`,
+                        textShadow: '0 1px 3px rgba(0, 0, 0, 0.8), 0 0 8px rgba(0, 0, 0, 0.4)',
+                        letterSpacing: '0.01em',
+                        backdropFilter: 'blur(12px) saturate(180%)',
+                        transition: 'opacity 0.3s ease-in-out, transform 0.3s ease-out',
+                      }}
+                    >
+                      {/* Speaker name badge - compact */}
+                      <div className="text-[10px] text-white/60 font-semibold whitespace-nowrap flex-shrink-0">
+                        {caption.speakerName}:
+                      </div>
+                      {/* Caption text - compact with small height, wraps naturally */}
+                      <div className="text-white text-xs leading-tight">
+                        {caption.text}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Auto-collapse sidebar on join (only for authenticated users who have sidebar) */}
@@ -1049,11 +1254,27 @@ export default function LiveCall() {
               unreadChatCount={unreadChatCount}
               onShare={handleShare}
               isRecording={isRecording}
+              isRecordingStarting={isRecordingStarting}
               onToggleRecording={handleToggleRecording}
               isRecordingLoading={false}
               isOrganizer={isOrganizer}
               canRecord={canRecord}
               onDisconnect={handleLeave}
+              captionsEnabled={captionsEnabled}
+              onToggleCaptions={() => {
+                const newState = !captionsEnabled;
+                setCaptionsEnabled(newState);
+                
+                // Log caption toggle activity
+                if (callIdUuid) {
+                  activityTracker.logActivity(callIdUuid, {
+                    activityType: 'caption_toggle',
+                    action: newState ? 'enable' : 'disable',
+                  }).catch(err => {
+                    console.error('[LiveCall] Failed to log caption toggle:', err);
+                  });
+                }
+              }}
             />
           </div>
 

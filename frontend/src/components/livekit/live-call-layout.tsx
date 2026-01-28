@@ -12,6 +12,7 @@ interface LiveCallLayoutProps {
     onToggleChat: () => void;
     meetingCode?: string;
     isRecording?: boolean;
+    isRecordingStarting?: boolean;
 }
 
 export function LiveCallLayout({
@@ -20,7 +21,8 @@ export function LiveCallLayout({
     chatOpen,
     onToggleChat,
     meetingCode,
-    isRecording
+    isRecording,
+    isRecordingStarting
 }: LiveCallLayoutProps) {
     const isMobile = useIsMobile();
 
@@ -35,13 +37,18 @@ export function LiveCallLayout({
                 isMobile && "pt-[env(safe-area-inset-top,0px)]"
             )}>
                 {/* Global Recording Indicator */}
-                {isRecording && (
+                {(isRecording || isRecordingStarting) && (
                     <div className={cn(
-                        "absolute z-50 flex items-center gap-2 px-3 py-1.5 bg-red-500/90 backdrop-blur-sm rounded-full shadow-sm animate-pulse",
+                        "absolute z-50 flex items-center gap-2 px-3 py-1.5 backdrop-blur-sm rounded-full shadow-sm animate-pulse",
+                        isRecordingStarting 
+                            ? "bg-yellow-500/90" 
+                            : "bg-red-500/90",
                         isMobile ? "top-[calc(1rem+env(safe-area-inset-top,0px))] left-4" : "top-4 left-4"
                     )}>
                         <div className="w-2.5 h-2.5 rounded-full bg-white" />
-                        <span className="text-white text-xs font-bold tracking-wider">REC</span>
+                        <span className="text-white text-xs font-bold tracking-wider">
+                            {isRecordingStarting ? "STARTING..." : "REC"}
+                        </span>
                     </div>
                 )}
                 {children}

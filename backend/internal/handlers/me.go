@@ -3,7 +3,6 @@ package handlers
 import (
 	"net/http"
 
-	"github.com/IDS-Company/Ascents-Dialog/backend/internal/config"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
 )
@@ -69,17 +68,18 @@ func (h *Handler) Quota(c *gin.Context) {
 //	@Failure		500	{object}	ErrorEnvelope
 //	@Router			/me/projects [get]
 func (h *Handler) MyProjects(c *gin.Context) {
-	uid := currentUserID(c)
 	teamID := c.GetString("team.id")
+
+	accessibleSlugs, isUnrestricted, err := h.getUserAccessibleProjectSlugs(c)
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "permission check failed")
+		return
+	}
 
 	var projects []models.Project
 
-	// Check if user is a team owner
-	var teamMember models.TeamMember
-	isTeamOwner := h.DB.Where("team_id = ? AND user_id = ? AND role = ?", teamID, uid, "owner").First(&teamMember).Error == nil
-
 	// Super admin or team owner sees all projects in the team
-	if config.IsSuperAdmin(uid) || isTeamOwner {
+	if isUnrestricted {
 		if err := h.DB.Where("team_id = ?", teamID).Order("created_at DESC").Find(&projects).Error; err != nil {
 			respondError(c, http.StatusInternalServerError, "db error")
 			return
@@ -88,18 +88,9 @@ func (h *Handler) MyProjects(c *gin.Context) {
 		return
 	}
 
-	// Regular users: Get project slugs where user is a member
-	var memberSlugs []string
-	if err := h.DB.Model(&models.ProjectMember{}).
-		Where("user_id = ?", uid).
-		Pluck("project_slug", &memberSlugs).Error; err != nil {
-		respondError(c, http.StatusInternalServerError, "db error")
-		return
-	}
-
-	// Get projects by slugs and team
-	if len(memberSlugs) > 0 {
-		if err := h.DB.Where("slug IN ? AND team_id = ?", memberSlugs, teamID).
+	// Regular users: Get projects by accessible slugs and team
+	if len(accessibleSlugs) > 0 {
+		if err := h.DB.Where("slug IN ? AND team_id = ?", accessibleSlugs, teamID).
 			Order("created_at DESC").
 			Find(&projects).Error; err != nil {
 			respondError(c, http.StatusInternalServerError, "db error")

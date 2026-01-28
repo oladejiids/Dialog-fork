@@ -131,6 +131,7 @@ create_tarball() {
         --exclude='.DS_Store' \
         --exclude='__pycache__' \
         --exclude='.pytest_cache' \
+        --exclude='venv' \
         --exclude='.env.local' \
         --exclude='.env.prod' \
         --exclude='gcp.env' \
@@ -140,6 +141,7 @@ create_tarball() {
         frontend \
         nginx \
         livekit \
+        transcription-agent \
         docker-compose.yml \
         .env \
         .env.example \
@@ -247,8 +249,28 @@ deploy_on_vm() {
         sudo docker compose build --no-cache
         sudo docker compose up -d
         
+        echo '=== Ensuring single transcription-agent instance ==='
+        # Scale transcription-agent to exactly 1 instance
+        sudo docker compose up -d --scale transcription-agent=1 transcription-agent || true
+        
+        echo '=== Stopping any extra transcription-agent instances ==='
+        # Stop any additional instances that might have been started
+        sudo docker compose ps --services | grep -q transcription-agent && \
+            sudo docker compose ps transcription-agent | tail -n +2 | awk '{print \$1}' | tail -n +2 | \
+            xargs -r sudo docker stop 2>/dev/null || true
+        
         echo '=== Checking container status ==='
         sudo docker compose ps
+        
+        echo '=== Verifying transcription-agent instance count ==='
+        AGENT_COUNT=\$(sudo docker compose ps transcription-agent 2>/dev/null | grep -c 'Up' || echo '0')
+        echo 'Found' \$AGENT_COUNT 'transcription-agent instances'
+        if [ "\$AGENT_COUNT" -gt 1 ]; then
+            echo 'WARNING: Multiple instances detected. Stopping extras...'
+            sudo docker compose ps transcription-agent | tail -n +2 | awk '{print \$1}' | tail -n +2 | \
+                head -n -\$((\$AGENT_COUNT - 1)) | xargs -r sudo docker stop 2>/dev/null || true
+            echo 'Extra instances stopped'
+        fi
         
         echo '=== Deployment completed successfully ==='
         echo 'Application is running at: http://\$(curl -s ifconfig.me)'

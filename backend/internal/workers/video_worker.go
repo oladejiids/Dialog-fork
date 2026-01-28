@@ -218,21 +218,41 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 // ProcessVideo starts processing a video in a goroutine
 func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 	go func() {
-		// Check if already being processed
-		if w.isProcessing(videoID) {
-			slog.Info("Video already being processed, skipping duplicate request", "video_id", videoID, "team_id", teamID)
+		logger := slog.With("video_id", videoID, "team_id", teamID)
+
+		// Check if video is already being processed
+		w.cancelMutex.RLock()
+		_, alreadyProcessing := w.cancelFuncs[videoID]
+		w.cancelMutex.RUnlock()
+
+		if alreadyProcessing {
+			logger.Info("Video already being processed, skipping duplicate request")
 			return
 		}
 
-		// Acquire a processing slot (blocks if all slots are in use)
-		w.processingSlots <- struct{}{}
+		// Acquire a processing slot with timeout (non-blocking)
+		slotAcquired := false
+		select {
+		case w.processingSlots <- struct{}{}:
+			slotAcquired = true
+		case <-time.After(5 * time.Second):
+			logger.Warn("Failed to acquire processing slot within timeout, all slots may be busy")
+			return
+		}
+
+		// Ensure slot is always released, even on panic
 		defer func() {
-			<-w.processingSlots // Release the slot when done
+			if slotAcquired {
+				<-w.processingSlots
+			}
+			if r := recover(); r != nil {
+				logger.Error("Panic in video processing, slot released", "panic", r)
+			}
 		}()
 
-		// Create a cancellable context for this video processing job
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel() // Ensure cancel is called when processing completes
+		// Create a cancellable context with overall timeout (2 hours max)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
+		defer cancel()
 
 		// Register the cancel function so we can cancel this job if the video is deleted
 		w.cancelMutex.Lock()
@@ -246,9 +266,13 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 			w.cancelMutex.Unlock()
 		}()
 
-		logger := slog.With("video_id", videoID, "team_id", teamID)
-
 		logger.Info("Starting video processing")
+
+		// Check if context already cancelled (timeout or cancellation)
+		if ctx.Err() != nil {
+			logger.Info("Video processing cancelled before starting", "reason", ctx.Err())
+			return
+		}
 
 		tmpDir, err := os.MkdirTemp("", "video_process_"+videoID)
 		if err != nil {
@@ -704,4 +728,11 @@ func (w *VideoWorker) isProcessing(videoID string) bool {
 	defer w.cancelMutex.RUnlock()
 	_, exists := w.cancelFuncs[videoID]
 	return exists
+}
+
+// GetSlotUsage returns the current slot usage statistics
+func (w *VideoWorker) GetSlotUsage() (used, total int) {
+	total = cap(w.processingSlots)
+	used = len(w.processingSlots)
+	return used, total
 }
