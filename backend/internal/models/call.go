@@ -48,6 +48,11 @@ type Call struct {
 	LastEmptyAt             *time.Time                               `gorm:"index" json:"lastEmptyAt,omitempty"`
 	IsRecordingActive       bool                                     `json:"isRecordingActive" gorm:"-"`
 	ActiveRecordingEgressID string                                   `json:"activeRecordingEgressId" gorm:"-"`
+
+	// Transcription fields
+	TranscriptEnabled  bool       `gorm:"default:true" json:"transcriptEnabled"`
+	TranscriptID       *uuid.UUID `gorm:"type:char(36)" json:"transcriptId,omitempty"`
+	TranscriptLanguage string     `gorm:"size:10;default:'en'" json:"transcriptLanguage"`
 }
 
 // BeforeCreate hook to generate UUID for new records

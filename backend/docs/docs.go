@@ -649,6 +649,190 @@ const docTemplate = `{
                 }
             }
         },
+        "/calls/{id}/active-participants": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "calls"
+                ],
+                "summary": "Get active call participants",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Call ID or meeting code",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/handlers.ActiveParticipantResponse"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/calls/{id}/activities": {
+            "get": {
+                "description": "Retrieve all user activities for a specific call",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Activity"
+                ],
+                "summary": "Get call activities",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Call ID",
+                        "name": "call_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/models.CallActivity"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Record user activities like device switches, speaker toggles, etc.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Activity"
+                ],
+                "summary": "Log user activity",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Call ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Activity details",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.LogActivityAPIRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/calls/{id}/activities/recalculate-durations": {
+            "post": {
+                "description": "Manually trigger duration calculation for mic, camera, and screen share",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Activity"
+                ],
+                "summary": "Recalculate device durations",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Call ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
         "/calls/{id}/chat": {
             "get": {
                 "description": "Retrieves all chat messages for a call as Comments with commentType='chat'",
@@ -744,6 +928,76 @@ const docTemplate = `{
                 }
             }
         },
+        "/calls/{id}/emoji-reaction": {
+            "post": {
+                "description": "Logs when a user sends an emoji reaction during a live call",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Calls"
+                ],
+                "summary": "Send Emoji Reaction",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Call ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Emoji Data",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
         "/calls/{id}/end": {
             "post": {
                 "produces": [
@@ -779,6 +1033,76 @@ const docTemplate = `{
                             "additionalProperties": {
                                 "type": "string"
                             }
+                        }
+                    }
+                }
+            }
+        },
+        "/calls/{id}/hand-raise": {
+            "post": {
+                "description": "Raises or lowers hand during a live call",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Calls"
+                ],
+                "summary": "Update Hand Raise Status",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Call ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Hand raise status",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
                         }
                     }
                 }
@@ -954,6 +1278,53 @@ const docTemplate = `{
                             "additionalProperties": {
                                 "type": "string"
                             }
+                        }
+                    }
+                }
+            }
+        },
+        "/calls/{id}/participation": {
+            "get": {
+                "description": "Retrieve participation summary for all users in a call",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Activity"
+                ],
+                "summary": "Get participation summary",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Call ID",
+                        "name": "call_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/models.CallParticipationSummary"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
                         }
                     }
                 }
@@ -1319,6 +1690,60 @@ const docTemplate = `{
                             "additionalProperties": {
                                 "type": "string"
                             }
+                        }
+                    }
+                }
+            }
+        },
+        "/calls/{id}/users/{user_id}/activities": {
+            "get": {
+                "description": "Retrieve all activities for a specific user in a call",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Activity"
+                ],
+                "summary": "Get user activities in call",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Call ID",
+                        "name": "call_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "User ID",
+                        "name": "user_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/models.CallActivity"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
                         }
                     }
                 }
@@ -5424,6 +5849,20 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.ActiveParticipantResponse": {
+            "type": "object",
+            "properties": {
+                "displayName": {
+                    "type": "string"
+                },
+                "identity": {
+                    "type": "string"
+                },
+                "userId": {
+                    "type": "string"
+                }
+            }
+        },
         "handlers.ActivityHeatmapDayData": {
             "type": "object",
             "properties": {
@@ -5855,6 +6294,17 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.DeviceAPIObject": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
         "handlers.ErrorEnvelope": {
             "type": "object",
             "properties": {
@@ -5986,6 +6436,52 @@ const docTemplate = `{
                 "updatedAt": {
                     "type": "string",
                     "example": "2025-01-01T00:00:00Z"
+                }
+            }
+        },
+        "handlers.LogActivityAPIRequest": {
+            "type": "object",
+            "required": [
+                "activityType"
+            ],
+            "properties": {
+                "action": {
+                    "description": "For toggles: \"mute\"/\"unmute\", \"enable\"/\"disable\"",
+                    "type": "string"
+                },
+                "activityType": {
+                    "description": "\"device_switch\", \"speaker_toggle\", \"mic_toggle\", \"camera_toggle\"",
+                    "type": "string"
+                },
+                "deviceId": {
+                    "type": "string"
+                },
+                "deviceName": {
+                    "type": "string"
+                },
+                "deviceType": {
+                    "description": "\"microphone\", \"speaker\", \"camera\"",
+                    "type": "string"
+                },
+                "fromDevice": {
+                    "description": "For device switches",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/handlers.DeviceAPIObject"
+                        }
+                    ]
+                },
+                "idempotencyKey": {
+                    "description": "Prevent duplicate activities",
+                    "type": "string"
+                },
+                "toDevice": {
+                    "description": "For device switches",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/handlers.DeviceAPIObject"
+                        }
+                    ]
                 }
             }
         },
@@ -6681,6 +7177,33 @@ const docTemplate = `{
                 }
             }
         },
+        "models.ActivityType": {
+            "type": "string",
+            "enum": [
+                "join",
+                "leave",
+                "mic_change",
+                "speaker_change",
+                "camera_change",
+                "screen_share_start",
+                "screen_share_stop",
+                "hand_raise",
+                "hand_lower",
+                "emoji_reaction"
+            ],
+            "x-enum-varnames": [
+                "ActivityTypeJoin",
+                "ActivityTypeLeave",
+                "ActivityTypeMicChange",
+                "ActivityTypeSpeakerChange",
+                "ActivityTypeCameraChange",
+                "ActivityTypeScreenShareStart",
+                "ActivityTypeScreenShareStop",
+                "ActivityTypeHandRaise",
+                "ActivityTypeHandLower",
+                "ActivityTypeEmojiReaction"
+            ]
+        },
         "models.Call": {
             "type": "object",
             "properties": {
@@ -6778,6 +7301,36 @@ const docTemplate = `{
                 }
             }
         },
+        "models.CallActivity": {
+            "type": "object",
+            "properties": {
+                "activityType": {
+                    "$ref": "#/definitions/models.ActivityType"
+                },
+                "callId": {
+                    "type": "string"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "details": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "idempotencyKey": {
+                    "description": "Prevent duplicates (partial unique index)",
+                    "type": "string"
+                },
+                "timestamp": {
+                    "type": "string"
+                },
+                "userId": {
+                    "type": "string"
+                }
+            }
+        },
         "models.CallParticipant": {
             "type": "object",
             "properties": {
@@ -6797,6 +7350,47 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "participantIdentity": {
+                    "type": "string"
+                },
+                "userId": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.CallParticipationSummary": {
+            "type": "object",
+            "properties": {
+                "callId": {
+                    "type": "string"
+                },
+                "cameraEnabledDurationSeconds": {
+                    "type": "integer"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "firstJoinAt": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "joinCount": {
+                    "type": "integer"
+                },
+                "lastLeaveAt": {
+                    "type": "string"
+                },
+                "micEnabledDurationSeconds": {
+                    "type": "integer"
+                },
+                "screenShareDurationSeconds": {
+                    "type": "integer"
+                },
+                "totalDurationSeconds": {
+                    "type": "integer"
+                },
+                "updatedAt": {
                     "type": "string"
                 },
                 "userId": {

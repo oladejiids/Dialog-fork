@@ -79,12 +79,17 @@ export function useCustomRoom({
         const updateParticipants = () => {
           if (!newRoom) return;
           const remotes = Array.from(newRoom.remoteParticipants.values());
-          // Filter out hidden participants (recording bots)
+          // Filter out hidden participants (recording bots and transcription agents)
           // Hidden participants have metadata or identity that indicates they're hidden
           const visibleRemotes = remotes.filter(p => {
             // Filter out recording bots by checking identity prefix
             // Recording bots have identity like "recording-bot-{uuid}"
             if (p.identity && p.identity.startsWith('recording-bot-')) {
+              return false;
+            }
+            // Filter out transcription agents
+            // Transcription agents have identity like "agent-AJ_..." (assigned by LiveKit) or "transcription-agent-..."
+            if (p.identity && (p.identity.startsWith('agent-AJ_') || p.identity.startsWith('transcription-agent-'))) {
               return false;
             }
             // Also check if participant is marked as hidden (if LiveKit exposes this)

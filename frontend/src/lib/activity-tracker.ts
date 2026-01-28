@@ -11,7 +11,7 @@ interface QueuedActivity {
 }
 
 export interface ActivityPayload {
-  activityType: 'device_switch' | 'speaker_toggle' | 'mic_toggle' | 'camera_toggle';
+  activityType: 'device_switch' | 'speaker_toggle' | 'mic_toggle' | 'camera_toggle' | 'caption_toggle';
   action?: string;
   deviceType?: string;
   deviceId?: string;

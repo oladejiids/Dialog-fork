@@ -3,6 +3,7 @@ package handlers
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"strconv"
@@ -32,6 +33,7 @@ type Handler struct {
 	APIBasePath     string
 	LiveKit         *services.LiveKitService
 	ActivityService *services.ActivityService
+	RedisLockService *services.RedisLockService
 }
 
 func New(db *gorm.DB) *Handler {
@@ -79,6 +81,15 @@ func New(db *gorm.DB) *Handler {
 	h.LiveKit = lkService
 
 	h.ActivityService = services.NewActivityService(db)
+
+	// Initialize Redis lock service (optional - fails gracefully if Redis unavailable)
+	redisLockService, err := services.NewRedisLockService()
+	if err != nil {
+		slog.Warn("Failed to initialize Redis lock service, falling back to database locks", "error", err)
+		h.RedisLockService = nil
+	} else {
+		h.RedisLockService = redisLockService
+	}
 
 	// Initialize and start duration calculation worker
 	h.DurationWorker = workers.NewDurationWorker(h.ActivityService, 2) // 2 concurrent workers

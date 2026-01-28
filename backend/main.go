@@ -153,6 +153,10 @@ func main() {
 		&models.SessionUpdate{},
 		&models.SessionReflection{},
 		&models.DayStats{},
+		&models.Transcript{},
+		&models.TranscriptSegment{},
+		&models.TranscriptSpeaker{},
+		&models.TranscriptionAgentLock{},
 	); err != nil {
 		slog.Error("auto migrate", "err", err)
 		os.Exit(1)

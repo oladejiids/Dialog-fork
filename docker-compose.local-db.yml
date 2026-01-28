@@ -18,5 +18,35 @@ services:
       timeout: 5s
       retries: 5
 
+  transcription-agent:
+    build:
+      context: ./transcription-agent
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ./transcription-agent/.env.local
+    # All environment variables are loaded from .env.local via env_file above
+    # Map AGENT_NAME to TRANSCRIPTION_AGENT_NAME for main.py compatibility
+    environment:
+      - TRANSCRIPTION_AGENT_NAME=${AGENT_NAME:-transcription-agent}
+    # Use bridge networking instead of host mode to allow multiple instances
+    # Each container gets its own network namespace, avoiding port conflicts
+    # Note: For LiveKit Cloud, bridge networking works fine
+    # network_mode: "host"  # Commented out to allow horizontal scaling
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import sys; sys.exit(0)'"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 512M
+        reservations:
+          cpus: '0.5'
+          memory: 256M
+
 volumes:
   local_postgres_data:
