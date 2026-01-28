@@ -225,7 +225,7 @@ export default function UserVideosPage() {
 
     const intervalId = window.setInterval(() => {
       fetchVideos({ silent: true })
-    }, 1000)
+    }, 30000)
 
     return () => {
       window.clearInterval(intervalId)
