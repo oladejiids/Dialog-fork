@@ -62,8 +62,8 @@ func (s *VideoRecoveryService) recoverVideos(ctx context.Context) {
 
 func (s *VideoRecoveryService) findStuckVideos(ctx context.Context) {
 	var stuckVideos []models.Video
-	// Videos stuck in processing for more than 30 minutes in production
-	// This gives enough time for normal processing but catches truly stuck videos
+
+	// Videos stuck in processing for more than 30 minutes
 	threshold := time.Now().Add(-30 * time.Minute)
 
 	_ = ctx
