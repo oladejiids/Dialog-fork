@@ -19,3 +19,20 @@ changelog.example.txt
 *.dump
 
 .playwright-mcp/
+
+# Docs
+*.fdb_latexmk
+*.fls
+*.synctex.gz
+*.aux
+*.log
+*.out
+*.toc
+*.nav
+*.snm
+*.vrb
+*.blg
+*.bbl
+*.run.xml
+*.xdv
+docs/Plan/_minted
