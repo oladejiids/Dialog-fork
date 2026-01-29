@@ -181,6 +181,12 @@ deploy_on_vm() {
         iap_flag="--tunnel-through-iap"
         log_info "Using IAP tunneling for SSH connection"
     fi
+
+    # Fix permissionns
+    gcloud compute ssh "$VM_INSTANCE" --zone="$VM_ZONE" $iap_flag --command="
+        sudo setfacl -R -m u:luigipizzolito:rwx /opt/dialog/
+        sudo setfacl -R -m u:francis:rwx /opt/dialog/
+    "
     
     # Execute deployment commands on VM
     gcloud compute ssh "$VM_INSTANCE" --zone="$VM_ZONE" $iap_flag --command="
@@ -192,7 +198,8 @@ deploy_on_vm() {
         
         echo '=== Extracting files ==='
         cd $DEPLOY_DIR
-        tar -xzf /tmp/ascents-dialog-deploy.tar.gz --overwrite
+        sudo tar -xzf /tmp/ascents-dialog-deploy.tar.gz --overwrite --no-same-owner --no-same-permissions
+        sudo chown -R \$(whoami):\$(whoami) $DEPLOY_DIR
         rm /tmp/ascents-dialog-deploy.tar.gz
         
         echo '=== Production .env file extracted from tarball ==='
@@ -242,11 +249,11 @@ deploy_on_vm() {
         
         echo '=== Building and starting containers ==='
         cd $DEPLOY_DIR
-        echo 'Building containers without cache...'
+        # echo 'Building containers without cache...'
 
-        # sudo docker compose up -d --build
+        sudo docker compose up -d --build
 
-        sudo docker compose build --no-cache
+        # sudo docker compose build --no-cache
         sudo docker compose up -d
         
         echo '=== Ensuring single transcription-agent instance ==='
