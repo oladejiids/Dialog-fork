@@ -9,6 +9,7 @@ import { apiUrl } from '@/lib/api';
 import { toast } from 'sonner';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { cn } from '@/lib/utils';
+import { playSound } from '@/lib/sounds';
 
 interface ChatOverlayProps {
     room: Room | null;
@@ -40,6 +41,8 @@ interface ChatMessage {
     avatarUrl?: string;
 }
 
+type ChatFilter = 'all' | 'messages' | 'captions';
+
 export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isRecordingBot = false }: ChatOverlayProps) {
     const { profile } = useAuth();
     const isMobile = useIsMobile();
@@ -52,6 +55,7 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
     const [mentionQuery, setMentionQuery] = useState<string | null>(null);
     const [mentionTriggerIndex, setMentionTriggerIndex] = useState<number | null>(null);
     const [mentionIndex, setMentionIndex] = useState(0);
+    const [filter, setFilter] = useState<ChatFilter>('all');
     const scrollRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
 
@@ -310,12 +314,16 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                             replyToId: newMsg.replyToId,
                         });
                         const updated = [...prev, newMsg];
-                        // Sort strictly by createdAt (when created) for all message types
                         updated.sort((a, b) => {
                             const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
                             const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
                             return timeA - timeB;
                         });
+
+                        if (newMsg.senderIdentity !== profile?.id) {
+                            playSound('message');
+                        }
+
                         return updated;
                     });
                 } else if (json.type === 'transcript') {
@@ -344,25 +352,24 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
 
                     setMessages(prev => {
                         // Deduplicate by segmentId (actual UUID) or virtual ID - same transcript segment should not appear twice
+                        // CRITICAL: Also check for identical content from same speaker at same time (redundancy for multiple agent dispatches)
                         const existing = segmentId 
                             ? prev.find(m => m.segmentId === segmentId || m.id === transcriptId)
                             : prev.find(m => m.id === transcriptId);
-                        if (existing) {
+
+                        const contentDuplicate = prev.find(m => 
+                            m.commentType === 'transcript' &&
+                            m.senderName === newMsg.senderName &&
+                            Math.abs((m.timestamp || 0) - (newMsg.timestamp || 0)) < 100 && // Within 100ms
+                            m.text === newMsg.text
+                        );
+
+                        if (existing || contentDuplicate) {
                             console.log('[ChatOverlay] Duplicate transcript detected, skipping:', {
                                 virtualId: transcriptId,
                                 segmentId: segmentId,
-                                existing: {
-                                    id: existing.id,
-                                    segmentId: existing.segmentId,
-                                    text: existing.text?.substring(0, 30),
-                                    timestamp: existing.timestamp,
-                                },
-                                incoming: {
-                                    id: transcriptId,
-                                    segmentId: segmentId,
-                                    text: json.text?.substring(0, 30),
-                                    timestamp: json.startTimeMs,
-                                },
+                                isContentDuplicate: !!contentDuplicate && !existing,
+                                existing: (existing || contentDuplicate)
                             });
                             return prev;
                         }
@@ -491,14 +498,41 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
             )}>
                 <h3 className={cn("font-semibold", isMobile ? "text-base" : "text-lg")}>Chat</h3>
                 {!isRecordingBot && !isMobile && (
-                    <Button 
-                        variant="ghost" 
-                        size="icon" 
-                        onClick={onClose} 
-                        title="Close Chat"
-                    >
-                        <X className="size-4" />
-                    </Button>
+                    <div className="flex items-center gap-1">
+                        <Button 
+                            variant={filter === 'all' ? "secondary" : "ghost"} 
+                            size="sm" 
+                            className="h-7 text-[10px] px-2"
+                            onClick={() => setFilter('all')}
+                        >
+                            All
+                        </Button>
+                        <Button 
+                            variant={filter === 'messages' ? "secondary" : "ghost"} 
+                            size="sm" 
+                            className="h-7 text-[10px] px-2"
+                            onClick={() => setFilter('messages')}
+                        >
+                            MSGS
+                        </Button>
+                        <Button 
+                            variant={filter === 'captions' ? "secondary" : "ghost"} 
+                            size="sm" 
+                            className="h-7 text-[10px] px-2"
+                            onClick={() => setFilter('captions')}
+                        >
+                            CAPS
+                        </Button>
+                        <Button 
+                            variant="ghost" 
+                            size="icon" 
+                            className="h-8 w-8 ml-1"
+                            onClick={onClose} 
+                            title="Close Chat"
+                        >
+                            <X className="size-4" />
+                        </Button>
+                    </div>
                 )}
             </div>
 
@@ -513,7 +547,14 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                             <p className="text-xs">Start the conversation!</p>
                         </div>
                     )}
-                    {messages.map((msg) => {
+                    {messages
+                        .filter(msg => {
+                            if (filter === 'all') return true;
+                            if (filter === 'messages') return msg.commentType !== 'transcript';
+                            if (filter === 'captions') return msg.commentType === 'transcript';
+                            return true;
+                        })
+                        .map((msg) => {
                         const me = isMe(msg);
                         return (
                             <div

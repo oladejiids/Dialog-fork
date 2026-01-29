@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useMemo } from 'react';
+import { useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import {
     Participant,
     Track,
@@ -7,10 +7,11 @@ import {
     Room,
     RoomEvent
 } from 'livekit-client';
-import { Video, Hand, Mic, MicOff } from 'lucide-react';
+import { Video, Hand, Mic, MicOff, SignalHigh, SignalMedium, SignalLow, Signal } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
 
 interface CustomVideoConferenceProps {
     participants: Participant[];
@@ -266,6 +267,9 @@ function ParticipantVideo({ participant, source, room, compact = false, fitConta
     const [isSpeaking, setIsSpeaking] = useState(false);
     const [reaction, setReaction] = useState<string | null>(null);
     const [isHandRaised, setIsHandRaised] = useState(false);
+    const [connectionQuality, setConnectionQuality] = useState(participant.connectionQuality);
+    const [zoom, setZoom] = useState(1);
+    const [panOffset, setPanOffset] = useState({ x: 0, y: 0 });
     const isLocal = participant instanceof LocalParticipant;
     const isScreenShare = source === Track.Source.ScreenShare;
 
@@ -279,10 +283,16 @@ function ParticipantVideo({ participant, source, room, compact = false, fitConta
             }
         };
 
+        const updateConnectionQuality = (quality: any) => {
+            setConnectionQuality(quality);
+        };
+
         updateMetadata();
         participant.on('participantMetadataChanged', updateMetadata);
+        participant.on(ParticipantEvent.ConnectionQualityChanged, updateConnectionQuality);
         return () => {
             participant.off('participantMetadataChanged', updateMetadata);
+            participant.off(ParticipantEvent.ConnectionQualityChanged, updateConnectionQuality);
         };
     }, [participant]);
 
@@ -443,6 +453,18 @@ function ParticipantVideo({ participant, source, room, compact = false, fitConta
                     
                     videoTrack.attach(videoElement);
                     
+                    // If this is an audio track or if we need to sync output device
+                    if (room && 'setSinkId' in videoElement) {
+                        const selectedOutputId = localStorage.getItem('selectedAudioOutputId');
+                        if (selectedOutputId) {
+                            try {
+                                await (videoElement as any).setSinkId(selectedOutputId);
+                            } catch (e) {
+                                console.warn('[ParticipantVideo] Failed to set sinkId on video element:', e);
+                            }
+                        }
+                    }
+
                     await new Promise(resolve => setTimeout(resolve, 50));
                     
                     const playPromise = videoElement.play();
@@ -487,6 +509,11 @@ function ParticipantVideo({ participant, source, room, compact = false, fitConta
         }
     }, [participant, hasVideo, source, isLocal]);
 
+    const handleZoomReset = () => {
+        setZoom(1);
+        setPanOffset({ x: 0, y: 0 });
+    };
+
     // Attach audio track (only for remote camera tiles)
     useEffect(() => {
         if (isLocal || isScreenShare) return;
@@ -499,6 +526,19 @@ function ParticipantVideo({ participant, source, room, compact = false, fitConta
 
         if (audioTrack && audioPublication?.isSubscribed) {
             audioTrack.attach(audioElement);
+            
+            // Fix Speaker Selection persistence: Apply selected speaker to newly attached audio element
+            if ('setSinkId' in audioElement) {
+                const selectedOutputId = localStorage.getItem('selectedAudioOutputId');
+                if (selectedOutputId) {
+                    try {
+                        (audioElement as any).setSinkId(selectedOutputId);
+                    } catch (e) {
+                        console.warn('[ParticipantVideo] Failed to set sinkId on audio element:', e);
+                    }
+                }
+            }
+
             return () => {
                 audioTrack.detach(audioElement);
             };
@@ -519,12 +559,39 @@ function ParticipantVideo({ participant, source, room, compact = false, fitConta
     const label = isScreenShare ? `${displayName}'s Screen` : displayName;
     const isMobile = useIsMobile();
 
+    const ConnectionIcon = useCallback(() => {
+        const quality = connectionQuality?.toLowerCase();
+        const iconProps = { className: "size-3" };
+        if (quality === 'excellent') return <SignalHigh {...iconProps} className={cn(iconProps.className, "text-green-500")} />;
+        if (quality === 'good') return <SignalMedium {...iconProps} className={cn(iconProps.className, "text-yellow-500")} />;
+        if (quality === 'poor') return <SignalLow {...iconProps} className={cn(iconProps.className, "text-orange-500")} />;
+        if (quality === 'lost') return <Signal {...iconProps} className={cn(iconProps.className, "text-red-500 animate-pulse")} />;
+        return <SignalHigh {...iconProps} className={cn(iconProps.className, "opacity-50")} />;
+    }, [connectionQuality]);
+
     return (
         <div className={`relative bg-gray-900 rounded-lg overflow-hidden shadow-md border ${isSpeaking ? 'border-green-500/50' : 'border-gray-800'} ${fitContainer ? 'w-full h-full' : 'aspect-video'} ${isMobile ? 'touch-manipulation' : ''}`}>
             {hasVideo ? (
-                <video
+                <motion.video
                     ref={videoRef}
-                    className={`w-full h-full object-contain ${!isScreenShare ? "object-cover" : "bg-black"}`} // Screen share should be contain (fit), camera cover
+                    drag={zoom > 1}
+                    dragMomentum={false}
+                    animate={{ 
+                        scale: zoom,
+                        x: zoom > 1 ? panOffset.x : 0,
+                        y: zoom > 1 ? panOffset.y : 0
+                    }}
+                    onDragEnd={(_, info) => {
+                        setPanOffset(prev => ({
+                            x: prev.x + info.offset.x,
+                            y: prev.y + info.offset.y
+                        }));
+                    }}
+                    className={cn(
+                        "w-full h-full transition-shadow duration-300",
+                        !isScreenShare ? "object-cover" : "bg-black object-contain",
+                        zoom > 1 ? "cursor-grab active:cursor-grabbing" : ""
+                    )}
                     autoPlay
                     playsInline
                     muted={isLocal}
@@ -565,6 +632,45 @@ function ParticipantVideo({ participant, source, room, compact = false, fitConta
             {isHandRaised && (
                 <div className={`absolute top-2 left-2 z-10 bg-yellow-500/90 text-white rounded-full shadow-lg animate-bounce ${compact ? 'p-1' : 'p-1.5'}`}>
                     <Hand className={compact ? "size-3" : "size-5"} />
+                </div>
+            )}
+
+            {isScreenShare && !compact && (
+                <div className="absolute top-2 left-2 z-20 flex gap-2">
+                    <Button 
+                        variant="secondary" 
+                        size="sm" 
+                        className="h-7 px-2 bg-black/50 backdrop-blur-md text-[10px] border border-white/10"
+                        onClick={(e: React.MouseEvent) => {
+                            e.stopPropagation();
+                            if (zoom === 1) {
+                                setZoom(2.5);
+                            } else {
+                                handleZoomReset();
+                            }
+                        }}
+                    >
+                        {zoom === 1 ? 'ZOOM IN' : 'ZOOM OUT'}
+                    </Button>
+                    {zoom > 1 && (
+                        <Button 
+                            variant="secondary" 
+                            size="sm" 
+                            className="h-7 px-2 bg-black/50 backdrop-blur-md text-[10px] border border-white/10"
+                            onClick={(e: React.MouseEvent) => {
+                                e.stopPropagation();
+                                handleZoomReset();
+                            }}
+                        >
+                            CENTER
+                        </Button>
+                    )}
+                </div>
+            )}
+
+            {!isScreenShare && (
+                <div className={`absolute top-2 right-2 z-10 bg-black/40 backdrop-blur-sm rounded-full p-1 border border-white/10 ${compact ? 'scale-75 origin-top-right' : ''}`}>
+                    <ConnectionIcon />
                 </div>
             )}
 
