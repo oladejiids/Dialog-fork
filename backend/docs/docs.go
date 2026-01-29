@@ -835,7 +835,7 @@ const docTemplate = `{
         },
         "/calls/{id}/chat": {
             "get": {
-                "description": "Retrieves all chat messages for a call as Comments with commentType='chat'",
+                "description": "Retrieves all chat messages and transcript segments for a call as Comments",
                 "consumes": [
                     "application/json"
                 ],
@@ -882,7 +882,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "Saves a chat message to the database as a Comment with commentType='chat'",
+                "description": "Saves a chat message to the database as a Comment with commentType='chat'. Can reply to regular chat messages or transcript segments.",
                 "consumes": [
                     "application/json"
                 ],
@@ -902,7 +902,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Message Content",
+                        "description": "Message Content (text, replyToId, replyToTranscriptId)",
                         "name": "body",
                         "in": "body",
                         "required": true,
@@ -1690,6 +1690,107 @@ const docTemplate = `{
                             "additionalProperties": {
                                 "type": "string"
                             }
+                        }
+                    }
+                }
+            }
+        },
+        "/calls/{id}/transcript": {
+            "get": {
+                "description": "Retrieve the complete transcript for a call including all segments",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Transcripts"
+                ],
+                "summary": "Get call transcript",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Call ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/models.Transcript"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/calls/{id}/transcript/export": {
+            "get": {
+                "description": "Export transcript in various formats (text, srt, json)",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "text/plain"
+                ],
+                "tags": [
+                    "Transcripts"
+                ],
+                "summary": "Export call transcript",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Call ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "default": "text",
+                        "description": "Export format (text, srt, json)",
+                        "name": "format",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Transcript content",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
                         }
                     }
                 }
@@ -5820,6 +5921,175 @@ const docTemplate = `{
                     }
                 }
             }
+        },
+        "/webhooks/livekit/transcripts": {
+            "post": {
+                "description": "Webhook endpoint to receive real-time transcription data from Python agent",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Transcripts"
+                ],
+                "summary": "Receive transcript webhook from transcription agent",
+                "parameters": [
+                    {
+                        "description": "Transcript webhook payload",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TranscriptWebhookPayload"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/webhooks/livekit/transcripts/lock/acquire": {
+            "post": {
+                "description": "Acquires a distributed lock to prevent multiple transcription agents from working on the same call",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Transcripts"
+                ],
+                "summary": "Acquire transcription agent lock",
+                "parameters": [
+                    {
+                        "description": "Lock request (call_id, room_name, agent_identity)",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "409": {
+                        "description": "Lock already held by another agent",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/webhooks/livekit/transcripts/lock/release": {
+            "post": {
+                "description": "Releases a distributed lock when transcription is complete",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Transcripts"
+                ],
+                "summary": "Release transcription agent lock",
+                "parameters": [
+                    {
+                        "description": "Lock release request (call_id, room_name, agent_identity, lock_id)",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
@@ -6450,7 +6720,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "activityType": {
-                    "description": "\"device_switch\", \"speaker_toggle\", \"mic_toggle\", \"camera_toggle\"",
+                    "description": "\"device_switch\", \"speaker_toggle\", \"mic_toggle\", \"camera_toggle\", \"caption_toggle\"",
                     "type": "string"
                 },
                 "deviceId": {
@@ -6904,6 +7174,64 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.TranscriptSegmentPayload": {
+            "type": "object",
+            "properties": {
+                "confidence": {
+                    "type": "number"
+                },
+                "end_time_ms": {
+                    "type": "integer"
+                },
+                "is_final": {
+                    "type": "boolean"
+                },
+                "participant_identity": {
+                    "type": "string"
+                },
+                "speaker_id": {
+                    "type": "string"
+                },
+                "speaker_name": {
+                    "type": "string"
+                },
+                "start_time_ms": {
+                    "type": "integer"
+                },
+                "text": {
+                    "type": "string"
+                },
+                "words": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.TranscriptWebhookPayload": {
+            "type": "object",
+            "properties": {
+                "call_id": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "event": {
+                    "type": "string"
+                },
+                "segment": {
+                    "$ref": "#/definitions/handlers.TranscriptSegmentPayload"
+                },
+                "segments": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.TranscriptSegmentPayload"
+                    }
+                },
+                "transcript_id": {
+                    "type": "string"
+                }
+            }
+        },
         "handlers.TransferOwnershipRequest": {
             "type": "object",
             "required": [
@@ -7185,6 +7513,7 @@ const docTemplate = `{
                 "mic_change",
                 "speaker_change",
                 "camera_change",
+                "caption_change",
                 "screen_share_start",
                 "screen_share_stop",
                 "hand_raise",
@@ -7197,6 +7526,7 @@ const docTemplate = `{
                 "ActivityTypeMicChange",
                 "ActivityTypeSpeakerChange",
                 "ActivityTypeCameraChange",
+                "ActivityTypeCaptionChange",
                 "ActivityTypeScreenShareStart",
                 "ActivityTypeScreenShareStop",
                 "ActivityTypeHandRaise",
@@ -7290,6 +7620,16 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "title": {
+                    "type": "string"
+                },
+                "transcriptEnabled": {
+                    "description": "Transcription fields",
+                    "type": "boolean"
+                },
+                "transcriptId": {
+                    "type": "string"
+                },
+                "transcriptLanguage": {
                     "type": "string"
                 },
                 "updatedAt": {
@@ -7457,6 +7797,12 @@ const docTemplate = `{
                 "timestampSec": {
                     "type": "number"
                 },
+                "transcriptSegment": {
+                    "$ref": "#/definitions/models.TranscriptSegment"
+                },
+                "transcriptSegmentId": {
+                    "type": "string"
+                },
                 "videoId": {
                     "type": "string"
                 }
@@ -7498,11 +7844,20 @@ const docTemplate = `{
                 "message": {
                     "type": "string"
                 },
+                "projectSlug": {
+                    "type": "string"
+                },
                 "read": {
                     "type": "boolean"
                 },
                 "readAt": {
                     "type": "string"
+                },
+                "taskId": {
+                    "type": "integer"
+                },
+                "taskNumber": {
+                    "type": "integer"
                 },
                 "title": {
                     "type": "string"
@@ -7523,11 +7878,17 @@ const docTemplate = `{
             "type": "string",
             "enum": [
                 "comment",
-                "mention"
+                "mention",
+                "task_assigned",
+                "task_comment",
+                "task_mention"
             ],
             "x-enum-varnames": [
                 "NotificationTypeComment",
-                "NotificationTypeMention"
+                "NotificationTypeMention",
+                "NotificationTypeTaskAssigned",
+                "NotificationTypeTaskComment",
+                "NotificationTypeTaskMention"
             ]
         },
         "models.ShareLink": {
@@ -7608,6 +7969,183 @@ const docTemplate = `{
                 "width": {
                     "description": "Video width in pixels",
                     "type": "integer"
+                }
+            }
+        },
+        "models.Transcript": {
+            "type": "object",
+            "properties": {
+                "call": {
+                    "description": "Relations",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/models.Call"
+                        }
+                    ]
+                },
+                "callId": {
+                    "type": "string"
+                },
+                "completedAt": {
+                    "type": "string"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "language": {
+                    "type": "string"
+                },
+                "segments": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.TranscriptSegment"
+                    }
+                },
+                "speakers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.TranscriptSpeaker"
+                    }
+                },
+                "startedAt": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "totalSegments": {
+                    "type": "integer"
+                },
+                "totalWords": {
+                    "type": "integer"
+                },
+                "updatedAt": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.TranscriptSegment": {
+            "type": "object",
+            "properties": {
+                "call": {
+                    "$ref": "#/definitions/models.Call"
+                },
+                "callId": {
+                    "type": "string"
+                },
+                "confidence": {
+                    "type": "number"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "durationMs": {
+                    "type": "integer"
+                },
+                "endTimeMs": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "isFinal": {
+                    "type": "boolean"
+                },
+                "participantIdentity": {
+                    "type": "string"
+                },
+                "sequenceNumber": {
+                    "type": "integer"
+                },
+                "speakerId": {
+                    "type": "string"
+                },
+                "speakerName": {
+                    "type": "string"
+                },
+                "startTimeMs": {
+                    "type": "integer"
+                },
+                "text": {
+                    "type": "string"
+                },
+                "transcript": {
+                    "description": "Relations",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/models.Transcript"
+                        }
+                    ]
+                },
+                "transcriptId": {
+                    "type": "string"
+                },
+                "user": {
+                    "$ref": "#/definitions/models.User"
+                },
+                "userId": {
+                    "type": "string"
+                },
+                "words": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.TranscriptSpeaker": {
+            "type": "object",
+            "properties": {
+                "createdAt": {
+                    "type": "string"
+                },
+                "firstSpokeAtMs": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "lastSpokeAtMs": {
+                    "type": "integer"
+                },
+                "mappingConfidence": {
+                    "type": "number"
+                },
+                "participantIdentity": {
+                    "type": "string"
+                },
+                "participantName": {
+                    "type": "string"
+                },
+                "speakerId": {
+                    "type": "string"
+                },
+                "totalDurationMs": {
+                    "type": "integer"
+                },
+                "totalSegments": {
+                    "type": "integer"
+                },
+                "transcript": {
+                    "description": "Relations",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/models.Transcript"
+                        }
+                    ]
+                },
+                "transcriptId": {
+                    "type": "string"
+                },
+                "updatedAt": {
+                    "type": "string"
+                },
+                "user": {
+                    "$ref": "#/definitions/models.User"
+                },
+                "userId": {
+                    "type": "string"
                 }
             }
         },
