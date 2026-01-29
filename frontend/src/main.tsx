@@ -7,6 +7,7 @@ import { CallProvider } from './context/CallContext';
 import './context/AuthContext';
 import './index.css';
 import './lib/fetch-interceptor';
+import './lib/activity-tracker-debug';
 import { register } from '@teamhanko/hanko-elements';
 
 // Register Hanko elements as early as possible so third-party provider callbacks

@@ -17,6 +17,11 @@ import {
     SwitchCamera,
     ChevronLeft,
     ChevronRight,
+    Volume2,
+    VolumeX,
+    MoreVertical,
+    Captions,
+    CaptionsOff,
 } from 'lucide-react';
 import {
     AlertDialog,
@@ -28,12 +33,24 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Room, ParticipantEvent, Track, RemoteParticipant } from 'livekit-client';
+import {
+    Sheet,
+    SheetContent,
+    SheetHeader,
+    SheetTitle,
+    SheetTrigger,
+} from "@/components/ui/sheet";
+import { Room, RemoteParticipant, RoomEvent } from 'livekit-client';
 import { useState, useEffect } from 'react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { activityTracker } from '@/lib/activity-tracker';
 import { ReactionBar } from './reaction-bar';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { DeviceSelectorMenu } from './device-selector-menu';
+import { useDeviceManager } from '@/hooks/use-device-manager';
+import { useCall } from '@/context/CallContext';
+import { apiUrl } from '@/lib/api';
 
 interface CustomControlBarProps {
     room: Room | null;
@@ -44,10 +61,14 @@ interface CustomControlBarProps {
     unreadChatCount?: number;
     onShare?: () => void;
     isRecording?: boolean;
+    isRecordingStarting?: boolean;
     onToggleRecording?: () => Promise<void> | void;
     isRecordingLoading?: boolean;
     isOrganizer?: boolean;
+    canRecord?: boolean;
     onDisconnect?: () => void;
+    captionsEnabled?: boolean;
+    onToggleCaptions?: () => void;
 }
 
 export function CustomControlBar({
@@ -59,32 +80,63 @@ export function CustomControlBar({
     unreadChatCount = 0,
     onShare,
     isRecording,
+    isRecordingStarting,
     onToggleRecording,
     isRecordingLoading,
-    isOrganizer,
-    onDisconnect
+    isOrganizer: _isOrganizer,
+    canRecord,
+    onDisconnect,
+    captionsEnabled = true,
+    onToggleCaptions,
 }: CustomControlBarProps) {
-    const [isMuted, setIsMuted] = useState(false);
-    const [isVideoEnabled, setIsVideoEnabled] = useState(true);
+    const { isMuted, isVideoOff, toggleMute: contextToggleMute, toggleVideo: contextToggleVideo, callIdUuid, meetingCode } = useCall();
+    
+    const localParticipant = room?.localParticipant;
+    const actualVideoOff = localParticipant ? !localParticipant.isCameraEnabled : isVideoOff;
+    const [isSpeakerMuted, setIsSpeakerMuted] = useState(false);
     const [isScreenSharing, setIsScreenSharing] = useState(false);
     const [isReactionOpen, setIsReactionOpen] = useState(false);
     const [isHandRaised, setIsHandRaised] = useState(false);
     const [isCollapsed, setIsCollapsed] = useState(false);
+    const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+    const [isToggling, setIsToggling] = useState({ mic: false, video: false, screen: false });
     const isMobile = useIsMobile();
-    const localParticipant = room?.localParticipant;
     const [showStopRecordingDialog, setShowStopRecordingDialog] = useState(false);
+    const [showStartRecordingDialog, setShowStartRecordingDialog] = useState(false);
+
+    const {
+        audioInputDevices,
+        audioOutputDevices,
+        videoInputDevices,
+        selectedAudioInputId,
+        selectedAudioOutputId,
+        selectedVideoInputId,
+        currentFacingMode,
+        switchAudioInput,
+        switchAudioOutput,
+        switchVideoInput,
+        switchCameraFacingMode,
+        isLoading: isDevicesLoading,
+        supportsSinkId,
+    } = useDeviceManager({ room, autoSelectDefault: true });
 
     useEffect(() => {
-        if (!localParticipant) return;
+        if (!localParticipant || !room) {
+            setIsScreenSharing(false);
+            setIsHandRaised(false);
+            return;
+        }
 
         const updateState = () => {
-            setIsMuted(!localParticipant.isMicrophoneEnabled);
-            setIsVideoEnabled(localParticipant.isCameraEnabled);
-            setIsScreenSharing(localParticipant.isScreenShareEnabled);
+            setIsScreenSharing(prev => {
+                const current = localParticipant.isScreenShareEnabled;
+                return prev !== current ? current : prev;
+            });
 
             try {
                 const metadata = localParticipant.metadata ? JSON.parse(localParticipant.metadata) : {};
-                setIsHandRaised(!!metadata.handRaised);
+                const handRaised = !!metadata.handRaised;
+                setIsHandRaised(prev => prev !== handRaised ? handRaised : prev);
             } catch {
                 setIsHandRaised(false);
             }
@@ -92,116 +144,168 @@ export function CustomControlBar({
 
         updateState();
 
-        localParticipant.on(ParticipantEvent.TrackMuted, updateState);
-        localParticipant.on(ParticipantEvent.TrackUnmuted, updateState);
-        localParticipant.on(ParticipantEvent.LocalTrackPublished, updateState);
-        localParticipant.on(ParticipantEvent.LocalTrackUnpublished, updateState);
-        localParticipant.on('participantMetadataChanged', updateState);
+        const handleLocalTrackPublished = () => updateState();
+        const handleLocalTrackUnpublished = () => updateState();
+
+        room.on(RoomEvent.LocalTrackPublished, handleLocalTrackPublished);
+        room.on(RoomEvent.LocalTrackUnpublished, handleLocalTrackUnpublished);
+
+        if ('participantMetadataChanged' in localParticipant) {
+            localParticipant.on('participantMetadataChanged' as any, updateState);
+        }
 
         return () => {
-            localParticipant.off(ParticipantEvent.TrackMuted, updateState);
-            localParticipant.off(ParticipantEvent.TrackUnmuted, updateState);
-            localParticipant.off(ParticipantEvent.LocalTrackPublished, updateState);
-            localParticipant.off(ParticipantEvent.LocalTrackUnpublished, updateState);
-            localParticipant.off('participantMetadataChanged', updateState);
+            room.off(RoomEvent.LocalTrackPublished, handleLocalTrackPublished);
+            room.off(RoomEvent.LocalTrackUnpublished, handleLocalTrackUnpublished);
+            if ('participantMetadataChanged' in localParticipant) {
+                localParticipant.off('participantMetadataChanged' as any, updateState);
+            }
         };
-    }, [localParticipant]);
+    }, [localParticipant, room]);
+
+    const isPermissionError = (err: unknown): boolean => {
+        if (!(err instanceof Error)) return false;
+        const errorName = err.name;
+        const errorMessage = err.message.toLowerCase();
+        return (
+            errorName === 'NotAllowedError' ||
+            errorName === 'PermissionDeniedError' ||
+            errorMessage.includes('permission') ||
+            errorMessage.includes('not allowed') ||
+            errorMessage.includes('denied') ||
+            errorMessage.includes('camera permission denied') ||
+            errorMessage.includes('microphone permission denied')
+        );
+    };
+
+    const checkDevicePermission = async (type: 'microphone' | 'camera'): Promise<boolean> => {
+        try {
+            if ('permissions' in navigator) {
+                const permissionName = type === 'microphone' ? 'microphone' : 'camera';
+                const permissionStatus = await navigator.permissions.query({ 
+                    name: permissionName as PermissionName 
+                });
+                return permissionStatus.state !== 'denied';
+            }
+            return true;
+        } catch {
+            return true;
+        }
+    };
 
     const toggleMute = async () => {
-        if (!localParticipant) return;
-        const newMutedState = !isMuted;
+        if (!localParticipant || isToggling.mic) return;
+        
+        setIsToggling(prev => ({ ...prev, mic: true }));
 
         try {
-            await localParticipant.setMicrophoneEnabled(!newMutedState);
-            setIsMuted(newMutedState);
+            await contextToggleMute();
         } catch (err) {
-            // Handle permission errors
-            if (!newMutedState && err instanceof Error &&
-                (err.name === 'NotAllowedError' || err.message.includes('permission'))) {
-                try {
-                    toast.info('Please allow microphone access to unmute');
-                    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-                    stream.getTracks().forEach(track => track.stop());
-                    await localParticipant.setMicrophoneEnabled(true);
-                    setIsMuted(false);
-                    toast.success('Microphone enabled');
-                } catch (permErr) {
-                    console.error('Microphone permission denied:', permErr);
-                    toast.error('Microphone access denied. Please enable it in your browser settings.');
+            const isTryingToUnmute = !isMuted;
+            
+            if (isTryingToUnmute && isPermissionError(err)) {
+                const hasPermission = await checkDevicePermission('microphone');
+                if (!hasPermission) {
+                    toast.error('Microphone permission denied. Please enable microphone access in your browser settings and refresh the page.');
+                } else {
+                    try {
+                        toast.info('Please allow microphone access to unmute');
+                        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                        stream.getTracks().forEach(track => track.stop());
+                        await localParticipant.setMicrophoneEnabled(true);
+                        toast.success('Microphone enabled');
+                    } catch (permErr) {
+                        console.error('Microphone permission denied:', permErr);
+                        if (isPermissionError(permErr)) {
+                            toast.error('Microphone permission denied. Please enable microphone access in your browser settings and refresh the page.');
+                        } else {
+                            toast.error('Failed to access microphone. Please check your device settings.');
+                        }
+                    }
                 }
+            } else if (isPermissionError(err)) {
+                toast.error('Microphone permission denied. Please enable microphone access in your browser settings and refresh the page.');
             } else {
                 console.error('Failed to toggle microphone:', err);
                 toast.error('Failed to toggle microphone');
             }
+        } finally {
+            setIsToggling(prev => ({ ...prev, mic: false }));
         }
     };
 
     const toggleVideo = async () => {
-        if (!localParticipant) return;
-        const newVideoState = !isVideoEnabled;
+        if (!localParticipant || isToggling.video) {
+            return;
+        }
+        
+        setIsToggling(prev => ({ ...prev, video: true }));
 
         try {
-            await localParticipant.setCameraEnabled(newVideoState);
-            setIsVideoEnabled(newVideoState);
+            await contextToggleVideo();
+            await new Promise(resolve => setTimeout(resolve, 150));
         } catch (err) {
-            // Handle permission errors
-            if (newVideoState && err instanceof Error &&
-                (err.name === 'NotAllowedError' || err.message.includes('permission'))) {
-                try {
-                    toast.info('Please allow camera access to enable video');
-                    const stream = await navigator.mediaDevices.getUserMedia({ video: true });
-                    stream.getTracks().forEach(track => track.stop());
-                    await localParticipant.setCameraEnabled(true);
-                    setIsVideoEnabled(true);
-                    toast.success('Camera enabled');
-                } catch (permErr) {
-                    console.error('Camera permission denied:', permErr);
-                    toast.error('Camera access denied. Please enable it in your browser settings.');
+            const currentVideoOff = !localParticipant.isCameraEnabled;
+            const isTryingToEnable = currentVideoOff;
+            
+            if (isTryingToEnable && isPermissionError(err)) {
+                const hasPermission = await checkDevicePermission('camera');
+                if (!hasPermission) {
+                    toast.error('Camera permission denied. Please enable camera access in your browser settings and refresh the page.');
+                } else {
+                    try {
+                        toast.info('Please allow camera access to enable video');
+                        const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+                        stream.getTracks().forEach(track => track.stop());
+                        await localParticipant.setCameraEnabled(true);
+                        toast.success('Camera enabled');
+                    } catch (permErr) {
+                        console.error('[CustomControlBar] Camera permission denied:', permErr);
+                        if (isPermissionError(permErr)) {
+                            toast.error('Camera permission denied. Please enable camera access in your browser settings and refresh the page.');
+                        } else {
+                            toast.error('Failed to access camera. Please check your device settings.');
+                        }
+                    }
                 }
+            } else if (isPermissionError(err)) {
+                toast.error('Camera permission denied. Please enable camera access in your browser settings and refresh the page.');
             } else {
-                console.error('Failed to toggle camera:', err);
+                console.error('[CustomControlBar] Failed to toggle camera:', err);
                 toast.error('Failed to toggle camera');
             }
+        } finally {
+            setIsToggling(prev => ({ ...prev, video: false }));
         }
     };
 
     const toggleCameraFacingMode = async () => {
         if (!localParticipant) return;
-
-        const videoTrack = localParticipant.getTrackPublication(
-            Track.Source.Camera
-        )?.videoTrack;
-
-        if (!videoTrack) return;
-
         try {
-            // Get current settings to determine current facing mode
-            const currentSettings = videoTrack.mediaStreamTrack.getSettings();
-            // Default to 'user' if not known, toggle to 'environment'
-            const newMode = currentSettings.facingMode === 'environment' ? 'user' : 'environment';
-
-            // Cast to access restart if protected/missing in types
-            await (videoTrack as unknown as { restart: (options: { facingMode: string }) => Promise<void> }).restart({
-                facingMode: newMode
-            });
-            toast.success(`Switched to ${newMode === 'user' ? 'front' : 'back'} camera`);
+            const newMode = currentFacingMode === 'user' ? 'environment' : 'user';
+            const cameraName = newMode === 'user' ? 'front' : 'back';
+            toast.loading(`Switching to ${cameraName} camera...`, { id: 'camera-switch' });
+            await switchCameraFacingMode(newMode);
+            toast.success(`Switched to ${cameraName} camera`, { id: 'camera-switch' });
         } catch (err) {
             console.error('Failed to switch camera:', err);
-            toast.error('Failed to switch camera');
+            toast.error('Failed to switch camera', { id: 'camera-switch' });
         }
     };
 
-
     const toggleScreenShare = async () => {
-        if (!localParticipant) return;
+        if (!localParticipant || isToggling.screen) return;
+
+        setIsToggling(prev => ({ ...prev, screen: true }));
 
         try {
             const newState = !isScreenSharing;
             await localParticipant.setScreenShareEnabled(newState);
-            setIsScreenSharing(newState);
         } catch (err) {
             console.error('Failed to toggle screen share:', err);
             toast.error('Failed to toggle screen share');
+        } finally {
+            setIsToggling(prev => ({ ...prev, screen: false }));
         }
     };
 
@@ -228,6 +332,20 @@ export function CustomControlBar({
             }));
             await localParticipant.publishData(payload, { reliable: true });
 
+            // Log to backend for analytics
+            if (meetingCode) {
+                try {
+                    await fetch(apiUrl(`/calls/${meetingCode}/hand-raise`), {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        credentials: 'include',
+                        body: JSON.stringify({ raised: newHandState })
+                    });
+                } catch (apiErr) {
+                    console.error('Failed to log hand raise to backend:', apiErr);
+                }
+            }
+
             setIsHandRaised(newHandState);
         } catch (err) {
             console.error('Failed to toggle hand raise:', err);
@@ -246,6 +364,20 @@ export function CustomControlBar({
             if (room) {
                 room.emit('dataReceived', payload, localParticipant as unknown as RemoteParticipant, undefined, undefined);
             }
+
+            // Log to backend for analytics
+            if (meetingCode) {
+                try {
+                    await fetch(apiUrl(`/calls/${meetingCode}/emoji-reaction`), {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        credentials: 'include',
+                        body: JSON.stringify({ emoji })
+                    });
+                } catch (apiErr) {
+                    console.error('Failed to log emoji reaction to backend:', apiErr);
+                }
+            }
         } catch (err) {
             console.error('Failed to send reaction:', err);
         }
@@ -257,7 +389,14 @@ export function CustomControlBar({
         if (isRecording) {
             setShowStopRecordingDialog(true);
         } else {
-            onToggleRecording();
+            setShowStartRecordingDialog(true);
+        }
+    };
+
+    const handleConfirmStartRecording = async () => {
+        setShowStartRecordingDialog(false);
+        if (onToggleRecording) {
+            await onToggleRecording();
         }
     };
 
@@ -274,6 +413,347 @@ export function CustomControlBar({
             }
         }
     };
+
+    const handleDeviceSelect = async (kind: 'audioinput' | 'audiooutput' | 'videoinput', deviceId: string) => {
+        if (kind === 'audioinput' && deviceId === selectedAudioInputId) return;
+        if (kind === 'audiooutput' && deviceId === selectedAudioOutputId) return;
+        if (kind === 'videoinput' && deviceId === selectedVideoInputId) return;
+
+        try {
+            let action = '';
+            let deviceName = '';
+            let oldDeviceId = '';
+            let oldDeviceName = '';
+            let deviceType = '';
+
+            if (kind === 'audioinput') {
+                action = 'Switching microphone';
+                deviceName = audioInputDevices.find(d => d.deviceId === deviceId)?.label || 'microphone';
+                oldDeviceId = selectedAudioInputId || '';
+                oldDeviceName = audioInputDevices.find(d => d.deviceId === selectedAudioInputId)?.label || 'previous microphone';
+                deviceType = 'microphone';
+                await switchAudioInput(deviceId);
+            } else if (kind === 'audiooutput') {
+                action = 'Switching speaker';
+                deviceName = audioOutputDevices.find(d => d.deviceId === deviceId)?.label || 'speaker';
+                oldDeviceId = selectedAudioOutputId || '';
+                oldDeviceName = audioOutputDevices.find(d => d.deviceId === selectedAudioOutputId)?.label || 'previous speaker';
+                deviceType = 'speaker';
+                await switchAudioOutput(deviceId);
+            } else if (kind === 'videoinput') {
+                action = 'Switching camera';
+                deviceName = videoInputDevices.find(d => d.deviceId === deviceId)?.label || 'camera';
+                oldDeviceId = selectedVideoInputId || '';
+                oldDeviceName = videoInputDevices.find(d => d.deviceId === selectedVideoInputId)?.label || 'previous camera';
+                deviceType = 'camera';
+                await switchVideoInput(deviceId);
+            }
+
+            toast.success(`${action} to ${deviceName}`);
+
+            // Log device switch to backend for activity tracking
+            if (callIdUuid && oldDeviceId && oldDeviceId !== deviceId) {
+                await activityTracker.logActivity(callIdUuid, {
+                    activityType: 'device_switch',
+                    deviceType,
+                    fromDevice: {
+                        id: oldDeviceId,
+                        name: oldDeviceName,
+                    },
+                    toDevice: {
+                        id: deviceId,
+                        name: deviceName,
+                    },
+                });
+            }
+        } catch (err) {
+            console.error(`Failed to switch ${kind}:`, err);
+            toast.error(`Failed to switch device`);
+        }
+    }
+
+    if (isMobile) {
+        return (
+            <>
+                <ReactionBar
+                    isOpen={isReactionOpen}
+                    onClose={() => setIsReactionOpen(false)}
+                    onReact={handleReaction}
+                />
+
+                <div className="relative flex items-center justify-center gap-2 p-3 pb-safe bg-background/95 backdrop-blur-md border-t border-border shadow-lg">
+                    <div className="flex items-center gap-0 bg-muted/50 rounded-full p-0.5">
+                        <Button
+                            onClick={toggleMute}
+                            variant={isMuted ? "destructive" : "ghost"}
+                            size="icon"
+                            className={cn("rounded-full size-12 hover:bg-muted", isMuted && "hover:bg-destructive/90")}
+                            title={isMuted ? "Unmute" : "Mute"}
+                        >
+                            {isMuted ? <MicOff className="size-5" /> : <Mic className="size-5" />}
+                        </Button>
+                        <DeviceSelectorMenu
+                            kind="audioinput"
+                            devices={audioInputDevices}
+                            selectedDeviceId={selectedAudioInputId}
+                            onSelect={(id) => handleDeviceSelect('audioinput', id)}
+                            isLoading={isDevicesLoading}
+                        />
+                    </div>
+
+                    <div className="flex items-center gap-0 bg-muted/50 rounded-full p-0.5">
+                        <Button
+                            onClick={toggleVideo}
+                            variant={actualVideoOff ? "destructive" : "ghost"}
+                            size="icon"
+                            className={cn("rounded-full size-12 hover:bg-muted", actualVideoOff && "hover:bg-destructive/90")}
+                            title={!actualVideoOff ? "Turn off camera" : "Turn on camera"}
+                        >
+                            {!actualVideoOff ? <Video className="size-5" /> : <VideoOff className="size-5" />}
+                        </Button>
+                        <DeviceSelectorMenu
+                            kind="videoinput"
+                            devices={videoInputDevices}
+                            selectedDeviceId={selectedVideoInputId}
+                            onSelect={(id) => handleDeviceSelect('videoinput', id)}
+                            isLoading={isDevicesLoading}
+                        />
+                    </div>
+
+                    <Sheet open={isMobileMenuOpen} onOpenChange={setIsMobileMenuOpen}>
+                        <SheetTrigger asChild>
+                            <Button
+                                variant="ghost"
+                                size="icon"
+                                className="rounded-full size-12 hover:bg-muted relative"
+                                title="More options"
+                            >
+                                <MoreVertical className="size-5" />
+                                {(unreadChatCount > 0 || isHandRaised || isRecording) && (
+                                    <span className="absolute top-1 right-1 flex h-2 w-2 rounded-full bg-destructive" />
+                                )}
+                            </Button>
+                        </SheetTrigger>
+                        <SheetContent side="bottom" className="h-auto">
+                            <SheetHeader>
+                                <SheetTitle>Call Controls</SheetTitle>
+                            </SheetHeader>
+                            <div className="grid grid-cols-4 gap-4 py-6">
+                                <Button
+                                    onClick={() => {
+                                        toggleCameraFacingMode();
+                                        setIsMobileMenuOpen(false);
+                                    }}
+                                    variant="ghost"
+                                    className="flex flex-col h-auto py-4 gap-2"
+                                >
+                                    <SwitchCamera className="size-6" />
+                                    <span className="text-xs">Flip</span>
+                                </Button>
+
+                                <Button
+                                    onClick={() => {
+                                        toggleScreenShare();
+                                        setIsMobileMenuOpen(false);
+                                    }}
+                                    variant={isScreenSharing ? "secondary" : "ghost"}
+                                    className={cn(
+                                        "flex flex-col h-auto py-4 gap-2",
+                                        isScreenSharing && "bg-green-500/10 text-green-500"
+                                    )}
+                                >
+                                    <MonitorUp className="size-6" />
+                                    <span className="text-xs">Share</span>
+                                </Button>
+
+                                <Button
+                                    onClick={() => {
+                                        toggleHandRaise();
+                                        setIsMobileMenuOpen(false);
+                                    }}
+                                    variant={isHandRaised ? "secondary" : "ghost"}
+                                    className={cn(
+                                        "flex flex-col h-auto py-4 gap-2",
+                                        isHandRaised && "bg-yellow-500/10 text-yellow-500"
+                                    )}
+                                >
+                                    <Hand className="size-6" />
+                                    <span className="text-xs">{isHandRaised ? "Lower" : "Raise"}</span>
+                                </Button>
+
+                                <Button
+                                    onClick={() => {
+                                        setIsReactionOpen(!isReactionOpen);
+                                        setIsMobileMenuOpen(false);
+                                    }}
+                                    variant={isReactionOpen ? "secondary" : "ghost"}
+                                    className={cn(
+                                        "flex flex-col h-auto py-4 gap-2",
+                                        isReactionOpen && "bg-primary/10 text-primary"
+                                    )}
+                                >
+                                    <Smile className="size-6" />
+                                    <span className="text-xs">React</span>
+                                </Button>
+
+                                {canRecord && onToggleRecording && (
+                                    <Button
+                                        onClick={() => {
+                                            handleRecordingClick();
+                                            setIsMobileMenuOpen(false);
+                                        }}
+                                        disabled={isRecordingLoading || isRecordingStarting}
+                                        variant={isRecording ? "destructive" : "ghost"}
+                                        className={cn(
+                                            "flex flex-col h-auto py-4 gap-2",
+                                            isRecording && "ring-2 ring-red-500/50",
+                                            isRecordingStarting && "ring-2 ring-yellow-500/50"
+                                        )}
+                                        title={
+                                            isRecordingStarting 
+                                                ? "Recording is starting... please wait" 
+                                                : isRecording 
+                                                    ? "Stop Recording & End Meeting" 
+                                                    : "Start Recording"
+                                        }
+                                    >
+                                        {isRecordingLoading || isRecordingStarting ? (
+                                            <Loader2 className="size-6 animate-spin" />
+                                        ) : (
+                                            <Disc className={cn(
+                                                "size-6",
+                                                isRecording && "fill-current animate-pulse text-red-500"
+                                            )} />
+                                        )}
+                                        <span className="text-xs">
+                                            {isRecordingStarting 
+                                                ? "Starting..." 
+                                                : isRecording 
+                                                    ? "Stop" 
+                                                    : "Record"}
+                                        </span>
+                                    </Button>
+                                )}
+
+                                {onShare && (
+                                    <Button
+                                        onClick={() => {
+                                            onShare();
+                                            setIsMobileMenuOpen(false);
+                                        }}
+                                        variant="ghost"
+                                        className="flex flex-col h-auto py-4 gap-2"
+                                    >
+                                        <Share2 className="size-6" />
+                                        <span className="text-xs">Share</span>
+                                    </Button>
+                                )}
+
+                                {onToggleCaptions && (
+                                    <Button
+                                        onClick={() => {
+                                            onToggleCaptions();
+                                            setIsMobileMenuOpen(false);
+                                        }}
+                                        variant={captionsEnabled ? "secondary" : "ghost"}
+                                        className={cn(
+                                            "flex flex-col h-auto py-4 gap-2",
+                                            captionsEnabled && "bg-primary/10 text-primary"
+                                        )}
+                                    >
+                                        {captionsEnabled ? <Captions className="size-6" /> : <CaptionsOff className="size-6" />}
+                                        <span className="text-xs">Captions</span>
+                                    </Button>
+                                )}
+
+                                <Button
+                                    onClick={() => {
+                                        onToggleChat();
+                                        setIsMobileMenuOpen(false);
+                                    }}
+                                    variant={isChatOpen ? "secondary" : "ghost"}
+                                    className={cn(
+                                        "flex flex-col h-auto py-4 gap-2 relative",
+                                        isChatOpen && "bg-primary/10 text-primary"
+                                    )}
+                                >
+                                    <MessageSquare className="size-6" />
+                                    <span className="text-xs">Chat</span>
+                                    {unreadChatCount > 0 && !isChatOpen && (
+                                        <span className="absolute top-2 right-2 flex h-5 w-5 items-center justify-center rounded-full bg-destructive text-[10px] font-bold text-destructive-foreground">
+                                            {unreadChatCount > 9 ? '9+' : unreadChatCount}
+                                        </span>
+                                    )}
+                                </Button>
+
+                                {onMinimize && (
+                                    <Button
+                                        onClick={() => {
+                                            onMinimize();
+                                            setIsMobileMenuOpen(false);
+                                        }}
+                                        variant="ghost"
+                                        className="flex flex-col h-auto py-4 gap-2"
+                                    >
+                                        <Minimize2 className="size-6" />
+                                        <span className="text-xs">Minimize</span>
+                                    </Button>
+                                )}
+                            </div>
+                        </SheetContent>
+                    </Sheet>
+
+                    <Button
+                        onClick={onLeave}
+                        variant="destructive"
+                        size="icon"
+                        className="rounded-full size-12"
+                        title="Leave call"
+                    >
+                        <PhoneOff className="size-5" />
+                    </Button>
+                </div>
+
+                <AlertDialog open={showStartRecordingDialog} onOpenChange={setShowStartRecordingDialog}>
+                    <AlertDialogContent mobileAsSheet={true}>
+                        <AlertDialogHeader>
+                            <AlertDialogTitle>Start Recording?</AlertDialogTitle>
+                            <AlertDialogDescription>
+                                This will start recording the meeting. All participants will be notified that recording is in progress.
+                            </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                            <AlertDialogAction onClick={handleConfirmStartRecording}>
+                                Start Recording
+                            </AlertDialogAction>
+                            <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        </AlertDialogFooter>
+                    </AlertDialogContent>
+                </AlertDialog>
+
+                <AlertDialog open={showStopRecordingDialog} onOpenChange={setShowStopRecordingDialog}>
+                    <AlertDialogContent mobileAsSheet={true}>
+                        <AlertDialogHeader>
+                            <AlertDialogTitle>Stop Recording & End Meeting?</AlertDialogTitle>
+                            <AlertDialogDescription>
+                                This will stop the recording and <strong>end the meeting for everyone</strong>.
+                                Are you sure you want to proceed?
+                            </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                            <AlertDialogAction 
+                                onClick={handleConfirmStopRecording} 
+                                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                            >
+                                Stop & End Meeting
+                            </AlertDialogAction>
+                            <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        </AlertDialogFooter>
+                    </AlertDialogContent>
+                </AlertDialog>
+            </>
+        );
+    }
 
     return (
         <>
@@ -301,29 +781,87 @@ export function CustomControlBar({
 
                         <div className="w-px h-8 bg-border mx-1" />
 
-                        <Button
-                            onClick={toggleMute}
-                            variant={isMuted ? "destructive" : "ghost"}
-                            size="icon"
-                            className="rounded-full size-10 hover:bg-muted"
-                            title={isMuted ? "Unmute" : "Mute"}
-                        >
-                            {isMuted ? <MicOff className="size-5" /> : <Mic className="size-5" />}
-                        </Button>
+                        <div className="flex items-center gap-0 bg-muted/50 rounded-full p-0.5">
+                            <Button
+                                onClick={toggleMute}
+                                variant={isMuted ? "destructive" : "ghost"}
+                                size="icon"
+                                className={cn("rounded-full size-10 hover:bg-muted", isMuted && "hover:bg-destructive/90")}
+                                title={isMuted ? "Unmute" : "Mute"}
+                            >
+                                {isMuted ? <MicOff className="size-5" /> : <Mic className="size-5" />}
+                            </Button>
+                            <DeviceSelectorMenu
+                                kind="audioinput"
+                                devices={audioInputDevices}
+                                selectedDeviceId={selectedAudioInputId}
+                                onSelect={(id) => handleDeviceSelect('audioinput', id)}
+                                isLoading={isDevicesLoading}
+                            />
+                        </div>
 
-                        <Button
-                            onClick={toggleVideo}
-                            variant={!isVideoEnabled ? "destructive" : "ghost"}
+                        {supportsSinkId && (
+                            <div className="flex items-center gap-0 bg-muted/50 rounded-full p-0.5">
+                                <Button
+                                    onClick={async () => {
+                                        const newMuted = !isSpeakerMuted;
+                                        setIsSpeakerMuted(newMuted);
+                                        document.querySelectorAll('audio').forEach(el => el.muted = newMuted);
+                                        
+                                        // Track speaker mute/unmute activity
+                                        if (callIdUuid) {
+                                            const deviceId = selectedAudioOutputId || 'default';
+                                            const deviceName = audioOutputDevices.find(d => d.deviceId === deviceId)?.label || 'Speaker';
+                                            
+                                            await activityTracker.logActivity(callIdUuid, {
+                                                activityType: 'speaker_toggle',
+                                                action: newMuted ? 'mute' : 'unmute',
+                                                deviceId,
+                                                deviceName,
+                                            });
+                                        }
+                                    }}
+                                    variant={isSpeakerMuted ? "destructive" : "ghost"}
+                                    size="icon"
+                                    className={cn("rounded-full size-10 hover:bg-muted", isSpeakerMuted && "hover:bg-destructive/90")}
+                                    title={isSpeakerMuted ? "Unmute Speaker" : "Mute Speaker"}
+                                >
+                                    {isSpeakerMuted ? <VolumeX className="size-5" /> : <Volume2 className="size-5" />}
+                                </Button>
+                                <DeviceSelectorMenu
+                                    kind="audiooutput"
+                                    devices={audioOutputDevices}
+                                    selectedDeviceId={selectedAudioOutputId}
+                                    onSelect={(id) => handleDeviceSelect('audiooutput', id)}
+                                    isLoading={isDevicesLoading}
+                                />
+                            </div>
+                        )}
+
+
+                        <div className="flex items-center gap-0 bg-muted/50 rounded-full p-0.5">
+                            <Button
+                                onClick={toggleVideo}
+                            variant={actualVideoOff ? "destructive" : "ghost"}
                             size="icon"
-                            className="rounded-full size-10 hover:bg-muted"
-                            title={isVideoEnabled ? "Turn off camera" : "Turn on camera"}
+                            className={cn("rounded-full size-10 hover:bg-muted", actualVideoOff && "hover:bg-destructive/90")}
+                            title={!actualVideoOff ? "Turn off camera" : "Turn on camera"}
                         >
-                            {isVideoEnabled ? <Video className="size-5" /> : <VideoOff className="size-5" />}
-                        </Button>
+                            {!actualVideoOff ? <Video className="size-5" /> : <VideoOff className="size-5" />}
+                            </Button>
+                            <DeviceSelectorMenu
+                                kind="videoinput"
+                                devices={videoInputDevices}
+                                selectedDeviceId={selectedVideoInputId}
+                                onSelect={(id) => handleDeviceSelect('videoinput', id)}
+                                isLoading={isDevicesLoading}
+                            />
+                        </div>
+
 
                         {isMobile && (
                             <Button
-                                onClick={toggleCameraFacingMode}
+                                onClick={() => toggleCameraFacingMode()}
                                 variant="ghost"
                                 size="icon"
                                 className="rounded-full size-10 hover:bg-muted"
@@ -345,6 +883,9 @@ export function CustomControlBar({
                         >
                             <MonitorUp className="size-5" />
                         </Button>
+
+                        {/* Deprecate old Device Settings modal button */}
+                        {/* <DeviceSettings room={room} /> */}
 
                         <Button
                             onClick={toggleHandRaise}
@@ -372,20 +913,27 @@ export function CustomControlBar({
                             <Smile className="size-5" />
                         </Button>
 
-                        {isOrganizer && onToggleRecording && (
+                        {canRecord && onToggleRecording && (
                             <Button
                                 onClick={handleRecordingClick}
-                                disabled={isRecordingLoading}
+                                disabled={isRecordingLoading || isRecordingStarting}
                                 variant={isRecording ? "destructive" : "secondary"}
                                 size="icon"
                                 className={cn(
                                     "rounded-full size-12 transition-all duration-300",
                                     isRecording && "ring-2 ring-red-500/50 ring-offset-2 ring-offset-background",
-                                    !isRecording && "hover:bg-destructive/10 hover:text-destructive"
+                                    isRecordingStarting && "ring-2 ring-yellow-500/50 ring-offset-2 ring-offset-background",
+                                    !isRecording && !isRecordingStarting && "hover:bg-destructive/10 hover:text-destructive"
                                 )}
-                                title={isRecording ? "Stop Recording & End Meeting" : "Start Recording"}
+                                title={
+                                    isRecordingStarting 
+                                        ? "Recording is starting... please wait" 
+                                        : isRecording 
+                                            ? "Stop Recording & End Meeting" 
+                                            : "Start Recording"
+                                }
                             >
-                                {isRecordingLoading ? (
+                                {isRecordingLoading || isRecordingStarting ? (
                                     <Loader2 className="size-6 animate-spin" />
                                 ) : (
                                     <Disc className={cn(
@@ -405,6 +953,21 @@ export function CustomControlBar({
                                 title="Share"
                             >
                                 <Share2 className="size-5" />
+                            </Button>
+                        )}
+
+                        {onToggleCaptions && (
+                            <Button
+                                onClick={onToggleCaptions}
+                                variant={captionsEnabled ? "secondary" : "ghost"}
+                                size="icon"
+                                className={cn(
+                                    "rounded-full size-10 hover:bg-muted",
+                                    captionsEnabled && "bg-primary/10 text-primary hover:bg-primary/20"
+                                )}
+                                title={captionsEnabled ? "Turn off captions" : "Turn on captions"}
+                            >
+                                {captionsEnabled ? <Captions className="size-5" /> : <CaptionsOff className="size-5" />}
                             </Button>
                         )}
 
@@ -453,8 +1016,25 @@ export function CustomControlBar({
                 )}
             </div>
 
+            <AlertDialog open={showStartRecordingDialog} onOpenChange={setShowStartRecordingDialog}>
+                <AlertDialogContent mobileAsSheet={false}>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>Start Recording?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                            This will start recording the meeting. All participants will be notified that recording is in progress.
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction onClick={handleConfirmStartRecording}>
+                            Start Recording
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+
             <AlertDialog open={showStopRecordingDialog} onOpenChange={setShowStopRecordingDialog}>
-                <AlertDialogContent>
+                <AlertDialogContent mobileAsSheet={false}>
                     <AlertDialogHeader>
                         <AlertDialogTitle>Stop Recording & End Meeting?</AlertDialogTitle>
                         <AlertDialogDescription>

@@ -9,6 +9,8 @@ import {
 } from 'livekit-client';
 import { Video, Hand, Mic, MicOff } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
+import { useIsMobile } from '@/hooks/use-mobile';
+import { cn } from '@/lib/utils';
 
 interface CustomVideoConferenceProps {
     participants: Participant[];
@@ -22,7 +24,7 @@ interface VideoItem {
 }
 
 export function CustomVideoConference({ participants, room }: CustomVideoConferenceProps) {
-    // Track screen share changes to trigger re-renders
+    const isMobile = useIsMobile();
     const [screenShareUpdates, setScreenShareUpdates] = useState(0);
 
     useEffect(() => {
@@ -83,8 +85,10 @@ export function CustomVideoConference({ participants, room }: CustomVideoConfere
         return items;
     }, [participants, screenShareUpdates]);
 
-    // Calculate grid columns based on total items
     const getGridCols = () => {
+        if (isMobile) {
+            return 1;
+        }
         const count = videoItems.length;
         if (count === 0) return 1;
         if (count === 1) return 1;
@@ -124,8 +128,54 @@ export function CustomVideoConference({ participants, room }: CustomVideoConfere
         );
     }
 
-    // Focus Layout (Active Screen Share or Pinned User)
     if (focusItem) {
+        if (isMobile) {
+            return (
+                <div className="h-full w-full flex flex-col gap-2 overflow-hidden">
+                    <div className="flex-1 min-w-0 relative bg-black/20 rounded-lg overflow-hidden flex items-center justify-center group">
+                        <div className="w-full h-full">
+                            <ParticipantVideo
+                                key={focusItem.id}
+                                participant={focusItem.participant}
+                                source={focusItem.source}
+                                room={room}
+                                fitContainer={true}
+                            />
+                        </div>
+
+                        {selectedFocusItem && (
+                            <button
+                                onClick={() => setFocusedId(null)}
+                                className="absolute top-2 right-2 bg-black/70 hover:bg-black/90 text-white p-2 rounded-full touch-manipulation"
+                                title="Unpin / Reset View"
+                            >
+                                <span className="text-xs font-semibold">✕ Unpin</span>
+                            </button>
+                        )}
+                    </div>
+
+                    {otherItems.length > 0 && (
+                        <div className="flex gap-2 overflow-x-auto pb-2 px-2 custom-scrollbar">
+                            {otherItems.map((item) => (
+                                <div
+                                    key={item.id}
+                                    className="w-32 flex-shrink-0 aspect-video shadow-sm cursor-pointer active:ring-2 active:ring-primary/50 transition-all rounded-lg overflow-hidden touch-manipulation"
+                                    onClick={() => setFocusedId(item.id)}
+                                >
+                                    <ParticipantVideo
+                                        participant={item.participant}
+                                        source={item.source}
+                                        room={room}
+                                        compact={true}
+                                    />
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
         return (
             <div className="h-full w-full p-4 flex gap-4 overflow-hidden">
                 <div className="flex-1 min-w-0 relative bg-black/20 rounded-lg overflow-hidden flex items-center justify-center group">
@@ -172,16 +222,20 @@ export function CustomVideoConference({ participants, room }: CustomVideoConfere
         );
     }
 
-    // Standard Grid Layout
     return (
         <div
-            className="h-full w-full p-4 overflow-y-auto overflow-x-hidden flex items-center justify-center"
+            className={cn(
+                "h-full w-full overflow-hidden flex items-center justify-center",
+                isMobile ? "p-2" : "p-4"
+            )}
         >
             <div
-                className="w-full max-w-7xl grid gap-4 transition-all duration-300 ease-in-out"
+                className={cn(
+                    "w-full h-full grid transition-all duration-300 ease-in-out",
+                    isMobile ? "gap-2 max-w-full" : "gap-4 max-w-7xl"
+                )}
                 style={{
                     gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))`,
-                    aspectRatio: videoItems.length === 1 ? '16/9' : 'auto',
                 }}
             >
                 {videoItems.map((item) => (
@@ -190,6 +244,7 @@ export function CustomVideoConference({ participants, room }: CustomVideoConfere
                         participant={item.participant}
                         source={item.source}
                         room={room}
+                        fitContainer={true}
                     />
                 ))}
             </div>
@@ -261,11 +316,22 @@ function ParticipantVideo({ participant, source, room, compact = false, fitConta
             // Audio only on camera tiles, not screen share
             const audioPublication = !isScreenShare ? participant.getTrackPublication(Track.Source.Microphone) : undefined;
 
-            setHasVideo(
-                !!videoPublication?.track &&
+            const newHasVideo = !!videoPublication?.track &&
                 (videoPublication.isSubscribed || isLocal) &&
-                !videoPublication.isMuted
-            );
+                !videoPublication.isMuted;
+
+            console.log('[ParticipantVideo] updateTracks called', {
+                participantIdentity: participant.identity,
+                source,
+                isLocal,
+                hasVideoTrack: !!videoPublication?.track,
+                isSubscribed: videoPublication?.isSubscribed,
+                isMuted: videoPublication?.isMuted,
+                newHasVideo,
+                currentHasVideo: hasVideo,
+            });
+
+            setHasVideo(newHasVideo);
 
             if (!isScreenShare) {
                 setHasAudio(
@@ -292,6 +358,43 @@ function ParticipantVideo({ participant, source, room, compact = false, fitConta
         participant.on(ParticipantEvent.TrackUnmuted, updateTracks);
         participant.on(ParticipantEvent.IsSpeakingChanged, onIsSpeakingChanged);
 
+        if (room && isLocal) {
+            const handleLocalTrackPublished = (publication: any) => {
+                if (publication?.source === source) {
+                    console.log('[ParticipantVideo] LocalTrackPublished event for this source', {
+                        source,
+                        publicationSource: publication?.source,
+                    });
+                    setTimeout(updateTracks, 50);
+                }
+            };
+            
+            const handleLocalTrackUnpublished = (publication: any) => {
+                if (publication?.source === source) {
+                    console.log('[ParticipantVideo] LocalTrackUnpublished event for this source', {
+                        source,
+                        publicationSource: publication?.source,
+                    });
+                    updateTracks();
+                }
+            };
+
+            room.on(RoomEvent.LocalTrackPublished, handleLocalTrackPublished);
+            room.on(RoomEvent.LocalTrackUnpublished, handleLocalTrackUnpublished);
+
+            return () => {
+                participant.off(ParticipantEvent.TrackPublished, updateTracks);
+                participant.off(ParticipantEvent.TrackUnpublished, updateTracks);
+                participant.off(ParticipantEvent.TrackSubscribed, updateTracks);
+                participant.off(ParticipantEvent.TrackUnsubscribed, updateTracks);
+                participant.off(ParticipantEvent.TrackMuted, updateTracks);
+                participant.off(ParticipantEvent.TrackUnmuted, updateTracks);
+                participant.off(ParticipantEvent.IsSpeakingChanged, onIsSpeakingChanged);
+                room.off(RoomEvent.LocalTrackPublished, handleLocalTrackPublished);
+                room.off(RoomEvent.LocalTrackUnpublished, handleLocalTrackUnpublished);
+            };
+        }
+
         return () => {
             participant.off(ParticipantEvent.TrackPublished, updateTracks);
             participant.off(ParticipantEvent.TrackUnpublished, updateTracks);
@@ -301,21 +404,86 @@ function ParticipantVideo({ participant, source, room, compact = false, fitConta
             participant.off(ParticipantEvent.TrackUnmuted, updateTracks);
             participant.off(ParticipantEvent.IsSpeakingChanged, onIsSpeakingChanged);
         };
-    }, [participant, source, isLocal, isScreenShare]);
+    }, [participant, source, isLocal, isScreenShare, room, hasVideo]);
 
     // Attach video track
     useEffect(() => {
         const videoElement = videoRef.current;
-        if (!videoElement) return;
+        if (!videoElement) {
+            console.log('[ParticipantVideo] No video element available');
+            return;
+        }
 
         const videoPublication = participant.getTrackPublication(source);
         const videoTrack = videoPublication?.track;
+        const shouldAttach = videoTrack && (videoPublication?.isSubscribed || isLocal) && !videoPublication?.isMuted;
 
-        if (videoTrack && (videoPublication?.isSubscribed || isLocal)) {
-            videoTrack.attach(videoElement);
-            return () => {
-                videoTrack.detach(videoElement);
+        console.log('[ParticipantVideo] Video attachment effect', {
+            participantIdentity: participant.identity,
+            source,
+            isLocal,
+            hasVideo,
+            hasVideoTrack: !!videoTrack,
+            isSubscribed: videoPublication?.isSubscribed,
+            isMuted: videoPublication?.isMuted,
+            trackId: videoTrack?.sid,
+            shouldAttach,
+        });
+
+        if (shouldAttach) {
+            console.log('[ParticipantVideo] Attaching video track to element');
+            
+            const attachTrack = async () => {
+                try {
+                    if (videoElement.srcObject) {
+                        console.log('[ParticipantVideo] Video element already has srcObject, detaching first');
+                        const existingTracks = (videoElement.srcObject as MediaStream)?.getTracks() || [];
+                        existingTracks.forEach(track => track.stop());
+                    }
+                    
+                    videoTrack.attach(videoElement);
+                    
+                    await new Promise(resolve => setTimeout(resolve, 50));
+                    
+                    const playPromise = videoElement.play();
+                    if (playPromise !== undefined) {
+                        await playPromise;
+                        console.log('[ParticipantVideo] Video play succeeded');
+                    }
+                } catch (err) {
+                    console.error('[ParticipantVideo] Error attaching/playing video track:', err);
+                }
             };
+            
+            attachTrack();
+            
+            return () => {
+                console.log('[ParticipantVideo] Detaching video track');
+                try {
+                    videoTrack.detach(videoElement);
+                    if (videoElement.srcObject) {
+                        const stream = videoElement.srcObject as MediaStream;
+                        stream.getTracks().forEach(track => track.stop());
+                        videoElement.srcObject = null;
+                    }
+                } catch (err) {
+                    console.warn('[ParticipantVideo] Error detaching video track:', err);
+                }
+            };
+        } else {
+            console.log('[ParticipantVideo] Not attaching video track', {
+                hasTrack: !!videoTrack,
+                isSubscribed: videoPublication?.isSubscribed,
+                isLocal,
+                isMuted: videoPublication?.isMuted,
+            });
+            
+            if (videoElement.srcObject) {
+                console.log('[ParticipantVideo] Clearing video element srcObject');
+                const stream = videoElement.srcObject as MediaStream;
+                stream.getTracks().forEach(track => track.stop());
+                videoElement.srcObject = null;
+            }
         }
     }, [participant, hasVideo, source, isLocal]);
 
@@ -349,9 +517,10 @@ function ParticipantVideo({ participant, source, room, compact = false, fitConta
 
     const displayName = participant.name || participant.identity;
     const label = isScreenShare ? `${displayName}'s Screen` : displayName;
+    const isMobile = useIsMobile();
 
     return (
-        <div className={`relative bg-gray-900 rounded-lg overflow-hidden shadow-md border ${isSpeaking ? 'border-green-500/50' : 'border-gray-800'} ${fitContainer ? 'w-full h-full' : 'aspect-video'}`}>
+        <div className={`relative bg-gray-900 rounded-lg overflow-hidden shadow-md border ${isSpeaking ? 'border-green-500/50' : 'border-gray-800'} ${fitContainer ? 'w-full h-full' : 'aspect-video'} ${isMobile ? 'touch-manipulation' : ''}`}>
             {hasVideo ? (
                 <video
                     ref={videoRef}
@@ -399,7 +568,7 @@ function ParticipantVideo({ participant, source, room, compact = false, fitConta
                 </div>
             )}
 
-            <div className={`absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/70 to-transparent text-white ${compact ? 'p-1.5 text-xs' : 'p-3 text-sm'}`}>
+            <div className={`absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/70 to-transparent text-white ${compact ? 'p-1.5 text-xs' : isMobile ? 'p-2 text-xs' : 'p-3 text-sm'}`}>
                 <div className="flex items-center gap-1.5 truncate">
                     <span className="font-medium truncate">{label}</span>
                     {isLocal && <span className="opacity-75 shrink-0">(You)</span>}
@@ -408,11 +577,11 @@ function ParticipantVideo({ participant, source, room, compact = false, fitConta
                         <div className="flex items-center gap-1 ml-auto shrink-0">
                             {!hasAudio ? (
                                 <div className="bg-red-500/80 p-1 rounded-full text-white" title="Muted">
-                                    <MicOff className={compact ? "size-2" : "size-3"} />
+                                    <MicOff className={compact ? "size-2" : isMobile ? "size-2.5" : "size-3"} />
                                 </div>
                             ) : isSpeaking ? (
                                 <div className="bg-green-500/80 p-1 rounded-full text-white animate-pulse" title="Speaking">
-                                    <Mic className={compact ? "size-2" : "size-3"} />
+                                    <Mic className={compact ? "size-2" : isMobile ? "size-2.5" : "size-3"} />
                                 </div>
                             ) : null}
                         </div>

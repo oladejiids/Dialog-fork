@@ -24,7 +24,7 @@ func setup(t *testing.T) (*gorm.DB, *Handler, *gin.Engine) {
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
-	if err := db.AutoMigrate(&models.User{}, &models.Team{}, &models.TeamMember{}, &models.Project{}, &models.ProjectMember{}, &models.Video{}, &models.VideoView{}, &models.VideoWatchSegment{}, &models.Comment{}, &models.CaptionTrack{}, &models.ShareLink{}, &models.Notification{}); err != nil {
+	if err := db.AutoMigrate(&models.User{}, &models.Team{}, &models.TeamMember{}, &models.Project{}, &models.ProjectMember{}, &models.Video{}, &models.VideoView{}, &models.VideoWatchSegment{}, &models.Comment{}, &models.CaptionTrack{}, &models.ShareLink{}, &models.Notification{}, &models.Task{}, &models.TaskAssignee{}, &models.TaskActivity{}, &models.TaskDependency{}, &models.TaskSequence{}, &models.TaskStatePreset{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	// Set LiveKit env vars for testing
@@ -39,6 +39,11 @@ func setup(t *testing.T) (*gorm.DB, *Handler, *gin.Engine) {
 
 func TestProjectsCRUD(t *testing.T) {
 	_, h, r := setup(t)
+	r.Use(func(c *gin.Context) {
+		c.Set("team.id", "test-team")
+		c.Set("user.subject", "test-user")
+		c.Next()
+	})
 	r.POST("/projects", h.CreateProject)
 	r.GET("/projects", h.ListProjects)
 

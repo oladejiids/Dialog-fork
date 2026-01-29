@@ -113,6 +113,8 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.GET("/projects/:slug/tasks/:number", h.GetTaskByNumber)
 	protected.PATCH("/projects/:slug/tasks/:number", h.UpdateTaskByNumber)
 	protected.DELETE("/projects/:slug/tasks/:number", h.DeleteTaskByNumber)
+	protected.GET("/projects/:slug/tasks/:number/activity", h.ListTaskActivity)
+	protected.POST("/projects/:slug/tasks/:number/comments", h.AddTaskComment)
 	protected.GET("/projects/:slug/tasks/states", h.ListTaskStates)
 	protected.PUT("/projects/:slug/tasks/states", h.UpsertTaskStates)
 
@@ -241,7 +243,19 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.GET("/calls/:id/recordings/:recordingId/stream", h.GetRecordingStream)
 	protected.POST("/calls/:id/recordings/:recordingId/upload", h.UploadRecordingToProject)
 	protected.GET("/calls/:id/participants", h.GetCallParticipants)
+	protected.GET("/calls/:id/active-participants", h.GetActiveCallParticipants)
 	protected.POST("/calls/:id/sharelinks", h.CreateCallShare)
+
+	// Call activity tracking
+	protected.GET("/calls/:id/activities", h.GetCallActivities)
+	protected.GET("/calls/:id/participation", h.GetCallParticipationSummary)
+	protected.GET("/calls/:id/users/:user_id/activities", h.GetUserCallActivities)
+	protected.POST("/calls/:id/activities", h.LogActivityFromFrontend)
+	protected.POST("/calls/:id/activities/recalculate-durations", h.RecalculateCallDurations)
+
+	// Hand raise and emoji reactions
+	protected.POST("/calls/:id/hand-raise", h.UpdateHandRaise)
+	protected.POST("/calls/:id/emoji-reaction", h.SendEmojiReaction)
 
 	// Optional auth routes (allow both authenticated users and guests)
 	rateLimiter := middleware.NewRateLimiter()
@@ -263,6 +277,15 @@ func New(db *gorm.DB) *gin.Engine {
 	// LiveKit webhook (no auth required - LiveKit will call this)
 	api.POST("/webhooks/livekit/egress", h.HandleLiveKitWebhook)
 
+	// Transcription webhook (no auth required - Python agent will call this)
+	api.POST("/webhooks/livekit/transcripts", h.HandleTranscriptWebhook)
+	api.POST("/webhooks/livekit/transcripts/lock/acquire", h.AcquireTranscriptionLock)
+	api.POST("/webhooks/livekit/transcripts/lock/release", h.ReleaseTranscriptionLock)
+
+	// Transcript routes (authenticated)
+	protected.GET("/calls/:id/transcript", h.GetCallTranscript)
+	protected.GET("/calls/:id/transcript/export", h.ExportCallTranscript)
+
 	return r
 }
 
@@ -275,8 +298,4 @@ func New(db *gorm.DB) *gin.Engine {
 // @Router /health [get]
 func HealthCheck(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
-}
-
-func notImplemented(c *gin.Context) {
-	c.JSON(http.StatusNotImplemented, gin.H{"error": gin.H{"code": "not_implemented", "message": "Endpoint stub"}})
 }

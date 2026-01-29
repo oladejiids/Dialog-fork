@@ -415,27 +415,35 @@ func (h *Handler) GetVideo(c *gin.Context) {
 		}
 	}
 
-	// Calculate detailed metrics from video_watch_segments table for analytics
-	// Count unique viewers from watch segments (authenticated users + anonymous viewers)
-	var uniqueViewers int64
-	h.DB.Model(&models.VideoWatchSegment{}).
+	// Calculate detailed metrics from video_views table
+	// This ensures consistency with the Views field which is also based on video_views
+
+	// Total views (same as v.Views, but we query for consistency with other metrics)
+	var totalViews int64
+	h.DB.Model(&models.VideoView{}).
 		Where("video_id = ?", v.ID).
-		Select("COUNT(DISTINCT COALESCE(user_id, anonymous_viewer_id))").
+		Count(&totalViews)
+
+	// Count unique viewers (distinct users/IPs)
+	var uniqueViewers int64
+	h.DB.Model(&models.VideoView{}).
+		Where("video_id = ?", v.ID).
+		Select("COUNT(DISTINCT COALESCE(user_id, ip_address))").
 		Row().Scan(&uniqueViewers)
 
+	// Recent views (last 24 hours)
 	oneDayAgo := time.Now().Add(-24 * time.Hour)
-	var recentViewers int64
-	h.DB.Model(&models.VideoWatchSegment{}).
+	var recentViews int64
+	h.DB.Model(&models.VideoView{}).
 		Where("video_id = ? AND created_at > ?", v.ID, oneDayAgo).
-		Select("COUNT(DISTINCT COALESCE(user_id, anonymous_viewer_id))").
-		Row().Scan(&recentViewers)
+		Count(&recentViews)
 
+	// Weekly views (last 7 days)
 	oneWeekAgo := time.Now().Add(-7 * 24 * time.Hour)
-	var weeklyViewers int64
-	h.DB.Model(&models.VideoWatchSegment{}).
+	var weeklyViews int64
+	h.DB.Model(&models.VideoView{}).
 		Where("video_id = ? AND created_at > ?", v.ID, oneWeekAgo).
-		Select("COUNT(DISTINCT COALESCE(user_id, anonymous_viewer_id))").
-		Row().Scan(&weeklyViewers)
+		Count(&weeklyViews)
 
 	// Build typed response
 	var uploaderIDPtr *string
@@ -486,10 +494,10 @@ func (h *Handler) GetVideo(c *gin.Context) {
 		StreamURL:        h.apiURL("/videos/" + v.ID + "/stream"),
 		DownloadURL:      h.apiURL("/videos/" + v.ID + "/download"),
 	}
-	response.Metrics.TotalViews = uniqueViewers
+	response.Metrics.TotalViews = totalViews
 	response.Metrics.UniqueViewers = uniqueViewers
-	response.Metrics.RecentViews = recentViewers
-	response.Metrics.WeeklyViews = weeklyViewers
+	response.Metrics.RecentViews = recentViews
+	response.Metrics.WeeklyViews = weeklyViews
 	response.Sources.StreamURL = h.apiURL("/videos/" + v.ID + "/stream")
 	response.Sources.DownloadURL = h.apiURL("/videos/" + v.ID + "/download")
 	if manifests := v.StreamManifests; manifests != nil {
@@ -1552,8 +1560,19 @@ func (h *Handler) ListComments(c *gin.Context) {
 	if _, ok := h.ensureVideoPermission(c, c.Param("id"), false); !ok {
 		return
 	}
+	videoID := c.Param("id")
+	commentType := c.Query("type")
+
+	query := h.DB.Preload("Author").Where("video_id = ?", videoID)
+
+	if commentType != "" && commentType != "all" {
+		query = query.Where("comment_type = ?", commentType)
+	} else {
+		query = query.Where("comment_type IN (?, ?)", "user", "chat")
+	}
+
 	var comments []models.Comment
-	if err := h.DB.Preload("Author").Where("video_id = ?", c.Param("id")).Order("created_at ASC").Find(&comments).Error; err != nil {
+	if err := query.Order("created_at ASC").Find(&comments).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
@@ -1638,6 +1657,7 @@ func (h *Handler) AddComment(c *gin.Context) {
 		Text:            strings.TrimSpace(req.Text),
 		TimestampSec:    req.TimestampSec,
 		ParentCommentID: req.ParentCommentID,
+		CommentType:     "user",
 		CreatedAt:       time.Now().UTC(),
 	}
 	if err := h.DB.Create(&cm).Error; err != nil {
@@ -1743,7 +1763,9 @@ func extractMentionNames(text string) []string {
 		if len(match) < 3 {
 			continue
 		}
-		name := strings.TrimSpace(match[2])
+		// Treat underscores as spaces for name resolution
+		name := strings.ReplaceAll(match[2], "_", " ")
+		name = strings.TrimSpace(name)
 		if name == "" {
 			continue
 		}

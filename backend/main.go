@@ -138,12 +138,19 @@ func main() {
 		&models.TaskAssignee{},
 		&models.TaskSequence{},
 		&models.TaskStatePreset{},
+		&models.TaskDependency{},
 		&models.Call{},
 		&models.CallParticipant{},
 		&models.CallRecording{},
 		&models.UserCallRSVP{},
-		&models.ChatMessage{},
 		&models.UserLocation{},
+		&models.CallActivity{},
+		&models.CallParticipationSummary{},
+		&models.TaskActivity{},
+		&models.Transcript{},
+		&models.TranscriptSegment{},
+		&models.TranscriptSpeaker{},
+		&models.TranscriptionAgentLock{},
 	); err != nil {
 		slog.Error("auto migrate", "err", err)
 		os.Exit(1)

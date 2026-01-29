@@ -85,7 +85,7 @@ const data = {
     },
     {
       title: "Video Calls",
-      url: "/calls",
+      url: "/calls/active",
       icon: Phone,
     },
     // COMMENTED OUT FOR NOW - TO BE ADDED LATER

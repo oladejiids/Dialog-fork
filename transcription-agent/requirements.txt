@@ -1,0 +1,16 @@
+livekit>=0.15.0
+livekit-agents>=0.8.0
+livekit-plugins-deepgram>=0.6.0
+# OR: livekit-plugins-speechmatics>=0.1.0
+# OR: livekit-plugins-assemblyai>=0.1.0
+
+aiohttp>=3.9.0
+pydantic>=2.5.0
+pydantic-settings>=2.0.0
+python-dotenv>=1.0.0
+redis>=5.0.0
+certifi>=2023.0.0  # SSL certificates for macOS
+
+# For health check API
+fastapi>=0.108.0
+uvicorn>=0.25.0

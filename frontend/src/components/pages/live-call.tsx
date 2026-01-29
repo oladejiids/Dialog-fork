@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { RoomEvent, RemoteParticipant } from 'livekit-client';
+import { showChatMessageBanner } from '@/lib/chat-notifications';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -27,10 +28,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useSidebar } from '@/components/ui/sidebar';
+import { activityTracker } from '@/lib/activity-tracker';
 
 import { LiveCallLayout } from '@/components/livekit/live-call-layout';
 import { CustomVideoConference } from '@/components/livekit/custom-video-conference';
 import { CustomControlBar } from '@/components/livekit/custom-control-bar';
+import { DeviceSettings } from '@/components/partials/device-settings';
 
 // Minimal call metadata used for pre-join state
 type CallMetadata = {
@@ -89,9 +92,10 @@ function PreJoinLobby({
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [micError, setMicError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [videoStreamReady, setVideoStreamReady] = useState(false);
 
   // Request camera permission
-  const startCamera = useCallback(async () => {
+  const startCamera = useCallback(async (showToast = false) => {
     // Stop any existing stream first
     if (videoStreamRef.current) {
       videoStreamRef.current.getTracks().forEach(track => track.stop());
@@ -100,39 +104,86 @@ function PreJoinLobby({
 
     try {
       // Check permission state first
-      const permissionStatus = await navigator.permissions.query({ name: 'camera' as PermissionName });
+      try {
+        const permissionStatus = await navigator.permissions.query({ name: 'camera' as PermissionName });
 
-      if (permissionStatus.state === 'denied') {
-        setHasCameraPermission(false);
-        setIsCameraOn(false);
-        setCameraError('Camera blocked');
-        return;
+        if (permissionStatus.state === 'denied') {
+          setHasCameraPermission(false);
+          setIsCameraOn(false);
+          setCameraError('Camera access required');
+          if (showToast) {
+            toast.error('Camera permission denied. Please enable camera access in your browser settings and refresh the page.');
+          }
+          return;
+        }
+      } catch (permQueryErr) {
+        // Permission query not supported, continue with getUserMedia
       }
 
-      // Request the stream (will prompt if state is 'prompt')
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      const selectedVideoDeviceId = sessionStorage.getItem('selectedVideoInputId');
+      const videoConstraints: MediaTrackConstraints | boolean = selectedVideoDeviceId
+        ? {
+            deviceId: { exact: selectedVideoDeviceId },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            frameRate: { ideal: 30 }
+          }
+        : {
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            frameRate: { ideal: 30 }
+          };
+      
+      const stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints });
+      
       videoStreamRef.current = stream;
       setHasCameraPermission(true);
       setCameraError(null);
       setIsCameraOn(true);
+      setVideoStreamReady(prev => !prev);
     } catch (err) {
-      console.warn('Camera access denied:', err);
+      console.error('[PreJoinLobby] startCamera - Error occurred:', err);
       setHasCameraPermission(false);
       setIsCameraOn(false);
+      
       if (err instanceof Error) {
-        if (err.name === 'NotAllowedError') {
-          setCameraError('Camera blocked');
-        } else if (err.name === 'NotFoundError') {
+        const errorName = err.name;
+        const errorMessage = err.message.toLowerCase();
+        const isPermissionError = 
+          errorName === 'NotAllowedError' ||
+          errorName === 'PermissionDeniedError' ||
+          errorMessage.includes('permission') ||
+          errorMessage.includes('not allowed') ||
+          errorMessage.includes('denied');
+        
+        if (isPermissionError) {
+          setCameraError('Camera access required');
+          if (showToast) {
+            toast.error('Camera permission denied. Please enable camera access in your browser settings and refresh the page.');
+          }
+        } else if (errorName === 'NotFoundError') {
           setCameraError('No camera found');
+          if (showToast) {
+            toast.error('No camera found. Please connect a camera device.');
+          }
         } else {
           setCameraError('Camera unavailable');
+          if (showToast) {
+            toast.error('Failed to access camera. Please check your device settings.');
+          }
+          console.error('[PreJoinLobby] Camera access error:', err);
+        }
+      } else {
+        setCameraError('Camera unavailable');
+        if (showToast) {
+          toast.error('Failed to access camera. Please check your device settings.');
         }
       }
     }
   }, []);
 
   // Request mic permission
-  const startMic = useCallback(async () => {
+  const startMic = useCallback(async (showToast = false) => {
     // Stop any existing stream first
     if (audioStreamRef.current) {
       audioStreamRef.current.getTracks().forEach(track => track.stop());
@@ -145,17 +196,38 @@ function PreJoinLobby({
 
     try {
       // Check permission state first
-      const permissionStatus = await navigator.permissions.query({ name: 'microphone' as PermissionName });
+      try {
+        const permissionStatus = await navigator.permissions.query({ name: 'microphone' as PermissionName });
 
-      if (permissionStatus.state === 'denied') {
-        setHasMicPermission(false);
-        setIsMicOn(false);
-        setMicError('Microphone blocked');
-        return;
+        if (permissionStatus.state === 'denied') {
+          setHasMicPermission(false);
+          setIsMicOn(false);
+          setMicError('Microphone access required');
+          if (showToast) {
+            toast.error('Microphone permission denied. Please enable microphone access in your browser settings and refresh the page.');
+          }
+          return;
+        }
+      } catch (permQueryErr) {
+        // Permission query not supported, continue with getUserMedia
       }
 
-      // Request the stream (will prompt if state is 'prompt')
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const selectedAudioDeviceId = sessionStorage.getItem('selectedAudioInputId');
+      const audioConstraints: MediaTrackConstraints | boolean = selectedAudioDeviceId
+        ? {
+            deviceId: { exact: selectedAudioDeviceId },
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true
+          }
+        : {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true
+          };
+      
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
+      
       audioStreamRef.current = stream;
       setHasMicPermission(true);
       setMicError(null);
@@ -180,16 +252,41 @@ function PreJoinLobby({
       };
       checkAudioLevel();
     } catch (err) {
-      console.warn('Microphone access denied:', err);
+      console.error('[PreJoinLobby] startMic - Error occurred:', err);
       setHasMicPermission(false);
       setIsMicOn(false);
+      
       if (err instanceof Error) {
-        if (err.name === 'NotAllowedError') {
-          setMicError('Microphone blocked');
-        } else if (err.name === 'NotFoundError') {
+        const errorName = err.name;
+        const errorMessage = err.message.toLowerCase();
+        const isPermissionError = 
+          errorName === 'NotAllowedError' ||
+          errorName === 'PermissionDeniedError' ||
+          errorMessage.includes('permission') ||
+          errorMessage.includes('not allowed') ||
+          errorMessage.includes('denied');
+        
+        if (isPermissionError) {
+          setMicError('Microphone access required');
+          if (showToast) {
+            toast.error('Microphone permission denied. Please enable microphone access in your browser settings and refresh the page.');
+          }
+        } else if (errorName === 'NotFoundError') {
           setMicError('No microphone found');
+          if (showToast) {
+            toast.error('No microphone found. Please connect a microphone device.');
+          }
         } else {
           setMicError('Microphone unavailable');
+          if (showToast) {
+            toast.error('Failed to access microphone. Please check your device settings.');
+          }
+          console.error('[PreJoinLobby] Microphone access error:', err);
+        }
+      } else {
+        setMicError('Microphone unavailable');
+        if (showToast) {
+          toast.error('Failed to access microphone. Please check your device settings.');
         }
       }
     }
@@ -221,10 +318,20 @@ function PreJoinLobby({
 
   // Attach video stream to video element when both are ready
   useEffect(() => {
-    if (videoRef.current && videoStreamRef.current && hasCameraPermission && isCameraOn) {
-      videoRef.current.srcObject = videoStreamRef.current;
+    const videoElement = videoRef.current;
+    const stream = videoStreamRef.current;
+    
+    if (videoElement && stream && hasCameraPermission && isCameraOn) {
+      if (videoElement.srcObject !== stream) {
+        videoElement.srcObject = stream;
+        videoElement.play().catch(() => {
+          // Video play failed
+        });
+      }
+    } else if (videoElement && !isCameraOn) {
+      videoElement.srcObject = null;
     }
-  }, [hasCameraPermission, isCameraOn]);  
+  }, [hasCameraPermission, isCameraOn, videoStreamReady]);  
 
   // Toggle camera
   const toggleCamera = useCallback(async () => {
@@ -234,8 +341,8 @@ function PreJoinLobby({
       if (videoTrack) videoTrack.enabled = false;
       setIsCameraOn(false);
     } else {
-      // Turn on - request fresh stream
-      await startCamera();
+      // Turn on - request fresh stream (user-initiated, show toast on error)
+      await startCamera(true);
     }
   }, [isCameraOn, startCamera]);
 
@@ -248,8 +355,8 @@ function PreJoinLobby({
       setIsMicOn(false);
       setAudioLevel(0);
     } else {
-      // Turn on - request fresh stream
-      await startMic();
+      // Turn on - request fresh stream (user-initiated, show toast on error)
+      await startMic(true);
     }
   }, [isMicOn, startMic]);
 
@@ -376,6 +483,8 @@ function PreJoinLobby({
               <VideoOff className="size-5 text-white" />
             )}
           </button>
+
+          <DeviceSettings room={null} />
         </div>
       </div>
 
@@ -471,9 +580,12 @@ export default function LiveCall() {
     hasJoined,
     isConnecting,
     isRecording,
+    isRecordingStarting,
     isOrganizer,
+    canRecord,
     isMinimized,
     error: callError,
+    callIdUuid,
     joinCall,
     leaveCall,
     minimizeCall,
@@ -483,6 +595,38 @@ export default function LiveCall() {
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
   const seenMessageIds = useRef<Set<string>>(new Set());
+  
+  // Caption configuration
+  const [captionStackSize, setCaptionStackSize] = useState(3);
+  const captionDisplayStartRef = useRef<Map<string, number>>(new Map());
+  
+  // Caption type with age and opacity
+  type LiveCaption = {
+    text: string;
+    speakerName: string;
+    timestamp: number;
+    speakerId?: string;
+    age?: number;
+    opacity?: number;
+  };
+  
+  const [liveCaptions, setLiveCaptions] = useState<LiveCaption[]>([]);
+  const [captionsEnabled, setCaptionsEnabled] = useState(true);
+  const captionTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const lastCaptionUpdateRef = useRef<number>(0);
+  const captionsInitializedRef = useRef<boolean>(false);
+  
+  // Detect screen size for responsive stack size
+  useEffect(() => {
+    const updateStackSize = () => {
+      const isMobile = window.innerWidth < 768;
+      setCaptionStackSize(isMobile ? 2 : 3);
+    };
+    
+    updateStackSize();
+    window.addEventListener('resize', updateStackSize);
+    return () => window.removeEventListener('resize', updateStackSize);
+  }, []);
 
   // Inactivity State
   const [showInactivityWarning, setShowInactivityWarning] = useState(false);
@@ -502,7 +646,6 @@ export default function LiveCall() {
     if (hasJoined && meetingCode) {
       const storedMeetingCode = localStorage.getItem('onboarding_meeting_code');
       if (storedMeetingCode && (storedMeetingCode === meetingCode || storedMeetingCode === rawMeetingCode)) {
-        console.log('[LiveCall] User successfully joined meeting, clearing onboarding meeting code from localStorage');
         localStorage.removeItem('onboarding_meeting_code');
       }
     }
@@ -520,7 +663,9 @@ export default function LiveCall() {
           if (message.status === 'started') toast.info('Recording started');
           else toast.info('Recording stopped');
         }
-      } catch (err) { console.error(err); }
+      } catch (err) { 
+        console.error(err);
+      }
     };
     room.on('dataReceived', handleDataReceived);
     return () => { room.off('dataReceived', handleDataReceived); };
@@ -539,7 +684,9 @@ export default function LiveCall() {
             toast.success("You are now the meeting organizer");
           }
         }
-      } catch (err) { console.error(err); }
+      } catch (err) { 
+        console.error(err);
+      }
     };
     room.on('dataReceived', handleDataReceived);
     return () => { room.off('dataReceived', handleDataReceived); };
@@ -554,6 +701,99 @@ export default function LiveCall() {
         const decoder = new TextDecoder();
         const strData = decoder.decode(payload);
         const json = JSON.parse(strData);
+
+        // Handle transcript captions - optimized for fast updates with smooth transitions
+        if (json.type === 'transcript') {
+          const now = Date.now();
+          lastCaptionUpdateRef.current = now;
+          
+          // Calculate opacity based on age
+          const calculateOpacity = (age: number): number => {
+            if (age < 2000) return 1.0;      // 0-2s: Full opacity
+            if (age < 4000) return 0.7;      // 2-4s: 70% opacity
+            if (age < 6000) return 0.4;      // 4-6s: 40% opacity
+            return 0;                        // 6s+: Remove
+          };
+          
+          setLiveCaptions((prev: LiveCaption[]) => {
+            const newCaption: LiveCaption = {
+              text: json.text,
+              speakerName: json.speakerName || 'Unknown',
+              timestamp: json.startTimeMs || now,
+              speakerId: json.speakerId || json.speakerName || 'unknown',
+              age: 0,
+              opacity: 1.0
+            };
+            
+            // Track display start time for new caption
+            const captionKey = `${newCaption.speakerId}-${newCaption.timestamp}`;
+            if (!captionDisplayStartRef.current.has(captionKey)) {
+              captionDisplayStartRef.current.set(captionKey, now);
+            }
+            
+            const minDisplayDuration = 2000; // Minimum 2 seconds display
+            const maxAge = 6000; // Maximum 6 seconds age
+            
+            // Filter captions: keep if within threshold AND (new OR displayed long enough)
+            const validCaptions = prev.filter(caption => {
+              const age = now - caption.timestamp;
+              if (age > maxAge) return false; // Remove if older than 6 seconds
+              
+              const captionKey = `${caption.speakerId}-${caption.timestamp}`;
+              const displayStart = captionDisplayStartRef.current.get(captionKey) || caption.timestamp;
+              const displayAge = now - displayStart;
+              
+              // Keep if within 5 second threshold AND (displayed for min duration OR still new)
+              return age <= 5000 && (displayAge >= minDisplayDuration || age < 2000);
+            });
+            
+            // Calculate age and opacity for all captions
+            const captionsWithOpacity = validCaptions.map(caption => {
+              const age = now - caption.timestamp;
+              return {
+                ...caption,
+                age: age,
+                opacity: calculateOpacity(age)
+              };
+            }).filter(c => c.opacity > 0);
+            
+            // Check if same speaker - update their caption, otherwise add new
+            const existingIndex = captionsWithOpacity.findIndex(c => c.speakerId === newCaption.speakerId);
+            if (existingIndex >= 0) {
+              // Update existing speaker's caption
+              const updated = [...captionsWithOpacity];
+              updated[existingIndex] = {
+                ...newCaption,
+                age: 0,
+                opacity: 1.0
+              };
+              return updated.sort((a, b) => a.timestamp - b.timestamp);
+            } else {
+              // New speaker or different speaker - add to list
+              const updated = [...captionsWithOpacity, {
+                ...newCaption,
+                age: 0,
+                opacity: 1.0
+              }];
+              // Keep max configured concurrent speakers (3 desktop, 2 mobile)
+              return updated.sort((a, b) => a.timestamp - b.timestamp).slice(-captionStackSize);
+            }
+          });
+          
+          // Clear existing timeout and set new one (5 seconds instead of 3.5)
+          if (captionTimeoutRef.current) {
+            clearTimeout(captionTimeoutRef.current);
+          }
+          captionTimeoutRef.current = setTimeout(() => {
+            const timeSinceLastUpdate = Date.now() - lastCaptionUpdateRef.current;
+            if (timeSinceLastUpdate >= 5000) {
+              setLiveCaptions([]);
+              captionDisplayStartRef.current.clear();
+            }
+          }, 5000);
+          
+          return;
+        }
 
         if (json.type === 'chat') {
           // Skip bot messages
@@ -573,9 +813,17 @@ export default function LiveCall() {
           // Only count if chat is closed and message is from another user
           if (!isChatOpen && !isFromCurrentUser) {
             setUnreadChatCount(prev => prev + 1);
+            
+            // Show chat message banner notification
+            showChatMessageBanner({
+              senderName: participant?.name || 'Someone',
+              messageText: json.text,
+              avatarUrl: json.avatarUrl,
+              onOpenChat: () => setIsChatOpen(true),
+            });
           }
         }
-      } catch (error) {
+        } catch (error) {
         console.error('Failed to parse chat message for unread tracking:', error);
       }
     };
@@ -594,13 +842,45 @@ export default function LiveCall() {
     }
   }, [isChatOpen]);
 
+  // Log initial caption state when joining call
+  useEffect(() => {
+    if (hasJoined && callIdUuid && !captionsInitializedRef.current) {
+      captionsInitializedRef.current = true;
+      // Log initial caption enabled state
+      activityTracker.logActivity(callIdUuid, {
+        activityType: 'caption_toggle',
+        action: 'enable',
+      }).catch(err => {
+        console.error('[LiveCall] Failed to log initial caption state:', err);
+      });
+    } else if (!hasJoined) {
+      captionsInitializedRef.current = false;
+    }
+  }, [hasJoined, callIdUuid]);
+
   // Reset unread count when leaving call
   useEffect(() => {
     if (!hasJoined) {
       setUnreadChatCount(0);
       seenMessageIds.current.clear();
+      setLiveCaptions([]);
+      captionDisplayStartRef.current.clear();
+      if (captionTimeoutRef.current) {
+        clearTimeout(captionTimeoutRef.current);
+        captionTimeoutRef.current = null;
+      }
     }
   }, [hasJoined]);
+
+  // Cleanup caption timeout on unmount
+  useEffect(() => {
+    return () => {
+      if (captionTimeoutRef.current) {
+        clearTimeout(captionTimeoutRef.current);
+      }
+      captionDisplayStartRef.current.clear();
+    };
+  }, []);
 
 
   // Inactivity Timer
@@ -629,25 +909,19 @@ export default function LiveCall() {
     if (!meetingCode) return;
     
     if (isConnecting || hasJoined) {
-      console.log('Already joining or joined, skipping duplicate join');
       return;
     }
     
     try {
       const name = profile?.name || 'Participant';
-      console.log('Joining call with display name:', name);
       
       const success = await joinCall(meetingCode, name, { audio: micEnabled, video: camEnabled });
       
       if (!success) {
         // joinCall failed - error is already set in CallContext and shown via callError
         // Don't reset guest state - allow user to retry
-        console.error('Join call returned false - check callError for details');
-        // The error will be displayed via the callError render check below
         return;
       }
-      
-      console.log('Successfully joined call');
     } catch (err) {
       // This should rarely happen since joinCall returns boolean, but handle it just in case
       console.error('Unexpected error joining call:', err);
@@ -794,7 +1068,7 @@ export default function LiveCall() {
         errorMessage.includes('network error');
       
       if (isConnectionClosed) {
-        console.log('Connection closed while ending meeting (expected)');
+        // Connection closed while ending meeting (expected)
       } else {
         console.error('Failed to end meeting:', err);
         toast.error('Failed to end meeting for everyone, leaving locally');
@@ -906,10 +1180,58 @@ export default function LiveCall() {
       onToggleChat={() => setIsChatOpen(!isChatOpen)}
       meetingCode={meetingCode}
       isRecording={isRecording}
+      isRecordingStarting={isRecordingStarting}
     >
       <div className="w-full h-full flex flex-col bg-background">
-        <div className="flex-1 w-full min-h-0 relative">
+        <div className={cn(
+          "flex-1 w-full min-h-0 relative",
+          "overflow-hidden"
+        )}>
           <CustomVideoConference participants={participants} room={room} />
+          
+          {/* Live Captions Overlay - Smooth transitions with fade + slide, content-based width */}
+          {captionsEnabled && liveCaptions.length > 0 && (
+            <div className="absolute bottom-20 left-0 right-0 z-30 pointer-events-none flex justify-center">
+              <div className="flex flex-col gap-1 items-center">
+                {liveCaptions.map((caption, index) => {
+                  const isNewest = index === liveCaptions.length - 1;
+                  const opacity = caption.opacity ?? 1.0;
+                  
+                  return (
+                    <div
+                      key={`${caption.speakerId}-${caption.timestamp}-${index}`}
+                      className={cn(
+                        "bg-black/40 backdrop-blur-xl text-white rounded-md px-3 py-1.5",
+                        "text-xs font-medium leading-tight",
+                        "shadow-2xl border border-white/10",
+                        "transition-all duration-300 ease-out",
+                        "inline-flex items-center gap-1.5",
+                        "max-w-[90vw]",
+                        isNewest && "animate-in fade-in slide-in-from-bottom-2"
+                      )}
+                      style={{
+                        opacity,
+                        transform: `translateY(${index * -4}px)`,
+                        textShadow: '0 1px 3px rgba(0, 0, 0, 0.8), 0 0 8px rgba(0, 0, 0, 0.4)',
+                        letterSpacing: '0.01em',
+                        backdropFilter: 'blur(12px) saturate(180%)',
+                        transition: 'opacity 0.3s ease-in-out, transform 0.3s ease-out',
+                      }}
+                    >
+                      {/* Speaker name badge - compact */}
+                      <div className="text-[10px] text-white/60 font-semibold whitespace-nowrap flex-shrink-0">
+                        {caption.speakerName}:
+                      </div>
+                      {/* Caption text - compact with small height, wraps naturally */}
+                      <div className="text-white text-xs leading-tight">
+                        {caption.text}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Auto-collapse sidebar on join (only for authenticated users who have sidebar) */}
@@ -918,7 +1240,11 @@ export default function LiveCall() {
         )}
 
         {/* Controls Bar - Static Footer */}
-        <div className="w-full flex justify-center py-4 px-4 bg-background z-40 shrink-0">
+        <div className={cn(
+            "w-full flex justify-center bg-background z-40 shrink-0",
+            "py-4 px-4",
+            "pb-[calc(1rem+env(safe-area-inset-bottom,0px))]"
+        )}>
             <CustomControlBar
               room={room}
               onLeave={() => setShowEndCallDialog(true)}
@@ -928,10 +1254,27 @@ export default function LiveCall() {
               unreadChatCount={unreadChatCount}
               onShare={handleShare}
               isRecording={isRecording}
+              isRecordingStarting={isRecordingStarting}
               onToggleRecording={handleToggleRecording}
               isRecordingLoading={false}
               isOrganizer={isOrganizer}
+              canRecord={canRecord}
               onDisconnect={handleLeave}
+              captionsEnabled={captionsEnabled}
+              onToggleCaptions={() => {
+                const newState = !captionsEnabled;
+                setCaptionsEnabled(newState);
+                
+                // Log caption toggle activity
+                if (callIdUuid) {
+                  activityTracker.logActivity(callIdUuid, {
+                    activityType: 'caption_toggle',
+                    action: newState ? 'enable' : 'disable',
+                  }).catch(err => {
+                    console.error('[LiveCall] Failed to log caption toggle:', err);
+                  });
+                }
+              }}
             />
           </div>
 
@@ -956,7 +1299,7 @@ export default function LiveCall() {
         </AlertDialog>
 
         <Dialog open={showEndCallDialog} onOpenChange={setShowEndCallDialog}>
-          <DialogContent className="sm:max-w-lg border-border bg-background/95 backdrop-blur-xl">
+          <DialogContent mobileAsSheet={true} className="sm:max-w-lg border-border bg-background/95 backdrop-blur-xl">
             <DialogHeader>
               <DialogTitle>{isOrganizer ? "End the call or just leave?" : "Leave the call?"}</DialogTitle>
               <DialogDescription className="text-muted-foreground">
@@ -965,23 +1308,48 @@ export default function LiveCall() {
                   : "Are you sure you want to leave the meeting?"}
               </DialogDescription>
             </DialogHeader>
-            <DialogFooter className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
-              <Button variant="ghost" onClick={() => setShowEndCallDialog(false)} className="mt-2 sm:mt-0">
-                Cancel
-              </Button>
+            <DialogFooter className="flex flex-col gap-3 sm:flex-row sm:justify-end pt-2">
               {isOrganizer ? (
                 <>
-                  <Button variant="outline" onClick={handleLeave}>
+                  <Button 
+                    variant="destructive" 
+                    onClick={handleEndMeeting} 
+                    className="w-full sm:w-auto order-1 h-12 sm:h-9 text-base sm:text-sm font-semibold rounded-xl sm:rounded-md shadow-sm active:scale-[0.98] transition-transform touch-manipulation"
+                  >
+                    End call for everyone
+                  </Button>
+                  <Button 
+                    variant="outline" 
+                    onClick={handleLeave} 
+                    className="w-full sm:w-auto order-2 h-12 sm:h-9 text-base sm:text-sm font-medium rounded-xl sm:rounded-md active:scale-[0.98] transition-transform touch-manipulation border-2 bg-background hover:bg-accent"
+                  >
                     Just leave the call
                   </Button>
-                  <Button variant="destructive" onClick={handleEndMeeting}>
-                    End call for everyone
+                  <Button 
+                    variant="ghost" 
+                    onClick={() => setShowEndCallDialog(false)} 
+                    className="w-full sm:w-auto order-3 h-12 sm:h-9 text-base sm:text-sm rounded-xl sm:rounded-md active:scale-[0.98] transition-transform touch-manipulation text-muted-foreground hover:text-foreground"
+                  >
+                    Cancel
                   </Button>
                 </>
               ) : (
-                <Button variant="destructive" onClick={handleLeave}>
-                  Leave Call
-                </Button>
+                <>
+                  <Button 
+                    variant="destructive" 
+                    onClick={handleLeave} 
+                    className="w-full sm:w-auto order-1 h-12 sm:h-9 text-base sm:text-sm font-semibold rounded-xl sm:rounded-md shadow-sm active:scale-[0.98] transition-transform touch-manipulation"
+                  >
+                    Leave Call
+                  </Button>
+                  <Button 
+                    variant="ghost" 
+                    onClick={() => setShowEndCallDialog(false)} 
+                    className="w-full sm:w-auto order-2 h-12 sm:h-9 text-base sm:text-sm rounded-xl sm:rounded-md active:scale-[0.98] transition-transform touch-manipulation text-muted-foreground hover:text-foreground"
+                  >
+                    Cancel
+                  </Button>
+                </>
               )}
             </DialogFooter>
           </DialogContent>

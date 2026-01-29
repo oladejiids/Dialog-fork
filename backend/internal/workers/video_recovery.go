@@ -62,11 +62,11 @@ func (s *VideoRecoveryService) recoverVideos(ctx context.Context) {
 
 func (s *VideoRecoveryService) findStuckVideos(ctx context.Context) {
 	var stuckVideos []models.Video
-	// Videos stuck in processing for more than 1 minute
-	// TODO: Increase to 30m in production
-	threshold := time.Now().Add(-1 * time.Minute)
+	// Videos stuck in processing for more than 30 minutes in production
+	// This gives enough time for normal processing but catches truly stuck videos
+	threshold := time.Now().Add(-30 * time.Minute)
 
-	_ = ctx // Context reserved for future use (cancellation, timeouts)
+	_ = ctx
 	if err := s.db.Where("state = ? AND updated_at < ?", models.VideoStateProcessing, threshold).Find(&stuckVideos).Error; err != nil {
 		slog.Error("Recovery: Failed to query stuck videos", "error", err)
 		return
@@ -75,7 +75,12 @@ func (s *VideoRecoveryService) findStuckVideos(ctx context.Context) {
 	if len(stuckVideos) > 0 {
 		slog.Info("Recovery: Found stuck videos", "count", len(stuckVideos))
 		for _, video := range stuckVideos {
-			slog.Info("Recovery: Retrying stuck video processing", "video_id", video.ID, "team_id", video.TeamID)
+			// Check if video is actually stuck (not just processing normally)
+			minutesStuck := time.Since(video.UpdatedAt).Minutes()
+			slog.Info("Recovery: Retrying stuck video processing",
+				"video_id", video.ID,
+				"team_id", video.TeamID,
+				"minutes_stuck", minutesStuck)
 			s.videoWorker.ProcessVideo(video.ID, video.TeamID)
 		}
 	}

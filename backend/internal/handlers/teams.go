@@ -77,6 +77,12 @@ func (h *Handler) ListTeamMembers(c *gin.Context) {
 
 	out := make([]TeamMemberItem, 0, len(members))
 	for _, m := range members {
+		if m.Name == "" || m.Name == m.Email {
+			name := h.getUserName(m.UserID)
+			if name != "" {
+				m.Name = name
+			}
+		}
 		item := TeamMemberItem{
 			UserID:     m.UserID,
 			Email:      m.Email,

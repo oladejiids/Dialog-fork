@@ -582,14 +582,81 @@ func (h *Handler) JoinCall(c *gin.Context) {
 	}
 
 	var projectMember models.ProjectMember
+	autoJoinedProject := false
 	err = h.DB.Where("project_slug = ? AND user_id = ?", call.ProjectSlug, userID.String()).
 		First(&projectMember).Error
 
 	if err != nil {
 		if err == gorm.ErrRecordNotFound {
-			respondError(c, http.StatusForbidden,
-				"You are not a member of this project. Please join the project first.")
-			return
+			// User is not a project member - check team membership
+			var tm models.TeamMember
+			err := h.DB.Where("team_id = ? AND user_id = ?", call.TeamID, userID.String()).First(&tm).Error
+
+			if err != nil {
+				if err == gorm.ErrRecordNotFound {
+					// User is not a team member - auto-add as guest
+					userEmail := c.GetString("user.email")
+					userName := c.GetString("user.name")
+					if userName == "" {
+						userName = userEmail
+					}
+
+					// Add to team as guest
+					tm = models.TeamMember{
+						UserID:  userID.String(),
+						TeamID:  call.TeamID.String(),
+						Email:   userEmail,
+						Name:    userName,
+						Role:    "guest",
+						AddedAt: time.Now(),
+					}
+
+					if err := h.DB.Create(&tm).Error; err != nil {
+						slog.Error("failed to auto-add user to team", "err", err, "teamId", call.TeamID, "userId", userID)
+						respondError(c, http.StatusInternalServerError, "failed to join team")
+						return
+					}
+
+					slog.Info("auto-added user to team as guest via call",
+						"userId", userID,
+						"teamId", call.TeamID,
+						"meetingCode", call.MeetingCode)
+				} else {
+					slog.Error("failed to check team membership", "err", err, "teamId", call.TeamID, "userId", userID)
+					respondError(c, http.StatusInternalServerError, "Failed to check team membership")
+					return
+				}
+			}
+
+			// Determine project role based on team role
+			projectRole := "member" // Default for team members and owners
+			if strings.ToLower(tm.Role) == "guest" {
+				projectRole = "guest"
+			}
+
+			// Create project membership automatically
+			projectMember = models.ProjectMember{
+				ProjectSlug: call.ProjectSlug,
+				UserID:      userID.String(),
+				Email:       tm.Email,
+				Name:        tm.Name,
+				Role:        projectRole,
+			}
+
+			if err := h.DB.Create(&projectMember).Error; err != nil {
+				slog.Error("failed to auto-join project", "err", err, "projectSlug", call.ProjectSlug, "userId", userID)
+				respondError(c, http.StatusInternalServerError, "failed to join project")
+				return
+			}
+
+			autoJoinedProject = true
+
+			slog.Info("auto-joined user to project via call",
+				"userId", userID,
+				"projectSlug", call.ProjectSlug,
+				"teamRole", tm.Role,
+				"projectRole", projectRole,
+				"meetingCode", call.MeetingCode)
 		} else {
 			slog.Error("failed to check project membership", "err", err, "projectSlug", call.ProjectSlug, "userId", userID)
 			respondError(c, http.StatusInternalServerError, "Failed to check project membership")
@@ -696,14 +763,27 @@ func (h *Handler) JoinCall(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
+	response := gin.H{
 		"token":         token,
 		"serverUrl":     h.LiveKit.GetServerURL(),
 		"roomName":      call.RoomName,
 		"meetingCode":   call.MeetingCode,
 		"callIdUuid":    call.ID.String(),
 		"participantId": participantID,
-	})
+		"projectRole":   projectMember.Role,
+		"projectSlug":   call.ProjectSlug,
+	}
+
+	// Include project info if user was auto-joined
+	if autoJoinedProject {
+		var project models.Project
+		if err := h.DB.Where("slug = ?", call.ProjectSlug).First(&project).Error; err == nil {
+			response["autoJoinedProject"] = true
+			response["projectName"] = project.Name
+		}
+	}
+
+	c.JSON(http.StatusOK, response)
 }
 
 // EndCall ends an active call
@@ -740,7 +820,16 @@ func (h *Handler) EndCall(c *gin.Context) {
 				time.Sleep(2 * time.Second)
 
 				// Broadcast recording stopped event
-				payload := []byte(`{"type": "recording", "status": "stopped"}`)
+				recordingMsg := map[string]interface{}{
+					"type":     "recording",
+					"status":   "stopped",
+					"egressId": activeRecording.EgressID,
+				}
+				payload, err := json.Marshal(recordingMsg)
+				if err != nil {
+					slog.Error("failed to marshal recording stopped message", "err", err)
+					payload = []byte(`{"type": "recording", "status": "stopped"}`)
+				}
 				if err := h.LiveKit.PublishData(call.RoomName, payload); err != nil {
 					slog.Error("failed to broadcast recording stopped event", "err", err, "room_name", call.RoomName)
 				}
@@ -761,14 +850,14 @@ func (h *Handler) EndCall(c *gin.Context) {
 }
 
 // StartRecording starts recording the call
-// @Summary Start recording a call (organizer only)
+// @Summary Start recording a call (members and owners only)
 // @Tags calls
 // @Accept json
 // @Produce json
 // @Param id path string true "Call ID"
 // @Param request body StartRecordingRequest false "Recording options (optional)"
 // @Success 200 {object} map[string]string
-// @Failure 403 {object} map[string]string "Only organizer can start recording"
+// @Failure 403 {object} map[string]string "Only members and owners can start recording (guests cannot)"
 // @Failure 409 {object} map[string]string "Recording already exists"
 // @Failure 404 {object} map[string]string
 // @Failure 500 {object} map[string]string
@@ -798,8 +887,16 @@ func (h *Handler) StartRecording(c *gin.Context) {
 		return
 	}
 
-	if call.CreatedBy == nil || *call.CreatedBy != userID {
-		respondError(c, http.StatusForbidden, "Only the call organizer can start recording")
+	// Check user's project role (only members and owners can record, not guests)
+	var projectMember models.ProjectMember
+	if err := h.DB.Where("project_slug = ? AND user_id = ?", call.ProjectSlug, userID.String()).
+		First(&projectMember).Error; err != nil {
+		respondError(c, http.StatusForbidden, "You must be a project member to start recording")
+		return
+	}
+
+	if strings.ToLower(projectMember.Role) == "guest" {
+		respondError(c, http.StatusForbidden, "Guests cannot start recording")
 		return
 	}
 
@@ -883,7 +980,16 @@ func (h *Handler) StartRecording(c *gin.Context) {
 
 	// Broadcast recording started event to all participants
 	if h.LiveKit != nil {
-		payload := []byte(`{"type": "recording", "status": "started"}`)
+		recordingMsg := map[string]interface{}{
+			"type":     "recording",
+			"status":   "started",
+			"egressId": egressID,
+		}
+		payload, err := json.Marshal(recordingMsg)
+		if err != nil {
+			slog.Error("failed to marshal recording started message", "err", err)
+			payload = []byte(`{"type": "recording", "status": "started"}`)
+		}
 		if err := h.LiveKit.PublishData(call.RoomName, payload); err != nil {
 			slog.Error("failed to broadcast recording started event", "err", err, "room_name", call.RoomName)
 		}
@@ -897,13 +1003,13 @@ func (h *Handler) StartRecording(c *gin.Context) {
 }
 
 // StopRecording stops recording the call
-// @Summary Stop recording a call (organizer only)
+// @Summary Stop recording a call (members and owners only)
 // @Tags calls
 // @Produce json
 // @Param id path string true "Call ID"
 // @Param egressId query string true "Egress ID"
 // @Success 200 {object} map[string]string
-// @Failure 403 {object} map[string]string "Only organizer can stop recording"
+// @Failure 403 {object} map[string]string "Only members and owners can stop recording (guests cannot)"
 // @Failure 400 {object} map[string]string
 // @Failure 500 {object} map[string]string
 // @Router /calls/{id}/recording/stop [post]
@@ -938,8 +1044,16 @@ func (h *Handler) StopRecording(c *gin.Context) {
 		return
 	}
 
-	if call.CreatedBy == nil || *call.CreatedBy != userID {
-		respondError(c, http.StatusForbidden, "Only the call organizer can stop recording")
+	// Check user's project role (only members and owners can stop recording, not guests)
+	var projectMember models.ProjectMember
+	if err := h.DB.Where("project_slug = ? AND user_id = ?", call.ProjectSlug, userID.String()).
+		First(&projectMember).Error; err != nil {
+		respondError(c, http.StatusForbidden, "You must be a project member to stop recording")
+		return
+	}
+
+	if strings.ToLower(projectMember.Role) == "guest" {
+		respondError(c, http.StatusForbidden, "Guests cannot stop recording")
 		return
 	}
 
@@ -984,7 +1098,16 @@ func (h *Handler) StopRecording(c *gin.Context) {
 
 	// Broadcast recording stopped event so bot can clean up before seeing "meeting ended" screen
 	if h.LiveKit != nil {
-		payload := []byte(`{"type": "recording", "status": "stopped"}`)
+		recordingMsg := map[string]interface{}{
+			"type":     "recording",
+			"status":   "stopped",
+			"egressId": egressID,
+		}
+		payload, err := json.Marshal(recordingMsg)
+		if err != nil {
+			slog.Error("failed to marshal recording stopped message", "err", err)
+			payload = []byte(`{"type": "recording", "status": "stopped"}`)
+		}
 		if err := h.LiveKit.PublishData(call.RoomName, payload); err != nil {
 			slog.Error("failed to broadcast recording stopped event", "err", err, "room_name", call.RoomName)
 		}
@@ -1069,10 +1192,10 @@ type ActiveCallResponse struct {
 	ProjectSlug  string    `json:"projectSlug"`
 	Title        string    `json:"title"`
 	StartedAt    time.Time `json:"startedAt"`
-	Participants int64     `json:"participants"`
+	Participants int       `json:"participants"`
 }
 
-// GetActiveCalls retrieves all active calls with human participants
+// GetActiveCalls retrieves all active calls with live participant counts from LiveKit
 // @Summary Get active calls
 // @Tags calls
 // @Produce json
@@ -1087,29 +1210,154 @@ func (h *Handler) GetActiveCalls(c *gin.Context) {
 		return
 	}
 
-	var results []ActiveCallResponse
-
-	// Query for active calls in the team's projects
-	// Join with participants to count only humans (exclude 'recording-bot-%')
-	// Filter for calls that are 'active' AND have at least one human participant
-	err := h.DB.Table("calls").
-		Select("calls.id, calls.meeting_code, calls.room_name, calls.project_slug, calls.title, calls.started_at, COUNT(call_participants.id) as participants").
+	var calls []models.Call
+	err := h.DB.
 		Joins("JOIN projects ON calls.project_slug = projects.slug").
-		Joins("JOIN call_participants ON call_participants.call_id = calls.id").
 		Where("projects.team_id = ?", teamID).
 		Where("calls.status = ?", "active").
-		Where("call_participants.left_at IS NULL").
-		Where("call_participants.participant_identity NOT LIKE ?", "recording-bot-%").
-		Where("call_participants.participant_identity NOT LIKE ?", "bot-%").
-		Group("calls.id").
-		Having("COUNT(call_participants.id) > 0").
 		Order("calls.started_at DESC").
-		Scan(&results).Error
+		Find(&calls).Error
 
 	if err != nil {
 		slog.Error("failed to fetch active calls", "error", err)
 		respondError(c, http.StatusInternalServerError, "Failed to fetch active calls")
 		return
+	}
+
+	var results []ActiveCallResponse
+	for _, call := range calls {
+		participants, err := h.LiveKit.ListParticipants(call.RoomName)
+		if err != nil {
+			// Check if error is "room not found" - this means call is not truly active
+			isRoomNotFound := strings.Contains(err.Error(), "room not found") ||
+				strings.Contains(err.Error(), "Room could not be found") ||
+				strings.Contains(err.Error(), "requested room does not exist")
+
+			if isRoomNotFound {
+				// Room doesn't exist in LiveKit but DB says active - sync issue!
+				slog.Warn("Call marked as active in DB but room doesn't exist in LiveKit - auto-fixing",
+					"call_id", call.ID,
+					"room", call.RoomName,
+					"duration", time.Since(call.CreatedAt))
+
+				// Auto-fix: Mark call as ended to sync DB with LiveKit reality
+				now := time.Now()
+				if err := h.DB.Model(&call).Updates(map[string]interface{}{
+					"status":   "ended",
+					"ended_at": &now,
+				}).Error; err != nil {
+					slog.Error("Failed to auto-fix zombie call status",
+						"call_id", call.ID,
+						"error", err)
+				}
+
+				// Don't include in active calls list
+				continue
+			}
+
+			// Other errors (network, timeout, etc.) - include call but use DB count
+			slog.Warn("Failed to get live participants from LiveKit, using DB count",
+				"call_id", call.ID,
+				"room", call.RoomName,
+				"error", err)
+
+			results = append(results, ActiveCallResponse{
+				ID:           call.ID.String(),
+				MeetingCode:  call.MeetingCode,
+				RoomName:     call.RoomName,
+				ProjectSlug:  call.ProjectSlug,
+				Title:        call.Title,
+				StartedAt:    *call.StartedAt,
+				Participants: call.ActiveParticipantCount,
+			})
+			continue
+		}
+
+		humanCount := 0
+		for _, p := range participants {
+			isBot := strings.HasPrefix(p.Identity, "recording-bot-") || strings.HasPrefix(p.Identity, "bot-")
+			if !isBot {
+				humanCount++
+			}
+		}
+
+		slog.Debug("Fetched live participant count",
+			"call_id", call.ID,
+			"room", call.RoomName,
+			"live_count", humanCount,
+			"db_count", call.ActiveParticipantCount)
+
+		// Show all active meetings regardless of participant count
+		// Call is truly active: exists in both DB and LiveKit
+		results = append(results, ActiveCallResponse{
+			ID:           call.ID.String(),
+			MeetingCode:  call.MeetingCode,
+			RoomName:     call.RoomName,
+			ProjectSlug:  call.ProjectSlug,
+			Title:        call.Title,
+			StartedAt:    *call.StartedAt,
+			Participants: humanCount,
+		})
+	}
+
+	c.JSON(http.StatusOK, results)
+}
+
+type ActiveParticipantResponse struct {
+	UserID      *string `json:"userId,omitempty"`
+	DisplayName string  `json:"displayName"`
+	Identity    string  `json:"identity"`
+}
+
+// GetActiveCallParticipants retrieves current participants in a call from LiveKit
+// @Summary Get active call participants
+// @Tags calls
+// @Produce json
+// @Param id path string true "Call ID or meeting code"
+// @Success 200 {array} ActiveParticipantResponse
+// @Failure 401 {object} map[string]string
+// @Failure 404 {object} map[string]string
+// @Failure 500 {object} map[string]string
+// @Router /calls/{id}/active-participants [get]
+func (h *Handler) GetActiveCallParticipants(c *gin.Context) {
+	callID := c.Param("id")
+
+	call, err := resolveCallID(h.DB, callID)
+	if err != nil {
+		respondError(c, http.StatusNotFound, "Call not found")
+		return
+	}
+
+	if call.Status != "active" {
+		respondError(c, http.StatusBadRequest, "Call is not active")
+		return
+	}
+
+	participants, err := h.LiveKit.ListParticipants(call.RoomName)
+	if err != nil {
+		slog.Error("failed to list participants from LiveKit", "error", err, "room", call.RoomName)
+		respondError(c, http.StatusInternalServerError, "Failed to fetch participants")
+		return
+	}
+
+	var results []ActiveParticipantResponse
+	for _, p := range participants {
+		isBot := strings.HasPrefix(p.Identity, "recording-bot-") || strings.HasPrefix(p.Identity, "bot-")
+		if isBot {
+			continue
+		}
+
+		result := ActiveParticipantResponse{
+			DisplayName: p.Name,
+			Identity:    p.Identity,
+		}
+
+		if p.Identity != "" {
+			userIDStr := p.Identity
+			result.UserID = &userIDStr
+		}
+
+		results = append(results, result)
 	}
 
 	c.JSON(http.StatusOK, results)
@@ -1673,6 +1921,14 @@ func (h *Handler) terminateCall(call *models.Call, videoID string, projectSlug s
 		return fmt.Errorf("failed to update call status: %w", err)
 	}
 
+	// Queue duration calculation as a background job
+	// This prevents blocking call termination and provides retry logic
+	if h.DurationWorker != nil {
+		h.DurationWorker.QueueCalculation(call.ID)
+	} else {
+		slog.Warn("DurationWorker not initialized, skipping duration calculation", "callID", call.ID)
+	}
+
 	if h.LiveKit != nil {
 		// Broadcast "call_ended" event to all participants
 		// Include videoId and projectSlug if available so frontend can navigate to the project
@@ -2114,4 +2370,140 @@ func generate4DigitCode(db *gorm.DB) string {
 		}
 	}
 	return token
+}
+
+// UpdateHandRaise handles raising and lowering hand during a call
+// @Summary      Update Hand Raise Status
+// @Description  Raises or lowers hand during a live call
+// @Tags         Calls
+// @Accept       json
+// @Produce      json
+// @Param        id   path      string  true  "Call ID"
+// @Param        body body      object  true  "Hand raise status"
+// @Success      200  {object}  map[string]interface{}
+// @Failure      400  {object}  map[string]interface{}
+// @Failure      401  {object}  map[string]interface{}
+// @Failure      404  {object}  map[string]interface{}
+// @Failure      500  {object}  map[string]interface{}
+// @Router       /calls/{id}/hand-raise [post]
+func (h *Handler) UpdateHandRaise(c *gin.Context) {
+	callID, userID, err := h.validateCallAndUser(c)
+	if err != nil {
+		return
+	}
+
+	var req struct {
+		Raised *bool `json:"raised" binding:"required"`
+	}
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondError(c, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	if req.Raised == nil {
+		respondError(c, http.StatusBadRequest, "raised field is required")
+		return
+	}
+
+	if *req.Raised {
+		if err := h.ActivityService.LogHandRaise(callID, userID); err != nil {
+			slog.Error("Failed to log hand raise", "err", err, "callID", callID, "userID", userID)
+			respondError(c, http.StatusInternalServerError, "Failed to log hand raise")
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"success": true, "raised": true})
+	} else {
+		if err := h.ActivityService.LogHandLower(callID, userID); err != nil {
+			slog.Error("Failed to log hand lower", "err", err, "callID", callID, "userID", userID)
+			respondError(c, http.StatusInternalServerError, "Failed to log hand lower")
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"success": true, "raised": false})
+	}
+}
+
+// SendEmojiReaction logs when a user sends an emoji reaction during a call
+// @Summary      Send Emoji Reaction
+// @Description  Logs when a user sends an emoji reaction during a live call
+// @Tags         Calls
+// @Accept       json
+// @Produce      json
+// @Param        id   path      string  true  "Call ID"
+// @Param        body body      object  true  "Emoji Data"
+// @Success      200  {object}  map[string]interface{}
+// @Failure      400  {object}  map[string]interface{}
+// @Failure      401  {object}  map[string]interface{}
+// @Failure      404  {object}  map[string]interface{}
+// @Failure      500  {object}  map[string]interface{}
+// @Router       /calls/{id}/emoji-reaction [post]
+func (h *Handler) SendEmojiReaction(c *gin.Context) {
+	callID, userID, err := h.validateCallAndUser(c)
+	if err != nil {
+		return
+	}
+
+	var req struct {
+		Emoji string `json:"emoji" binding:"required"`
+	}
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondError(c, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	if req.Emoji == "" {
+		respondError(c, http.StatusBadRequest, "Emoji is required")
+		return
+	}
+
+	if err := h.ActivityService.LogEmojiReaction(callID, userID, req.Emoji); err != nil {
+		slog.Error("Failed to log emoji reaction", "err", err, "callID", callID, "userID", userID, "emoji", req.Emoji)
+		respondError(c, http.StatusInternalServerError, "Failed to log emoji reaction")
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"success": true, "emoji": req.Emoji})
+}
+
+// validateCallAndUser validates call ID and user authentication
+func (h *Handler) validateCallAndUser(c *gin.Context) (uuid.UUID, uuid.UUID, error) {
+	callIDStr := c.Param("id")
+	if callIDStr == "" {
+		respondError(c, http.StatusBadRequest, "call ID required")
+		return uuid.Nil, uuid.Nil, fmt.Errorf("call ID required")
+	}
+
+	var call models.Call
+	var err error
+
+	if callUUID, parseErr := uuid.Parse(callIDStr); parseErr == nil {
+		err = h.DB.Where("id = ?", callUUID).First(&call).Error
+	} else {
+		err = h.DB.Where("meeting_code = ?", callIDStr).First(&call).Error
+	}
+
+	if err != nil {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusNotFound, "call not found")
+		} else {
+			slog.Error("failed to fetch call", "err", err, "callID", callIDStr)
+			respondError(c, http.StatusInternalServerError, "Failed to fetch call")
+		}
+		return uuid.Nil, uuid.Nil, err
+	}
+
+	userIDStr, isAuthenticated := c.Get("user.subject")
+	if !isAuthenticated {
+		respondError(c, http.StatusUnauthorized, "Authentication required")
+		return uuid.Nil, uuid.Nil, fmt.Errorf("authentication required")
+	}
+
+	userID, err := uuid.Parse(userIDStr.(string))
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "Invalid user ID")
+		return uuid.Nil, uuid.Nil, err
+	}
+
+	return call.ID, userID, nil
 }

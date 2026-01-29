@@ -1,3 +1,5 @@
+import { extractErrorMessage } from './error-handler';
+
 const DEFAULT_API_BASE = '/api/v1/';
 
 function ensureTrailingSlash(value: string): string {
@@ -81,8 +83,15 @@ export async function apiRequest<T = unknown>(
   });
 
   if (!response.ok) {
-    const errorText = await response.text().catch(() => 'Unknown error');
-    throw new Error(errorText || `Request failed with status ${response.status}`);
+    let errorData;
+    try {
+      errorData = await response.json();
+    } catch {
+      throw new Error(`Request failed: ${response.statusText || response.status}`);
+    }
+    
+    const message = extractErrorMessage(errorData);
+    throw new Error(message);
   }
 
   return response.json();
