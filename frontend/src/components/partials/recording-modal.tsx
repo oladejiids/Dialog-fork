@@ -88,7 +88,8 @@ export function RecordingModal({
   const [showConfirmClose, setShowConfirmClose] = useState(false)
   const [showResetConfirm, setShowResetConfirm] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
-  const [videoDuration, setVideoDuration] = useState<number | null>(null)
+  const [showDiscardVideoConfirm, setShowDiscardVideoConfirm] = useState(false)
+  const [videoDuration, setVideoDuration] = useState<number|null>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
 
   useEffect(() => {
@@ -165,6 +166,7 @@ export function RecordingModal({
       setCanRetry(false)
       setShowResetConfirm(false)
       setShowDeleteConfirm(false)
+      setShowDiscardVideoConfirm(false)
     }
   }, [open, defaultProjectSlug])
 
@@ -347,10 +349,15 @@ export function RecordingModal({
       setShowConfirmClose(true)
       return
     }
+
+    if (videoBlob && !isRecording && !isPaused) {
+      setShowDiscardVideoConfirm(true)
+      return
+    }
     
     cleanupBlob()
     onClose()
-  }, [blockNavigation, isRecording, isPaused, canRetry, uploadError, onStop, cleanupBlob, onClose])
+  }, [blockNavigation, isRecording, isPaused, canRetry, uploadError, videoBlob, onStop, cleanupBlob, onClose])
 
   const handleConfirmClose = useCallback(() => {
     setShowConfirmClose(false)
@@ -705,6 +712,33 @@ export function RecordingModal({
                 </Button>
                 <Button variant="destructive" onClick={handleConfirmClose}>
                   Discard
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showDiscardVideoConfirm && (
+        <div className="fixed inset-0 z-[110]">
+          <div className="absolute inset-0 bg-black/50" onClick={() => setShowDiscardVideoConfirm(false)} />
+          <div className="relative z-10 flex h-full items-center justify-center px-4 py-6 sm:px-6 sm:py-10">
+            <div
+              className="w-full max-w-sm rounded-lg border bg-background p-4 shadow-lg"
+              role="dialog"
+              aria-modal="true"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="text-base font-medium mb-2">Discard Recording?</div>
+              <div className="text-sm text-muted-foreground mb-4">
+                You have a recording that hasn't been uploaded yet. Closing will discard it forever.
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" onClick={() => setShowDiscardVideoConfirm(false)}>
+                  Cancel
+                </Button>
+                <Button variant="destructive" onClick={handleConfirmClose}>
+                  Discard Recording
                 </Button>
               </div>
             </div>

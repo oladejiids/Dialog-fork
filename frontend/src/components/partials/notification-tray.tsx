@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react'
-import { Bell, Check, Flag } from 'lucide-react'
+import { Bell, Check, Flag, BellOff } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -10,6 +10,8 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { apiUrl } from '@/lib/api'
 import { useNavigate } from 'react-router-dom'
+import { useBrowserNotifications } from '@/hooks/use-browser-notifications'
+import { toast } from 'sonner'
 
 type Notification = {
   id: string
@@ -36,6 +38,41 @@ export function NotificationTray() {
   const [loading, setLoading] = useState(false)
   const [open, setOpen] = useState(false)
   const navigate = useNavigate()
+
+  // Use browser notifications hook to show system notifications
+  const { requestPermission, getPermissionStatus, isSupported } = useBrowserNotifications(notifications)
+  const [notificationPermission, setNotificationPermission] = useState<NotificationPermission | null>(null)
+
+  // Check permission status on mount and when it might change
+  useEffect(() => {
+    if (isSupported) {
+      setNotificationPermission(getPermissionStatus())
+      
+      // Listen for permission changes (e.g., user changes in browser settings)
+      const checkPermission = () => {
+        setNotificationPermission(getPermissionStatus())
+      }
+      
+      // Check periodically in case user changes permission in browser settings
+      const interval = setInterval(checkPermission, 2000)
+      
+      return () => clearInterval(interval)
+    }
+  }, [isSupported, getPermissionStatus])
+
+  const handleEnableNotifications = async () => {
+    const granted = await requestPermission()
+    setNotificationPermission(getPermissionStatus())
+    if (granted) {
+      toast.success('Browser notifications enabled', {
+        description: 'You\'ll now receive system notifications for new messages.',
+      })
+    } else {
+      toast.error('Notification permission denied', {
+        description: 'Please enable notifications in your browser settings to receive alerts.',
+      })
+    }
+  }
 
   const fetchNotifications = useCallback(async () => {
     try {
@@ -70,10 +107,15 @@ export function NotificationTray() {
 
   useEffect(() => {
     fetchUnreadCount()
+    // Also fetch notifications in the background to detect new ones for system notifications
+    fetchNotifications()
     // Poll for new notifications every 2 minutes (120 seconds)
-    const interval = setInterval(fetchUnreadCount, 120000)
+    const interval = setInterval(() => {
+      fetchUnreadCount()
+      fetchNotifications() // Also fetch full notifications to detect new ones
+    }, 120000)
     return () => clearInterval(interval)
-  }, [fetchUnreadCount])
+  }, [fetchUnreadCount, fetchNotifications])
 
   useEffect(() => {
     if (open) {
@@ -185,7 +227,41 @@ export function NotificationTray() {
             </Button>
           )}
         </div>
-        <DropdownMenuSeparator />
+        {/* Show notification permission prompt if not granted */}
+        {isSupported && notificationPermission !== 'granted' && (
+          <>
+            <div className="px-3 py-2 border-b">
+              <div className="flex items-center gap-2 text-xs text-muted-foreground mb-2">
+                {notificationPermission === 'denied' ? (
+                  <>
+                    <BellOff className="h-3 w-3" />
+                    <span>Notifications blocked</span>
+                  </>
+                ) : (
+                  <>
+                    <Bell className="h-3 w-3" />
+                    <span>Enable browser notifications</span>
+                  </>
+                )}
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleEnableNotifications}
+                className="w-full h-7 text-xs"
+                disabled={notificationPermission === 'denied'}
+              >
+                {notificationPermission === 'denied' ? 'Enable in browser settings' : 'Enable notifications'}
+              </Button>
+              {notificationPermission === 'denied' && (
+                <p className="text-xs text-muted-foreground mt-1">
+                  Notifications were blocked. Please enable them in your browser settings.
+                </p>
+              )}
+            </div>
+            <DropdownMenuSeparator />
+          </>
+        )}
         {notifications.length === 0 ? (
           <div className="p-8 text-center text-sm text-muted-foreground">
             No notifications yet

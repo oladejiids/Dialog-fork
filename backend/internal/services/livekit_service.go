@@ -212,7 +212,7 @@ func (s *LiveKitService) startRoomCompositeEgress(roomName string, layout string
 	return info.EgressId, nil
 }
 
-func (s *LiveKitService) startWebEgress(url string, roomName string, teamID string, videoID string) (string, error) {
+func (s *LiveKitService) startWebEgress(url string, _ string, teamID string, videoID string) (string, error) {
 	bucketName := strings.TrimSpace(os.Getenv("GCP_BUCKET"))
 	if bucketName == "" {
 		return "", errors.New("GCP_BUCKET env var is not set")
@@ -393,3 +393,95 @@ func (s *LiveKitService) RemoveParticipant(roomName, identity string) error {
 	return nil
 }
 
+// HasTranscriptionAgent checks if a transcription agent is present in the room
+func (s *LiveKitService) HasTranscriptionAgent(roomName string) (bool, error) {
+	if roomName == "" {
+		return false, errors.New("room name is required")
+	}
+
+	slog.Debug("Checking for transcription agent",
+		"room", roomName)
+
+	participants, err := s.ListParticipants(roomName)
+	if err != nil {
+		slog.Error("Failed to list participants for agent check",
+			"error", err,
+			"room", roomName)
+		return false, fmt.Errorf("failed to list participants: %w", err)
+	}
+
+	expectedIdentityPrefix := fmt.Sprintf("transcription-agent-%s", roomName)
+	var participantIdentities []string
+	for _, p := range participants {
+		participantIdentities = append(participantIdentities, p.Identity)
+		// Check for transcription agents - LiveKit assigns identities like "agent-AJ_..." for agents
+		// Also check for old pattern "transcription-agent-..." for backwards compatibility
+		isTranscriptionAgent := strings.HasPrefix(p.Identity, "agent-AJ_") ||
+			strings.HasPrefix(p.Identity, "transcription-agent-") ||
+			p.Identity == expectedIdentityPrefix
+		
+		if isTranscriptionAgent {
+			slog.Info("Found transcription agent",
+				"room", roomName,
+				"agent_identity", p.Identity,
+				"expected_prefix", expectedIdentityPrefix)
+			return true, nil
+		}
+	}
+
+	slog.Info("No transcription agent found",
+		"room", roomName,
+		"expected_prefix", expectedIdentityPrefix,
+		"participant_count", len(participants),
+		"participant_identities", participantIdentities)
+	return false, nil
+}
+
+// DispatchTranscriptionAgent dispatches a transcription agent to join the specified room
+func (s *LiveKitService) DispatchTranscriptionAgent(roomName string) error {
+	if roomName == "" {
+		return errors.New("room name is required")
+	}
+
+	agentName := strings.TrimSpace(os.Getenv("TRANSCRIPTION_AGENT_NAME"))
+	if agentName == "" {
+		agentName = "transcription-agent"
+		slog.Warn("TRANSCRIPTION_AGENT_NAME not set, using default",
+			"default_agent_name", agentName)
+	}
+
+	slog.Info("Dispatching transcription agent",
+		"room", roomName,
+		"agent_name", agentName,
+		"livekit_url", s.url)
+
+	dispatchClient := lksdk.NewAgentDispatchServiceClient(s.url, s.apiKey, s.apiSecret)
+
+	req := &livekit.CreateAgentDispatchRequest{
+		Room:      roomName,
+		AgentName: agentName,
+		Metadata:  "",
+	}
+
+	slog.Debug("Creating agent dispatch request",
+		"room", req.Room,
+		"agent_name", req.AgentName)
+
+	dispatch, err := dispatchClient.CreateDispatch(context.Background(), req)
+	if err != nil {
+		slog.Error("Failed to create agent dispatch",
+			"error", err,
+			"room", roomName,
+			"agent_name", agentName,
+			"livekit_url", s.url)
+		return fmt.Errorf("failed to dispatch transcription agent: %w", err)
+	}
+
+	slog.Info("Successfully dispatched transcription agent",
+		"room", roomName,
+		"agent_name", agentName,
+		"dispatch_id", dispatch.Id,
+		"dispatch_state", dispatch.State)
+
+	return nil
+}

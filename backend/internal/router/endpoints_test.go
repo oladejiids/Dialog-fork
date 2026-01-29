@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/config"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
@@ -50,6 +51,8 @@ func setupRouter(t *testing.T) (*gin.Engine, *gorm.DB) {
 	os.Setenv("LIVEKIT_API_SECRET", "test-secret")
 	os.Setenv("LIVEKIT_API_URL", "http://localhost:7880")
 
+	// Note: Using SQLite in-memory for fast unit test isolation only.
+	// Production only supports PostgreSQL.
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("db: %v", err)
@@ -83,6 +86,7 @@ func apiPath(p string) string {
 }
 
 func doJSON(t *testing.T, r http.Handler, method, path string, body any) *httptest.ResponseRecorder {
+	t.Helper()
 	var reader io.Reader
 	if body != nil {
 		b, _ := json.Marshal(body)
@@ -102,6 +106,7 @@ func doJSON(t *testing.T, r http.Handler, method, path string, body any) *httpte
 }
 
 func doMultipart(t *testing.T, r http.Handler, method, path string, fields map[string]string, fileField, fileName string, fileContent []byte) *httptest.ResponseRecorder {
+	t.Helper()
 	var b bytes.Buffer
 	boundary := "boundary123"
 	b.WriteString("--" + boundary + "\r\n")
@@ -392,17 +397,29 @@ func TestVideosFlow(t *testing.T) {
 		t.Fatalf("parts %d", w.Code)
 	}
 
+	// test abort before complete
+	w2 := doJSON(t, r, http.MethodPost, "/api/v1/videos/"+id+"/uploads/multipart/initiate", nil)
+	if w2.Code != http.StatusOK {
+		t.Fatalf("initiate for abort %d", w2.Code)
+	}
+	var abortInitResp map[string]any
+	_ = json.Unmarshal(w2.Body.Bytes(), &abortInitResp)
+	abortUploadID := abortInitResp["uploadId"].(string)
+
+	// uploads abort (test aborting an in-progress upload)
+	w2 = doJSON(t, r, http.MethodPost, "/api/v1/videos/"+id+"/uploads/multipart/abort", map[string]any{"uploadId": abortUploadID})
+	if w2.Code != http.StatusNoContent {
+		t.Fatalf("abort %d", w2.Code)
+	}
+
 	// uploads complete
 	w = doJSON(t, r, http.MethodPost, "/api/v1/videos/"+id+"/uploads/multipart/complete", map[string]any{"uploadId": uploadID, "parts": []map[string]any{{"partNumber": 1, "etag": "x"}}})
 	if w.Code != http.StatusOK {
 		t.Fatalf("complete %d", w.Code)
 	}
 
-	// uploads abort
-	w = doJSON(t, r, http.MethodPost, "/api/v1/videos/"+id+"/uploads/multipart/abort", map[string]any{"uploadId": uploadID})
-	if w.Code != http.StatusNoContent {
-		t.Fatalf("abort %d", w.Code)
-	}
+	// Wait a bit for background video processing to stabilize (avoids race with in-memory DB)
+	time.Sleep(10 * time.Millisecond)
 
 	// comments list empty
 	w = doJSON(t, r, http.MethodGet, "/api/v1/videos/"+id+"/comments", nil)

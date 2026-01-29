@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
@@ -38,53 +39,72 @@ func (j *MeetingMonitorJob) runChecks() {
 	j.checkSafetyNets()
 }
 
-// checkEmptyRoomTimeouts handles "Normal End" (all humans left > 5m) and "Abandoned" (never joined > 5m)
 func (j *MeetingMonitorJob) checkEmptyRoomTimeouts() {
 	var calls []models.Call
 	timeout := time.Now().Add(-5 * time.Minute)
 
-	// Logic: Active calls where:
-	// 1. LastEmptyAt is set AND older than 5 mins
-	// 2. OR LastEmptyAt is NULL (never joined) AND CreatedAt older than 5 mins AND ActiveParticipantCount == 0
-	
 	err := j.DB.Where("status = 'active' AND active_participant_count = 0 AND ((last_empty_at IS NOT NULL AND last_empty_at < ?) OR (last_empty_at IS NULL AND created_at < ?))", timeout, timeout).Find(&calls).Error
-	
+
 	if err != nil {
 		slog.Error("Job: Failed to fetch calls for timeout check", "error", err)
 		return
 	}
 
 	for _, call := range calls {
-		slog.Info("Job: Closing empty/abandoned call", "call_id", call.ID, "room", call.RoomName)
+		isActuallyEmpty, err := j.verifyRoomIsEmpty(&call)
+		if err != nil {
+			slog.Warn("Job: Failed to verify room state, skipping closure", "call_id", call.ID, "room", call.RoomName, "error", err)
+			continue
+		}
+
+		if !isActuallyEmpty {
+			slog.Info("Job: Room has participants, skipping closure despite DB state",
+				"call_id", call.ID,
+				"room", call.RoomName,
+				"db_count", call.ActiveParticipantCount)
+			participants, err := j.LiveKit.ListParticipants(call.RoomName)
+			if err == nil {
+				humanCount := 0
+				for _, p := range participants {
+					if !strings.HasPrefix(p.Identity, "recording-bot-") && !strings.HasPrefix(p.Identity, "bot-") {
+						humanCount++
+					}
+				}
+				j.DB.Model(&call).Updates(map[string]interface{}{
+					"active_participant_count": humanCount,
+					"last_empty_at":            nil,
+				})
+			}
+			continue
+		}
+
+		slog.Info("Job: Closing empty/abandoned call",
+			"call_id", call.ID,
+			"room", call.RoomName,
+			"last_empty_at", call.LastEmptyAt,
+			"created_at", call.CreatedAt)
 		j.endCall(&call, "empty_timeout")
 	}
 }
 
-// checkOrganizerTransfers handles missing organizer logic
 func (j *MeetingMonitorJob) checkOrganizerTransfers() {
 	var calls []models.Call
 	gracePeriod := time.Now().Add(-5 * time.Minute)
 
-	// Criteria: Active, has organizer assigned, created > 5 mins ago
-	// Note: We don't have a specific "last organizer seen" time, so we rely on current presence check
-	// This runs every minute, so effectively it transfers if they are absent when we check
 	if err := j.DB.Where("status = 'active' AND organizer_user_id IS NOT NULL AND created_at < ?", gracePeriod).Find(&calls).Error; err != nil {
 		slog.Error("Job: Failed to fetch calls for transfer check", "error", err)
 		return
 	}
 
 	for _, call := range calls {
-		// Optimization: Check ActiveParticipantCount first. If 0, no one to transfer to.
 		if call.ActiveParticipantCount == 0 {
 			continue
 		}
 
-		// Check if organizer is currently in the room
 		if j.isOrganizerPresent(&call) {
 			continue
 		}
 
-		// Organizer is MISSING. Trigger transfer.
 		slog.Info("Job: Organizer absent, attempting transfer", "call_id", call.ID)
 		if err := j.OrganizerService.TransferOrganizer(&call, "transfer_timeout"); err != nil {
 			slog.Warn("Job: Failed to transfer organizer", "call_id", call.ID, "error", err)
@@ -92,7 +112,6 @@ func (j *MeetingMonitorJob) checkOrganizerTransfers() {
 	}
 }
 
-// checkSafetyNets handles zombie calls (> 12 hours)
 func (j *MeetingMonitorJob) checkSafetyNets() {
 	timeout := time.Now().Add(-12 * time.Hour)
 	var calls []models.Call
@@ -108,37 +127,66 @@ func (j *MeetingMonitorJob) checkSafetyNets() {
 }
 
 func (j *MeetingMonitorJob) endCall(call *models.Call, reason string) {
-	// 1. Stop Recording if Active
+	// Stop any active recordings before ending the call
 	var recording models.CallRecording
-	if err := j.DB.Where("call_id = ? AND status = 'active'", call.ID).First(&recording).Error; err == nil {
-		slog.Info("Job: Stopping recording for ended call", "egress_id", recording.EgressID)
-		if err := j.LiveKit.StopRecording(recording.EgressID); err != nil {
-			slog.Error("Job: Failed to stop recording", "error", err)
+	if err := j.DB.Where("call_id = ? AND status = ?", call.ID, "processing").First(&recording).Error; err == nil {
+		slog.Info("Job: Stopping recording for abandoned call",
+			"call_id", call.ID,
+			"egress_id", recording.EgressID,
+			"reason", reason)
+
+		if j.LiveKit != nil && recording.EgressID != "" {
+			if err := j.LiveKit.StopRecording(recording.EgressID); err != nil {
+				slog.Error("Job: Failed to stop recording",
+					"call_id", call.ID,
+					"egress_id", recording.EgressID,
+					"error", err)
+			} else {
+				// Give recording time to stop gracefully
+				time.Sleep(2 * time.Second)
+			}
 		}
-		// DB update will happen via webhook 'egress_ended', but we can mark locally too if needed
 	}
 
-	// 2. Update Call Status
+	// Delete the LiveKit room to force disconnect any remaining connections (like recording bots)
+	if j.LiveKit != nil {
+		if err := j.LiveKit.DeleteRoom(call.RoomName); err != nil {
+			if !strings.Contains(err.Error(), "room not found") && !strings.Contains(err.Error(), "Room could not be found") {
+				slog.Error("Job: Failed to delete room",
+					"call_id", call.ID,
+					"room", call.RoomName,
+					"error", err)
+			}
+		}
+	}
+
+	// Update call status to ended
 	now := time.Now()
-	// Use Select/Updates to only update status and end time, avoiding unique constraint violation
-	// if MeetingCode is empty/zero-value in the struct but exists in DB or if duplicates exist.
 	if err := j.DB.Model(call).Select("Status", "EndedAt").Updates(map[string]interface{}{
-		"Status":  "completed",
+		"Status":  "ended",
 		"EndedAt": &now,
 	}).Error; err != nil {
-		slog.Error("Job: Failed to update call status", "error", err)
+		slog.Error("Job: Failed to update call status",
+			"call_id", call.ID,
+			"error", err)
 	}
+
+	slog.Info("Job: Successfully ended abandoned call",
+		"call_id", call.ID,
+		"room", call.RoomName,
+		"reason", reason,
+		"duration", time.Since(call.CreatedAt))
 }
 
 func (j *MeetingMonitorJob) isOrganizerPresent(call *models.Call) bool {
 	if call.OrganizerUserID == nil {
 		return false
 	}
-	
+
 	participants, err := j.LiveKit.ListParticipants(call.RoomName)
 	if err != nil {
 		slog.Error("Job: Failed to list participants", "error", err)
-		return true // Fail safe: assume present to avoid accidental transfer loop
+		return true
 	}
 
 	targetID := call.OrganizerUserID.String()
@@ -148,4 +196,34 @@ func (j *MeetingMonitorJob) isOrganizerPresent(call *models.Call) bool {
 		}
 	}
 	return false
+}
+
+func (j *MeetingMonitorJob) verifyRoomIsEmpty(call *models.Call) (bool, error) {
+	participants, err := j.LiveKit.ListParticipants(call.RoomName)
+	if err != nil {
+		// Check if room doesn't exist - this means call is definitely empty (and should be ended)
+		isRoomNotFound := strings.Contains(err.Error(), "room not found") ||
+			strings.Contains(err.Error(), "Room could not be found") ||
+			strings.Contains(err.Error(), "requested room does not exist")
+
+		if isRoomNotFound {
+			slog.Info("Job: Room doesn't exist in LiveKit, treating as empty",
+				"call_id", call.ID,
+				"room", call.RoomName)
+			return true, nil // Room doesn't exist = empty = should be ended
+		}
+
+		// Other errors (network, timeout) - return error to skip this call for now
+		return false, err
+	}
+
+	humanCount := 0
+	for _, p := range participants {
+		isBot := strings.HasPrefix(p.Identity, "recording-bot-") || strings.HasPrefix(p.Identity, "bot-")
+		if !isBot {
+			humanCount++
+		}
+	}
+
+	return humanCount == 0, nil
 }

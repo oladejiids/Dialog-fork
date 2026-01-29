@@ -420,7 +420,7 @@ func (h *Handler) ShareGetCaptions(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
-	
+
 	c.JSON(http.StatusOK, tracks)
 }
 

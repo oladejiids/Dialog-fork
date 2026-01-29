@@ -174,7 +174,7 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 				},
 			},
 		}
-		
+
 		config := openai.DefaultConfig(apiKey)
 		config.HTTPClient = httpClient
 		openAIClient = openai.NewClientWithConfig(config)
@@ -218,15 +218,41 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 // ProcessVideo starts processing a video in a goroutine
 func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 	go func() {
-		// Acquire a processing slot (blocks if all slots are in use)
-		w.processingSlots <- struct{}{}
+		logger := slog.With("video_id", videoID, "team_id", teamID)
+
+		// Check if video is already being processed
+		w.cancelMutex.RLock()
+		_, alreadyProcessing := w.cancelFuncs[videoID]
+		w.cancelMutex.RUnlock()
+
+		if alreadyProcessing {
+			logger.Info("Video already being processed, skipping duplicate request")
+			return
+		}
+
+		// Acquire a processing slot with timeout (non-blocking)
+		slotAcquired := false
+		select {
+		case w.processingSlots <- struct{}{}:
+			slotAcquired = true
+		case <-time.After(5 * time.Second):
+			logger.Warn("Failed to acquire processing slot within timeout, all slots may be busy")
+			return
+		}
+
+		// Ensure slot is always released, even on panic
 		defer func() {
-			<-w.processingSlots // Release the slot when done
+			if slotAcquired {
+				<-w.processingSlots
+			}
+			if r := recover(); r != nil {
+				logger.Error("Panic in video processing, slot released", "panic", r)
+			}
 		}()
 
-		// Create a cancellable context for this video processing job
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel() // Ensure cancel is called when processing completes
+		// Create a cancellable context with overall timeout (2 hours max)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
+		defer cancel()
 
 		// Register the cancel function so we can cancel this job if the video is deleted
 		w.cancelMutex.Lock()
@@ -240,9 +266,13 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 			w.cancelMutex.Unlock()
 		}()
 
-		logger := slog.With("video_id", videoID, "team_id", teamID)
-
 		logger.Info("Starting video processing")
+
+		// Check if context already cancelled (timeout or cancellation)
+		if ctx.Err() != nil {
+			logger.Info("Video processing cancelled before starting", "reason", ctx.Err())
+			return
+		}
 
 		tmpDir, err := os.MkdirTemp("", "video_process_"+videoID)
 		if err != nil {
@@ -260,7 +290,7 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 			logger.Error("Failed to download video", "error", err)
 			return
 		}
-		
+
 		// Verify file exists and has content
 		if stat, err := os.Stat(videoPath); err != nil {
 			logger.Error("Downloaded video file missing", "error", err, "path", videoPath)
@@ -498,7 +528,6 @@ func (w *VideoWorker) updateInfo(ctx context.Context, videoID, teamID, videoPath
 }
 
 func (w *VideoWorker) downloadVideo(ctx context.Context, teamID, videoID, destPath string) error {
-	// First, fetch the video record to check its source
 	var video models.Video
 	if err := w.db.First(&video, "id = ? AND team_id = ?", videoID, teamID).Error; err != nil {
 		return fmt.Errorf("failed to fetch video record: %w", err)
@@ -506,23 +535,84 @@ func (w *VideoWorker) downloadVideo(ctx context.Context, teamID, videoID, destPa
 
 	videoKey := fmt.Sprintf("videos/%s/%s", teamID, videoID)
 
-	rc, _, _, err := w.store.Get(ctx, videoKey)
-	if err != nil {
-		// Only try .mp4 extension for recordings (LiveKit stores with .mp4)
-		// Manual uploads are stored without extension
+	maxRetries := 5
+	retryDelay := 10 * time.Second
+	var lastErr error
+
+	for attempt := 1; attempt <= maxRetries; attempt++ {
+		rc, _, _, err := w.store.Get(ctx, videoKey)
+		if err == nil {
+			defer rc.Close()
+			return w.copyVideoToFile(rc, destPath)
+		}
+
 		if video.Source == models.VideoSourceRecording {
 			videoKeyWithExt := videoKey + ".mp4"
-			var err2 error
-			rc, _, _, err2 = w.store.Get(ctx, videoKeyWithExt)
-			if err2 != nil {
-				return fmt.Errorf("failed to get recording video (tried %s and %s): %w / %v", videoKey, videoKeyWithExt, err, err2)
+			rc, _, _, err2 := w.store.Get(ctx, videoKeyWithExt)
+			if err2 == nil {
+				slog.Info("Found recording video with .mp4 extension",
+					"video_id", videoID,
+					"key", videoKeyWithExt,
+					"attempt", attempt)
+				defer rc.Close()
+				return w.copyVideoToFile(rc, destPath)
 			}
-			slog.Info("Found recording video with .mp4 extension", "video_id", videoID, "key", videoKeyWithExt)
+			lastErr = err2
 		} else {
-			// For manual uploads, don't try .mp4 extension
-			return fmt.Errorf("failed to get uploaded video at %s: %w", videoKey, err)
+			lastErr = err
+		}
+
+		// Check if this is a 404 "object doesn't exist" error - means upload failed
+		if strings.Contains(lastErr.Error(), "object doesn't exist") || strings.Contains(lastErr.Error(), "notFound") {
+			slog.Error("Video file does not exist in storage - upload must have failed. Deleting video from database",
+				"video_id", videoID,
+				"team_id", teamID,
+				"error", lastErr)
+
+			// Delete the video from the database
+			if deleteResult := w.db.Delete(&models.Video{}, "id = ? AND team_id = ?", videoID, teamID); deleteResult.Error != nil {
+				slog.Error("Failed to delete video from database after detecting missing upload",
+					"video_id", videoID,
+					"team_id", teamID,
+					"error", deleteResult.Error)
+			} else {
+				slog.Info("Video successfully deleted from database",
+					"video_id", videoID,
+					"team_id", teamID,
+					"rows_deleted", deleteResult.RowsAffected)
+			}
+
+			return fmt.Errorf("video upload failed - file not found in storage at %s", videoKey)
+		}
+
+		if attempt == maxRetries {
+			if video.Source == models.VideoSourceRecording {
+				return fmt.Errorf("failed to get recording video after %d attempts (tried %s and %s): %w",
+					maxRetries, videoKey, videoKey+".mp4", lastErr)
+			}
+			return fmt.Errorf("failed to get uploaded video at %s after %d attempts: %w",
+				videoKey, maxRetries, lastErr)
+		}
+
+		slog.Warn("Video file not found, retrying",
+			"video_id", videoID,
+			"attempt", attempt,
+			"max_retries", maxRetries,
+			"retry_delay", retryDelay,
+			"error", lastErr)
+
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("download cancelled: %w", ctx.Err())
+		case <-time.After(retryDelay):
+			retryDelay = time.Duration(float64(retryDelay) * 1.5)
 		}
 	}
+
+	return fmt.Errorf("unexpected: retry loop completed without success")
+}
+
+func (w *VideoWorker) copyVideoToFile(rc io.ReadCloser, destPath string) error {
 	defer rc.Close()
 
 	file, err := os.Create(destPath)
@@ -541,12 +631,12 @@ func (w *VideoWorker) downloadVideo(ctx context.Context, teamID, videoID, destPa
 // extractDuration extracts video duration using ffprobe from the original uploaded video
 func (w *VideoWorker) extractDuration(videoPath string) (*float64, error) {
 	slog.Debug("Extracting duration from video file", "path", videoPath)
-	
+
 	// Verify file exists before attempting extraction
 	if _, err := os.Stat(videoPath); err != nil {
 		return nil, fmt.Errorf("video file not accessible: %w", err)
 	}
-	
+
 	// Try format duration first
 	cmd := exec.Command("ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", videoPath)
 	output, err := cmd.Output()
@@ -578,7 +668,7 @@ func (w *VideoWorker) extractDuration(videoPath string) (*float64, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse duration '%s': %w", durStr, err)
 	}
-	
+
 	slog.Debug("Successfully extracted duration", "duration_seconds", dur)
 	return &dur, nil
 }
@@ -586,6 +676,7 @@ func (w *VideoWorker) extractDuration(videoPath string) (*float64, error) {
 // generateThumbnail generates a thumbnail from the video
 // updateVideoState updates the video state in the database
 func (w *VideoWorker) updateVideoState(ctx context.Context, videoID, teamID string, state models.VideoState) error {
+	_ = ctx // Context reserved for future use (cancellation, timeouts)
 	slog.Info("Updating video state", "video_id", videoID, "team_id", teamID, "state", state)
 
 	// Get current state for audit log
@@ -660,4 +751,11 @@ func (w *VideoWorker) isProcessing(videoID string) bool {
 	defer w.cancelMutex.RUnlock()
 	_, exists := w.cancelFuncs[videoID]
 	return exists
+}
+
+// GetSlotUsage returns the current slot usage statistics
+func (w *VideoWorker) GetSlotUsage() (used, total int) {
+	total = cap(w.processingSlots)
+	used = len(w.processingSlots)
+	return used, total
 }

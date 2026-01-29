@@ -8,6 +8,7 @@ import { apiUrl } from '@/lib/api';
 
 interface Call {
   id: string;
+  meetingCode?: string; // Primary identifier (prefer over id)
   title: string;
   status: string;
   createdAt: string;
@@ -53,16 +54,15 @@ const getStatusBadge = (status: string) => {
 export function CallsSection({ calls, maxItems = 5 }: CallsSectionProps) {
   const navigate = useNavigate();
   const displayedCalls = calls.slice(0, maxItems);
-  const [sharingCallId, setSharingCallId] = useState<string | null>(null);
-  const [copiedCallId, setCopiedCallId] = useState<string | null>(null);
+  const [sharingMeetingCode, setSharingMeetingCode] = useState<string | null>(null);
+  const [copiedMeetingCode, setCopiedMeetingCode] = useState<string | null>(null);
 
-  const handleShare = async (callId: string, e: React.MouseEvent) => {
+  const handleShare = async (meetingCode: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    setSharingCallId(callId);
+    setSharingMeetingCode(meetingCode);
 
     try {
-      // Create share link
-      const response = await fetch(apiUrl(`calls/${callId}/sharelinks`), {
+      const response = await fetch(apiUrl(`calls/${meetingCode}/sharelinks`), {
         method: 'POST',
         credentials: 'include',
       });
@@ -74,12 +74,11 @@ export function CallsSection({ calls, maxItems = 5 }: CallsSectionProps) {
       const shareLink = await response.json();
       const shareUrl = `${window.location.origin}/share/${shareLink.id}`;
       
-      // Copy to clipboard
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(shareUrl);
-        setCopiedCallId(callId);
+        setCopiedMeetingCode(meetingCode);
         toast.success('Share link copied to clipboard!');
-        setTimeout(() => setCopiedCallId(null), 2000);
+        setTimeout(() => setCopiedMeetingCode(null), 2000);
       } else {
         toast.error('Clipboard not available');
       }
@@ -87,7 +86,7 @@ export function CallsSection({ calls, maxItems = 5 }: CallsSectionProps) {
       console.error('Failed to share call:', err);
       toast.error('Failed to share call');
     } finally {
-      setSharingCallId(null);
+      setSharingMeetingCode(null);
     }
   };
 
@@ -113,7 +112,7 @@ export function CallsSection({ calls, maxItems = 5 }: CallsSectionProps) {
           <Card
             key={call.id}
             className="cursor-pointer transition-colors hover:bg-accent"
-            onClick={() => navigate(`/live-call/${call.id}`)}
+            onClick={() => navigate(`/live-call/${call.meetingCode || call.id}`)}
           >
             <CardContent className="p-4">
               <div className="flex items-start justify-between gap-2 mb-2">
@@ -127,10 +126,10 @@ export function CallsSection({ calls, maxItems = 5 }: CallsSectionProps) {
                     variant="ghost"
                     size="icon"
                     className="size-6"
-                    onClick={(e) => handleShare(call.id, e)}
-                    disabled={sharingCallId === call.id}
+                    onClick={(e) => handleShare(call.meetingCode || call.id, e)}
+                    disabled={sharingMeetingCode === (call.meetingCode || call.id)}
                   >
-                    {copiedCallId === call.id ? (
+                    {copiedMeetingCode === (call.meetingCode || call.id) ? (
                       <Check className="size-3 text-green-500" />
                     ) : (
                       <Share2 className="size-3" />

@@ -11,8 +11,11 @@ fi
 
 echo "Loading environment variables from .env..."
 
-# Source the .env file
-export $(grep -v '^#' .env | xargs)
+# Source the .env file safely (supports inline comments and spaces)
+set -a
+# shellcheck disable=SC1091
+. ./.env
+set +a
 
 # Check required variables
 if [ -z "$LIVEKIT_API_KEY" ] || [ -z "$LIVEKIT_API_SECRET" ]; then

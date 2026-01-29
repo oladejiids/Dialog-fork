@@ -54,14 +54,23 @@ func (w *VideoWorker) generateSummaryOpenAI(ctx context.Context, videoID, teamID
 	// Fetch chat history if this video is from a call recording
 	var chatHistoryBuilder strings.Builder
 	var callRecording models.CallRecording
-	
+
 	if err := w.db.Where("video_id = ? AND team_id = ?", videoID, teamID).First(&callRecording).Error; err == nil {
-		var messages []models.ChatMessage
-		if err := w.db.Where("call_id = ?", callRecording.CallID).Order("created_at asc").Find(&messages).Error; err == nil && len(messages) > 0 {
-			chatHistoryBuilder.WriteString("\n\nDetailed Chat Log:\n")
-			for _, msg := range messages {
-				timestamp := msg.CreatedAt.Format("15:04")
-				chatHistoryBuilder.WriteString(fmt.Sprintf("[%s] %s: %s\n", timestamp, msg.SenderName, msg.Text))
+		if callRecording.VideoID != nil {
+			var comments []models.Comment
+			if err := w.db.Where("video_id = ? AND comment_type = ?", *callRecording.VideoID, "chat").
+				Preload("Author").
+				Order("created_at asc").
+				Find(&comments).Error; err == nil && len(comments) > 0 {
+				chatHistoryBuilder.WriteString("\n\nDetailed Chat Log:\n")
+				for _, comment := range comments {
+					timestamp := comment.CreatedAt.Format("15:04")
+					authorName := comment.Author.Name
+					if authorName == "" {
+						authorName = "Unknown"
+					}
+					chatHistoryBuilder.WriteString(fmt.Sprintf("[%s] %s: %s\n", timestamp, authorName, comment.Text))
+				}
 			}
 		}
 	}
@@ -76,6 +85,14 @@ func (w *VideoWorker) generateSummaryOpenAI(ctx context.Context, videoID, teamID
 	model := strings.TrimSpace(w.summaryModel)
 	if model == "" {
 		model = "gpt-4o-mini"
+	}
+
+	// Build prompt dynamically based on whether chat exists
+	var chatInstruction string
+	if chatLog != "" {
+		chatInstruction = "3. **Chat Highlights:** Add a section '## 💬 Chat Highlights'. Summarize any important links, questions answered, or decisions made in the chat that aren't fully covered in the transcript. Ignore routine greetings or dropped calls.\n\n"
+	} else {
+		chatInstruction = ""
 	}
 
 	messages := []openai.ChatCompletionMessage{
@@ -97,8 +114,8 @@ func (w *VideoWorker) generateSummaryOpenAI(ctx context.Context, videoID, teamID
 					"   - Attribute work to specific named speakers when mentioned in the transcript; otherwise use 'the team,' 'a developer,' or similar neutral terms\n"+
 					"   - Keep each section concise (3-5 bullets max per subsection)\n"+
 					"   - Add a horizontal rule (---) between each major section\n\n"+
-					"3. **Chat Highlights (Optional):** If chat history is provided below, add a section '## 💬 Chat Highlights'. Summarize any important links, questions answered, or decisions made in the chat that aren't fully covered in the transcript. Ignore routine greetings or dropped calls.\n\n"+
-					"4. **Formatting & Style Rules:**\n"+
+					"%s"+ // Dynamic chat instruction - only added when chat exists
+					"3. **Formatting & Style Rules:**\n"+
 					"   - The overview should NOT repeat details from the topic sections—it provides broader context and strategic direction\n"+
 					"   - Topic sections should NOT repeat information between 'Progress Made' and 'Still Needed' subsections\n"+
 					"   - Choose section titles and emojis that accurately reflect the content\n"+
@@ -108,7 +125,7 @@ func (w *VideoWorker) generateSummaryOpenAI(ctx context.Context, videoID, teamID
 					"   - Never mention 'transcript' or 'transcription'\n\n"+
 					"**Note:** This video was uploaded by %s, but they may not be the only or primary contributor. Base all attribution on the actual content of the recording, not assumptions about the uploader's role.\n\n"+
 					"Content to summarize:\n%s\n%s",
-				uploaderDisplay, inputText, chatLog,
+				chatInstruction, uploaderDisplay, inputText, chatLog,
 			),
 		},
 	}

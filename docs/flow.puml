@@ -1,0 +1,43 @@
+@startuml
+start
+:Design Request;
+
+:Draft a Concept;
+label concept
+
+:Draft 3D Model;
+label model
+
+if (Self Decision) then (Simulation)
+    :Order Simulation;
+    :Simulation Result;
+else (Prototype)
+    :Order Prototype;
+    :Prototype Test;
+endif
+
+if (Meet Target) then (false)
+    if (Can Solve It?) then (false)
+        :Discuss with Others;
+        label discuss
+        if (Solution Found?) then (false)
+            goto concept
+        else (yes)
+            goto model
+        endif
+    else (yes)
+        goto update
+    endif
+else (yes)
+    :Update 3D Model;
+    label update
+    :Make 2D Drawing;
+    :Order Sample;
+    :Test Sample;
+    if (Meet Target) then (false)
+        goto discuss
+    else (yes)
+        stop
+    endif
+endif
+@enduml

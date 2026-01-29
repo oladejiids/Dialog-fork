@@ -1,10 +1,11 @@
 #!/bin/bash
 
 # ============================================
-# Ascents Dialog - GCP Deployment Script
+# Ascents Dialog - Unified GCP Deployment Script
 # ============================================
 # This script builds and deploys the application to a GCP VM instance
-# using Docker Compose.
+# using Docker Compose. Works on both Mac and Linux.
+# Auto-detects the operating system and applies appropriate settings.
 
 set -e  # Exit on any error
 
@@ -15,12 +16,15 @@ set -e  # Exit on any error
 # IAP Tunneling Configuration
 # Set to "true" to use IAP tunneling for gcloud commands (--tunnel-through-iap)
 # Set to "false" to connect directly without IAP tunneling
-USE_IAP_TUNNEL="true"
+# Can be overridden via environment variable: USE_IAP_TUNNEL=false ./deploy.sh
+USE_IAP_TUNNEL="${USE_IAP_TUNNEL:-false}"
 
 # Default configuration (can be overridden by args)
 VM_INSTANCE="ascents-dialog"
 VM_ZONE="us-central1-a"
 DEPLOY_DIR="/opt/dialog"
+FORCE_OS=""  # Can be set via --os flag
+STOP_AFTER=""  # Control for step-by-step execution
 
 # Colors for output
 RED='\033[0;31m'
@@ -44,11 +48,35 @@ log_error() {
     echo -e "${RED}[ERROR]${NC} $1"
 }
 
+detect_os() {
+    if [ -n "$FORCE_OS" ]; then
+        echo "$FORCE_OS"
+    else
+        case "$(uname -s)" in
+            Darwin)
+                echo "mac"
+                ;;
+            Linux)
+                echo "linux"
+                ;;
+            *)
+                log_warn "Unknown OS detected: $(uname -s). Defaulting to Linux behavior."
+                echo "linux"
+                ;;
+        esac
+    fi
+}
+
 check_prerequisites() {
-    log_info "Checking prerequisites..."
+    local os_type=$(detect_os)
+    log_info "Checking prerequisites (detected OS: $os_type)..."
     
     if ! command -v gcloud &> /dev/null; then
-        log_error "gcloud CLI not found. Please install it first."
+        if [ "$os_type" = "mac" ]; then
+            log_error "gcloud CLI not found. Please install it first (e.g., brew install --cask google-cloud-sdk)."
+        else
+            log_error "gcloud CLI not found. Please install it first."
+        fi
         exit 1
     fi
     
@@ -61,16 +89,31 @@ check_prerequisites() {
 }
 
 create_tarball() {
+    local os_type=$(detect_os)
     log_info "Creating deployment tarball..." >&2
+    
+    if [ ! -f .env ]; then
+        log_error ".env file not found! Please create one before deploying."
+        exit 1
+    fi
     
     # Create a temporary directory for the tarball
     TEMP_DIR=$(mktemp -d)
     TARBALL="$TEMP_DIR/ascents-dialog-deploy.tar.gz"
     
+    # Build tar command with OS-specific settings
+    local tar_cmd="tar -czf \"$TARBALL\""
+    
+    # On Mac, use COPYFILE_DISABLE to prevent macOS metadata files (._ files)
+    # which can cause issues when extracted on Linux
+    if [ "$os_type" = "mac" ]; then
+        tar_cmd="COPYFILE_DISABLE=1 tar -czf \"$TARBALL\""
+        log_info "Using Mac-specific tar settings (COPYFILE_DISABLE=1)" >&2
+    fi
+    
     # Create tarball excluding unnecessary files
     # NOTE: .env files are INCLUDED for production deployment
-    # Added .coso exclusion as requested
-    tar -czf "$TARBALL" \
+    eval $tar_cmd \
         --exclude='node_modules' \
         --exclude='backend/backend' \
         --exclude='backend/*.upx' \
@@ -88,6 +131,7 @@ create_tarball() {
         --exclude='.DS_Store' \
         --exclude='__pycache__' \
         --exclude='.pytest_cache' \
+        --exclude='venv' \
         --exclude='.env.local' \
         --exclude='.env.prod' \
         --exclude='gcp.env' \
@@ -97,10 +141,12 @@ create_tarball() {
         frontend \
         nginx \
         livekit \
+        transcription-agent \
         docker-compose.yml \
         .env \
         .env.example \
-        README.md
+        README.md \
+        Makefile
     
     log_info "Tarball created: $TARBALL ($(du -h $TARBALL | cut -f1))" >&2
     echo "$TARBALL"
@@ -136,6 +182,12 @@ deploy_on_vm() {
         iap_flag="--tunnel-through-iap"
         log_info "Using IAP tunneling for SSH connection"
     fi
+
+    # Fix permissionns
+    gcloud compute ssh "$VM_INSTANCE" --zone="$VM_ZONE" $iap_flag --command="
+        sudo setfacl -R -m u:luigipizzolito:rwx /opt/dialog/
+        sudo setfacl -R -m u:francis:rwx /opt/dialog/
+    "
     
     # Execute deployment commands on VM
     gcloud compute ssh "$VM_INSTANCE" --zone="$VM_ZONE" $iap_flag --command="
@@ -147,7 +199,8 @@ deploy_on_vm() {
         
         echo '=== Extracting files ==='
         cd $DEPLOY_DIR
-        tar -xzf /tmp/ascents-dialog-deploy.tar.gz --overwrite
+        sudo tar -xzf /tmp/ascents-dialog-deploy.tar.gz --overwrite --no-same-owner --no-same-permissions
+        sudo chown -R \$(whoami):\$(whoami) $DEPLOY_DIR
         rm /tmp/ascents-dialog-deploy.tar.gz
         
         echo '=== Production .env file extracted from tarball ==='
@@ -174,6 +227,23 @@ deploy_on_vm() {
         mkdir -p $DEPLOY_DIR/backend/logs
         mkdir -p $DEPLOY_DIR/nginx/logs
         
+        echo '=== Setting up cleanup script ==='
+        chmod +x $DEPLOY_DIR/backend/scripts/cleanup-tmp.sh
+        sudo cp $DEPLOY_DIR/backend/scripts/cleanup-tmp.sh /usr/local/bin/cleanup-tmp.sh
+        
+        echo '=== Installing hourly cron job for /tmp cleanup ==='
+        # Check if cron job already exists
+        if ! sudo crontab -l 2>/dev/null | grep -q 'cleanup-tmp.sh'; then
+            # Use heredoc to safely pass cron line without expansion
+            (sudo crontab -l 2>/dev/null || true; cat << 'CRONEOF'
+0 * * * * /usr/local/bin/cleanup-tmp.sh >> /var/log/cleanup-tmp.log 2>&1
+CRONEOF
+) | sudo crontab -
+            echo 'Cron job installed successfully'
+        else
+            echo 'Cron job already exists, skipping installation'
+        fi
+        
         echo '=== Stopping existing containers ==='
         sudo docker compose down || true
         
@@ -197,10 +267,35 @@ deploy_on_vm() {
         
         echo '=== Building and starting containers ==='
         cd $DEPLOY_DIR
+        # echo 'Building containers without cache...'
+
         sudo docker compose up -d --build
+
+        # sudo docker compose build --no-cache
+        sudo docker compose up -d
+        
+        echo '=== Ensuring single transcription-agent instance ==='
+        # Scale transcription-agent to exactly 1 instance
+        sudo docker compose up -d --scale transcription-agent=1 transcription-agent || true
+        
+        echo '=== Stopping any extra transcription-agent instances ==='
+        # Stop any additional instances that might have been started
+        sudo docker compose ps --services | grep -q transcription-agent && \
+            sudo docker compose ps transcription-agent | tail -n +2 | awk '{print \$1}' | tail -n +2 | \
+            xargs -r sudo docker stop 2>/dev/null || true
         
         echo '=== Checking container status ==='
         sudo docker compose ps
+        
+        echo '=== Verifying transcription-agent instance count ==='
+        AGENT_COUNT=\$(sudo docker compose ps transcription-agent 2>/dev/null | grep -c 'Up' || echo '0')
+        echo 'Found' \$AGENT_COUNT 'transcription-agent instances'
+        if [ "\$AGENT_COUNT" -gt 1 ]; then
+            echo 'WARNING: Multiple instances detected. Stopping extras...'
+            sudo docker compose ps transcription-agent | tail -n +2 | awk '{print \$1}' | tail -n +2 | \
+                head -n -\$((\$AGENT_COUNT - 1)) | xargs -r sudo docker stop 2>/dev/null || true
+            echo 'Extra instances stopped'
+        fi
         
         echo '=== Deployment completed successfully ==='
         echo 'Application is running at: http://\$(curl -s ifconfig.me)'
@@ -222,20 +317,35 @@ show_usage() {
 Usage: $0 [OPTIONS]
 
 Deploy Ascents Dialog to GCP VM using Docker Compose.
+Cross-platform script that works on both Mac and Linux.
+Auto-detects operating system and applies appropriate settings.
 
 Options:
     -i, --instance NAME    GCP VM instance name (default: $VM_INSTANCE)
     -z, --zone ZONE        GCP zone (default: $VM_ZONE)
     -d, --dir PATH         Deployment directory on VM (default: $DEPLOY_DIR)
+    -o, --os OS            Force OS detection (mac|linux). Auto-detected if not specified.
+    -s, --stage STAGE      Stop after a specific stage (check, package, transfer)
     -h, --help             Show this help message
 
-Example:
+Stages:
+    check       Run prerequisites check only
+    package     Run checks and create tarball
+    transfer    Run checks, packaging, and file transfer (no deployment)
+
+Environment Variables:
+    USE_IAP_TUNNEL         Set to "true" to use IAP tunneling (default: true)
+
+Examples:
     $0 --instance my-vm --zone us-east1-b
+    $0 --stage package                    # Only create the tarball
+    $0 --os mac                           # Force Mac settings
+    $0 --os linux                          # Force Linux settings
 
 Before running:
     1. Ensure you have gcloud CLI installed and authenticated
     2. Update VM_INSTANCE with your actual instance name
-    3. Ensure you have a .env file configured on the VM or it will use .env.example
+    3. Ensure you have a .env file configured
 
 EOF
 }
@@ -259,6 +369,18 @@ while [[ $# -gt 0 ]]; do
             DEPLOY_DIR="$2"
             shift 2
             ;;
+        -o|--os)
+            FORCE_OS="$2"
+            if [ "$FORCE_OS" != "mac" ] && [ "$FORCE_OS" != "linux" ]; then
+                log_error "Invalid OS: $FORCE_OS. Must be 'mac' or 'linux'."
+                exit 1
+            fi
+            shift 2
+            ;;
+        -s|--stage)
+            STOP_AFTER="$2"
+            shift 2
+            ;;
         -h|--help)
             show_usage
             exit 0
@@ -274,13 +396,43 @@ done
 # Trap cleanup on exit
 trap cleanup EXIT
 
-log_info "Starting deployment to $VM_INSTANCE in zone $VM_ZONE..."
-log_info "Deployment directory: $DEPLOY_DIR"
+# Detect OS and log it
+DETECTED_OS=$(detect_os)
+log_info "Detected OS: $DETECTED_OS"
+if [ -n "$FORCE_OS" ]; then
+    log_info "Using forced OS: $FORCE_OS"
+fi
+
+log_info "Configuration:"
+log_info "  Instance: $VM_INSTANCE ($VM_ZONE)"
+log_info "  Target:   $DEPLOY_DIR"
+log_info "  IAP Tunnel: $USE_IAP_TUNNEL"
+if [ -n "$STOP_AFTER" ]; then
+    log_info "  Stage:    Stop after '$STOP_AFTER'"
+fi
 
 # Run deployment steps
 check_prerequisites
+if [ "$STOP_AFTER" == "check" ]; then
+    log_info "Stage 'check' completed. Exiting."
+    exit 0
+fi
+
 TARBALL=$(create_tarball)
+if [ "$STOP_AFTER" == "package" ]; then
+    log_info "Stage 'package' completed."
+    log_info "Tarball available at: $TARBALL"
+    # Prevent cleanup of the file we just said is available
+    TEMP_DIR=""
+    exit 0
+fi
+
 transfer_files "$TARBALL"
+if [ "$STOP_AFTER" == "transfer" ]; then
+    log_info "Stage 'transfer' completed. Files uploaded to VM."
+    exit 0
+fi
+
 deploy_on_vm
 
 log_info "=========================================="

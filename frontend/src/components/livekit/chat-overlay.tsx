@@ -1,18 +1,22 @@
-import { Room, Participant } from 'livekit-client';
+import { RemoteParticipant, Room, RoomEvent } from 'livekit-client';
 import { Button } from '@/components/ui/button';
 import { Loader2, X, Send, Reply } from 'lucide-react';
 import { Input } from '@/components/ui/input';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useAuth } from '@/context/AuthContext';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { apiUrl } from '@/lib/api';
 import { toast } from 'sonner';
+import { useIsMobile } from '@/hooks/use-mobile';
+import { cn } from '@/lib/utils';
 
 interface ChatOverlayProps {
     room: Room | null;
     show: boolean;
     onClose: () => void;
-    callId?: string; // Required for backend history/posting
+    meetingCode?: string;
+    displayName?: string;
+    isRecordingBot?: boolean;
 }
 
 interface ChatMessage {
@@ -24,6 +28,8 @@ interface ChatMessage {
     replyToId?: string;
     createdAt: string;
     timestamp?: number;
+    commentType?: string;
+    segmentId?: string; // Actual segment ID for deduplication
 
     replyTo?: {
         senderName: string;
@@ -34,45 +40,242 @@ interface ChatMessage {
     avatarUrl?: string;
 }
 
-export function ChatOverlay({ room, show, onClose, callId }: ChatOverlayProps) {
+export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isRecordingBot = false }: ChatOverlayProps) {
     const { profile } = useAuth();
+    const isMobile = useIsMobile();
+    const senderName = displayName || profile?.name || 'Guest';
     const [messages, setMessages] = useState<ChatMessage[]>([]);
     const [newMessage, setNewMessage] = useState('');
     const [isSending, setIsSending] = useState(false);
     const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
+    const [mentionableUsers, setMentionableUsers] = useState<Array<{ id: string; name: string; email?: string; avatarUrl?: string }>>([]);
+    const [mentionQuery, setMentionQuery] = useState<string | null>(null);
+    const [mentionTriggerIndex, setMentionTriggerIndex] = useState<number | null>(null);
+    const [mentionIndex, setMentionIndex] = useState(0);
     const scrollRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
         if (scrollRef.current) {
-            scrollRef.current.scrollIntoView({ behavior: 'smooth' });
+            setTimeout(() => {
+                scrollRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+            }, 100);
         }
     }, [messages, show, replyingTo]);
 
-    // Fetch chat history on mount
     useEffect(() => {
-        if (!callId) return;
+        if (show && isMobile && inputRef.current) {
+            const handleFocus = () => {
+                setTimeout(() => {
+                    scrollRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+                }, 300);
+            };
+            inputRef.current.addEventListener('focus', handleFocus);
+            return () => {
+                inputRef.current?.removeEventListener('focus', handleFocus);
+            };
+        }
+    }, [show, isMobile]);
+
+    useEffect(() => {
+        if (!meetingCode) return;
 
         const fetchHistory = async () => {
             try {
-                const res = await fetch(apiUrl(`calls/${callId}/chat`), { credentials: 'include' });
+                const res = await fetch(apiUrl(`calls/${meetingCode}/chat`), { credentials: 'include' });
                 if (!res.ok) throw new Error('Failed to load chat');
-                const data = await res.json();
-                setMessages(data);
+                const comments = await res.json();
+                
+                console.log('[ChatOverlay] Fetched comments from API:', {
+                    total: comments.length,
+                    breakdown: {
+                        chat: comments.filter((c: any) => c.commentType === 'chat').length,
+                        transcript: comments.filter((c: any) => c.commentType === 'transcript').length,
+                    },
+                    comments: comments.map((c: any) => ({
+                        id: c.id,
+                        type: c.commentType,
+                        text: c.text?.substring(0, 30),
+                        timestampSec: c.timestampSec,
+                        createdAt: c.createdAt,
+                        sender: c.author?.name || 'unknown',
+                    })),
+                });
+                
+                // Convert Comments and Transcript Segments to ChatMessage format for display
+                const chatMessages: ChatMessage[] = comments.map((comment: any) => {
+                    // Handle transcript segments (commentType === 'transcript')
+                    if (comment.commentType === 'transcript') {
+                        // Extract actual segment ID from virtual ID (format: "transcript-{uuid}")
+                        const segmentId = comment.id.startsWith('transcript-') 
+                            ? comment.id.replace('transcript-', '')
+                            : undefined;
+                        return {
+                            id: comment.id,
+                            senderName: comment.author?.name || comment.transcriptSegment?.speakerName || 'Speaker',
+                            senderIdentity: comment.authorId || comment.transcriptSegment?.participantIdentity || '',
+                            text: comment.text,
+                            isBot: false,
+                            replyToId: comment.parentCommentId,
+                            createdAt: comment.createdAt,
+                            timestamp: comment.timestampSec ? comment.timestampSec * 1000 : undefined,
+                            avatarUrl: comment.author?.avatarUrl,
+                            commentType: 'transcript',
+                            segmentId: segmentId,
+                        };
+                    }
+                    // Handle regular chat messages
+                    return {
+                    id: comment.id,
+                    senderName: comment.author?.name || comment.author || 'Unknown',
+                    senderIdentity: comment.authorId || comment.author?.id || '',
+                    text: comment.text,
+                    isBot: false,
+                    replyToId: comment.parentCommentId,
+                    createdAt: comment.createdAt,
+                        timestamp: comment.timestampSec ? comment.timestampSec * 1000 : undefined,
+                    avatarUrl: comment.author?.avatarUrl,
+                        commentType: comment.commentType || 'chat',
+                    };
+                });
+                
+                // Sort strictly by createdAt (when created) for all message types
+                // This ensures chronological order regardless of type (chat, transcript, reply)
+                chatMessages.sort((a, b) => {
+                    const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+                    const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+                    return timeA - timeB;
+                });
+                
+                console.log('[ChatOverlay] After sorting:', {
+                    total: chatMessages.length,
+                    sorted: chatMessages.map(m => ({
+                        id: m.id,
+                        type: m.commentType,
+                        text: m.text?.substring(0, 30),
+                        timestamp: m.timestamp,
+                        createdAt: m.createdAt,
+                        sortTime: (m.commentType === 'transcript' && m.timestamp) 
+                            ? m.timestamp 
+                            : (m.createdAt ? new Date(m.createdAt).getTime() : 0),
+                        sender: m.senderName,
+                    })),
+                });
+                
+                // Merge with existing messages and deduplicate by segmentId (for transcripts) or id (for chat)
+                setMessages(prev => {
+                    const existingMap = new Map<string, ChatMessage>();
+                    
+                    // Add existing messages to map, keyed by segmentId (for transcripts) or id (for chat)
+                    prev.forEach(msg => {
+                        const key = msg.commentType === 'transcript' && msg.segmentId 
+                            ? `segment-${msg.segmentId}` 
+                            : `id-${msg.id}`;
+                        existingMap.set(key, msg);
+                    });
+                    
+                    // Add new messages from API, skipping duplicates
+                    let addedCount = 0;
+                    let skippedCount = 0;
+                    chatMessages.forEach(msg => {
+                        const key = msg.commentType === 'transcript' && msg.segmentId 
+                            ? `segment-${msg.segmentId}` 
+                            : `id-${msg.id}`;
+                        
+                        if (!existingMap.has(key)) {
+                            existingMap.set(key, msg);
+                            addedCount++;
+                        } else {
+                            skippedCount++;
+                        }
+                    });
+                    
+                    console.log('[ChatOverlay] Merged messages:', {
+                        existing: prev.length,
+                        fromApi: chatMessages.length,
+                        added: addedCount,
+                        skipped: skippedCount,
+                        final: existingMap.size,
+                    });
+                    
+                    // Convert map back to array and sort strictly by createdAt
+                    const merged = Array.from(existingMap.values());
+                    merged.sort((a, b) => {
+                        const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+                        const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+                        return timeA - timeB;
+                    });
+                    
+                    return merged;
+                });
             } catch (err) {
                 console.error("Failed to fetch chat history", err);
             }
         };
 
         fetchHistory();
-    }, [callId]);
+    }, [meetingCode]);
+
+    // Fetch team members for mentions
+    useEffect(() => {
+        const fetchTeamMembers = async () => {
+            if (!profile?.team?.id) return;
+            try {
+                const res = await fetch(apiUrl(`teams/${profile.team.id}/members`), { credentials: 'include' });
+                if (!res.ok) return;
+                const data: Array<{ userId: string; name: string; email: string; avatarUrl?: string }> = await res.json();
+                setMentionableUsers(data.map(m => ({ id: m.userId, name: m.name, email: m.email, avatarUrl: m.avatarUrl })));
+            } catch (err) {
+                console.error('Failed to fetch team members for mentions', err);
+            }
+        };
+
+        fetchTeamMembers();
+    }, [profile?.team?.id]);
+
+    const mentionSuggestions = useMemo(() => {
+        if (mentionQuery === null) return [];
+        const q = mentionQuery.toLowerCase();
+        const filtered = q
+            ? mentionableUsers.filter(u => u.name.toLowerCase().includes(q) || (u.email?.toLowerCase().includes(q)))
+            : mentionableUsers;
+        return filtered.slice(0, 8);
+    }, [mentionQuery, mentionableUsers]);
+
+    useEffect(() => {
+        if (mentionIndex >= mentionSuggestions.length) {
+            setMentionIndex(0);
+        }
+    }, [mentionIndex, mentionSuggestions]);
+
+    const insertMention = useCallback((user: { id: string; name: string }) => {
+        if (mentionTriggerIndex === null || !inputRef.current) return;
+        const value = newMessage;
+        const before = value.slice(0, mentionTriggerIndex);
+        const queryLen = (mentionQuery ?? '').length;
+        const after = value.slice(mentionTriggerIndex + 1 + queryLen);
+        const mentionText = `@${user.name} `;
+        const nextValue = `${before}${mentionText}${after}`;
+        setNewMessage(nextValue);
+        setMentionQuery(null);
+        setMentionTriggerIndex(null);
+        setMentionIndex(0);
+
+        requestAnimationFrame(() => {
+            if (inputRef.current) {
+                const caretPos = (before + mentionText).length;
+                inputRef.current.focus();
+                inputRef.current.setSelectionRange(caretPos, caretPos);
+            }
+        });
+    }, [mentionTriggerIndex, mentionQuery, newMessage]);
 
 
-    // Listen for P2P chat messages
+    // Listen for P2P chat messages and transcript segments
     useEffect(() => {
         if (!room) return;
 
-        const handleDataReceived = (payload: Uint8Array, participant: Participant) => {
+        const handleDataReceived = (payload: Uint8Array, participant?: RemoteParticipant) => {
             try {
                 const decoder = new TextDecoder();
                 const strData = decoder.decode(payload);
@@ -95,8 +298,83 @@ export function ChatOverlay({ room, show, onClose, callId }: ChatOverlayProps) {
                     };
 
                     setMessages(prev => {
-                        if (prev.some(m => m.id === newMsg.id)) return prev;
-                        return [...prev, newMsg];
+                        if (prev.some(m => m.id === newMsg.id)) {
+                            console.log('[ChatOverlay] Duplicate chat message detected, skipping:', newMsg.id);
+                            return prev;
+                        }
+                        console.log('[ChatOverlay] Adding new chat message:', {
+                            id: newMsg.id,
+                            text: newMsg.text?.substring(0, 30),
+                            createdAt: newMsg.createdAt,
+                            timestamp: newMsg.timestamp,
+                            replyToId: newMsg.replyToId,
+                        });
+                        const updated = [...prev, newMsg];
+                        // Sort strictly by createdAt (when created) for all message types
+                        updated.sort((a, b) => {
+                            const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+                            const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+                            return timeA - timeB;
+                        });
+                        return updated;
+                    });
+                } else if (json.type === 'transcript') {
+                    const transcriptId = json.id || `transcript-${json.sequenceNumber || Date.now()}`;
+                    const segmentId = json.segmentId || (transcriptId.startsWith('transcript-') ? transcriptId.replace('transcript-', '') : undefined);
+                    const newMsg: ChatMessage = {
+                        id: transcriptId,
+                        senderName: json.speakerName || 'Speaker',
+                        senderIdentity: json.participantIdentity || '',
+                        text: json.text,
+                        isBot: false,
+                        createdAt: json.createdAt || new Date().toISOString(), // Use actual createdAt from backend
+                        timestamp: json.startTimeMs || Date.now(),
+                        commentType: 'transcript',
+                        segmentId: segmentId,
+                    };
+
+                    console.log('[ChatOverlay] Received real-time transcript:', {
+                        id: transcriptId,
+                        segmentId: segmentId,
+                        text: json.text?.substring(0, 30),
+                        startTimeMs: json.startTimeMs,
+                        sequenceNumber: json.sequenceNumber,
+                        speakerName: json.speakerName,
+                    });
+
+                    setMessages(prev => {
+                        // Deduplicate by segmentId (actual UUID) or virtual ID - same transcript segment should not appear twice
+                        const existing = segmentId 
+                            ? prev.find(m => m.segmentId === segmentId || m.id === transcriptId)
+                            : prev.find(m => m.id === transcriptId);
+                        if (existing) {
+                            console.log('[ChatOverlay] Duplicate transcript detected, skipping:', {
+                                virtualId: transcriptId,
+                                segmentId: segmentId,
+                                existing: {
+                                    id: existing.id,
+                                    segmentId: existing.segmentId,
+                                    text: existing.text?.substring(0, 30),
+                                    timestamp: existing.timestamp,
+                                },
+                                incoming: {
+                                    id: transcriptId,
+                                    segmentId: segmentId,
+                                    text: json.text?.substring(0, 30),
+                                    timestamp: json.startTimeMs,
+                                },
+                            });
+                            return prev;
+                        }
+                        console.log('[ChatOverlay] Adding new transcript, current count:', prev.length);
+                        const updated = [...prev, newMsg];
+                        // Sort strictly by createdAt (when created) for all message types
+                        updated.sort((a, b) => {
+                            const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+                            const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+                            return timeA - timeB;
+                        });
+                        return updated;
                     });
                 }
             } catch (error) {
@@ -104,15 +382,15 @@ export function ChatOverlay({ room, show, onClose, callId }: ChatOverlayProps) {
             }
         };
 
-        room.on('dataReceived', handleDataReceived);
+        room.on(RoomEvent.DataReceived, handleDataReceived);
         return () => {
-            room.off('dataReceived', handleDataReceived);
+            room.off(RoomEvent.DataReceived, handleDataReceived);
         };
     }, [room]);
 
     const handleSendMessage = async (e?: React.FormEvent) => {
         e?.preventDefault();
-        if (!newMessage.trim() || !callId || isSending) return;
+        if (!newMessage.trim() || !meetingCode || isSending) return;
 
         try {
             setIsSending(true);
@@ -142,8 +420,8 @@ export function ChatOverlay({ room, show, onClose, callId }: ChatOverlayProps) {
             // Add to local state (optimistic)
             const optimisiticMsg: ChatMessage = {
                 id: msgID,
-                senderName: profile?.name || 'Me',
-                senderIdentity: profile?.id || 'me',
+                senderName: senderName,
+                senderIdentity: profile?.id || 'guest',
                 text: text,
                 isBot: false,
                 replyToId: replyingTo?.id,
@@ -160,18 +438,30 @@ export function ChatOverlay({ room, show, onClose, callId }: ChatOverlayProps) {
             setReplyingTo(null);
             inputRef.current?.focus();
 
-            // Save to backend (fire and forget)
-            fetch(apiUrl(`calls/${callId}/chat`), {
+            fetch(apiUrl(`calls/${meetingCode}/chat`), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 credentials: 'include',
                 body: JSON.stringify({
                     id: msgID,
                     text: text,
-                    replyToId: replyingTo?.id,
-                    senderName: profile?.name || 'Guest'
+                    replyToId: replyingTo?.id ? replyingTo.id : undefined
                 })
-            }).catch(err => console.error("Background save failed:", err));
+            })
+            .then(async (res) => {
+                if (res.ok) {
+                    const comment = await res.json();
+                    // Update the optimistic message with the actual comment data
+                    setMessages(prev => prev.map(msg => 
+                        msg.id === msgID ? {
+                            ...msg,
+                            id: comment.id,
+                            timestamp: comment.timestampSec,
+                        } : msg
+                    ));
+                }
+            })
+            .catch(err => console.error("Background save failed:", err));
 
         } catch (error) {
             console.error('Failed to send message:', error);
@@ -183,19 +473,39 @@ export function ChatOverlay({ room, show, onClose, callId }: ChatOverlayProps) {
 
     const isMe = (msg: ChatMessage) => {
         if (profile?.id && msg.senderIdentity === profile.id) return true;
+        // For guests, check by sender name
+        if (!profile?.id && displayName) {
+            return msg.senderName === displayName && msg.senderIdentity === 'guest';
+        }
         return msg.senderName === profile?.name;
     };
 
     return (
-        <div className="flex flex-col h-full bg-card border-l border-border hover:bg-card">
-            <div className="flex items-center justify-between p-4 border-b border-border shrink-0">
-                <h3 className="font-semibold text-lg">Chat</h3>
-                <Button variant="ghost" size="icon" onClick={onClose} title="Close Chat">
-                    <X className="size-4" />
-                </Button>
+        <div className={cn(
+            "flex flex-col h-full bg-card",
+            !isMobile && "border-l border-border hover:bg-card"
+        )}>
+            <div className={cn(
+                "flex items-center justify-between border-b border-border shrink-0",
+                isMobile ? "p-3" : "p-4"
+            )}>
+                <h3 className={cn("font-semibold", isMobile ? "text-base" : "text-lg")}>Chat</h3>
+                {!isRecordingBot && !isMobile && (
+                    <Button 
+                        variant="ghost" 
+                        size="icon" 
+                        onClick={onClose} 
+                        title="Close Chat"
+                    >
+                        <X className="size-4" />
+                    </Button>
+                )}
             </div>
 
-            <div className="flex-1 overflow-y-auto p-4">
+            <div className={cn(
+                "flex-1 overflow-y-auto",
+                isMobile ? "p-3" : "p-4"
+            )}>
                 <div className="space-y-4">
                     {messages.length === 0 && (
                         <div className="flex flex-col items-center justify-center h-48 text-muted-foreground text-center">
@@ -208,45 +518,73 @@ export function ChatOverlay({ room, show, onClose, callId }: ChatOverlayProps) {
                         return (
                             <div
                                 key={msg.id}
-                                className={`group flex gap-3 ${me ? 'flex-row-reverse' : ''}`}
+                                className={cn(
+                                    "group flex",
+                                    isMobile ? "gap-2" : "gap-3",
+                                    me ? 'flex-row-reverse' : ''
+                                )}
                             >
-                                <Avatar className="size-8 mt-1 shrink-0">
+                                <Avatar className={cn(
+                                    "mt-1 shrink-0",
+                                    isMobile ? "size-7" : "size-8"
+                                )}>
                                     <AvatarFallback>{msg.senderName?.[0]?.toUpperCase()}</AvatarFallback>
                                 </Avatar>
 
-                                <div className={`flex flex-col max-w-[80%] ${me ? 'items-end' : 'items-start'}`}>
-                                    <div className="flex items-center gap-2 mb-1">
-                                        <span className="text-xs font-medium text-muted-foreground">
+                                <div className={cn(
+                                    "flex flex-col",
+                                    isMobile ? "max-w-[75%]" : "max-w-[80%]",
+                                    me ? 'items-end' : 'items-start'
+                                )}>
+                                    <div className={cn(
+                                        "flex items-center mb-1",
+                                        isMobile ? "gap-1.5" : "gap-2"
+                                    )}>
+                                        <span className={cn(
+                                            "font-medium text-muted-foreground",
+                                            isMobile ? "text-[11px]" : "text-xs"
+                                        )}>
                                             {msg.senderName}
                                         </span>
-                                        <span className="text-[10px] text-muted-foreground/70">
+                                        <span className={cn(
+                                            "text-muted-foreground/70",
+                                            isMobile ? "text-[9px]" : "text-[10px]"
+                                        )}>
                                             {new Date(msg.createdAt || msg.timestamp || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                                         </span>
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-4 w-4 opacity-0 group-hover:opacity-100 transition-opacity p-0"
-                                            onClick={() => {
-                                                setReplyingTo(msg);
-                                                inputRef.current?.focus();
-                                            }}
-                                            title="Reply"
-                                        >
-                                            <Reply className="size-3" />
-                                        </Button>
+                                        {!isMobile && (
+                                            <Button
+                                                variant="ghost"
+                                                size="icon"
+                                                className="h-4 w-4 opacity-0 group-hover:opacity-100 transition-opacity p-0"
+                                                onClick={() => {
+                                                    setReplyingTo(msg);
+                                                    inputRef.current?.focus();
+                                                }}
+                                                title="Reply"
+                                            >
+                                                <Reply className="size-3" />
+                                            </Button>
+                                        )}
                                     </div>
 
                                     {msg.replyTo && (
-                                        <div className="mb-1 text-xs bg-muted/50 p-2 rounded border-l-2 border-primary/50 text-muted-foreground truncate w-full">
+                                        <div className={cn(
+                                            "mb-1 bg-muted/50 rounded border-l-2 border-primary/50 text-muted-foreground truncate w-full",
+                                            isMobile ? "text-[10px] p-1.5" : "text-xs p-2"
+                                        )}>
                                             <span className="font-semibold text-primary/80">{msg.replyTo.senderName}</span>: {msg.replyTo.text}
                                         </div>
                                     )}
 
                                     <div
-                                        className={`px-3 py-2 rounded-lg text-sm ${me
-                                            ? 'bg-primary text-primary-foreground'
-                                            : 'bg-muted'
-                                            }`}
+                                        className={cn(
+                                            "rounded-lg",
+                                            isMobile ? "px-2.5 py-1.5 text-sm" : "px-3 py-2 text-sm",
+                                            me
+                                                ? 'bg-primary text-primary-foreground'
+                                                : 'bg-muted'
+                                        )}
                                     >
                                         {msg.text}
                                     </div>
@@ -258,38 +596,134 @@ export function ChatOverlay({ room, show, onClose, callId }: ChatOverlayProps) {
                 </div>
             </div>
 
-            {/* Input area - stop propagation to prevent chat close on click */}
-            <div
-                className="p-4 border-t border-border mt-auto shrink-0 bg-background"
-                onClick={(e) => e.stopPropagation()}
-            >
-                {replyingTo && (
-                    <div className="flex items-center justify-between bg-muted/30 p-2 mb-2 rounded border-l-4 border-primary text-xs">
-                        <div>
-                            <span className="font-bold text-primary">Replying to {replyingTo.senderName}</span>
-                            <div className="text-muted-foreground truncate max-w-[200px]">{replyingTo.text}</div>
+            {!isRecordingBot && (
+                <div
+                    className={cn(
+                        "border-t border-border mt-auto shrink-0 bg-background",
+                        isMobile ? "p-3" : "p-4"
+                    )}
+                    onClick={(e) => e.stopPropagation()}
+                >
+                    {replyingTo && (
+                        <div className={cn(
+                            "flex items-center justify-between bg-muted/30 rounded border-l-4 border-primary text-xs mb-2",
+                            isMobile ? "p-1.5" : "p-2"
+                        )}>
+                            <div className="flex-1 min-w-0">
+                                <span className="font-bold text-primary">Replying to {replyingTo.senderName}</span>
+                                <div className={cn(
+                                    "text-muted-foreground truncate",
+                                    isMobile ? "max-w-[180px]" : "max-w-[200px]"
+                                )}>{replyingTo.text}</div>
+                            </div>
+                            <Button 
+                                variant="ghost" 
+                                size="icon" 
+                                className={cn(isMobile ? "h-7 w-7 ml-2 shrink-0" : "h-6 w-6")} 
+                                onClick={() => setReplyingTo(null)}
+                            >
+                                <X className={cn(isMobile ? "size-3.5" : "size-3")} />
+                            </Button>
                         </div>
-                        <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => setReplyingTo(null)}>
-                            <X className="size-3" />
-                        </Button>
-                    </div>
-                )}
+                    )}
 
-                <form onSubmit={handleSendMessage} className="flex gap-2">
-                    <Input
-                        ref={inputRef}
-                        value={newMessage}
-                        onChange={(e) => setNewMessage(e.target.value)}
-                        placeholder="Type a message..."
-                        disabled={isSending}
-                        className="flex-1"
-                        autoFocus={true}
-                    />
-                    <Button type="submit" size="icon" disabled={!newMessage.trim() || isSending}>
-                        {isSending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
-                    </Button>
-                </form>
-            </div>
+                    <form onSubmit={handleSendMessage} className={cn("flex gap-2", isMobile && "gap-2")}>
+                        <div className="relative flex-1">
+                            <Input
+                                ref={inputRef}
+                                value={newMessage}
+                                onChange={(e) => {
+                                    const value = e.target.value;
+                                    const caret = e.target.selectionStart ?? value.length;
+                                    const pre = value.slice(0, caret);
+                                    const match = pre.match(/@([\w.\-_]{0,32})$/);
+                                    if (match) {
+                                        setMentionQuery(match[1]);
+                                        setMentionTriggerIndex(caret - match[0].length);
+                                        setMentionIndex(0);
+                                    } else {
+                                        setMentionQuery(null);
+                                        setMentionTriggerIndex(null);
+                                        setMentionIndex(0);
+                                    }
+                                    setNewMessage(value);
+                                }}
+                                onKeyDown={(e) => {
+                                    if (mentionQuery !== null && mentionSuggestions.length > 0) {
+                                        if (e.key === 'ArrowDown') {
+                                            e.preventDefault();
+                                            setMentionIndex(prev => (prev + 1) % mentionSuggestions.length);
+                                            return;
+                                        }
+                                        if (e.key === 'ArrowUp') {
+                                            e.preventDefault();
+                                            setMentionIndex(prev => (prev - 1 + mentionSuggestions.length) % mentionSuggestions.length);
+                                            return;
+                                        }
+                                        if (e.key === 'Enter' && !e.shiftKey) {
+                                            e.preventDefault();
+                                            const selected = mentionSuggestions[mentionIndex] ?? mentionSuggestions[0];
+                                            if (selected) {
+                                                insertMention(selected);
+                                                return;
+                                            }
+                                        }
+                                        if (e.key === 'Escape') {
+                                            setMentionQuery(null);
+                                            setMentionTriggerIndex(null);
+                                            setMentionIndex(0);
+                                            return;
+                                        }
+                                    }
+                                }}
+                                placeholder="Type a message..."
+                                disabled={isSending}
+                                className={cn("flex-1", isMobile && "text-base")}
+                                autoFocus={!isMobile}
+                            />
+                            {mentionQuery !== null && mentionSuggestions.length > 0 && (
+                                <div className="absolute bottom-full left-0 right-0 z-20 mb-1 rounded-md border bg-popover shadow-md max-h-60 overflow-y-auto">
+                                    {mentionSuggestions.map((user, idx) => {
+                                        const isActive = idx === mentionIndex;
+                                        return (
+                                            <button
+                                                key={user.id}
+                                                type="button"
+                                                className={cn(
+                                                    "w-full flex items-center gap-2 px-2 py-1.5 text-left text-sm hover:bg-muted",
+                                                    isActive && "bg-muted"
+                                                )}
+                                                onClick={() => insertMention(user)}
+                                            >
+                                                <Avatar className="h-6 w-6">
+                                                    <AvatarImage src={user.avatarUrl} alt={user.name} />
+                                                    <AvatarFallback>{(user.name?.[0] || 'U').toUpperCase()}</AvatarFallback>
+                                                </Avatar>
+                                                <div className="flex-1 min-w-0">
+                                                    <div className="font-medium truncate">{user.name}</div>
+                                                    {user.email && <div className="text-xs text-muted-foreground truncate">{user.email}</div>}
+                                                </div>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </div>
+                        <Button 
+                            type="submit" 
+                            size="icon" 
+                            disabled={!newMessage.trim() || isSending}
+                            className={cn(isMobile && "size-10")}
+                        >
+                            {isSending ? (
+                                <Loader2 className={cn(isMobile ? "size-5" : "size-4", "animate-spin")} />
+                            ) : (
+                                <Send className={cn(isMobile ? "size-5" : "size-4")} />
+                            )}
+                        </Button>
+                    </form>
+                </div>
+            )}
         </div>
     );
 }

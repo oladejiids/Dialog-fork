@@ -1,0 +1,2383 @@
+\documentclass[10pt,conference]{IEEEtran}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{multirow}
+\usepackage{minted}
+\usepackage{cite}
+
+\lstset{
+    basicstyle=\ttfamily\small,
+    breaklines=true,
+    showstringspaces=false,
+    commentstyle=\color{gray},
+    keywordstyle=\color{blue},
+    stringstyle=\color{red},
+    literate={✓}{{$\checkmark$}}1 {✗}{{$\times$}}1
+}
+
+\title{Dialog: Future Features and Development Roadmap}
+\author{Ascents Dialog Team}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+This document outlines the planned features, enhancements, and milestones for the Dialog video collaboration platform. It provides a strategic overview of development priorities, architectural improvements, and user-facing capabilities scheduled for future releases.
+\end{abstract}
+
+\section{Vision and Strategic Positioning}
+
+\subsection{Context as the Power Driver}
+
+The fundamental insight: \textbf{context is the missing power source for organizational progress}. Every day, teams make decisions that require context: understanding previous similar situations, exceptions that were granted, why certain paths were chosen, what constraints applied. That context currently lives in Slack threads, email chains, people's heads. It evaporates when team members leave. It gets re-explained in every new project. It can't be searched, replayed, or programmatically queried.
+
+Dialog's thesis: by capturing \textbf{decision context at the moment decisions are made} (not after-the-fact via ETL, not reconstructed from current state snapshots, but in the execution path at commit time), organizations unlock exponential progress. Captured context becomes infrastructure. It compounds. Every decision adds context that makes the next decision faster, smarter, and safer.
+
+This mirrors the Zettelkasten principle: non-linear knowledge organized by connection, not hierarchy. Individual notes gain power through linkage. But traditional Zettelkastens are manual, static, and human-searchable. Dialog automates this paradigm: \textbf{decision traces stitched into context graphs where entities, rules, exceptions, and reasoning are connected by temporal and causal links}. The system doesn't just store decisions; it visualizes relationships, surfaces patterns in exceptions, highlights precedent at decision time, and enables agents to reason over a living, queryable graph of organizational reasoning. Non-linear data relationships become navigable infrastructure, not tribal knowledge.
+
+The result: context that compounds rather than evaporates. Institutional memory that survives turnover. Autonomous workflows that inherit precedent instead of relearning edge cases. Organizations where "why did we do that?" has a structured, auditable answer.
+
+\subsection{The Missing Layer in Enterprise Software}
+
+Traditional systems of record (Salesforce for customers, Workday for employees, SAP for operations) captured \emph{what happened} (current state), but systematically failed to preserve \emph{why it happened} (decision context). This gap becomes critical as AI agents enter enterprise workflows. Agents don't just need data; they need decision traces: the exceptions, overrides, precedents, and cross-system synthesis that currently live in Slack threads, escalation calls, and people's heads.
+
+Dialog solves this by sitting in the \textbf{execution path} (the moment decisions are made), not bolting on governance after the fact. When teams meet, deliberate, and commit to action, Dialog captures the full context: what inputs were gathered, what policies applied, what exceptions were granted, who approved, and why. These \textbf{decision traces} accumulate into a \textbf{context graph}: a queryable, replayable, visually-navigable record of how decisions were made, stitched across entities and time so precedent becomes searchable and every automated decision adds another trace to the graph.
+
+\subsection{Executive Vision}
+
+\textbf{Our thesis}: The next trillion-dollar platforms won't be built by adding AI to existing data, but by capturing and visualizing the decision context that makes data actionable. Dialog positions itself as the \textbf{new system of record for decisions} (not replacing CRMs or ERPs, but becoming the authoritative, queryable artifact that answers "why did we do that?" and "what precedent governs this decision?")
+
+Our vision: \textbf{Context as durable infrastructure}. Every team decision, exception, and moment of reasoning persisted and woven into a living graph that compounds with every choice. Where discovering precedent is instant. Where onboarding new team members means querying decades of organizational wisdom instead of re-explaining tribal knowledge. Where agents reason over complete decision histories instead of fragmented rules. Where progress accelerates because context never evaporates.
+
+\subsection{Market Opportunity}
+
+The enterprise collaboration market (\$50B+ TAM) remains fragmented between communication tools (Zoom, Teams), knowledge bases (Notion, Confluence), and workflow automation (Asana, ServiceNow). These incumbents optimize for \emph{current state storage}, not for \emph{decision context infrastructure}. Salesforce knows what an opportunity looks like now, not why the discount was approved. Knowledge bases store information but don't link cause to outcome. Task managers track execution but not reasoning.
+
+The structural constraint: context requires sitting in the execution path. Current-state systems see the result; they don't capture the reasoning that led to it. By the time data lands in a warehouse, decision context is gone. By the time a status updates in a CRM, the exception that justified it is already lost.
+
+Dialog addresses the missing category: \textbf{decision context as queryable infrastructure}. As AI agents proliferate into contract review, quote-to-cash, support escalation, and approval workflows, they hit a wall; they lack access to the organizational reasoning (exceptions, precedents, cross-system synthesis) that humans resolve with judgment and memory. Dialog sits where decisions commit, captures full context at that moment, and transforms scattered reasoning into a navigable, visually-organized graph. This enables autonomous workflows with precedent, exception handling that doesn't require re-learning edge cases, and compliance trails that explain not just \emph{what} happened, but \emph{why it was allowed}.
+
+\subsection{Core Value Propositions}
+
+\subsubsection{For Knowledge Workers}
+
+Dialog transforms how individual contributors access and leverage organizational knowledge. \textbf{Zero-Effort Decision Capture} means exception logic and reasoning are captured passively; no more "we always do X because..." living only in people's heads. \textbf{Precedent as First-Class Data} enables instant answers to "how did we handle X last time?" with full decision traces, context, approvals, and rationale linked and searchable. \textbf{Proactive Intelligence} surfaces relevant past decisions and exceptions at decision time, not after the fact via ETL reconstructions. \textbf{Cross-System Synthesis} lets Dialog see what no incumbent sees; ARR from CRM, escalations from support, Slack sentiment, outage history synthesized into a single trace that informs the current decision.
+
+\subsubsection{For Team Leaders}
+
+Leadership gains transparency and acceleration throughout their teams' decision-making. \textbf{Replayable Decision History} enables auditing any decision by replaying the state of the world at commit time; understanding what inputs were gathered, what policy version applied, and which exceptions were granted. \textbf{Exception-to-Policy Pathway} surfaces repeated exceptions as searchable patterns, enabling teams to codify tribal knowledge into explicit rules. \textbf{Agent-Ready Foundation} means agents inherit decision precedent instead of re-learning edge cases through trial and error, accelerating both autonomy and confidence. \textbf{Knowledge Transfer Acceleration} allows new hires to query the context graph instead of asking "why do we..." questions in every 1:1, dramatically shortening onboarding.
+
+\subsubsection{For Enterprises}
+
+Organizations gain institutional resilience and regulatory confidence. \textbf{Decision Lineage for Compliance} provides a full audit trail of reasoning, trade-offs, approvals, and outcomes for every major choice, enabling seamless compliance and governance. \textbf{Institutional Memory as Durable Asset} ensures decision traces persist even as team composition changes; precedent survives turnover and departing expertise. \textbf{Context Graphs for Autonomy} creates structured, queryable history of how context turned into action, powering future agent workflows with confidence. \textbf{Cross-Functional Visibility} finally gives RevOps, DevOps, SecOps glue functions software that captures their synthesized reasoning instead of requiring people to carry context that systems don't store.
+
+\subsection{Key Differentiators and Competitive Moats}
+
+\subsubsection{1. Structural Advantage: In the Execution Path}
+\textbf{Unique Positioning}: Dialog sits where decisions happen (in meetings, during deliberations, at commit time), not in the read path after decisions are made.
+
+\textbf{Why Incumbents Can't Replicate}: Salesforce and Workday optimize for current state storage; they know what the opportunity looks like now, not when the discount was approved. Warehouses (Snowflake, Databricks) receive data via ETL after decisions are made; by the time data lands, decision context is gone. Both see results, but neither captures the \emph{reasoning} at decision time. Dialog's orchestration layer sees the full picture: what inputs were gathered across systems, what policies applied, what exceptions were granted, who approved, and why.
+
+\textbf{Flywheel Effect}: More usage $\rightarrow$ richer context graphs $\rightarrow$ better precedent retrieval $\rightarrow$ faster exception handling $\rightarrow$ more autonomous workflows $\rightarrow$ more decision traces captured.
+
+\subsubsection{2. Decision Traces as First-Class Records}
+\textbf{Unique Capability}: Persistent, structured capture of \emph{why} a decision was made, not just \emph{what} happened. Exception logic ("we always give healthcare companies 10\% extra because procurement cycles are brutal"), approval chains (VP approved on Zoom, not just final price in CRM), cross-system synthesis (ARR + escalations + Slack sentiment = escalate to Tier 3), and precedent links ("structured like Company X deal last quarter").
+
+\textbf{Competitive Advantage}: Notion captures documents, Zoom records meetings, but Dialog constructs a queryable graph where decision events connect entities (accounts, renewals, tickets, policies, approvers) with "why" links. This is the missing category: \textbf{systems of record for decisions, not just objects}.
+
+\subsubsection{3. Context Graphs That Compound Over Time}
+\textbf{Unique Capability}: Accumulated decision traces form a living context graph; entities the business cares about connected by decision events that capture reasoning, exceptions, and precedent at the moment decisions were made.
+
+\textbf{Competitive Advantage}: Traditional systems decay as tribal knowledge walks out the door. Dialog's context graph compounds: captured traces become searchable precedent, every automated decision adds another trace, and repeated exceptions surface as patterns that can be codified into policy.
+
+\subsubsection{4. Human-in-the-Loop with Agent Gradients}
+\textbf{Unique Capability}: Dialog doesn't require full autonomy on day one. Agents propose, gather context, route approvals, and record traces. Over time, as similar cases repeat, more of the path can be automated because the system has a structured library of prior decisions and exceptions.
+
+\textbf{Competitive Advantage}: Competitors ship raw AI outputs or demand upfront policy definition. Dialog starts with human-in-the-loop (agent proposes, human approves) and incrementally automates as precedent accumulates. Even when humans still make the call, the graph keeps growing because the workflow layer captures inputs, approvals, and rationale as durable precedent instead of letting it die in Slack.
+
+\subsubsection{5. Cross-System Orchestration Without Rip-and-Replace}
+\textbf{Unique Capability}: Dialog becomes the system of record for decisions and exceptions while syncing final state back to incumbents (CRM, ERP, project management).
+
+\textbf{Path to Market}: Three strategies available:
+\begin{itemize}
+    \item \textbf{Replace modules, not entire systems}: Target specific sub-workflows where exceptions and approvals concentrate (e.g., deal desk, escalation management, contract review), then become the authoritative source for those decisions while keeping the incumbent as ledger-of-record.
+    \item \textbf{Create new systems of record}: Persist what enterprises never systematically stored---the decision-making trace. Over time, replayable lineage becomes the authoritative artifact. The business goes to Dialog to answer "why did we do that?" even while transactional data lives in legacy systems.
+    \item \textbf{Glue function displacement}: RevOps exists because someone has to reconcile sales, finance, marketing. DevOps bridges development, IT, support. These roles emerged because no system of record owned the cross-functional workflow.
+\end{itemize}
+
+\subsubsection{6. Live Meeting Intelligence and Proactive Assistants}
+\textbf{Unique Capability}: Two-phase assistant rollout: Phase 1 (real-time fact-checking, value moment detection, non-intrusive validation); Phase 2 (active document retrieval, task suggestions, follow-up automation with linked evidence).
+
+\textbf{Competitive Advantage}: Zoom's AI Companion and Teams Copilot summarize \emph{after} meetings; Dialog's assistant acts \emph{during} meetings with inline suggestions, then drafts follow-ups with owner assignments and decision traces. This captures reasoning at commit time, not via post-hoc reconstruction.
+
+\subsection{Business Model and Monetization}
+
+\subsubsection{Pricing Tiers}
+
+Dialog offers a four-tier pricing structure designed to serve teams from startup to enterprise scale. The \textbf{Free Tier} accommodates up to 5 team members with 10 GB storage and basic video/meeting features, enabling small teams and solo users to experience the core value. The \textbf{Pro Tier} at \$15/user/month removes member limits, offers 1 TB storage, includes AI summaries, and adds basic analytics for growing remote teams.
+
+The \textbf{Enterprise Tier} at \$35/user/month unlocks Dialog's full power: decision graphs, agentic verification, intent automation, value-based compensation, SSO, and compliance tools. For organizations requiring maximum control, \textbf{Enterprise Plus} offers custom pricing with dedicated infrastructure, custom integrations, on-premise deployment, and BAA/DPA agreements for regulated industries.
+
+\subsubsection{Revenue Streams}
+
+Dialog's revenue model diversifies across multiple streams. \textbf{SaaS Subscriptions} serve as the primary revenue driver through recurring monthly and annual contracts with enterprise volume discounts, ensuring predictable, scalable growth. \textbf{AI Credits} provide consumption-based revenue for per-minute transcription, summaries, and agent-powered features beyond base tier limits, capturing additional value from power users and high-volume enterprises. \textbf{Professional Services} (including implementation, custom integrations, training, and onboarding packages) generate margin from early-stage customers requiring white-glove deployment. A future \textbf{Marketplace} will enable third-party developers to contribute workflow templates, decision graph schemas, and agent plugins, creating a developer ecosystem while Dialog captures platform value.
+
+\subsection{Go-to-Market Strategy}
+
+\subsubsection{Target Segments (Year 1-2)}
+\begin{enumerate}
+    \item \textbf{Product-Led Growth}: Free tier with viral share links; upgrade friction at 5+ users
+    \item \textbf{Remote-First Tech Companies (50-500 employees)}: High meeting volume, distributed teams, performance culture
+    \item \textbf{Consulting and Professional Services}: Billable hour tracking, client deliverable audit trails, knowledge reuse across engagements
+    \item \textbf{Enterprise Pilot Programs}: IT, Sales, and Product teams within F500 companies needing decision auditability
+\end{enumerate}
+
+\subsubsection{Distribution Channels}
+
+Dialog employs a multi-channel go-to-market strategy. \textbf{Product-Led Growth} drives initial adoption through a freemium funnel with viral share links and meeting invite embeds, allowing teams to experience value before commitment. \textbf{Content Marketing} establishes thought leadership around institutional memory, decision-making frameworks, and AI governance, positioning Dialog as the authoritative voice in organizational context. \textbf{Integration Partnerships} with Slack, Notion, Linear, and CRM vendors amplify reach through co-marketing and embedded experiences. Finally, \textbf{Enterprise Sales} targets senior decision-makers (VP/Head of Engineering, CTO, COO) with an outbound SDR motion for six- and seven-figure deals.
+
+\subsection{Mission, Vision, and Values}
+
+\subsubsection{Mission}
+Capture the reasoning layer of enterprise work (the exceptions, precedents, and cross-system synthesis that make data actionable) and persist it as queryable, replayable decision traces so organizations can audit autonomy, turn exceptions into policy, and compound institutional memory instead of re-learning edge cases every quarter.
+
+\subsubsection{Vision}
+A world where decision traces are first-class records. Where context graphs power autonomous workflows with precedent, not just rules. Where "why did we do that?" has a structured answer linking entities, approvals, policies, and reasoning at decision time. Where tribal knowledge doesn't walk out the door; it accumulates into a context graph that makes every subsequent decision smarter than the last.
+
+\subsubsection{Core Values}
+
+Dialog's values are rooted in making context actionable infrastructure. We believe in \textbf{capturing context at commit time} (never reconstructing reasoning after-the-fact, but recording it in the execution path as decisions happen). We treat \textbf{precedent as infrastructure}, making past decisions searchable, replayable, and directly actionable. Our approach keeps \textbf{human agency in the loop}: agents propose and gather context, humans approve and override, and the system records traces regardless of the outcome.
+
+We enable \textbf{cross-system synthesis} (seeing what no incumbent sees by combining ARR from CRM, escalations from support, Slack sentiment, and policy versions into decision rationale). Finally, we choose \textbf{durability over convenience}, persisting decision traces even when final state lives elsewhere, because the "why" is too valuable to lose.
+
+\subsection{Investment Thesis}
+
+\subsubsection{Why Now?}
+
+The timing is crystallizing around several converging forces. \textbf{AI agents are shipping into real workflows} (contract review, quote-to-cash, support resolution) and hitting a fundamental wall. They lack access to decision traces (exceptions, precedents, cross-system synthesis) that humans resolve through judgment and organizational memory. Simultaneously, companies building agent workflows realize they need structured, replayable history of how context turned into action (not unstructured chat logs or current-state snapshots, but decision lineage with "why" as first-class data).
+
+Incumbents face a structural limitation: Salesforce and Workday optimize for current state, not decision-time context. Warehouses see data after-the-fact via ETL. Neither sits in the execution path where decisions actually commit. Dialog's orchestration layer captures full context at the moment of decision, creating a new category: systems of record for decisions.
+
+Technical capability is now achievable. LLM maturity has made passive context extraction possible; extracting decision rationale from transcripts, comments, and approval chains was impossible two years ago and is now table stakes for enterprise AI. Organizational urgency is rising; remote work is permanent, and distributed teams need asynchronous precedent sharing and decision visibility more than ever; tribal knowledge can't survive when onboarding happens over Zoom. Finally, compliance pressure is mounting; SEC, GDPR, SOX, and model risk management frameworks increasingly demand auditable trails of reasoning, not just transactional outcomes.
+
+\subsubsection{Key Signals for Target Markets}
+Dialog targets workflows where two conditions overlap:
+\begin{itemize}
+    \item \textbf{High Headcount in Manual Routing}: If a company has 50+ people manually triaging tickets, routing requests, or reconciling data between systems, that's a signal. The labor exists because decision logic is too complex to automate with traditional rules engines.
+    \item \textbf{Exception-Heavy Decisions Where Precedent Matters}: Routine, deterministic workflows don't need decision lineage; agents just execute. The interesting surfaces are deal desks (discount approvals), underwriting (policy exceptions), compliance reviews (audit rationale), escalation management (synthesis across systems), and cross-functional glue roles (RevOps, DevOps, SecOps) where "it depends" is the honest answer.
+\end{itemize}
+
+\subsubsection{Traction and Proof Points (Placeholder)}
+\begin{itemize}
+    \item Early adopters: [Customer logos and case studies TBD]
+    \item Engagement metrics: [DAU/WAU, session duration, retention cohorts TBD]
+    \item Revenue: [MRR, ARR, growth rate TBD]
+    \item Product velocity: [Features shipped per quarter, uptime, transcoding throughput]
+\end{itemize}
+
+\subsubsection{Use of Funds}
+
+Funding will be allocated strategically across product, market, and infrastructure. \textbf{Engineering (60\%)} accelerates AI/LLM integration, knowledge graph scaling, and mobile app development to deepen the core product. \textbf{Go-to-Market (25\%)} hires SDRs, funds integration partnerships with key platforms, and expands content marketing to establish thought leadership. \textbf{Operations (10\%)} pursues compliance certifications (SOC 2, GDPR) and builds enterprise infrastructure for large-scale deployments. \textbf{R\&D (5\%)} prototypes advanced features including 3D environments, multimodal AI, and blockchain-based provenance to maintain innovation velocity.
+
+\section{System Architecture Overview}
+
+Dialog is built on a modern, scalable microservices and distributed systems architecture designed for high availability, real-time collaboration, and enterprise-grade reliability. This section describes the current system architecture and core technical foundations.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\columnwidth]{../puml/architecture.png}
+\caption{Dialog System Architecture Diagram}
+\label{fig:architecture}
+\end{figure}
+
+\subsection{Architecture Layers}
+
+\subsubsection{Presentation Layer}
+The frontend is a React-based web application built with the ShadCN UI component library and TypeScript for type-safe development. Vite provides modern build tooling with hot module reloading for rapid development cycles. The responsive design supports both desktop and mobile (PWA) deployments, with state management handled via React Context and custom hooks. Real-time WebSocket connectivity enables live collaboration features across the platform.
+
+\subsubsection{API Gateway and Reverse Proxy Layer}
+The reverse proxy layer consists of two components working in tandem. \textbf{Caddy L4 Proxy} handles SNI-based routing for domain multiplexing (dialog.ascents.ai, livekit.ascents.ai), SSL/TLS termination, and HTTPS enforcement with high-performance Layer 4 TCP routing. \textbf{NGINX Cache Proxy} sits behind Caddy, providing reverse proxy capabilities with response caching for static assets and API responses, cache header management, conditional request handling, and compression (gzip/brotli) for optimized payload delivery.
+
+\subsubsection{Backend API Server}
+The Go REST API serves as the high-performance backend handling all business logic with RESTful design principles and versioning (api/v1). The middleware stack includes CORS, authentication, logging, rate limiting, and request validation. Ginormous provides request/response validation with structured error handling, while OpenAPI/Swagger documentation is auto-generated from code annotations. Connection pooling ensures efficient resource management for database and external service connections.
+
+\subsubsection{Data Persistence Layer}
+PostgreSQL serves as the primary relational data store, enhanced with the pgvector extension for vector embeddings that power semantic search and AI-driven insights. The database provides ACID transactions for consistency, full-text search indexing for content discovery, and row-level security (RLS) policies for tenant isolation. PgBouncer handles connection pooling for efficient resource utilization, while automated backups and point-in-time recovery (PITR) ensure data durability.
+
+\subsection{Core Services}
+
+\subsubsection{Video Processing Pipeline}
+\begin{itemize}
+    \item \textbf{Transcoding Workers}: FFmpeg and AV1 codec support for format standardization
+    \item Distributed job queue for asynchronous video processing
+    \item Multi-format output: MP4, WebM, HLS streaming formats
+    \item Hardware-accelerated transcoding when available (NVIDIA NVENC, Intel Quick Sync)
+    \item Automatic resolution and bitrate optimization based on network conditions
+    \item Caption and metadata extraction during transcoding
+    \item \textbf{GCP Transcoder API}: Cloud-based transcoding as secondary pipeline for peak load handling
+\end{itemize}
+
+\subsubsection{Background Workers and Processing Jobs}
+
+Dialog runs a suite of background workers to asynchronously process videos, meetings, and user data. These workers operate on distributed job queues and enable the platform to handle computationally intensive operations without blocking the user-facing API.
+
+\textbf{Current Background Workers:}
+
+\begin{enumerate}
+    \item \textbf{Video Recovery Service}: Runs on startup and every 30 minutes to detect and retry videos stuck in intermediate processing states (e.g., transcoding failed, summary pending). Recovers from transient failures and surfaces stale jobs for operator intervention.
+    \item \textbf{Transcoding Worker}: Processes video uploads by downloading from GCP Cloud Storage, invoking FFmpeg for format standardization, generating multiple output formats (MP4, WebM, HLS), and uploading transcoded outputs back to storage. Supports hardware acceleration when available and tracks progress via database status updates.
+    \item \textbf{Caption Extraction Worker}: Extracts audio from transcoded video, invokes Whisper API or Google Speech-to-Text for transcription, detects language automatically, and generates WebVTT caption tracks. Stores caption metadata in database with timestamp alignment.
+    \item \textbf{Summary Generation Worker}: Processes transcripts and generates domain-specific summaries using ChatGPT with prompt engineering for action items, key decisions, sentiment analysis, and speaker attribution. Summaries render in Markdown with full timestamp preservation.
+    \item \textbf{Scheduled Call Activator}: Promotes scheduled meetings from draft state to active when their start time arrives, sends participant notifications, and initializes LiveKit resources. Runs continuously as a scheduled job.
+    \item \textbf{Cleanup Job}: Periodically removes expired team invitations (hourly) and cleans up orphaned resources (meetings, recordings) according to retention policies.
+    \item \textbf{Meeting Monitor Job}: Continuously monitors active calls via LiveKit, tracks participant presence, detects call completion, triggers recording egress, routes calls for transcription and analysis, and updates meeting state in the database.
+\end{enumerate}
+
+\textbf{Future Background Workers (Planned):}
+
+\begin{enumerate}
+    \item \textbf{Context Graph Builder}: Processes meeting transcripts to extract decision traces, exceptions, approvals, and precedent relationships. Builds queryable context graphs that link entities (accounts, decisions, people) via temporal and causal edges.
+    \item \textbf{Auto-Tagging Worker}: Analyzes video metadata, transcripts, and user interactions to suggest semantic tags (topics, speakers, decision types). Learns from user corrections to improve tagging accuracy.
+    \item \textbf{Task Suggestion Worker}: Parses transcripts and summary insights to identify action items and outstanding decisions. Proposes task creation with smart assignment based on speaker context and historical patterns.
+    \item \textbf{Embedding and Vector Index Worker}: Generates vector embeddings from transcripts, summaries, and metadata using sentence transformers or OpenAI embeddings API. Updates pgvector indices for semantic search across the knowledge base.
+    \item \textbf{Sentiment Analysis Worker}: Analyzes transcript sentiment throughout meetings to surface tone shifts, emotional moments, and engagement patterns. Feeds into momentum scoring and team health metrics.
+    \item \textbf{Intent Fulfillment Worker}: Processes user-declared intents (``I intend to ship feature X by Friday'') and monitors task/project completion progress. Triggers notifications and updates momentum scores based on fulfillment.
+    \item \textbf{Compliance and Audit Trail Worker}: Generates audit-ready decision lineage documents from context graphs, formatted for SOX, GDPR, and SEC compliance. Maintains immutable records with cryptographic provenance.
+\end{enumerate}
+
+\textbf{Video Processing Pipeline Steps:}
+
+When a user uploads a video, the following sequence of asynchronous processing steps executes:
+
+\begin{enumerate}
+    \item \textbf{Upload Initiation}: User selects video from frontend, initiates multipart upload to Caddy/NGINX reverse proxy, which forwards to the Go API server.
+    \item \textbf{Metadata Persistence}: API server stores upload metadata (filename, size, uploader, team ID) in PostgreSQL and reserves storage space in GCP Cloud Storage.
+    \item \textbf{Job Queue Trigger}: Upon upload completion, a webhook triggers the transcoding job queue with video ID and source URL.
+    \item \textbf{Transcoding Execution}: Transcoding Worker picks up job, downloads source video from GCP, runs FFmpeg with hardware acceleration if available, generates MP4, WebM, and HLS variants, and uploads outputs back to GCP. Database updated with transcoding status and output URLs. Real-time progress pushed to frontend via WebSocket.
+    \item \textbf{Caption Extraction}: Once transcoding completes, Caption Extraction Worker downloads the primary video format, extracts audio, calls Whisper or Google Speech-to-Text, detects language, generates WebVTT caption track, and stores in GCP with database links.
+    \item \textbf{Summary Generation}: Summary Worker retrieves completed transcript, invokes ChatGPT with domain-specific prompts to extract action items, key decisions, sentiment, and speaker insights. Stores summary in Markdown format with timestamp preservation.
+    \item \textbf{Context Linking} (Future): Context Graph Builder analyzes transcript and summary to identify decision traces, exceptions, precedents, and participant relationships. Links decision events to entities in the knowledge base, building a queryable context graph.
+    \item \textbf{Auto-Tagging} (Future): Auto-Tagging Worker analyzes metadata, transcript, and summary to suggest semantic tags (topics, project, decision type, participants). Tags are suggested to users and stored upon acceptance.
+    \item \textbf{Task Suggestion} (Future): Task Suggestion Worker parses action items from summary and transcript to propose task creation with intelligent assignment and due date estimation based on meeting context.
+    \item \textbf{Embedding and Indexing} (Future): Embedding Worker generates vector representations of transcript, summary, and metadata. Stores embeddings in pgvector for semantic search across the team's knowledge base.
+    \item \textbf{Completion and Notification}: Once all processing completes, a notification is sent to the video owner. Video is now available for playback, commenting, sharing, and search.
+\end{enumerate}
+
+All workers operate independently on job queues, allowing the system to scale processing capacity horizontally. Workers implement idempotency and error recovery to handle transient failures gracefully. Monitoring and observability hooks track job success rates, processing latency, and resource utilization per job type.
+
+\subsubsection{Authentication and Authorization}
+\begin{itemize}
+    \item \textbf{Hanko Passkey Authentication}: Modern passwordless authentication using WebAuthn
+    \item JWT-based session tokens for stateless API authentication
+    \item Passkey registration and authentication flows with browser biometric/device confirmation
+    \item Team-scoped RBAC (Role-Based Access Control) with roles: Owner, Admin, Member, Viewer
+    \item Permission matrix: view, comment, upload, delete, share, manage team, manage billing
+    \item OAuth 2.0 integration hooks for future social login and enterprise SSO
+    \item Rate limiting and abuse prevention on authentication endpoints
+\end{itemize}
+
+\subsubsection{Real-Time Communication}
+\begin{itemize}
+    \item \textbf{LiveKit Services}: WebRTC infrastructure for video/audio calls and meetings
+    \item LiveKit Server: SFU (Selective Forwarding Unit) for efficient peer-to-peer connections
+    \item LiveKit Egress: Server-side recording and streaming output
+    \item Redis for LiveKit state management and distributed session tracking
+    \item Automatic room creation and participant management
+    \item Quality adaptation (simulcast, SVC) for variable network conditions
+    \item Meeting recording with automatic transcription via OpenAI Whisper
+\end{itemize}
+
+\subsubsection{AI and Language Processing}
+\begin{itemize}
+    \item \textbf{OpenAI Integration}: Whisper API for audio transcription, ChatGPT for summaries and analysis
+    \item Batch processing for cost optimization on transcription jobs
+    \item Prompt engineering for domain-specific summaries, action items, and sentiment analysis
+    \item Function calling for structured output and meeting insights
+    \item Token usage tracking and cost attribution per team/user
+    \item Fallback to Google Gemini API for redundancy and comparative quality analysis
+    \item Caching of transcriptions and summaries to minimize API calls
+\end{itemize}
+
+\subsubsection{Storage and Content Delivery}
+\begin{itemize}
+    \item \textbf{GCP Cloud Storage}: S3-compatible buckets for video, image, and document storage
+    \item Multi-region replication for disaster recovery and latency reduction
+    \item Signed URLs for temporary access to private content
+    \item Lifecycle policies for automated archival and deletion of old content
+    \item Access logging and compliance audit trails
+    \item Integration with CDN for edge caching and accelerated downloads
+    \item Encryption at rest (AES-256) and in-transit (TLS 1.3)
+\end{itemize}
+
+\subsection{Data Flow Architecture}
+
+\subsubsection{Video Upload and Processing}
+\begin{itemize}
+    \item User initiates multipart upload from React frontend
+    \item File chunks uploaded to Caddy/NGINX reverse proxy layer
+    \item Proxy forwards chunks to Go API server with resumable upload protocol
+    \item API server stores metadata in PostgreSQL and chunk references in GCP Cloud Storage
+    \item Webhook triggers video processing job queue upon upload completion
+    \item Transcode worker picks up job, downloads source video from GCP
+    \item FFmpeg/AV1 transcoding generates optimized formats
+    \item Output videos uploaded back to GCP with updated metadata
+    \item Database updated with transcoding status and output URLs
+    \item Real-time updates pushed to frontend via WebSocket for progress tracking
+\end{itemize}
+
+\subsubsection{Meeting and Collaboration Flow}
+\begin{itemize}
+    \item User creates meeting via React frontend, API server persists to PostgreSQL
+    \item Meeting invitations sent via email with participant management
+    \item Participants join via unique meeting code, LiveKit SFU allocates resources
+    \item WebRTC P2P connections established with fallback to SFU relaying
+    \item Meeting recording initiated on server-side, streamed to GCP Cloud Storage
+    \item Egress service captures recording, transcodes to standard formats
+    \item Upon meeting end, recording automatically transcribed via OpenAI Whisper
+    \item Summary generation via ChatGPT with prompt engineering
+    \item Metadata (participants, duration, transcript, summary) stored in PostgreSQL
+    \item Meeting linked to calendar event and intent system
+\end{itemize}
+
+\subsubsection{Search and Knowledge Graph}
+\begin{itemize}
+    \item User searches for content via frontend search bar
+    \item Query sent to API server, processed for semantic understanding
+    \item Full-text search on PostgreSQL for exact keyword matching
+    \item Vector embeddings (pgvector) used for semantic/similarity search
+    \item Results ranked by relevance, recency, and user context
+    \item Knowledge graph queries return connected entities (people, projects, intents, videos)
+    \item Results paginated and streamed to frontend for progressive rendering
+    \item Recent searches and saved queries cached for performance
+\end{itemize}
+
+\subsection{Infrastructure and Deployment}
+
+\subsubsection{Cloud Platform}
+\begin{itemize}
+    \item \textbf{Google Cloud Platform (GCP)}: Primary cloud provider
+    \item Compute Engine for API server and worker instances
+    \item Cloud Storage for video and media assets
+    \item Cloud SQL for PostgreSQL managed database service
+    \item Cloud Run for serverless functions and background jobs
+    \item Cloud Tasks for distributed job queuing
+    \item Firestore for optional real-time state synchronization
+\end{itemize}
+
+\subsubsection{Database Architecture}
+\begin{itemize}
+    \item PostgreSQL 15+ with pgvector extension (v0.5+) for embeddings
+    \item Primary-replica replication for read scaling and failover
+    \item Connection pooling via PgBouncer on dedicated instance
+    \item Automated nightly backups with 30-day retention
+    \item Point-in-time recovery (PITR) enabled for disaster recovery
+    \item Partitioning strategies for time-series tables (activity logs, usage metrics)
+    \item Indexing on frequently queried columns: user\_id, project\_id, created\_at, embedding vectors
+\end{itemize}
+
+\subsubsection{Observability and Monitoring}
+\begin{itemize}
+    \item \textbf{Structured Logging}: Go slog package with JSON output for CloudLogging integration
+    \item Log levels: DEBUG, INFO, WARN, ERROR with contextual structured fields
+    \item \textbf{Metrics}: Prometheus-compatible metrics (request latency, throughput, errors, resource usage)
+    \item \textbf{Tracing}: OpenTelemetry integration for distributed request tracing
+    \item \textbf{Alerting}: Grafana dashboards with PagerDuty integration for on-call incident response
+    \item Health checks and readiness probes for Kubernetes deployment
+    \item Synthetic monitoring for critical user flows
+\end{itemize}
+
+\subsubsection{Containerization and Orchestration}
+\begin{itemize}
+    \item \textbf{Docker}: Containerized deployment for API server, workers, and services
+    \item Multi-stage builds for optimized image sizes
+    \item \textbf{Docker Compose}: Local development environment mirroring production
+    \item Environment-specific configuration via .env files and secret management (Google Secret Manager)
+    \item Health checks and resource limits defined in container specs
+    \item \textbf{Kubernetes-Ready}: Architecture compatible with GKE deployment patterns (future scaling)
+\end{itemize}
+
+\subsection{Technology Stack Summary}
+
+\begin{table}[h]
+\centering
+\caption{Technology Stack Summary}
+\label{tab:tech-stack}
+\begin{tabular}{|l|l|}
+\hline
+\textbf{Layer} & \textbf{Technology} \\
+\hline
+Frontend & React, TypeScript, ShadCN UI, Vite \\
+Reverse Proxy & Caddy L4, NGINX \\
+API Backend & Go (Gin framework), OpenAPI/Swagger \\
+Database & PostgreSQL 15+, pgvector, PgBouncer \\
+Real-time & LiveKit WebRTC, Redis \\
+Video Processing & FFmpeg, AV1, GCP Transcoder \\
+AI/ML & OpenAI Whisper, ChatGPT, Google Gemini \\
+Storage & GCP Cloud Storage, CDN \\
+Auth & Hanko Passkeys, JWT, RBAC \\
+Cloud & Google Cloud Platform (GCP) \\
+Logging & Cloud Logging, structured JSON logs \\
+Monitoring & Prometheus, Grafana, OpenTelemetry \\
+\hline
+\end{tabular}
+\end{table}
+
+\section{Introduction}
+
+Dialog is a modern video management and collaboration platform designed for teams. This roadmap details the evolution of core features, infrastructure improvements, and new capabilities planned for upcoming releases. The document serves as a reference for development prioritization and stakeholder communication.
+
+\section{Implemented Features}
+
+\subsection{Video Management and Upload}
+
+Dialog provides comprehensive video management capabilities:
+
+\subsubsection{Upload and Processing}
+\begin{itemize}
+    \item Multipart upload support for large video files with configurable chunk sizes
+    \item Automatic metadata extraction including duration and resolution detection
+    \item Project-level video organization within team workspaces
+    \item Project thumbnail uploads with cloud storage integration
+    \item Built-in screen recording functionality to capture walkthroughs directly from the browser
+    \item Video recovery service for automatic detection and cleanup of failed uploads
+\end{itemize}
+
+\subsubsection{Video Attributes and Metadata}
+\begin{itemize}
+    \item Video state tracking (processing, transcoding, ready)
+    \item Uploader attribution with user name and avatar display
+    \item Video duration and format information
+    \item Timestamp-based activity tracking for all video operations
+\end{itemize}
+
+\subsection{Multi-Quality Transcoding and Streaming}
+
+\subsubsection{Transcoding Infrastructure}
+\begin{itemize}
+    \item Automatic multi-quality transcoding to configurable resolution levels (1080p, 720p, 480p, 360p)
+    \item AV1 codec encoding via FFmpeg for superior compression ratios
+    \item VP9 codec support via Google Cloud Transcoder for managed transcoding
+    \item Source resolution filtering to prevent upscaling of lower-quality originals
+    \item Storage quota tracking per team for transcoded content management
+    \item Configurable retry mechanisms with automatic backoff strategies
+\end{itemize}
+
+\subsubsection{Adaptive Streaming}
+\begin{itemize}
+    \item HLS (HTTP Live Streaming) and DASH (Dynamic Adaptive Streaming over HTTP) support
+    \item CMAF (Common Media Application Format) packaging for cross-platform compatibility
+    \item Automatic manifest generation (master.m3u8 for HLS, stream.mpd for DASH)
+    \item In-player quality selector with seamless quality switching
+    \item Automatic fallback to progressive MP4 download for unsupported clients
+    \item Signed URL delivery for secure content access
+\end{itemize}
+
+\subsubsection{Transcoding Providers}
+The system supports pluggable transcoding backends:
+\begin{enumerate}
+    \item \textbf{FFmpeg}: Local transcoding suitable for development and small deployments
+    \item \textbf{Google Cloud Transcoder}: Managed transcoding for production scalability
+    \item \textbf{Skip}: Bypass transcoding for testing environments
+\end{enumerate}
+
+\subsection{Team-Based Access Control and Security}
+
+\subsubsection{Authentication and Authorization}
+\begin{itemize}
+    \item Passkey-based authentication via Hanko
+    \item Team workspace isolation with granular permission controls
+    \item Super admin mode for cross-team platform management with visual indicators
+    \item Project-level ownership controls and member management
+\end{itemize}
+
+\textbf{Role-Based Access Control (RBAC):}
+
+\begin{table}[h]
+\centering
+\caption{Role-Based Access Control Permission Matrix}
+\label{tab:rbac-permissions}
+\small
+\begin{tabular}{|l|c|c|c|c|}
+\hline
+\textbf{Permission} & \textbf{Owner} & \textbf{Admin} & \textbf{Member} & \textbf{Viewer} \\
+\hline
+View Content & $\checkmark$ & $\checkmark$ & $\checkmark$ & $\checkmark$ \\
+Comment & $\checkmark$ & $\checkmark$ & $\checkmark$ & $\times$ \\
+Upload Videos & $\checkmark$ & $\checkmark$ & $\checkmark$ & $\times$ \\
+Delete Content & $\checkmark$ & $\checkmark$ & Own Only & $\times$ \\
+Share Links & $\checkmark$ & $\checkmark$ & $\checkmark$ & $\times$ \\
+Manage Team & $\checkmark$ & $\checkmark$ & $\times$ & $\times$ \\
+Manage Billing & $\checkmark$ & $\times$ & $\times$ & $\times$ \\
+\hline
+\end{tabular}
+\end{table}
+
+\subsubsection{Team Management}
+\begin{itemize}
+    \item Team creation and administration
+    \item Email-based team invitations with configurable expiration
+    \item Member role assignment and permission updates
+    \item Team member listing and removal capabilities
+    \item Team-specific video organization and access control
+\end{itemize}
+
+\subsection{Viewer Analytics and Watch Tracking}
+
+\subsubsection{Real-Time Analytics}
+\begin{itemize}
+    \item Live watch-activity timeline per viewer across full video duration
+    \item Automatic segment merging for contiguous playback periods
+    \item Playback speed insights with color-coded indicators
+    \item Interactive seeking on viewer timelines to jump to moments of interest
+    \item Session-based tracking with immediate data flush on user interactions
+\end{itemize}
+
+\subsubsection{Comprehensive Viewer Metrics}
+\begin{itemize}
+    \item Total viewers count across all sharing methods
+    \item 24-hour viewer count for recent engagement
+    \item 7-day viewer count for weekly trend analysis
+    \item Consolidated metrics merging authenticated and anonymous viewers
+    \item Anonymous viewer tracking via share links with IP-based identification
+    \item Accurate engagement metrics based on actual watch segments
+\end{itemize}
+
+\subsubsection{Watch Segment Tracking}
+\begin{itemize}
+    \item Per-viewer watch segment records with start/end timestamps
+    \item Playback speed recording for segment analysis
+    \item Session persistence for cross-platform tracking
+    \item Deterministic segment merging algorithm for clean analytics
+\end{itemize}
+
+\subsection{AI-Powered Features}
+
+\subsubsection{Automated Caption Generation}
+
+\textbf{Multi-Provider Support:}
+
+\begin{table}[h]
+\centering
+\caption{AI Caption Generation Provider Comparison}
+\label{tab:ai-providers}
+\small
+\begin{tabular}{|p{2.2cm}|p{1.5cm}|p{1.5cm}|p{2.2cm}|}
+\hline
+\textbf{Provider} & \textbf{Latency} & \textbf{Accuracy} & \textbf{Use Case} \\
+\hline
+Google Speech-to-Text & Fast & Good & Real-time meetings \\
+OpenAI Whisper & Medium & Excellent & Post-processing \\
+\hline
+\end{tabular}
+\end{table}
+
+\textbf{Features:}
+The system supports automatic language detection and multi-language transcription, outputting WebVTT format files compatible with standard video players. Transcript generation can be triggered automatically during video processing or manually on-demand, with full edit and review capabilities for generated captions.
+
+\subsubsection{Video Summaries}
+OpenAI GPT powers summary generation from video transcripts, preserving timestamp-aware context for accurate summaries. Summaries render in Markdown format with rich formatting support.
+
+\subsection{Smart Sharing and Collaboration}
+
+\subsubsection{Share Link Management}
+Secure shareable links feature unique identifiers, configurable expiration dates for time-based access control, and QR code generation for mobile-friendly sharing. Anonymous viewer tracking provides detailed analytics, with password protection capability planned for future release.
+
+\subsubsection{Public Content Sharing}
+Users can share individual videos or entire projects with full viewer analytics. Branded share pages display team logos and information, uploader attribution, and metadata. The full video player integrates seamlessly on shared pages, with anonymous access and comprehensive tracking capabilities.
+
+\subsubsection{Shareable Link Analytics}
+Per-share-link tracking maintains separate anonymous viewer counts while integrating share link viewers into unified platform analytics.
+
+\subsection{Real-Time Communication}
+
+\subsubsection{Live Calls and Meetings}
+WebRTC-based video conferencing powered by LiveKit provides participant management and layout customization, screen sharing during calls, and automatic meeting recording with egress to storage. Call state persistence ensures recovery from interruptions.
+
+\subsubsection{Chat and Collaboration}
+Real-time messaging integrates seamlessly with calls, with chat history persistence per meeting and message archival with timestamps. Meeting codes enable easy participant joining, while active call discovery helps teams find ongoing conversations. Call participant state tracking monitors active, ended, and failed connections.
+
+\subsection{Collaborative Comments and Discussion}
+
+\subsubsection{Threaded Comments with Timestamps}
+\begin{itemize}
+    \item Full threaded comment system with parent-child relationships
+    \item Nested reply support for organized discussions
+    \item Per-comment timestamp recording linked to video playback position
+    \item Timestamp accuracy to sub-second precision for pinpoint context reference
+    \item Deep-link support via URL query parameters for comment navigation
+    \item Auto-scroll and highlight for linked comments from notifications
+\end{itemize}
+
+\subsubsection{Timeline-Based Comment Visualization}
+\begin{itemize}
+    \item Interactive video timeline with visual markers for all timestamped comments
+    \item Blue circular comment markers positioned proportionally on the timeline
+    \item Hover tooltips on timeline markers showing comment author and preview text
+    \item Comment count indicator displaying total comments on timeline
+    \item Single-click navigation from timeline marker to comment location
+    \item Direct seek to comment timestamp when marker is clicked
+    \item Message circle icon overlaid on comment markers for visual identification
+    \item Visual scaling feedback (hover scale effect) for interactive engagement
+    \item Timestamp display during timeline hover operations
+\end{itemize}
+
+\subsubsection{Timeline Comments Integration}
+\begin{itemize}
+    \item Filtering of comments to show only timestamped items on timeline
+    \item Automatic calculation of marker positions based on video duration and timestamp
+    \item Synchronized scrolling between comment panel and timeline markers
+    \item Bidirectional linking: clicking timeline marker focuses comment in panel
+    \item Shift+click on timeline to create new comment at specific timestamp
+    \item Context preservation when navigating between timeline and comment panel
+\end{itemize}
+
+\subsubsection{Mention System}
+\begin{itemize}
+    \item @mention functionality with autocomplete dropdown for team members
+    \item Keyboard navigation (arrow keys, Enter, Escape) in mention suggestions
+    \item Case-insensitive user ID resolution for flexible mention syntax
+    \item Mention notifications sent to referenced team members
+    \item Mention-based comment discovery for team communication
+\end{itemize}
+
+\subsubsection{Markdown Support}
+\begin{itemize}
+    \item Full GitHub Flavored Markdown rendering in comments
+    \item Support for code blocks, inline code, bold, italic, and strikethrough
+    \item Automatic link handling with security attributes (target=\_blank, rel=noopener)
+    \item Custom markdown component styling aligned with application theme
+    \item Timestamp references in markdown with automatic linkification
+\end{itemize}
+
+\subsubsection{Comment Features}
+\begin{itemize}
+    \item Collapsible reply threads for visual organization
+    \item Session persistence for collapsed/expanded state using sessionStorage
+    \item Comment edit and delete capabilities with timestamps
+    \item User attribution with avatar display
+    \item Rich text editing support with markdown preview
+    \item Comment hierarchy visualization showing parent-child relationships
+\end{itemize}
+
+\subsection{Calendar and Meeting Management}
+
+\subsubsection{Meeting Scheduling}
+\begin{itemize}
+    \item Calendar-based event creation and scheduling
+    \item Date-time picker with timezone support
+    \item Start and end time configuration with duration tracking
+    \item All-day event support for flexible scheduling
+    \item Event title and description fields with rich text support
+    \item Project-scoped event organization
+\end{itemize}
+
+\subsubsection{Meeting Types and Features}
+\begin{itemize}
+    \item Video call meetings with Dialog integration
+    \item Automatic meeting code generation for participant access
+    \item Meeting code sharing and copying functionality
+    \item Option to include or exclude video calls from calendar events
+    \item Location field support for hybrid or in-person meetings
+    \item Recurring events with templates and attendance analytics
+    \item Pre-meeting preparation: agendas, pre-reads, and intent declarations
+\end{itemize}
+
+\subsubsection{Calendar Views}
+
+\begin{table}[h]
+\centering
+\caption{Calendar View Types and Use Cases}
+\label{tab:calendar-views}
+\small
+\begin{tabular}{|l|l|p{4cm}|}
+\hline
+\textbf{View Type} & \textbf{Granularity} & \textbf{Best For} \\
+\hline
+Week View & Hourly slots & Detailed scheduling, time blocking \\
+Month View & Daily overview & Long-term planning, availability \\
+Day View & 30-min intervals & Intensive meeting days \\
+Agenda View & List format & Sequential task/event review \\
+\hline
+\end{tabular}
+\end{table}
+
+\textbf{Features:}
+\begin{itemize}
+    \item Current date highlighting with automatic navigation to today
+    \item Event card display with title, time, and project information
+    \item Responsive mobile-optimized calendar view
+\end{itemize}
+
+\subsubsection{Event Management}
+\begin{itemize}
+    \item Event creation, editing, and deletion workflows
+    \item Event detail sheets with comprehensive information display
+    \item Event navigation and filtering by date range
+    \item Multiple event view options and display modes
+    \item Video recording integration with calendar events
+    \item Completed event archival and historical tracking
+\end{itemize}
+
+\subsubsection{Participant and Attendee Management}
+\begin{itemize}
+    \item Attendee invitation system with team member search
+    \item Participant role assignment (organizer, attendee)
+    \item Attendee status tracking (pending, accepted, declined)
+    \item Email notifications for event invitations and updates
+    \item Avatar display for all participants
+    \item Attendee count and management interface
+\end{itemize}
+
+\subsubsection{Timezone Support}
+\begin{itemize}
+    \item Browser timezone detection and automatic configuration
+    \item Configurable timezone selection from standard timezone list
+    \item Timezone-aware time display for all participants
+    \item Persistent timezone preference storage in localStorage
+    \item Time conversion display for multi-timezone teams
+\end{itemize}
+
+\subsection{Agenda and Activity Overview}
+
+\subsubsection{Unified Agenda Panel}
+\begin{itemize}
+    \item Comprehensive daily agenda view showing all personal events, meetings, tasks, videos, and intents
+    \item Visual content type categorization: Meetings, Tasks, Videos, Intents with individual counts
+    \item Expandable/collapsible sections for each content type with indicator badges (e.g., ``2 meetings'')
+    \item Time-based sorting with upcoming items prioritized at the top
+    \item Quick status filters: ``All activities'' and ``Today only'' toggle for focused views
+    \item Real-time duration display (e.g., ``Starts in 2 hours'', ``Starting now'', ``Completed'')
+\end{itemize}
+
+\subsubsection{Personal Agenda Features}
+\begin{itemize}
+    \item ``My Agenda'' tab for personal calendar, meetings, and tasks
+    \item Meeting details preview: type (Group Call, 1v1), participant avatars, participant count, meeting link
+    \item Add-to-intent quick action button for meeting-to-intent linking
+    \item Join early button for pre-call preparation
+    \item Task display with status indicators (Not started, In progress, Completed, Overdue)
+    \item Task priority and due date visibility with color-coded urgency
+    \item Video queue with thumbnail previews and play-from-intent integration
+\end{itemize}
+
+\subsubsection{Team Agenda Features}
+\begin{itemize}
+    \item ``Team Agenda'' tab for project-level view of all team member activities
+    \item Project-based activity segmentation showing different projects (Dialog, Compass, etc.)
+    \item Per-project summaries: meeting count, task count, video count, intent count
+    \item Individual team member cards within each project showing their scheduled items
+    \item Team member name with profile context
+    \item Cross-project view capability showing activities across all team projects
+    \item Activity filter by team members: ``All activities'', ``This week'', ``Team members''
+\end{itemize}
+
+\subsubsection{Activity Type Aggregation}
+\begin{itemize}
+    \item Meetings section with live participant count, meeting codes, and status (upcoming/in-progress)
+    \item Tasks section with status grouping: Not started, Overdue, In progress, Completed
+    \item Videos section with thumbnail previews, duration, and upload date
+    \item Intents section with time-remaining tracking, status indicators (Pending, In Progress, Completed, Blocked, Deferred)
+    \item Intent-to-task linked view showing task dependencies and validation
+    \item Action quick links for each item: ``View linked task'', ``Join meeting'', ``Mark fulfilled'', ``Edit link''
+\end{itemize}
+
+\subsubsection{Time Tracking and Status Display}
+\begin{itemize}
+    \item Real-time countdown for upcoming events (``Starts in 3h 15m'', ``Starts now'')
+    \item Status indicators with visual styling: upcoming (blue), in-progress (green), overdue (red), completed (gray)
+    \item Duration display for meetings and video playback sessions
+    \item Meeting start time with AM/PM formatting and timezone context
+    \item Task due date/time with remaining time calculation
+    \item Historical activity timeline showing completed items in collapsed state
+\end{itemize}
+
+\subsubsection{Search and Quick Access}
+\begin{itemize}
+    \item Activity search bar for quick lookup of meetings, tasks, videos, intents by keyword
+    \item Search scope filtering: search all activities or within specific content type
+    \item Jump-to-today button to focus on current day agenda
+    \item Add new button (+) to quickly create meetings, tasks, or intents from agenda view
+    \item Mini calendar sidebar for date navigation with today highlighting
+    \item Event count badges showing day-by-day summary (e.g., ``Dec 10: 3 meetings, 12 tasks, 7 intents'')
+\end{itemize}
+
+\subsection{Activity Heatmap and Team Tracking}
+
+\subsubsection{Activity Heatmap Visualization}
+\begin{itemize}
+    \item Monthly calendar heatmap showing team member activity
+    \item Per-day color-coded intensity visualization of activity levels
+    \item Dual-metric tracking: uploads and views per day
+    \item GitHub-style contribution graph with custom color scales
+    \item Fuchsia color gradient for upload activity intensity
+    \item Sky blue color gradient for view activity intensity
+\end{itemize}
+
+\subsubsection{Activity Metrics}
+\begin{itemize}
+    \item Upload count tracking per team member per day
+    \item View count tracking per team member per day
+    \item Maximum activity thresholds computed across all users
+    \item Intensity level calculation based on relative activity
+    \item Day-by-day breakdown of all team member activities
+\end{itemize}
+
+\subsubsection{Intensity Visualization}
+\begin{itemize}
+    \item Four-level color intensity scale (0-25\%, 25-55\%, 55-80\%, 80-100\%)
+    \item Configurable color gradients for different activity types
+    \item Muted background for days with no activity
+    \item Visual distinction between high and low activity periods
+\end{itemize}
+
+\subsubsection{Time Period Navigation}
+\begin{itemize}
+    \item Month-by-month navigation with previous/next controls
+    \item Jump-to-today button for quick current month access
+    \item Year and month selector dropdown for rapid period selection
+    \item Future month blocking to prevent viewing ahead of current date
+    \item Current month and year display with proper formatting
+\end{itemize}
+
+\subsubsection{User Activity Tracking}
+\begin{itemize}
+    \item Per-user activity data aggregation across all team members
+    \item User name, email, and avatar display in activity view
+    \item Last seen timestamp for each team member
+    \item Last seen duration formatting (minutes, hours, days, weeks, months, years ago)
+    \item ``Just now'' indication for active team members
+    \item Never seen indicator for inactive members
+\end{itemize}
+
+\subsubsection{Interactive Activity Features}
+\begin{itemize}
+    \item Sortable user list by activity metrics
+    \item Click-through from activity heatmap to user details
+    \item Detailed activity breakdown for selected team member
+    \item Activity comparison across team members
+    \item Historical activity archival and retrieval
+\end{itemize}
+
+\subsubsection{Team Insights}
+\begin{itemize}
+    \item Overall team activity trends and patterns
+    \item Peak activity time identification (daily/weekly)
+    \item Individual member contribution metrics
+    \item Team engagement scoring based on uploads and views
+    \item Activity patterns for project planning and team management
+\end{itemize}
+
+\subsection{Task Management}
+
+\subsubsection{Project-Based Tasks}
+\begin{itemize}
+    \item Full CRUD operations for task management
+    \item Project-scoped task organization and filtering
+    \item Kanban-style task board with status columns (todo, in-progress, done)
+\end{itemize}
+
+\subsubsection{Task Hierarchy}
+\begin{itemize}
+    \item Parent-child task relationships (one level of subtasks maximum)
+    \item Visual hierarchy representation in task lists
+    \item Recursive task completion tracking
+\end{itemize}
+
+\subsubsection{Task Organization}
+\begin{itemize}
+    \item Drag-and-drop task reordering and movement between columns
+    \item Drop target detection for intuitive UX
+    \item Task state management with persistence
+    \item Task priority tracking and organization
+\end{itemize}
+
+\subsection{User Experience Features}
+
+\subsubsection{Responsive Design}
+\begin{itemize}
+    \item Mobile-responsive interface across all pages and components
+    \item Dark mode support throughout the application
+    \item Adaptive layout for different screen sizes
+\end{itemize}
+
+\subsubsection{Video Player}
+\begin{itemize}
+    \item Responsive player with full-screen support
+    \item Transcript synchronization with playback timeline and click-to-seek
+    \item Quality selector with seamless switching
+    \item Adjustable caption sizes and styles; per-language track selection
+    \item Value moment bookmarking and quick-jump markers
+    \item Playback controls (play, pause, seek, volume)
+    \item Visual progress indicators
+\end{itemize}
+
+\textbf{Granular Playback Speed Options:}
+
+\begin{table}[h]
+\centering
+\caption{Video Player Playback Speed Options}
+\label{tab:playback-speeds}
+\small
+\begin{tabular}{|l|l|l|}
+\hline
+\textbf{Speed Range} & \textbf{Increment} & \textbf{Use Case} \\
+\hline
+0.25x - 0.75x & 0.25x & Detailed analysis, learning \\  
+1.0x & Standard & Normal viewing \\
+1.25x - 2.0x & 0.25x & Efficient consumption \\
+2.5x - 4.0x & 0.5x & Quick review \\
+5.0x - 8.0x & 1.0x & Rapid scanning \\
+\hline
+\end{tabular}
+\end{table}
+
+\subsubsection{Content Management}
+\begin{itemize}
+    \item ``My Videos'' page for personal uploads
+    \item Separate team-wide video views
+    \item User attribution display on all video cards
+    \item Avatar and name display for uploaders
+    \item Project filtering and organization
+    \item Video search and sorting capabilities
+\end{itemize}
+
+\subsubsection{Flexible Storage}
+\begin{itemize}
+    \item Support for local filesystem storage (development)
+    \item Amazon S3 integration with configurable buckets
+    \item Google Cloud Storage integration with IAM support
+    \item Multipart upload support for large files
+    \item Signed URL generation for secure, time-limited access
+\end{itemize}
+
+\subsection{Notification System}
+
+\subsubsection{Notification Types}
+\begin{itemize}
+    \item Comment reply notifications with parent context
+    \item @mention notifications with deep-link support
+    \item Video sharing notifications
+    \item Team invitation notifications
+    \item Call and meeting notifications
+\end{itemize}
+
+\subsubsection{Notification Features}
+\begin{itemize}
+    \item Real-time notification delivery
+    \item Notification persistence and history
+    \item Notification read/unread status tracking
+    \item Deduplication logic to prevent redundant notifications
+    \item Deep-link comment IDs for direct navigation
+\end{itemize}
+
+\section{Context Sidebar Enhancement}
+
+\subsection{Overview}
+
+The Context Sidebar is a persistent right-side panel that serves as the central hub for contextual information management, knowledge graph integration, and LLM-powered collaboration. Currently implemented as a multi-tabbed interface, this feature requires significant enhancements to fulfill its vision of contextual intelligence across the Dialog ecosystem.
+
+\subsection{Current Implementation}
+
+The Context Sidebar architecture comprises four primary components:
+
+\subsubsection{Universal Context Scoping}
+The sidebar implements a three-tier scoping mechanism via \texttt{RightSidebarContext}:
+\begin{itemize}
+    \item \textbf{Global Scope}: Operations across all workspace entities
+    \item \textbf{Project Scope}: Focused context within a specific project
+    \item \textbf{Entity Scope}: Single-entity context (video, meeting, document)
+\end{itemize}
+
+\subsubsection{Tab-Based Architecture}
+Four primary tabs organize functionality:
+\begin{enumerate}
+    \item \textbf{Overview}: High-level summaries and quick statistics
+    \item \textbf{Hub}: Knowledge graph visualization and entity linking
+    \item \textbf{Attachments}: File management and document uploads
+    \item \textbf{Inquire}: LLM-powered conversation and Q\&A
+\end{enumerate}
+
+\subsection{Planned Enhancements}
+
+\subsubsection{Advanced Knowledge Graph Visualization}
+
+\textbf{Current State}: Graph visualization uses placeholder component.
+
+\textbf{Enhancement Goals}:
+\begin{itemize}
+    \item Implement interactive graph rendering using D3.js or Cytoscape
+    \item Entity clustering based on relationship strength and type
+    \item Force-directed layout for intuitive relationship discovery
+    \item Real-time graph updates reflecting new entity links
+    \item Zoom, pan, and filter controls for large graphs
+    \item Visual distinction for relationship types (linked-to, referenced-in, attached-to)
+\end{itemize}
+
+\subsubsection{Semantic Tagging System}
+
+\textbf{Enhancement Goals}:
+\begin{itemize}
+    \item AI-powered automatic tag generation from video transcripts and documents
+    \item Custom tag creation with user-defined color coding and hierarchies
+    \item Tag-based filtering and organization across entire workspace
+    \item Faceted search using tags as primary discovery mechanism
+    \item Tag suggestions during video processing and document upload
+    \item Tag relationships and synonyms for improved search accuracy
+\end{itemize}
+
+\subsubsection{LLM-Generated Contextual Insights}
+
+\textbf{Enhancement Goals}:
+\begin{itemize}
+    \item Automatic relationship suggestions between entities
+    \item Smart recommendations for linking related content
+    \item Named entity extraction from transcripts (people, projects, topics)
+    \item Intelligent summary generation with timestamp-based context
+    \item Conversation continuity across multiple videos and meetings
+    \item Context-aware follow-up question suggestions
+    \item Contextual document recommendations based on video content
+\end{itemize}
+
+\subsubsection{Full-Text Search Integration}
+
+\textbf{Enhancement Goals}:
+\begin{itemize}
+    \item Cross-entity search across all transcripts, documents, and metadata
+    \item Timestamped search results linking to specific video moments
+    \item Contextual snippets showing search results in context
+    \item Advanced filtering (date range, entity type, scope)
+    \item Search result ranking and relevance scoring
+    \item Quick jump to relevant moments in videos via search
+\end{itemize}
+
+\subsubsection{Document Processing Pipeline}
+
+\textbf{Enhancement Goals}:
+\begin{itemize}
+    \item OCR support for image-based and scanned PDFs
+    \item Automatic document classification by type and topic
+    \item Key section extraction and metadata enrichment
+    \item Automatic association with related projects and videos
+    \item Document version tracking and comparison
+    \item Text extraction for indexing and search
+\end{itemize}
+
+\subsubsection{Collaborative Annotations}
+
+\textbf{Enhancement Goals}:
+\begin{itemize}
+    \item Sidebar-based highlighting and note-taking on videos
+    \item Timestamp-linked annotations with permanent references
+    \item Shareable annotations across team members
+    \item Collaborative markup of attached documents
+    \item Annotation threading and discussions
+    \item Annotation search and filtering
+\end{itemize}
+
+\subsubsection{Dynamic Context Switching}
+
+\textbf{Enhancement Goals}:
+\begin{itemize}
+    \item Quick-switch navigation between related entities
+    \item Breadcrumb navigation showing entity relationship paths
+    \item Context preservation when switching between videos and meetings
+    \item Automatic context restoration on return to previously viewed entity
+    \item Visual indicators for context history and navigation state
+\end{itemize}
+
+\subsubsection{Export and Integration}
+
+\textbf{Enhancement Goals}:
+\begin{itemize}
+    \item Export conversation history with full context
+    \item Integration with external knowledge management tools
+    \item API access to context and knowledge graph data
+    \item Webhook support for context updates
+    \item Bulk export of linked entities and relationships
+    \item Format support (JSON, CSV, Markdown)
+\end{itemize}
+
+\section{Knowledge Graph Infrastructure}
+
+\subsection{Core Graph Database}
+\begin{itemize}
+    \item Graph storage layer using PostgreSQL with recursive CTEs or dedicated graph DB (Neo4j, Amazon Neptune)
+    \item Node types: Video, Project, User, Task, Meeting, Document, Decision, Tag, Transcript Segment
+    \item Edge types: \texttt{belongs-to}, \texttt{created-by}, \texttt{mentions}, \texttt{linked-to}, \texttt{derived-from}, \texttt{decided-in}
+    \item Bidirectional traversal with configurable depth limits
+    \item Soft-delete with cascade rules preserving referential integrity
+\end{itemize}
+
+\subsection{Entity Resolution and Linking}
+\begin{itemize}
+    \item Named Entity Recognition (NER) on transcripts to extract people, organizations, and topics
+    \item Fuzzy matching and alias resolution to unify mentions (``John'', ``@john'', ``John Smith'')
+    \item Automatic link suggestions surfaced in Context Sidebar for user confirmation
+    \item Manual link creation via drag-and-drop or command palette
+\end{itemize}
+
+\subsection{Embeddings and Semantic Search}
+\begin{itemize}
+    \item Vector embeddings generated for transcripts, summaries, and documents using OpenAI or open-source models
+    \item Approximate nearest neighbor (ANN) index for sub-second similarity search (pgvector, Pinecone, Weaviate)
+    \item Hybrid retrieval combining keyword (BM25) and semantic scores
+    \item Re-ranking layer for precision tuning on domain-specific queries
+\end{itemize}
+
+\subsection{Global RAG Knowledge Base}
+\begin{itemize}
+    \item Unified vector index across all organizational content (videos, documents, comments, tasks)
+    \item ``Global Chat'' with grounded answers and citation snippets linked to timestamps and documents
+    \item Value density analysis to identify high-impact content and knowledge gaps
+    \item Tenant isolation with per-team indices and optional cross-project opt-in
+\end{itemize}
+
+\subsection{Indexing Pipeline}
+\begin{itemize}
+    \item Background worker processes new content: transcripts, uploads, comments
+    \item Incremental updates on entity changes; full re-index scheduled nightly
+    \item Chunking strategy for long transcripts to preserve context windows
+    \item Deduplication of near-identical chunks across videos
+\end{itemize}
+
+\subsection{Query API}
+\begin{itemize}
+    \item REST and GraphQL endpoints for graph traversal and search
+    \item Filters: node type, date range, project scope, creator
+    \item Pagination and cursor-based navigation for large result sets
+    \item Caching layer with TTL-based invalidation
+\end{itemize}
+
+\subsection{Visualization Components}
+\begin{itemize}
+    \item Interactive graph canvas using D3.js force-directed layout or Cytoscape.js
+    \item Node clustering for high-connectivity subgraphs
+    \item Edge bundling to reduce visual clutter
+    \item Zoom, pan, and minimap controls
+    \item Export to PNG, SVG, or JSON for offline analysis
+\end{itemize}
+
+\section{Virtual Office and Advanced Collaboration}
+
+\subsection{Live Meeting Room Overview}
+
+\subsubsection{Virtual Office Floor Map}
+\begin{itemize}
+    \item Company-wide visualization showing all active meeting rooms and offices at once
+    \item Live presence indicators for each team member with real-time status
+    \item Visual representation of who is currently speaking in each room
+    \item Meeting room occupancy display with participant count
+    \item Color-coded status indicators (available, in-meeting, do-not-disturb, away)
+    \item Interactive click-through to join any available room
+    \item Team member avatars positioned on virtual floor map
+\end{itemize}
+
+\subsubsection{Meeting Room State Management}
+\begin{itemize}
+    \item Real-time room occupancy tracking with participant lists
+    \item Active speaker detection and visualization
+    \item Meeting start time and estimated duration display
+    \item Room status persistence across browser sessions
+    \item Automatic room cleanup when last participant leaves
+    \item Meeting history preservation for each room
+\end{itemize}
+
+\subsubsection{Presence Awareness}
+\begin{itemize}
+    \item Live typing indicators visible across entire office floor
+    \item Screen sharing status indication on virtual map
+    \item Recording status notification for all participants
+    \item Voice activity detection and speaker highlighting
+    \item Presence sync with external calendar integrations
+\end{itemize}
+
+\subsection{Virtual Meeting Desk and Skeuomorphic Workspace}
+
+\subsubsection{Shared Virtual Desktop}
+\begin{itemize}
+    \item Central shared workspace for each meeting displaying all context materials
+    \item Document display area with support for multiple simultaneous documents
+    \item Screenshot board showing shared visual content and annotations
+    \item Video timeline synchronized across all meeting participants
+    \item Whiteboard integration for collaborative drawing and ideation
+    \item Code snippet display with syntax highlighting
+    \item Embedded browser view for live website collaboration
+\end{itemize}
+
+\subsubsection{Skeuomorphic Interaction Model}
+\begin{itemize}
+    \item Drag-and-drop document repositioning on virtual desktop
+    \item Pinning and unpinning documents for easy access
+    \item Natural resizing of document windows via corner/edge handles
+    \item Layered document stacking with visual depth cues
+    \item Document rotation and free-form positioning
+    \item Collaborative cursor tracking showing where other users are pointing
+    \item Real-time annotations overlaid on shared documents
+\end{itemize}
+
+\subsubsection{Collaborative Content Management}
+\begin{itemize}
+    \item Multiple users can simultaneously interact with shared documents
+    \item Operational transformation for conflict-free concurrent editing
+    \item Change highlighting showing who modified what and when
+    \item Version history for document state recovery
+    \item Copy-paste functionality between virtual desktop and personal clipboard
+    \item Export and download of session workspace state
+    \item Attachment persistence across meeting sessions
+\end{itemize}
+
+\subsubsection{Document and Context Integration}
+\begin{itemize}
+    \item Automatic display of meeting-related attached documents
+    \item Transcript snippets integrated into virtual desktop
+    \item Comment context brought into shared workspace
+    \item AI-generated summaries accessible on desktop
+    \item Project resources and linked content displayed
+    \item 3D assets (e.g., SAM3D splats and scene captures) recognized as first-class context
+    \item Dynamic content updates as new materials are shared
+\end{itemize}
+
+\subsubsection{3D Splat Attachments (SAM3D)}
+\begin{itemize}
+    \item \textbf{Attach 3D Splats}: Support importing object/scene reconstructions created with SAM3D as Gaussian splats
+    \item \textbf{Rendering}: WebGL/WebGPU-based viewer with progressive streaming, level-of-detail, and GPU fallbacks
+    \item \textbf{Placement}: Treat 3D splats as windows on the skeuomorphic desktop (resize, layer, pin), with orbit/pan/zoom controls
+    \item \textbf{Context Anchors}: Link splats to timestamps, transcript snippets, and meeting decisions; jump-to-time from the viewer
+    \item \textbf{Collaboration}: Shared camera sync, presence cursors, pinned callouts and annotations visible to all participants
+    \item \textbf{Formats}: Native splat formats with optional mesh fallback; optional packaging via glTF + Draco for transport
+    \item \textbf{Performance}: Server-side preprocessing (tiling, LOD pyramids), caching/CDN delivery, asset size and poly limits
+    \item \textbf{Security}: Sandboxed renderer, strict MIME validation, no executable shaders from uploads
+    \item \textbf{Storage}: Asset registry with versioning, deduplication, and per-project retention policies
+    \item \textbf{Surfacing}: Inline preview in the Context Sidebar Attachments tab; quick open into full 3D viewer
+    \item \textbf{Knowledge Graph}: Nodes auto-generated for 3D assets with edges to related meetings, files, and tasks
+\end{itemize}
+
+\subsection{Interaction Network Graph}
+
+\subsubsection{User Interaction Visualization}
+\begin{itemize}
+    \item Graph-based visualization of conversation patterns across team
+    \item Node representation for each team member with avatar and name
+    \item Edge representation between users showing communication frequency
+    \item Edge thickness proportional to interaction intensity
+    \item Edge coloring based on interaction type (meeting, chat, comment)
+\end{itemize}
+
+\subsubsection{Conversation Frequency Analysis}
+\begin{itemize}
+    \item Quantitative tracking of interactions between each pair of users
+    \item Time-window based frequency analysis (daily, weekly, monthly)
+    \item Bidirectional edge representation for reciprocal interactions
+    \item Interaction metadata including timestamp, type, and duration
+    \item Clustering detection to identify sub-teams and collaboration groups
+\end{itemize}
+
+\subsubsection{Graph Interactivity}
+\begin{itemize}
+    \item Force-directed layout for intuitive relationship visualization
+    \item Zoom and pan controls for exploring large networks
+    \item Node selection to filter connected edges and highlight collaborators
+    \item Click-through from graph to direct communication or call
+    \item Temporal animation showing interaction patterns over time
+    \item Export of network graph for team structure analysis
+\end{itemize}
+
+\subsubsection{Team Insights from Network Data}
+\begin{itemize}
+    \item Identification of key connectors and knowledge brokers
+    \item Detection of collaboration silos and isolated team members
+    \item Measurement of team cohesion through network density metrics
+    \item Analysis of cross-functional collaboration patterns
+    \item Recommendation engine for facilitating new connections
+\end{itemize}
+
+\subsection{Drop-In Meeting Capability}
+
+\subsubsection{Quick Contact Model}
+\begin{itemize}
+    \item One-click access to initiate audio conversations with any team member
+    \item ``Knock'' notification sent to target user requesting permission
+    \item Status-aware contact requests (do-not-disturb, in-meeting)
+    \item Automatic decline for users currently in active meetings
+    \item Accept/decline interface for meeting recipients
+\end{itemize}
+
+\subsubsection{Personal Office Showcase}
+\begin{itemize}
+    \item Personal profile shelf displaying user information
+    \item Portfolio display of recent projects and accomplishments
+    \item Shared interests and music via Spotify/Apple Music integration
+    \item Team member bio and role information
+    \item Custom user profile customization options
+\end{itemize}
+
+\subsection{Theater Mode for Large Presentations}
+
+\subsubsection{Audience Layout}
+\begin{itemize}
+    \item Audience seating arrangement in rows for all-hands presentations
+    \item Support for 100+ participants in single presentation
+    \item Speaker on main stage with spotlight effect
+    \item Audience member visibility and engagement tracking
+\end{itemize}
+
+\subsubsection{Theater Features}
+\begin{itemize}
+    \item Backstage area for speaker preparation and notes
+    \item Q\&A microphone for audience questions with moderation
+    \item Audience whisper chat for sidebar conversations during presentation
+    \item Stadium mode with customizable layout for large events
+    \item Live polling and audience engagement features
+    \item Recording with optimized theater layout capture
+\end{itemize}
+
+\subsection{AI Meeting Assistant Integration}
+
+\textbf{Phased Assistant Rollout:}
+
+\begin{table}[h]
+\centering
+\caption{AI Meeting Assistant Phased Rollout}
+\label{tab:meeting-assistant}
+\scriptsize
+\begin{tabular}{|l|p{2.2cm}|p{2.2cm}|c|}
+\hline
+\textbf{Phase} & \textbf{Capabilities} & \textbf{Intelligence} & \textbf{Q} \\
+\hline
+Phase 1 & Fact-checking, diarization, value moments & Context observation, analysis & Q3 '26 \\
+Phase 2 & Doc retrieval, task suggestions, drafts & Predictive scheduling, mapping & Q4 '26 \\
+\hline
+\end{tabular}
+\end{table}
+
+\subsubsection{Core Capabilities}
+\begin{itemize}
+    \item Intelligent meeting scheduling and calendar management
+    \item Automatic action item extraction from meetings
+    \item Email and chat follow-up automation
+    \item Meeting context observation and awareness
+    \item Natural language processing for context understanding
+    \item Search capabilities across all Magic Minutes and chat history
+\end{itemize}
+
+\subsection{External Tool Integrations}
+
+\subsubsection{Additional Integration Framework}
+\begin{itemize}
+    \item Standardized webhook integration architecture
+    \item OAuth 2.0 support for external service authentication
+    \item Custom integration builder for team-specific tools
+    \item Integration marketplace for pre-built connectors
+\end{itemize}
+
+\subsection{Personal Status and Availability}
+
+\subsubsection{Status Management}
+\begin{itemize}
+    \item Customizable user status messages
+    \item Availability indicator with automatic detection
+    \item Do-Not-Disturb mode with flexible configuration
+    \item Automatic status updates based on calendar events
+    \item Status sync with external platforms (Slack, Teams)
+\end{itemize}
+
+\subsubsection{Availability Detection}
+\begin{itemize}
+    \item In-meeting status propagation across all platforms
+    \item Deep work mode with extended do-not-disturb
+    \item Break time indication for team wellness
+    \item Timezone-aware availability display for global teams
+\end{itemize}
+
+\subsection{Social and Cultural Features}
+
+\subsubsection{Music and Presence Sharing}
+Dialog integrates with Spotify and Apple Music to enable shared listening experiences and music status display on team member profiles. Team members can discover shared musical tastes with colleagues, view trending tracks across the team, and express mood through music selection. This creates informal connection points that strengthen team culture in distributed work environments.
+
+\section{AI and LLM Integration}
+
+\subsection{Live Meeting Assistant (Phase 1)}
+The Live Meeting Assistant provides real-time transcript analysis with non-intrusive fact validation against the knowledge base, speaker diarization and identification overlays during live calls, and inline suggestions with value-add moment detection. All of these features are designed to enhance meetings without disrupting natural flow.
+
+\subsection{Proactive Meeting Assistant (Phase 2)}
+Building on Phase 1, the Proactive Assistant adds active document retrieval and context surfacing during discussions, real-time task and intent suggestions with user approval gates, and participation analytics with automated follow-up drafting post-meeting.
+
+\subsection{Context Graph and Decision Trace Capture}
+
+\subsubsection{Motivation and Design Rationale}
+Traditional systems of record (CRM, ERP, wikis) capture what happened but miss the why: the reasoning, trade-offs, and tribal knowledge behind decisions. This decision context currently lives in heads, Slack threads, and ephemeral meetings, rarely searchable or reusable. By positioning agents in the orchestration path (meeting bots, summary workers), Dialog can passively capture decision traces without extra user effort. A queryable \textbf{Context Graph} transforms institutional memory into a first-class asset, enabling new hires, auditors, and future agents to retrieve precedents and rationale on demand.
+
+\subsubsection{Decision Trace Data Model}
+\begin{itemize}
+    \item \textbf{Trace}: timestamped record of a decision point (question asked, options considered, choice made, and stated rationale)
+    \item \textbf{Provenance Links}: edges to transcript spans, attached files, tasks, and prior traces that informed the decision
+    \item \textbf{Participants}: list of attendees or authors present when the decision was recorded
+    \item \textbf{Confidence \& Status}: draft, reviewed, approved (with reviewer ID and timestamp)
+    \item \textbf{Outcome Tag}: optional field to mark whether the decision led to success, revision, or rollback (for retrospective learning)
+\end{itemize}
+
+\subsubsection{Capture Points}
+\begin{itemize}
+    \item \textbf{Meeting Summary Worker}: parses transcripts for decision language (``we decided'', ``let's go with'', ``the plan is'') and extracts candidate traces
+    \item \textbf{Comment Threads}: detects resolution comments (``closing this: decision is X'') and promotes to trace
+    \item \textbf{Task State Changes}: when a task moves to ``done'' or ``blocked'', prompt user to attach a one-line rationale
+    \item \textbf{Manual Capture}: ``Log Decision'' button in Context Sidebar to record ad-hoc decisions with structured fields
+\end{itemize}
+
+\subsubsection{Precedent Search}
+\begin{itemize}
+    \item Semantic search over all decision traces: ``How did we handle enterprise pricing last quarter?''
+    \item Filters by project, date range, participants, outcome tag
+    \item Results ranked by relevance and recency; snippets show rationale and linked evidence
+    \item One-click navigation to source video timestamp or document section
+\end{itemize}
+
+\subsubsection{Cross-System Synthesis}
+\begin{itemize}
+    \item Ingest signals from integrated tools (Slack threads, email chains, CRM notes) to enrich traces
+    \item Deduplicate and merge traces that reference the same underlying decision across channels
+    \item Surface gaps: ``Decision X referenced in task but no trace found; consider documenting''
+\end{itemize}
+
+\subsubsection{Tribal Knowledge Preservation}
+\begin{itemize}
+    \item Prompt departing team members to review and annotate key decisions they owned
+    \item Generate ``Knowledge Transfer'' reports summarizing decisions by project or domain
+    \item Link traces to onboarding checklists so new hires discover relevant precedents in context
+\end{itemize}
+
+\subsubsection{Exception and Override Recording}
+\begin{itemize}
+    \item When a policy or template is bypassed, capture the exception trace with justification
+    \item Track exception frequency to surface candidates for policy updates
+    \item Auditable log of who approved exceptions and under what circumstances
+\end{itemize}
+
+\subsubsection{Context Graph Structure}
+\begin{itemize}
+    \item Nodes: Decisions, Traces, Projects, Videos, Tasks, Users, Documents, Meetings
+    \item Edges: \texttt{decided-in}, \texttt{informed-by}, \texttt{led-to}, \texttt{owned-by}, \texttt{related-to}
+    \item Traversal queries: ``Show all decisions that led to Task \#42'' or ``What meetings informed this policy?''
+    \item Visualization in Context Sidebar Hub tab with drill-down and filtering
+\end{itemize}
+
+\subsubsection{Governance and Privacy}
+\begin{itemize}
+    \item Role-based visibility: some traces may be restricted to leadership or legal
+    \item Retention policies aligned with compliance requirements; archival and purge workflows
+    \item Audit log of trace creation, edits, and access events
+\end{itemize}
+
+\subsubsection{Metrics}
+\begin{itemize}
+    \item Trace coverage: percentage of major decisions with documented rationale
+    \item Precedent retrieval usage: how often users search and cite prior decisions
+    \item Outcome accuracy: correlation between predicted and actual decision outcomes
+    \item Onboarding time reduction attributed to accessible institutional memory
+\end{itemize}
+
+\subsection{Agent Tool Library for LLM Chat}
+
+\subsubsection{Purpose}
+\begin{itemize}
+    \item Expose Dialog platform capabilities as callable tools within the Inquire chat interface
+    \item Enable the LLM to take actions on behalf of the user (search, create, update) within guardrails
+    \item Reduce context-switching: users stay in conversation while the agent executes multi-step workflows
+\end{itemize}
+
+\subsubsection{Tool Categories}
+\begin{itemize}
+    \item \textbf{Read / Query}: search videos, retrieve transcripts, query context graph, list tasks, fetch time entries
+    \item \textbf{Create}: draft tasks, schedule meetings, add comments, log decisions, create time entries
+    \item \textbf{Update}: change task status, edit summaries, link entities, approve time entries
+    \item \textbf{Notify}: send messages, mention users, trigger review requests
+\end{itemize}
+
+\subsubsection{Invocation UX}
+\begin{itemize}
+    \item User asks a question; LLM determines if a tool call is needed
+    \item Tool calls shown inline with a ``Running\ldots'' indicator and result preview
+    \item User can approve, edit, or cancel before the action commits (for write operations)
+    \item Conversation history retains tool inputs and outputs for transparency
+\end{itemize}
+
+\subsubsection{Example Tools}
+\begin{enumerate}
+    \item \texttt{search\_precedents(query, filters)}: semantic search over decision traces
+    \item \texttt{get\_policy(name)}: retrieve internal policy or template text
+    \item \texttt{lookup\_account(name)}: fetch CRM account details via integration
+    \item \texttt{create\_task(project, title, assignee, due)}: draft a new task
+    \item \texttt{update\_task\_status(task\_id, status)}: move task to new column
+    \item \texttt{send\_notification(user\_id, message)}: ping a team member
+    \item \texttt{query\_context\_graph(node\_type, filters)}: traverse knowledge graph
+    \item \texttt{summarize\_meeting(meeting\_id)}: regenerate or fetch meeting summary
+    \item \texttt{get\_time\_entries(user, date\_range)}: retrieve time tracking data
+\end{enumerate}
+
+\subsubsection{Tool Extensibility}
+\begin{itemize}
+    \item Plugin architecture: teams can register custom tools backed by internal APIs
+    \item Tool manifest (JSON schema) describes parameters, permissions, and rate limits
+    \item Versioning and deprecation lifecycle for safe upgrades
+\end{itemize}
+
+\subsubsection{Security and Permissions}
+\begin{itemize}
+    \item Tools inherit the invoking user's permissions; no privilege escalation
+    \item Sensitive tools (delete, bulk update) require explicit confirmation step
+    \item Audit log of all tool invocations with user, input, output, and timestamp
+    \item Rate limiting per user and per tool to prevent abuse
+\end{itemize}
+
+\subsubsection{Metrics and Observability}
+\begin{itemize}
+    \item Tool invocation counts and success/failure rates
+    \item Latency percentiles per tool
+    \item User satisfaction (thumbs up/down on tool results)
+    \item Coverage: which tools are most/least used; candidates for improvement or deprecation
+\end{itemize}
+
+\subsection{Agentic Verification and Corrections}
+
+\subsubsection{Auto-Verification Pipeline}
+\begin{itemize}
+    \item Continuous post-processing of generated summaries and transcripts against trusted sources (team documents, knowledge graph, project artifacts)
+    \item Evidence retrieval with citation snippets and timestamps for each claim
+    \item Claim decomposition and per-claim confidence scoring with rationale traces
+    \item Automatic detection of contradictions, outdated information, and missing context
+\end{itemize}
+
+\subsubsection{Community Notes-Style Corrections}
+\begin{itemize}
+    \item Inline corrective overlays akin to ``community notes'' attached to specific timestamps and statements
+    \item Multi-evidence support where a correction can cite several documents or transcript regions
+    \item Suggestions surfaced to owners/reviewers for approve/merge or dismiss with feedback
+    \item Visibility rules: private-to-team by default, promotable to shared links when approved
+\end{itemize}
+
+\subsubsection{Context Linking Engine}
+\begin{itemize}
+    \item Automatic linking of statements to related entities (projects, files, meetings) in the knowledge graph
+    \item Timestamp-aware anchors that jump the player to the precise moment a statement was made
+    \item Side-by-side view of statement, evidence excerpts, and original source context
+\end{itemize}
+
+\subsubsection{Confidence, Escalation, and Guardrails}
+\begin{itemize}
+    \item Confidence thresholds to auto-apply low-risk corrections; require review for medium/high impact claims
+    \item Reviewer assignment, change history, and audit log for each correction
+    \item Abuse prevention and rate limiting; transparent model versioning and prompt logging
+\end{itemize}
+
+\subsubsection{Dashboards and Workflows}
+\begin{itemize}
+    \item Transcript Review Dashboard listing suggested corrections grouped by topic, project, or meeting
+    \item Bulk triage tools: accept, request more evidence, or mute recurring suggestions
+    \item Quality analytics: correction acceptance rates, average time-to-review, coverage by project
+\end{itemize}
+
+\subsection{Decision Dashboard (Agentic Workflow Graph)}
+
+\subsubsection{Purpose and Scope}
+\begin{itemize}
+    \item Node-based dashboard that converts meeting transcripts into decision workflows
+    \item Helps teams reason about options, constraints, and outcomes (e.g., deal conditions)
+    \item Accelerates alignment by making implicit assumptions explicit and testable
+\end{itemize}
+
+\subsubsection{Node Taxonomy}
+\begin{itemize}
+    \item \textbf{Decision}: a question requiring a choice (e.g., pricing model, contract term)
+    \item \textbf{Condition}: prerequisite or requirement (e.g., security certification, timeline)
+    \item \textbf{Option}: a selectable path with costs/benefits (e.g., 12-month vs. 24-month)
+    \item \textbf{Outcome}: projected result of an option (e.g., close probability, ARR impact)
+    \item \textbf{Evidence}: citations to transcript snippets, files, or prior deals
+    \item \textbf{Action}: next steps with owners and due dates
+    \item \textbf{Risk/Blocker}: identified obstacles with mitigation suggestions
+\end{itemize}
+
+\subsubsection{Graph Semantics and Provenance}
+\begin{itemize}
+    \item Directed edges represent logical relationships: satisfies, blocks, informs, requires
+    \item Every node carries provenance: timestamped transcript spans and linked documents
+    \item Confidence scores per node/edge, with rationale and retrieval citations
+    \item Change history with agent vs. human edits and review status
+\end{itemize}
+
+\subsubsection{Population Pipeline}
+\begin{itemize}
+    \item Agent parses transcript to extract candidate decisions, conditions, and options
+    \item Evidence retrieval grounds each claim in transcript text and attached context
+    \item Deduplication and clustering merge semantically-equivalent nodes across meetings
+    \item Review queue for human validation before graph publication
+\end{itemize}
+
+\subsubsection{Interactive What-If and Scenario Planning}
+\begin{itemize}
+    \item Toggle options to simulate outcomes (e.g., pricing tiers, delivery dates)
+    \item Sensitivity sliders for key assumptions; real-time recalculation of projected outcomes
+    \item Auto-flag inconsistent combinations and missing prerequisites
+    \item Export scenarios as decision memos with linked evidence
+\end{itemize}
+
+\subsubsection{Deal Desk Templates}
+\begin{itemize}
+    \item Predefined templates for common decisions: enterprise deal, renewal, procurement
+    \item Required condition checklists (security, legal, finance) auto-populated from transcript
+    \item Close-plan generation with milestones, owners, and risk register
+\end{itemize}
+
+\subsubsection{Review, Governance, and Safety}
+\begin{itemize}
+    \item Role-based approvals for publishing or updating decision graphs
+    \item Audit trails with version diffs, reviewer comments, and rollback
+    \item Guardrails to prevent ungrounded assertions; evidence required for high-impact claims
+\end{itemize}
+
+\subsubsection{Integrations and Export}
+\begin{itemize}
+    \item Link nodes to CRM opportunities, tasks, or tickets via the generic integration framework
+    \item Export to JSON/CSV/PNG; embed in docs or share links with permissions
+    \item API endpoints to query decisions, conditions, and approved scenarios
+\end{itemize}
+
+\subsubsection{Metrics and Success Criteria}
+\begin{itemize}
+    \item Time-to-decision reduction, approval cycle time, and deal velocity uplift
+    \item Ratio of auto-extracted nodes accepted after review; evidence coverage per decision
+    \item Outcome accuracy tracking: predicted vs. actual results over time
+\end{itemize}
+
+\subsection{Task Suggestions from Progress Update Videos}
+
+\subsubsection{Triggering and Inputs}
+\begin{itemize}
+    \item Triggered automatically after a progress update video is uploaded or recorded (including short status clips)
+    \item Uses transcript, AI summary, and recent activity signals (uploads, comments, calendar events)
+    \item Optional linkage to time-tracking 2-hour summaries to enrich context
+\end{itemize}
+
+\subsubsection{Suggestion Generation}
+\begin{itemize}
+    \item Extracts action items with proposed task title, description, labels, and due date
+    \item Infers project and component from conversation context and knowledge graph links
+    \item Suggests assignees based on ownership history and mention patterns
+    \item Adds evidence citations (timestamped transcript snippets) for each suggested task
+    \item Confidence scoring and rationale for why a task is suggested now
+\end{itemize}
+
+\subsubsection{Mapping to Existing Tasks}
+\begin{itemize}
+    \item Detects potential duplicates or related tasks via semantic similarity
+    \item Recommends status updates (e.g., move to ``in-progress'', adjust due date, add subtask)
+    \item Offers merge of overlapping suggestions into a single consolidated task
+\end{itemize}
+
+\subsubsection{Review and Apply}
+\begin{itemize}
+    \item Review tray after each progress video: accept, edit, merge, or dismiss suggestions
+    \item Bulk actions by project or assignee with keyboard-first workflow
+    \item Audit log of applied suggestions with links back to video timestamps
+\end{itemize}
+
+\subsubsection{UI/UX and Surfacing}
+\begin{itemize}
+    \item Inline suggestions shown alongside the video timeline at relevant timestamps
+    \item Context Sidebar ``Inquire'' tab surfaces suggested tasks with quick-apply
+    \item Project ``Tasks'' view highlights new suggestions awaiting triage
+\end{itemize}
+
+\subsubsection{Governance and Safety}
+\begin{itemize}
+    \item Role-based permissions for who can apply task changes
+    \item Guardrails to prevent high-impact changes without review (e.g., due date reductions)
+    \item Clear separation between suggestions and committed tasks until approval
+\end{itemize}
+
+\subsubsection{Metrics}
+\begin{itemize}
+    \item Suggestion acceptance rate and average time-to-triage
+    \item Reduction in missed action items following updates
+    \item On-time completion uplift for tasks created via suggestions
+\end{itemize}
+
+\section{Mobile and Accessibility}
+
+\subsection{Mobile Applications}
+\begin{itemize}
+    \item Native iOS and Android apps using React Native or Flutter
+    \item Offline-first architecture with local SQLite cache and background sync
+    \item Push notifications for mentions, comments, meeting reminders, and time-tracking prompts
+    \item Video playback with adaptive bitrate streaming and download-for-offline
+    \item Camera capture for quick video uploads and screen recording
+    \item Biometric authentication (Face ID, fingerprint) with Hanko passkey fallback
+\end{itemize}
+
+\subsection{Responsive Web Enhancements}
+\begin{itemize}
+    \item Progressive Web App (PWA) with install prompt and home screen icon
+    \item Touch-optimized controls for video player, kanban boards, and calendar
+    \item Swipe gestures for navigation and task status changes
+    \item Collapsible sidebars and bottom sheets for small screens
+\end{itemize}
+
+\subsection{Accessibility (a11y)}
+\begin{itemize}
+    \item WCAG 2.1 AA compliance audit and remediation
+    \item Keyboard navigation for all interactive elements
+    \item Screen reader support with ARIA labels and live regions
+    \item High-contrast and reduced-motion themes
+    \item Closed captions on all videos with editable VTT tracks
+    \item Transcript panel as alternative to audio content
+\end{itemize}
+
+\subsection{Internationalization (i18n)}
+\begin{itemize}
+    \item Locale detection and language selector
+    \item Externalized strings with ICU MessageFormat for pluralization
+    \item RTL layout support for Arabic, Hebrew, and other scripts
+    \item Date, time, and number formatting per locale
+    \item Community-contributed translations via Crowdin or Weblate
+\end{itemize}
+
+\section{Performance and Scalability}
+
+\subsection{Frontend Performance}
+\begin{itemize}
+    \item Code splitting and lazy loading for routes and heavy components
+    \item Tree-shaking unused dependencies; bundle size budget enforcement
+    \item Service worker caching for static assets and API responses
+    \item Virtualized lists for large video galleries and task boards
+    \item Optimistic UI updates with rollback on failure
+\end{itemize}
+
+\subsection{Backend Scalability}
+\begin{itemize}
+    \item Horizontal scaling of API servers behind load balancer
+    \item Read replicas for database to offload analytics queries
+    \item Connection pooling with PgBouncer or similar
+    \item Rate limiting and request throttling per user and endpoint
+    \item Circuit breakers for external service calls (transcoding, AI providers)
+\end{itemize}
+
+\subsection{Video Delivery}
+\begin{itemize}
+    \item CDN integration (Cloudflare, Fastly, CloudFront) for HLS/DASH segments
+    \item Edge caching with geo-distributed POPs
+    \item Adaptive bitrate ladder tuned per content type (screencasts vs. camera)
+    \item Pre-warming popular content on CDN nodes
+\end{itemize}
+
+\subsection{Observability}
+\begin{itemize}
+    \item Structured logging with correlation IDs across services
+    \item Distributed tracing (OpenTelemetry) for request flow visibility
+    \item Metrics dashboards (Grafana) for latency, error rates, and saturation
+    \item Alerting thresholds with PagerDuty or Opsgenie integration
+    \item Error tracking (Sentry) with source maps for frontend exceptions
+\end{itemize}
+
+\section{Team Collaboration Features}
+
+\subsection{Shared Workspaces}
+\begin{itemize}
+    \item Cross-team project sharing with configurable permissions
+    \item Guest access for external collaborators with limited scope
+    \item Workspace templates for common project structures
+    \item Bulk import/export of projects and videos between teams
+\end{itemize}
+
+\subsection{Approval Workflows}
+\begin{itemize}
+    \item Configurable review stages: draft, pending review, approved, published
+    \item Reviewer assignment rules based on project or content type
+    \item Email and in-app notifications for pending approvals
+    \item Audit trail of approval actions with timestamps and comments
+\end{itemize}
+
+\subsection{Version Control for Content}
+\begin{itemize}
+    \item Video versioning: upload new cut while preserving history
+    \item Diff view for transcript edits showing additions and deletions
+    \item Full version control for comments with visual diff and edit reason tracking
+    \item Rollback to previous versions with one click
+    \item Branching model for parallel review tracks (stretch goal)
+\end{itemize}
+
+\subsection{Consumption \& Attendance Management}
+\begin{itemize}
+    \item Unwatched filters across profiles, teams, and projects
+    \item Personalized content feeds and progress tracking for series
+    \item Meeting attendance frequency tracking and participation consistency scoring
+    \item Attendance auto-tracking from call participation and watch data
+\end{itemize}
+
+\section{Analytics and Insights}
+
+\subsection{Executive Dashboards}
+\begin{itemize}
+    \item Team-wide metrics: total videos, watch hours, engagement trends
+    \item Project health scores based on activity, task completion, and meeting frequency
+    \item Leaderboards for top contributors and most-viewed content
+    \item Exportable PDF and CSV reports for stakeholders
+\end{itemize}
+
+\subsection{Content Analytics}
+\begin{itemize}
+    \item Heatmaps showing which video segments are most rewatched
+    \item Drop-off analysis to identify where viewers lose interest
+    \item Search query analytics to surface unmet content needs
+    \item A/B testing framework for thumbnail and title experiments (future)
+\end{itemize}
+
+\subsection{Advanced Viewership Analytics}
+\begin{itemize}
+    \item Unique viewer tracking with cohort breakdowns
+    \item Engagement heatmaps and per-segment rewatch rates
+    \item Drop-off point clustering and content-quality diagnostics
+    \item Learning efficiency metrics (time-to-understanding proxies)
+\end{itemize}
+
+\subsection{Value Contribution Scoring}
+\begin{itemize}
+    \item Initial algorithm measuring impact across contributions (videos, comments, tasks)
+    \item Peer recognition and validation signals factored into score
+    \item Project completion quality scoring and collaboration multipliers
+\end{itemize}
+
+\subsection{Productivity Insights}
+\begin{itemize}
+    \item Time-to-first-comment and time-to-resolution metrics
+    \item Meeting efficiency: duration trends, action item completion rates
+    \item Task velocity charts per project and assignee
+    \item Burndown and burnup charts for sprint-based teams
+\end{itemize}
+
+\subsection{Sentiment Analysis}
+\begin{itemize}
+    \item NLP-based sentiment scoring for comments, video content, and chat
+    \item Team mood tracking with temporal trends (daily, weekly, monthly)
+    \item Meeting sentiment curves showing emotional engagement over time
+    \item Project-level sentiment aggregation as health indicator
+    \item Anomaly detection: unusual sentiment drops trigger check-in suggestions
+    \item User-level sentiment history to identify burnout risk or celebration moments
+\end{itemize}
+
+\subsection{Radar Graphs and Multi-Dimensional Metrics}
+\begin{itemize}
+    \item Radar visualization for team member profiles: engagement, productivity, collaboration, contribution quality, meeting participation
+    \item Project health radar: velocity, quality, sentiment, team alignment, deadline adherence
+    \item Predictive metrics dashboard with radars for momentum trajectory, burnout risk, performance ceiling
+    \item Interactive drill-down: click on radar dimension to view component metrics and trends
+    \item Comparison radars: individual vs. team average, current vs. historical baseline
+    \item Export radar snapshots for performance reviews and team retrospectives
+\end{itemize}
+
+\section{Intent and Automation}
+
+\subsection{Intent Declaration Framework}
+\begin{itemize}
+    \item ``I intend to\ldots'' declaration system with natural language input
+    \item Time-bound intent tracking: target completion date and priority levels
+    \item Team visibility into individual and collective intents
+    \item Automatic creation of calendar events linked to intents
+    \item Intent status: declared, in-progress, completed, blocked, deferred
+    \item Value points assignment to intents for impact measurement
+\end{itemize}
+
+\subsection{AI Task Management}
+\begin{itemize}
+    \item Automated task suggestion from video content and meeting transcripts
+    \item Intent-to-task conversion with structured fields pre-populated
+    \item Value-based task prioritization using contribution scoring
+    \item Progress tracking and automatic status updates from activity signals
+    \item Task linkage to intents for fulfillment verification
+\end{itemize}
+
+\subsection{Visual Workflow Builder}
+\begin{itemize}
+    \item Node-based interface (n8n/Blender-style) for workflow automation
+    \item \textbf{Trigger Nodes}: Video Uploaded, Value Threshold Met, Intent Declared, Time Window, Manual
+    \item \textbf{Action Nodes}: Create Task, Process Payment, Assign User, Send Notification, Update Status, Log Decision
+    \item \textbf{Logic Nodes}: Value calculations, AI decisions, conditional branching, loops
+    \item \textbf{Payroll Automation Nodes}: Calculate compensation, generate invoices, trigger payments
+    \item Drag-and-drop canvas with connection validation and preview execution
+    \item Template library for common patterns (weekly reviews, compensation cycles, intent checkpoints)
+\end{itemize}
+
+\subsection{Intent Fulfillment Engine}
+\begin{itemize}
+    \item Automated completion checking against stated intents
+    \item LLM-based context matching for intent resolution
+    \item Smart reminder system: escalating notifications based on deadline proximity
+    \item Value realization measurement post-completion
+    \item Blocker detection and escalation when intent cannot be fulfilled
+    \item Deferred intent management with rescheduling suggestions
+\end{itemize}
+
+\subsection{Calendar-Intent Integration}
+\begin{itemize}
+    \item Intent declarations automatically create calendar events
+    \item Scheduled intent reminders triggered from calendar system
+    \item Meeting-to-intent linking for fulfillment verification
+    \item Meeting-based intent validation: ``Did daily standup intent match actual recording time?''
+    \item Automated rescheduling when intents repeatedly missed at scheduled times
+    \item Visual calendar overlays: color-coded intents by status and value
+\end{itemize}
+
+\section{Time Tracking and Payroll}
+
+\subsection{Time Entry and Work Sessions}
+\begin{itemize}
+    \item Manual start/stop work sessions with project and task attribution
+    \item Quick-add fixed-duration entries for meetings or focused sprints
+    \item Notes per session to capture intent, blockers, and outcomes
+    \item Local-first draft entries with resilient offline sync
+    \item Billable vs. non-billable categorization and hourly rates (per user/project)
+\end{itemize}
+
+\subsection{Two-Hour Summary Updates}
+\begin{itemize}
+    \item Gentle prompt every 2 hours to record a short activity summary
+    \item Smart suggestions pre-filled from recent commits, uploads, and meetings
+    \item Option to link one or more tasks worked on during the period for added context (with auto-suggested candidates)
+    \item Threaded roll-up of summaries into end-of-day reports by project
+    \item Optional AI assistance to compress notes into concise deliverables
+\end{itemize}
+
+\subsection{Review and Approval}
+\begin{itemize}
+    \item Manager review queue with filters by person, project, and period
+    \item Change requests and inline comments on entries before approval
+    \item Locking approved periods to prevent retroactive edits
+\end{itemize}
+
+\subsection{Payroll-Ready Exports}
+\begin{itemize}
+    \item Hour totals per user and project with overtime rules
+    \item Export to CSV and JSON; integrations with popular payroll systems
+    \item Audit trail including who created/edited entries and when
+    \item Value-based compensation previews and payout breakdowns
+\end{itemize}
+
+\subsection{Compliance and Privacy}
+\begin{itemize}
+    \item Transparent storage of time data with retention policies
+    \item User visibility into collected session metadata
+    \item Region-aware settings for labor regulations and holidays
+\end{itemize}
+
+\section{Compensation and Performance}
+
+\subsection{Momentum Scoring System}
+\begin{itemize}
+    \item Algorithmic performance scoring aggregating:
+    \begin{itemize}
+        \item Intent completion velocity and quality (vs. historical baseline)
+        \item Engagement and collaboration metrics (comments, mentions, meeting participation)
+        \item Knowledge contribution value (weighted by usage and citations)
+        \item Time efficiency and Return on Time Invested (ROTI)
+        \item Sentiment and team alignment signals
+    \end{itemize}
+    \item Trend analysis and momentum trajectory: accelerating, stable, or declining
+    \item Comparative benchmarking: user score vs. team and role averages
+    \item Anomaly detection for performance changes (positive or concerning)
+    \item Weekly and monthly momentum rollups for stakeholder visibility
+\end{itemize}
+
+\subsection{Performance CRM \& Payroll Integration}
+\begin{itemize}
+    \item Comprehensive analytics for leaders: contribution mapping and value flow analysis
+    \item \textbf{Automated Payroll Processing}:
+    \begin{itemize}
+        \item Value-based compensation calculations from contribution scores and momentum
+        \item Multiple compensation models: flat salary, performance bonus, hybrid
+        \item Transparent payout breakdowns: base + value bonus + role multipliers
+        \item Tax and compliance automation with region-aware rules
+        \item Payment scheduling and execution via Stripe/PayPal/ACH
+    \end{itemize}
+    \item Performance review automation: compiled metrics, peer feedback, radar snapshots
+    \item Compensation benchmarking against market rates and internal peers
+\end{itemize}
+
+\subsection{Advanced Value Verification}
+\begin{itemize}
+    \item \textbf{Seriousness Scoring Algorithm}:
+    \begin{itemize}
+        \item Commitment to value-generating activities (intent completion rate)
+        \item Follow-through quality (task completion within time, quality scores)
+        \item Quality vs. quantity trade-off analysis
+        \item Initiative and proactive behavior signals
+        \item Peer validation and recognition metrics
+    \end{itemize}
+    \item Value authenticity verification: correlation between claimed contributions and evidence
+    \item Gaming-the-system detection: anomalous patterns and red flags
+    \item Confidence scores per contribution with evidence audit trails
+\end{itemize}
+
+\subsection{Compensation Intelligence Dashboard}
+\begin{itemize}
+    \item Real-time earnings calculations: hourly, daily, monthly, annual projections
+    \item Value-based payout simulations: ``if I improve engagement by 20\%, what's my new compensation?''
+    \item Transparent ``why I earned what I earned'' breakdowns:
+    \begin{itemize}
+        \item Contribution-by-contribution itemization
+        \item Momentum bonus calculation with component weights shown
+        \item Comparison to peer averages and historical salary bands
+    \end{itemize}
+    \item Compensation benchmarking against market data and internal peers
+    \item Actionable insights: ``Complete 2 more intents to reach next tier''
+    \item Compensation history and trend analysis
+\end{itemize}
+
+\section{Developer Experience}
+
+\subsection{Frontend Architecture and Frameworks}
+
+\subsubsection{React and TypeScript Foundation}
+Dialog's frontend is built on React 19 with TypeScript for comprehensive type safety. The project uses Vite as the build tool, providing instant hot module replacement (HMR), optimized production builds, and native ESM support. Path aliases (\texttt{@/}) enable clean imports across the component hierarchy.
+
+\subsubsection{ShadCN UI Component System}
+The UI is built using ShadCN UI, a component library based on Radix UI primitives. Unlike traditional component libraries, ShadCN provides copy-paste components that live in the project's codebase, enabling full customization without dependency constraints. Key Radix primitives include:
+
+\begin{itemize}
+    \item \textbf{Dialog, Popover, Tooltip}: Overlay components with accessibility built-in
+    \item \textbf{Dropdown Menu, Select}: Fully accessible form controls
+    \item \textbf{Avatar, Tabs, Collapsible}: Layout and presentation components
+    \item \textbf{Alert Dialog, Hover Card}: Interactive feedback components
+\end{itemize}
+
+Components use \texttt{class-variance-authority} (CVA) for type-safe variant composition and \texttt{clsx}/\texttt{tailwind-merge} for conditional class merging.
+
+\subsubsection{Styling with Tailwind CSS}
+Tailwind CSS v4 provides utility-first styling with the \texttt{@tailwindcss/vite} plugin for zero-config integration. The design system uses CSS variables for theming, enabling light/dark mode via \texttt{next-themes}. Custom design tokens maintain visual consistency across components.
+
+\subsubsection{State Management Patterns}
+\begin{itemize}
+    \item \textbf{React Context}: Global state for authentication, theme, and sidebar context
+    \item \textbf{Custom Hooks}: Encapsulated business logic (\texttt{useAuth}, \texttt{useProject}, \texttt{useVideo})
+    \item \textbf{Local Component State}: useState/useReducer for UI-specific state
+    \item \textbf{URL State}: React Router params and search params for shareable state
+\end{itemize}
+
+\subsubsection{Additional Frontend Libraries}
+\begin{itemize}
+    \item \textbf{React Router Dom}: Client-side routing with nested routes and protected routes
+    \item \textbf{Axios}: HTTP client with interceptors for authentication and error handling
+    \item \textbf{Framer Motion}: Animation library for transitions and gestures
+    \item \textbf{date-fns}: Date manipulation and formatting (lightweight alternative to Moment.js)
+    \item \textbf{Lucide React}: Icon library with 1000+ icons
+    \item \textbf{Sonner}: Toast notification system
+    \item \textbf{cmdk}: Command palette component (Cmd+K interface)
+    \item \textbf{@dnd-kit}: Drag-and-drop functionality for reorderable lists
+\end{itemize}
+
+\subsubsection{Video Player Integration}
+Multiple video player libraries support different use cases:
+\begin{itemize}
+    \item \textbf{@vidstack/react}: Primary player with HLS/DASH support, custom controls
+    \item \textbf{hls.js}: HTTP Live Streaming protocol support
+    \item \textbf{dashjs}: MPEG-DASH adaptive streaming
+    \item \textbf{plyr-react}: Fallback player for simpler use cases
+\end{itemize}
+
+\subsubsection{Authentication Integration}
+\texttt{@teamhanko/hanko-elements} provides Web Components for passkey authentication, enabling passwordless login with WebAuthn. JWT tokens are stored in localStorage with automatic refresh logic.
+
+\subsubsection{Build Optimization}
+Vite configuration includes manual chunk splitting for optimal bundle size:
+\begin{itemize}
+    \item \textbf{react-vendor}: React core libraries
+    \item \textbf{hanko-vendor}: Authentication components
+    \item \textbf{radix-vendor}: All Radix UI primitives
+    \item \textbf{utils-vendor}: Utility libraries (axios, qrcode, clsx)
+\end{itemize}
+
+\subsection{Backend Architecture and Practices}
+
+\subsubsection{Go Language Standards}
+The backend follows idiomatic Go practices with a clean architecture pattern. The codebase is organized into packages by domain (handlers, models, workers, services), with clear separation of concerns.
+
+\subsubsection{Framework and Routing}
+\begin{itemize}
+    \item \textbf{Gin Framework}: High-performance HTTP router with middleware support
+    \item \textbf{GORM}: ORM for PostgreSQL with migration support and query builder
+    \item \textbf{Swaggo}: Automatic OpenAPI/Swagger generation from code annotations
+\end{itemize}
+
+\subsubsection{Project Structure}
+\begin{minted}[fontsize=\small,frame=lines,framesep=2mm]{text}
+backend/
++-- internal/
+|   +-- auth/       # Hanko JWT validation
+|   +-- buckets/    # GCP storage abstraction
+|   +-- config/     # Environment & validation
+|   +-- db/         # Database connection & drivers
+|   +-- handlers/   # HTTP request handlers
+|   +-- models/     # GORM models & schemas
+|   +-- plogger/    # Pretty logging utilities
+|   +-- router/     # Route definitions & middleware
+|   +-- sharelinks/ # Share link logic
+|   +-- tcache/     # Team-scoped caching
+|   +-- workers/    # Background job workers
++-- docs/           # Auto-generated Swagger docs
++-- main.go         # Application entry point
+\end{minted}
+
+\subsubsection{Logging and Observability}
+Structured logging uses Go's \texttt{slog} package with JSON output for production and pretty-printing for development. The \texttt{plogger} package provides color-coded console output with context preservation.
+
+\subsubsection{Error Handling}
+Consistent error handling with structured error responses:
+\begin{itemize}
+    \item HTTP status codes follow REST conventions
+    \item Error responses include \texttt{error}, \texttt{message}, and optional \texttt{details} fields
+    \item Internal errors are logged with full context but sanitized for API responses
+\end{itemize}
+
+\subsection{Code Quality and Standards}
+
+\subsubsection{Frontend Linting and Formatting}
+\begin{itemize}
+    \item \textbf{ESLint 9}: TypeScript-first linting with recommended configs
+    \item \textbf{typescript-eslint}: TypeScript-specific rules and type checking
+    \item \textbf{eslint-plugin-react-hooks}: Enforces Rules of Hooks
+    \item \textbf{eslint-plugin-react-refresh}: Fast refresh compatibility checks
+\end{itemize}
+
+\subsubsection{Backend Code Standards}
+\begin{itemize}
+    \item \textbf{gofmt}: Standard Go formatting
+    \item \textbf{go vet}: Static analysis for common Go mistakes
+    \item \textbf{golangci-lint}: Comprehensive linter aggregator (planned)
+    \item \textbf{go test}: Built-in testing framework with table-driven tests
+\end{itemize}
+
+\subsubsection{TypeScript Configuration}
+Strict mode enabled with:
+\begin{itemize}
+    \item \texttt{noImplicitAny}: Explicit types required
+    \item \texttt{strictNullChecks}: Null safety enforcement
+    \item \texttt{noUnusedLocals/noUnusedParameters}: Dead code detection
+    \item Path mappings: \texttt{@/*} resolves to \texttt{src/*}
+\end{itemize}
+
+\subsection{API and SDK}
+\begin{itemize}
+    \item OpenAPI 3.0 specification with auto-generated documentation (Swagger UI)
+    \item Versioned REST API with deprecation policy and migration guides
+    \item Official SDKs for JavaScript/TypeScript, Python, and Go
+    \item Webhook subscriptions for real-time event delivery (video ready, comment added, task updated)
+    \item OAuth 2.0 / OIDC for third-party integrations with scoped permissions
+\end{itemize}
+
+\subsection{Local Development}
+\begin{itemize}
+    \item Docker Compose stack for one-command local environment
+    \item Hot-reload for frontend (Vite) and backend (Air for Go)
+    \item Seed scripts for sample data: users, projects, videos, tasks
+    \item Mock services for external dependencies (LiveKit, OpenAI, GCP)
+    \item Pre-commit hooks for linting, formatting, and type checking
+\end{itemize}
+
+\subsection{Testing}
+\begin{itemize}
+    \item Unit tests with coverage targets (backend: 80\%, frontend: 70\%)
+    \item Integration tests for API endpoints with in-memory SQLite
+    \item End-to-end tests using Playwright for critical user flows
+    \item Visual regression tests for UI components (Chromatic or Percy)
+    \item Load testing scripts (k6) for performance benchmarking
+\end{itemize}
+
+\subsection{CI/CD Pipeline}
+\begin{itemize}
+    \item GitHub Actions workflows for build, test, and deploy
+    \item Automated preview deployments for pull requests
+    \item Semantic versioning with changelog generation
+    \item Container image scanning for vulnerabilities (Trivy)
+    \item Blue-green deployments with automatic rollback on health check failure
+\end{itemize}
+
+\section{Security and Compliance}
+
+\subsection{Authentication and Identity}
+\begin{itemize}
+    \item Passkey-first authentication via Hanko with WebAuthn support
+    \item Fallback to email magic links for legacy devices
+    \item Multi-factor authentication (MFA) for admin accounts
+    \item Session management with configurable idle and absolute timeouts
+    \item Device trust and anomaly detection (new device alerts)
+\end{itemize}
+
+\subsection{Authorization}
+\begin{itemize}
+    \item Role-based access control (RBAC) at team, project, and entity levels
+    \item Attribute-based policies for fine-grained permissions (ABAC roadmap)
+    \item Permission audit logs with who-did-what-when queries
+    \item Separation of duties for sensitive operations (delete, export)
+\end{itemize}
+
+\subsection{Data Protection}
+\begin{itemize}
+    \item Encryption at rest (AES-256) and in transit (TLS 1.3)
+    \item Customer-managed encryption keys (CMEK) for enterprise tiers
+    \item Data residency options: US, EU, APAC regions
+    \item Personal data export (GDPR Article 20) and deletion (Article 17)
+    \item Anonymization of analytics data after retention period
+\end{itemize}
+
+\subsection{Compliance Certifications}
+\begin{itemize}
+    \item SOC 2 Type II audit (in progress)
+    \item GDPR compliance with Data Processing Agreement (DPA)
+    \item HIPAA Business Associate Agreement (BAA) for healthcare customers
+    \item Accessibility conformance report (VPAT) for government buyers
+\end{itemize}
+
+\section{Infrastructure and DevOps}
+
+\subsection{Cloud Architecture}
+\begin{itemize}
+    \item Primary deployment on Google Cloud Platform (GKE, Cloud Run, Cloud Storage)
+    \item Multi-region failover for high availability (99.9\% SLA target)
+    \item Infrastructure as Code using Terraform with state stored in GCS
+    \item Secret management via Google Secret Manager with rotation policies
+\end{itemize}
+
+\subsection{Database Operations}
+\begin{itemize}
+    \item PostgreSQL on Cloud SQL with automated backups and point-in-time recovery
+    \item Read replicas for analytics workloads
+    \item Connection pooling with PgBouncer
+    \item Schema migrations managed by GORM AutoMigrate with manual review gates
+\end{itemize}
+
+\subsection{Storage and Media}
+\begin{itemize}
+    \item Google Cloud Storage for video assets with lifecycle policies
+    \item CDN (Cloud CDN or Cloudflare) for edge delivery
+    \item Object versioning and soft-delete for accidental deletion recovery
+    \item Storage class transitions (Standard → Nearline → Coldline) for cost optimization
+\end{itemize}
+
+\subsection{Monitoring and Incident Response}
+\begin{itemize}
+    \item Centralized logging in Cloud Logging with retention policies
+    \item Uptime checks and synthetic monitors for critical endpoints
+    \item Incident runbooks documented in Notion/Confluence
+    \item Post-incident review process with blameless retrospectives
+\end{itemize}
+
+\section{Milestones and Timeline}
+
+\subsection{Q1 2026 — Milestone 1: Unified Data Core \& Basic Video Platform}
+\begin{itemize}
+    \item User \& Team management (rich profiles, skill tags, roles)
+    \item Project/workspace structure with permission inheritance \& overrides
+    \item Video upload/processing pipeline; basic player; background queue
+    \item Intelligent file management (multi-format upload, versioning, metadata)
+    \item Advanced comment system (threaded, timestamped, @mentions)
+    \item Calendar core: event creation, reminders; participation auto-tracking
+    \item Consumption \& attendance management: unwatched filters, personalized feeds
+    \item Entity Recognition Engine (initial NER) and knowledge graph foundation
+    \item Basic time \& activity tracking (manual entries, video/meeting capture)
+\end{itemize}
+
+\subsection{Q2 2026 — Milestone 2: Conversation Layer \& Organizational Memory}
+\begin{itemize}
+    \item Complete edit history with visual diffs and edit reasons
+    \item Global RAG knowledge base and semantic search across all content
+    \item Global chat with grounded citations
+    \item Enhanced video player (granular speeds, caption sizing, interactive transcript)
+    \item Smart notification system (digests, priority routing, value achievements)
+    \item Advanced time tracking (allocation, billable vs. non-billable, analytics)
+\end{itemize}
+
+\subsection{Q3 2026 — Milestone 3: Knowledge Visualization \& Real-Time Intelligence}
+\begin{itemize}
+    \item Multi-speaker intelligence (diarization, speaker timelines)
+    \item Knowledge Graph Explorer (Obsidian-style) with value flow mapping
+    \item Calendar analytics: attendance heatmaps, cadence gaps, live join/exit tracking
+    \item Update velocity metrics (schedule vs. actual; punctuality; adherence)
+    \item Live Meeting Assistant (Phase 1): real-time fact-checking; value moment detection
+    \item Advanced viewership analytics; initial value contribution scoring
+\end{itemize}
+
+\subsection{Q4 2026 — Milestone 4: Automation \& Proactive Intelligence}
+\begin{itemize}
+    \item Intent Declaration Framework ("I intend to...") with time-bound tracking
+    \item AI Task Management: intent-to-task conversion; value-based prioritization
+    \item Visual Workflow Builder (node-based triggers, actions, logic; payroll nodes)
+    \item Intent Fulfillment Engine with smart reminders and context matching
+    \item Calendar–intent integration and fulfillment verification
+    \item Advanced time \& value analytics; compensation framework foundation
+    \item Proactive Meeting Assistant (Phase 2): active retrieval; real-time tasking
+\end{itemize}
+
+\paragraph{Looking Ahead (Early 2027) — Milestone 5: Advanced Intelligence \& Performance Ecosystem}
+\begin{itemize}
+    \item Momentum scoring system with trend analysis \& anomaly detection
+    \item Performance CRM \& automated payroll processing (value-based compensation)
+    \item Intelligent threshold system (alerts on momentum/engagement changes)
+    \item Advanced value verification (seriousness scoring; anti-gaming)
+    \item Compensation intelligence dashboard (payout simulations \& breakdowns)
+\end{itemize}
+
+\section{Success Metrics}
+
+\begin{table}[h]
+\centering
+\caption{Success Metrics and Performance Targets}
+\label{tab:success-metrics}
+\small
+\begin{tabular}{|p{1.8cm}|p{3.2cm}|p{1.8cm}|}
+\hline
+\textbf{Category} & \textbf{Metric} & \textbf{Target} \\
+\hline
+\multirow{4}{*}{Engagement} & WAU/DAU ratio & 75\% \\
+& Session duration & 25+ min \\
+& Video completion & 60-80\% \\
+& Comments/video & 5+ \\
+\hline
+\multirow{4}{*}{Productivity} & Time to 1st comment & $<$2h \\
+& Task completion & 85\%+ \\
+& Action items/week & 80\%+ \\
+& Decision traces & 70\%+ \\
+\hline
+\multirow{4}{*}{Platform Health} & API p95 latency & $<$200ms \\
+& Transcode success & 98\%+ \\
+& Uptime & 99.9\% \\
+& Support resolve & $<$24h \\
+\hline
+\multirow{4}{*}{Business} & MRR growth & 15\%+ \\
+& Retention & 95\%+ \\
+& NPS & 50+ \\
+& Feature adoption & 40\%+ \\
+\hline
+\end{tabular}
+\end{table}
+
+\section{Conclusion}
+
+This roadmap outlines an ambitious but achievable vision for Dialog's evolution from a video collaboration platform into a comprehensive workspace intelligence system. Key themes include:
+
+\begin{enumerate}
+    \item \textbf{Institutional Memory}: Context graphs, decision traces, and precedent search transform ephemeral conversations into queryable organizational knowledge.
+    \item \textbf{Agentic Workflows}: LLM-powered verification, task suggestions, and tool libraries reduce manual overhead while maintaining human oversight.
+    \item \textbf{Immersive Collaboration}: Virtual office, skeuomorphic meeting desk, and 3D asset support create richer shared spaces for distributed teams.
+    \item \textbf{Operational Excellence}: Time tracking, payroll integration, and analytics provide visibility into team productivity and project health.
+    \item \textbf{Enterprise Readiness}: Security certifications, compliance controls, and scalable infrastructure prepare Dialog for demanding enterprise deployments.
+\end{enumerate}
+
+Execution will proceed iteratively, with quarterly milestones delivering incremental value while building toward the full vision. Success will be measured by engagement, productivity, platform health, and business metrics tracked against the targets defined above.
+
+\end{document}

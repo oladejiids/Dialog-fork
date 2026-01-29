@@ -17,10 +17,10 @@ interface Recording {
 }
 
 interface RecordingsListProps {
-  callId: string;
+  meetingCode: string;
 }
 
-export function RecordingsList({ callId }: RecordingsListProps) {
+export function RecordingsList({ meetingCode }: RecordingsListProps) {
   const { profile } = useAuth();
   const [recordings, setRecordings] = useState<Recording[]>([]);
   const [loading, setLoading] = useState(true);
@@ -32,17 +32,17 @@ export function RecordingsList({ callId }: RecordingsListProps) {
 
   const fetchCallInfo = useCallback(async () => {
     try {
-      const data = await apiRequest<{ createdBy: string }>(`/calls/${callId}`);
+      const data = await apiRequest<{ createdBy: string }>(`/calls/${meetingCode}`);
       setCall(data);
       setIsOrganizer(data.createdBy === profile?.id);
     } catch (err) {
       console.error('Failed to fetch call info:', err);
     }
-  }, [callId, profile?.id]);
+  }, [meetingCode, profile?.id]);
 
   const fetchRecordings = useCallback(async () => {
     try {
-      const data = await apiRequest<Recording[]>(`/calls/${callId}/recordings`);
+      const data = await apiRequest<Recording[]>(`/calls/${meetingCode}/recordings`);
       setRecordings(data);
     } catch (err) {
       console.error('Failed to fetch recordings:', err);
@@ -50,7 +50,7 @@ export function RecordingsList({ callId }: RecordingsListProps) {
     } finally {
       setLoading(false);
     }
-  }, [callId]);
+  }, [meetingCode]);
 
   useEffect(() => {
     fetchRecordings();
@@ -58,8 +58,7 @@ export function RecordingsList({ callId }: RecordingsListProps) {
   }, [fetchRecordings, fetchCallInfo]);
 
   const handleDownload = (recording: Recording) => {
-    // Stream/download recording
-    window.open(`/api/v1/calls/${callId}/recordings/${recording.id}/stream`, '_blank');
+    window.open(`/api/v1/calls/${meetingCode}/recordings/${recording.id}/stream`, '_blank');
   };
 
   const handleUpload = (recording: Recording) => {
@@ -155,7 +154,7 @@ export function RecordingsList({ callId }: RecordingsListProps) {
         <UploadRecordingModal
           open={uploadModalOpen}
           onOpenChange={setUploadModalOpen}
-          callId={callId}
+          meetingCode={meetingCode}
           recordingId={selectedRecording.id}
           onSuccess={handleUploadSuccess}
         />

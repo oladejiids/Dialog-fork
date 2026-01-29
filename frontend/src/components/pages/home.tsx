@@ -1,5 +1,6 @@
 import { VideoGallery } from "@/components/partials/video-gallery"
 import { useEffect, useState, useRef, useCallback } from "react"
+import { useNavigate, useSearchParams } from "react-router-dom"
 import type { VideoItem } from "@/components/partials/video-gallery"
 import { apiUrl, coerceArrayResponse } from "@/lib/api"
 
@@ -48,6 +49,8 @@ type ProjectWithVideos = {
 }
 
 export default function Home() {
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const myLimit = Number(import.meta.env.VITE_HOME_MY_VIDEOS_LIMIT) || 8
   const projectLimit = Number(import.meta.env.VITE_HOME_PROJECT_VIDEOS_LIMIT) || 8
   
@@ -56,6 +59,15 @@ export default function Home() {
   const [projectsWithVideos, setProjectsWithVideos] = useState<ProjectWithVideos[]>([])
   const [loading, setLoading] = useState(true)
   const pollingIntervalRef = useRef<NodeJS.Timeout | null>(null)
+
+  // Auto-navigate to meeting if meeting code is in URL params
+  useEffect(() => {
+    const meetingCode = searchParams.get('meeting')
+    if (meetingCode) {
+      // Remove the meeting param from URL and navigate to meeting
+      navigate(`/live-call/${meetingCode}`, { replace: true })
+    }
+  }, [searchParams, navigate])
 
   // Set page title
   useEffect(() => {
@@ -162,9 +174,12 @@ export default function Home() {
 
     console.log('Starting video polling - processing videos detected')
     pollingIntervalRef.current = setInterval(() => {
-      console.log('Polling for video updates...')
-      fetchVideos()
-    }, 1000)
+      // Only poll if the tab is visible to save server resources
+      if (document.visibilityState === 'visible') {
+        console.log('Polling for video updates...')
+        fetchVideos()
+      }
+    }, 30000) // Increase to 30 seconds for better server performance
 
     return () => {
       if (pollingIntervalRef.current) {

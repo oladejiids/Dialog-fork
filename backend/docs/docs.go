@@ -20,6 +20,61 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
+        "/auth/complete-signup": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Complete user signup with meeting invite",
+                "parameters": [
+                    {
+                        "description": "Signup completion details",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "401": {
+                        "description": "Not authenticated with Hanko",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "410": {
+                        "description": "Meeting ended - invalid invite",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
         "/auth/me": {
             "get": {
                 "description": "Returns the authenticated user profile from Hanko claims if available; otherwise mock.",
@@ -129,6 +184,110 @@ const docTemplate = `{
                 }
             }
         },
+        "/calls/:id/rsvp": {
+            "get": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "calls"
+                ],
+                "summary": "Get RSVP statuses for a call",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Call ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/models.UserCallRSVP"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "calls"
+                ],
+                "summary": "Update RSVP status for a call",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Call ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "RSVP status (accepted, declined, tentative, awaiting)",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "status": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/models.UserCallRSVP"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/calls/active": {
             "get": {
                 "produces": [
@@ -216,8 +375,124 @@ const docTemplate = `{
                 }
             }
         },
+        "/calls/scheduled": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "calls"
+                ],
+                "summary": "Get scheduled calls for calendar",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Start date (ISO 8601)",
+                        "name": "from",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "End date (ISO 8601)",
+                        "name": "to",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/handlers.ScheduledCallResponse"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/calls/team-invite-code/{meetingCode}": {
+            "get": {
+                "description": "Returns the 4-digit team invite code for the organization that owns the meeting",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "calls"
+                ],
+                "summary": "Get team invite code for a meeting",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Meeting code (e.g., 123-456-789)",
+                        "name": "meetingCode",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
         "/calls/{id}": {
             "get": {
+                "description": "Accepts either a meeting code (primary identifier, e.g., \"113-375-485\") or UUID (for backward compatibility)",
                 "produces": [
                     "application/json"
                 ],
@@ -228,7 +503,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Call ID",
+                        "description": "Call identifier (meeting code or UUID)",
                         "name": "id",
                         "in": "path",
                         "required": true
@@ -251,11 +526,316 @@ const docTemplate = `{
                         }
                     }
                 }
+            },
+            "delete": {
+                "tags": [
+                    "calls"
+                ],
+                "summary": "Delete a scheduled call",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Call ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "calls"
+                ],
+                "summary": "Update a scheduled call",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Call ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Update fields",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/models.Call"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/calls/{id}/active-participants": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "calls"
+                ],
+                "summary": "Get active call participants",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Call ID or meeting code",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/handlers.ActiveParticipantResponse"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/calls/{id}/activities": {
+            "get": {
+                "description": "Retrieve all user activities for a specific call",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Activity"
+                ],
+                "summary": "Get call activities",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Call ID",
+                        "name": "call_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/models.CallActivity"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Record user activities like device switches, speaker toggles, etc.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Activity"
+                ],
+                "summary": "Log user activity",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Call ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Activity details",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.LogActivityAPIRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/calls/{id}/activities/recalculate-durations": {
+            "post": {
+                "description": "Manually trigger duration calculation for mic, camera, and screen share",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Activity"
+                ],
+                "summary": "Recalculate device durations",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Call ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
             }
         },
         "/calls/{id}/chat": {
             "get": {
-                "description": "Retrieves all chat messages for a call",
+                "description": "Retrieves all chat messages and transcript segments for a call as Comments",
                 "consumes": [
                     "application/json"
                 ],
@@ -281,7 +861,7 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/models.ChatMessage"
+                                "$ref": "#/definitions/models.Comment"
                             }
                         }
                     },
@@ -302,7 +882,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "Saves a chat message to the database",
+                "description": "Saves a chat message to the database as a Comment with commentType='chat'. Can reply to regular chat messages or transcript segments.",
                 "consumes": [
                     "application/json"
                 ],
@@ -322,7 +902,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Message Content",
+                        "description": "Message Content (text, replyToId, replyToTranscriptId)",
                         "name": "body",
                         "in": "body",
                         "required": true,
@@ -335,11 +915,81 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/models.ChatMessage"
+                            "$ref": "#/definitions/models.Comment"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/calls/{id}/emoji-reaction": {
+            "post": {
+                "description": "Logs when a user sends an emoji reaction during a live call",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Calls"
+                ],
+                "summary": "Send Emoji Reaction",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Call ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Emoji Data",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "type": "object",
                             "additionalProperties": true
@@ -383,6 +1033,76 @@ const docTemplate = `{
                             "additionalProperties": {
                                 "type": "string"
                             }
+                        }
+                    }
+                }
+            }
+        },
+        "/calls/{id}/hand-raise": {
+            "post": {
+                "description": "Raises or lowers hand during a live call",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Calls"
+                ],
+                "summary": "Update Hand Raise Status",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Call ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Hand raise status",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
                         }
                     }
                 }
@@ -563,6 +1283,53 @@ const docTemplate = `{
                 }
             }
         },
+        "/calls/{id}/participation": {
+            "get": {
+                "description": "Retrieve participation summary for all users in a call",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Activity"
+                ],
+                "summary": "Get participation summary",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Call ID",
+                        "name": "call_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/models.CallParticipationSummary"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
         "/calls/{id}/recording/start": {
             "post": {
                 "consumes": [
@@ -574,7 +1341,7 @@ const docTemplate = `{
                 "tags": [
                     "calls"
                 ],
-                "summary": "Start recording a call (organizer only)",
+                "summary": "Start recording a call (members and owners only)",
                 "parameters": [
                     {
                         "type": "string",
@@ -603,7 +1370,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "Only organizer can start recording",
+                        "description": "Only members and owners can start recording (guests cannot)",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -649,7 +1416,7 @@ const docTemplate = `{
                 "tags": [
                     "calls"
                 ],
-                "summary": "Stop recording a call (organizer only)",
+                "summary": "Stop recording a call (members and owners only)",
                 "parameters": [
                     {
                         "type": "string",
@@ -686,7 +1453,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "Only organizer can stop recording",
+                        "description": "Only members and owners can stop recording (guests cannot)",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -923,6 +1690,161 @@ const docTemplate = `{
                             "additionalProperties": {
                                 "type": "string"
                             }
+                        }
+                    }
+                }
+            }
+        },
+        "/calls/{id}/transcript": {
+            "get": {
+                "description": "Retrieve the complete transcript for a call including all segments",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Transcripts"
+                ],
+                "summary": "Get call transcript",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Call ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/models.Transcript"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/calls/{id}/transcript/export": {
+            "get": {
+                "description": "Export transcript in various formats (text, srt, json)",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "text/plain"
+                ],
+                "tags": [
+                    "Transcripts"
+                ],
+                "summary": "Export call transcript",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Call ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "default": "text",
+                        "description": "Export format (text, srt, json)",
+                        "name": "format",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Transcript content",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/calls/{id}/users/{user_id}/activities": {
+            "get": {
+                "description": "Retrieve all activities for a specific user in a call",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Activity"
+                ],
+                "summary": "Get user activities in call",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Call ID",
+                        "name": "call_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "User ID",
+                        "name": "user_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/models.CallActivity"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
                         }
                     }
                 }
@@ -2829,6 +3751,9 @@ const docTemplate = `{
         },
         "/teams/join/{code}": {
             "post": {
+                "consumes": [
+                    "application/json"
+                ],
                 "produces": [
                     "application/json"
                 ],
@@ -2843,6 +3768,14 @@ const docTemplate = `{
                         "name": "code",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "description": "Optional meeting code to auto-join project",
+                        "name": "meetingCode",
+                        "in": "body",
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -3264,6 +4197,61 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/users/search": {
+            "post": {
+                "description": "Search for users by username or email address (used for participant selection)",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "users"
+                ],
+                "summary": "Search for users by username or email",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Username to search for",
+                        "name": "username",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Email to search for",
+                        "name": "email",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "General search query (searches username and email)",
+                        "name": "q",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/models.User"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/handlers.ErrorEnvelope"
                         }
@@ -4933,6 +5921,175 @@ const docTemplate = `{
                     }
                 }
             }
+        },
+        "/webhooks/livekit/transcripts": {
+            "post": {
+                "description": "Webhook endpoint to receive real-time transcription data from Python agent",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Transcripts"
+                ],
+                "summary": "Receive transcript webhook from transcription agent",
+                "parameters": [
+                    {
+                        "description": "Transcript webhook payload",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TranscriptWebhookPayload"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/webhooks/livekit/transcripts/lock/acquire": {
+            "post": {
+                "description": "Acquires a distributed lock to prevent multiple transcription agents from working on the same call",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Transcripts"
+                ],
+                "summary": "Acquire transcription agent lock",
+                "parameters": [
+                    {
+                        "description": "Lock request (call_id, room_name, agent_identity)",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "409": {
+                        "description": "Lock already held by another agent",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/webhooks/livekit/transcripts/lock/release": {
+            "post": {
+                "description": "Releases a distributed lock when transcription is complete",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Transcripts"
+                ],
+                "summary": "Release transcription agent lock",
+                "parameters": [
+                    {
+                        "description": "Lock release request (call_id, room_name, agent_identity, lock_id)",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorEnvelope"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
@@ -4958,6 +6115,20 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.ActiveParticipantResponse": {
+            "type": "object",
+            "properties": {
+                "displayName": {
+                    "type": "string"
+                },
+                "identity": {
+                    "type": "string"
+                },
+                "userId": {
                     "type": "string"
                 }
             }
@@ -5131,6 +6302,35 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.CallAttendee": {
+            "type": "object",
+            "properties": {
+                "avatar": {
+                    "type": "string",
+                    "example": "https://example.com/avatar.jpg"
+                },
+                "email": {
+                    "type": "string",
+                    "example": "user@example.com"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "user-uuid"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "John Doe"
+                },
+                "role": {
+                    "type": "string",
+                    "example": "organizer"
+                },
+                "rsvpStatus": {
+                    "type": "string",
+                    "example": "accepted"
+                }
+            }
+        },
         "handlers.CaptionTrack": {
             "type": "object",
             "properties": {
@@ -5178,6 +6378,16 @@ const docTemplate = `{
                 "id": {
                     "type": "string",
                     "example": "comment-uuid"
+                },
+                "parentCommentId": {
+                    "type": "string",
+                    "example": "parent-comment-uuid"
+                },
+                "replies": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.CommentItem"
+                    }
                 },
                 "text": {
                     "type": "string",
@@ -5354,6 +6564,17 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.DeviceAPIObject": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
         "handlers.ErrorEnvelope": {
             "type": "object",
             "properties": {
@@ -5488,6 +6709,52 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.LogActivityAPIRequest": {
+            "type": "object",
+            "required": [
+                "activityType"
+            ],
+            "properties": {
+                "action": {
+                    "description": "For toggles: \"mute\"/\"unmute\", \"enable\"/\"disable\"",
+                    "type": "string"
+                },
+                "activityType": {
+                    "description": "\"device_switch\", \"speaker_toggle\", \"mic_toggle\", \"camera_toggle\", \"caption_toggle\"",
+                    "type": "string"
+                },
+                "deviceId": {
+                    "type": "string"
+                },
+                "deviceName": {
+                    "type": "string"
+                },
+                "deviceType": {
+                    "description": "\"microphone\", \"speaker\", \"camera\"",
+                    "type": "string"
+                },
+                "fromDevice": {
+                    "description": "For device switches",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/handlers.DeviceAPIObject"
+                        }
+                    ]
+                },
+                "idempotencyKey": {
+                    "description": "Prevent duplicate activities",
+                    "type": "string"
+                },
+                "toDevice": {
+                    "description": "For device switches",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/handlers.DeviceAPIObject"
+                        }
+                    ]
+                }
+            }
+        },
         "handlers.MultipartPart": {
             "type": "object",
             "properties": {
@@ -5611,6 +6878,83 @@ const docTemplate = `{
                 "videosLimit": {
                     "type": "integer",
                     "example": 1000
+                }
+            }
+        },
+        "handlers.ScheduledCallResponse": {
+            "type": "object",
+            "properties": {
+                "attendees": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.CallAttendee"
+                    }
+                },
+                "createdAt": {
+                    "type": "string",
+                    "example": "2025-01-01T00:00:00Z"
+                },
+                "createdBy": {
+                    "type": "string",
+                    "example": "user-uuid"
+                },
+                "description": {
+                    "type": "string",
+                    "example": "Daily standup meeting"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "call-uuid"
+                },
+                "location": {
+                    "type": "string",
+                    "example": "Conference Room A"
+                },
+                "meetingCode": {
+                    "type": "string",
+                    "example": "ABC-123-XYZ"
+                },
+                "meetingType": {
+                    "type": "string",
+                    "example": "standup"
+                },
+                "organizerName": {
+                    "type": "string",
+                    "example": "Jane Smith"
+                },
+                "projectSlug": {
+                    "type": "string",
+                    "example": "project-alpha"
+                },
+                "recurrenceEndDate": {
+                    "type": "string",
+                    "example": "2025-12-31T00:00:00Z"
+                },
+                "recurrenceExceptions": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "recurrenceRule": {
+                    "type": "string",
+                    "example": "FREQ=DAILY"
+                },
+                "scheduledEndTime": {
+                    "type": "string",
+                    "example": "2025-01-01T11:00:00Z"
+                },
+                "scheduledStartTime": {
+                    "type": "string",
+                    "example": "2025-01-01T10:00:00Z"
+                },
+                "timezone": {
+                    "type": "string",
+                    "example": "America/New_York"
+                },
+                "title": {
+                    "type": "string",
+                    "example": "Team Standup"
                 }
             }
         },
@@ -5827,6 +7171,64 @@ const docTemplate = `{
                 "text": {
                     "type": "string",
                     "example": "Hello and welcome to this video."
+                }
+            }
+        },
+        "handlers.TranscriptSegmentPayload": {
+            "type": "object",
+            "properties": {
+                "confidence": {
+                    "type": "number"
+                },
+                "end_time_ms": {
+                    "type": "integer"
+                },
+                "is_final": {
+                    "type": "boolean"
+                },
+                "participant_identity": {
+                    "type": "string"
+                },
+                "speaker_id": {
+                    "type": "string"
+                },
+                "speaker_name": {
+                    "type": "string"
+                },
+                "start_time_ms": {
+                    "type": "integer"
+                },
+                "text": {
+                    "type": "string"
+                },
+                "words": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.TranscriptWebhookPayload": {
+            "type": "object",
+            "properties": {
+                "call_id": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "event": {
+                    "type": "string"
+                },
+                "segment": {
+                    "$ref": "#/definitions/handlers.TranscriptSegmentPayload"
+                },
+                "segments": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.TranscriptSegmentPayload"
+                    }
+                },
+                "transcript_id": {
+                    "type": "string"
                 }
             }
         },
@@ -6103,6 +7505,35 @@ const docTemplate = `{
                 }
             }
         },
+        "models.ActivityType": {
+            "type": "string",
+            "enum": [
+                "join",
+                "leave",
+                "mic_change",
+                "speaker_change",
+                "camera_change",
+                "caption_change",
+                "screen_share_start",
+                "screen_share_stop",
+                "hand_raise",
+                "hand_lower",
+                "emoji_reaction"
+            ],
+            "x-enum-varnames": [
+                "ActivityTypeJoin",
+                "ActivityTypeLeave",
+                "ActivityTypeMicChange",
+                "ActivityTypeSpeakerChange",
+                "ActivityTypeCameraChange",
+                "ActivityTypeCaptionChange",
+                "ActivityTypeScreenShareStart",
+                "ActivityTypeScreenShareStop",
+                "ActivityTypeHandRaise",
+                "ActivityTypeHandLower",
+                "ActivityTypeEmojiReaction"
+            ]
+        },
         "models.Call": {
             "type": "object",
             "properties": {
@@ -6118,16 +7549,35 @@ const docTemplate = `{
                 "createdBy": {
                     "type": "string"
                 },
+                "description": {
+                    "type": "string"
+                },
                 "endedAt": {
                     "type": "string"
                 },
+                "guestsAllowed": {
+                    "description": "Guest access controls",
+                    "type": "boolean"
+                },
                 "id": {
                     "type": "string"
+                },
+                "inviteWholeTeam": {
+                    "type": "boolean"
+                },
+                "invitedUserIds": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "isRecordingActive": {
                     "type": "boolean"
                 },
                 "lastEmptyAt": {
+                    "type": "string"
+                },
+                "location": {
                     "type": "string"
                 },
                 "meetingCode": {
@@ -6136,10 +7586,25 @@ const docTemplate = `{
                 "organizerUserId": {
                     "type": "string"
                 },
+                "parentCallId": {
+                    "type": "string"
+                },
                 "projectSlug": {
                     "type": "string"
                 },
+                "recurrenceEndDate": {
+                    "type": "string"
+                },
+                "recurrenceRule": {
+                    "type": "string"
+                },
                 "roomName": {
+                    "type": "string"
+                },
+                "scheduledEndTime": {
+                    "type": "string"
+                },
+                "scheduledStartTime": {
                     "type": "string"
                 },
                 "startedAt": {
@@ -6148,7 +7613,60 @@ const docTemplate = `{
                 "status": {
                     "type": "string"
                 },
+                "teamId": {
+                    "type": "string"
+                },
+                "timezone": {
+                    "type": "string"
+                },
                 "title": {
+                    "type": "string"
+                },
+                "transcriptEnabled": {
+                    "description": "Transcription fields",
+                    "type": "boolean"
+                },
+                "transcriptId": {
+                    "type": "string"
+                },
+                "transcriptLanguage": {
+                    "type": "string"
+                },
+                "updatedAt": {
+                    "type": "string"
+                },
+                "visibility": {
+                    "description": "\"public\", \"team\", \"private\"",
+                    "type": "string"
+                }
+            }
+        },
+        "models.CallActivity": {
+            "type": "object",
+            "properties": {
+                "activityType": {
+                    "$ref": "#/definitions/models.ActivityType"
+                },
+                "callId": {
+                    "type": "string"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "details": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "idempotencyKey": {
+                    "description": "Prevent duplicates (partial unique index)",
+                    "type": "string"
+                },
+                "timestamp": {
+                    "type": "string"
+                },
+                "userId": {
                     "type": "string"
                 }
             }
@@ -6172,6 +7690,47 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "participantIdentity": {
+                    "type": "string"
+                },
+                "userId": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.CallParticipationSummary": {
+            "type": "object",
+            "properties": {
+                "callId": {
+                    "type": "string"
+                },
+                "cameraEnabledDurationSeconds": {
+                    "type": "integer"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "firstJoinAt": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "joinCount": {
+                    "type": "integer"
+                },
+                "lastLeaveAt": {
+                    "type": "string"
+                },
+                "micEnabledDurationSeconds": {
+                    "type": "integer"
+                },
+                "screenShareDurationSeconds": {
+                    "type": "integer"
+                },
+                "totalDurationSeconds": {
+                    "type": "integer"
+                },
+                "updatedAt": {
                     "type": "string"
                 },
                 "userId": {
@@ -6211,10 +7770,16 @@ const docTemplate = `{
                 }
             }
         },
-        "models.ChatMessage": {
+        "models.Comment": {
             "type": "object",
             "properties": {
-                "callId": {
+                "author": {
+                    "$ref": "#/definitions/models.User"
+                },
+                "authorId": {
+                    "type": "string"
+                },
+                "commentType": {
                     "type": "string"
                 },
                 "createdAt": {
@@ -6223,30 +7788,22 @@ const docTemplate = `{
                 "id": {
                     "type": "string"
                 },
-                "isBot": {
-                    "type": "boolean"
-                },
-                "replyTo": {
-                    "description": "Associations",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/models.ChatMessage"
-                        }
-                    ]
-                },
-                "replyToId": {
-                    "type": "string"
-                },
-                "senderIdentity": {
-                    "type": "string"
-                },
-                "senderName": {
+                "parentCommentId": {
                     "type": "string"
                 },
                 "text": {
                     "type": "string"
                 },
-                "userId": {
+                "timestampSec": {
+                    "type": "number"
+                },
+                "transcriptSegment": {
+                    "$ref": "#/definitions/models.TranscriptSegment"
+                },
+                "transcriptSegmentId": {
+                    "type": "string"
+                },
+                "videoId": {
                     "type": "string"
                 }
             }
@@ -6287,11 +7844,20 @@ const docTemplate = `{
                 "message": {
                     "type": "string"
                 },
+                "projectSlug": {
+                    "type": "string"
+                },
                 "read": {
                     "type": "boolean"
                 },
                 "readAt": {
                     "type": "string"
+                },
+                "taskId": {
+                    "type": "integer"
+                },
+                "taskNumber": {
+                    "type": "integer"
                 },
                 "title": {
                     "type": "string"
@@ -6311,10 +7877,18 @@ const docTemplate = `{
         "models.NotificationType": {
             "type": "string",
             "enum": [
-                "comment"
+                "comment",
+                "mention",
+                "task_assigned",
+                "task_comment",
+                "task_mention"
             ],
             "x-enum-varnames": [
-                "NotificationTypeComment"
+                "NotificationTypeComment",
+                "NotificationTypeMention",
+                "NotificationTypeTaskAssigned",
+                "NotificationTypeTaskComment",
+                "NotificationTypeTaskMention"
             ]
         },
         "models.ShareLink": {
@@ -6398,6 +7972,183 @@ const docTemplate = `{
                 }
             }
         },
+        "models.Transcript": {
+            "type": "object",
+            "properties": {
+                "call": {
+                    "description": "Relations",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/models.Call"
+                        }
+                    ]
+                },
+                "callId": {
+                    "type": "string"
+                },
+                "completedAt": {
+                    "type": "string"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "language": {
+                    "type": "string"
+                },
+                "segments": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.TranscriptSegment"
+                    }
+                },
+                "speakers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.TranscriptSpeaker"
+                    }
+                },
+                "startedAt": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "totalSegments": {
+                    "type": "integer"
+                },
+                "totalWords": {
+                    "type": "integer"
+                },
+                "updatedAt": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.TranscriptSegment": {
+            "type": "object",
+            "properties": {
+                "call": {
+                    "$ref": "#/definitions/models.Call"
+                },
+                "callId": {
+                    "type": "string"
+                },
+                "confidence": {
+                    "type": "number"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "durationMs": {
+                    "type": "integer"
+                },
+                "endTimeMs": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "isFinal": {
+                    "type": "boolean"
+                },
+                "participantIdentity": {
+                    "type": "string"
+                },
+                "sequenceNumber": {
+                    "type": "integer"
+                },
+                "speakerId": {
+                    "type": "string"
+                },
+                "speakerName": {
+                    "type": "string"
+                },
+                "startTimeMs": {
+                    "type": "integer"
+                },
+                "text": {
+                    "type": "string"
+                },
+                "transcript": {
+                    "description": "Relations",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/models.Transcript"
+                        }
+                    ]
+                },
+                "transcriptId": {
+                    "type": "string"
+                },
+                "user": {
+                    "$ref": "#/definitions/models.User"
+                },
+                "userId": {
+                    "type": "string"
+                },
+                "words": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.TranscriptSpeaker": {
+            "type": "object",
+            "properties": {
+                "createdAt": {
+                    "type": "string"
+                },
+                "firstSpokeAtMs": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "lastSpokeAtMs": {
+                    "type": "integer"
+                },
+                "mappingConfidence": {
+                    "type": "number"
+                },
+                "participantIdentity": {
+                    "type": "string"
+                },
+                "participantName": {
+                    "type": "string"
+                },
+                "speakerId": {
+                    "type": "string"
+                },
+                "totalDurationMs": {
+                    "type": "integer"
+                },
+                "totalSegments": {
+                    "type": "integer"
+                },
+                "transcript": {
+                    "description": "Relations",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/models.Transcript"
+                        }
+                    ]
+                },
+                "transcriptId": {
+                    "type": "string"
+                },
+                "updatedAt": {
+                    "type": "string"
+                },
+                "user": {
+                    "$ref": "#/definitions/models.User"
+                },
+                "userId": {
+                    "type": "string"
+                }
+            }
+        },
         "models.User": {
             "type": "object",
             "properties": {
@@ -6420,6 +8171,30 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "updatedAt": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.UserCallRSVP": {
+            "type": "object",
+            "properties": {
+                "callId": {
+                    "type": "string"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "'accepted', 'declined', 'tentative', 'awaiting'",
+                    "type": "string"
+                },
+                "updatedAt": {
+                    "type": "string"
+                },
+                "userId": {
                     "type": "string"
                 }
             }

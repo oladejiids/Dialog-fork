@@ -1,0 +1,28 @@
+@startuml
+start
+:Design Request;
+
+repeat
+  :Draft a Concept;
+  :Draft 3D Model;
+  
+  repeat
+    if (Decide) then (Simulation)
+      :Order Simulation;
+      :Simulation Result;
+    else (Prototype)
+      :Order Prototype;
+      :Prototype Test;
+    endif
+    backward:                                                           ;
+  repeat while (Meet Target?) is (no) not (yes)
+
+  :Update 3D Model;
+  :Make 2D Drawing;
+  :Order Sample;
+  :Test Sample;
+
+repeat while (Meet Target?) is (no) not (yes)
+
+stop
+@enduml

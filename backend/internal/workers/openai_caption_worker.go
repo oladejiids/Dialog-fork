@@ -56,52 +56,77 @@ func (w *VideoWorker) generateTranscriptOpenAI(ctx context.Context, videoID, tea
 		return fmt.Errorf("OpenAI client not initialized")
 	}
 
-	// Increase timeout to 45 minutes for long videos
-	// OpenAI Whisper can take 15-45+ minutes for hour-long videos
-	apiCtx, cancel := context.WithTimeout(ctx, 90*time.Minute)
-	defer cancel()
+	const maxFileSize = 24 * 1024 * 1024 // 24MB to be safe under 25MB limit
+	const chunkDuration = 1200           // 20 minutes in seconds
 
-	slog.Info("Calling OpenAI Whisper API", "video_id", videoID, "audio_size_mb", float64(audioInfo.Size())/(1024*1024))
-	startTime := time.Now()
+	var finalResp openai.AudioResponse
 
-	done := make(chan struct{})
-	go func() {
-		ticker := time.NewTicker(30 * time.Second)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-done:
-				return
-			case <-ticker.C:
-				elapsed := time.Since(startTime)
-				slog.Info("Still waiting for Whisper API response", "video_id", videoID, "elapsed_seconds", elapsed.Seconds())
+	if audioInfo.Size() <= maxFileSize {
+		resp, err := w.callWhisperWithRetry(ctx, audioPath, videoID)
+		if err != nil {
+			return err
+		}
+		finalResp = *resp
+	} else {
+		slog.Info("Audio file too large, splitting into chunks", "video_id", videoID, "size_mb", float64(audioInfo.Size())/(1024*1024))
+		chunksDir := filepath.Join(tmpDir, "chunks")
+		if err := os.MkdirAll(chunksDir, 0755); err != nil {
+			return fmt.Errorf("failed to create chunks directory: %w", err)
+		}
+
+		// Split audio into chunks using ffmpeg
+		// -f segment splits the file, -segment_time specifies the length
+		// -c copy is fast but might be inaccurate for some formats; libopus in webm is usually fine with it
+		cmd := exec.Command("ffmpeg", "-i", audioPath, "-f", "segment", "-segment_time", fmt.Sprintf("%d", chunkDuration), "-c", "copy", filepath.Join(chunksDir, "chunk_%03d.webm"))
+		if output, err := cmd.CombinedOutput(); err != nil {
+			slog.Error("Failed to split audio", "error", err, "output", string(output))
+			return fmt.Errorf("failed to split audio: %w", err)
+		}
+
+		chunkFiles, err := filepath.Glob(filepath.Join(chunksDir, "chunk_*.webm"))
+		if err != nil || len(chunkFiles) == 0 {
+			return fmt.Errorf("failed to find audio chunks: %w", err)
+		}
+
+		var totalDuration float64
+		for i, chunkPath := range chunkFiles {
+			slog.Info("Processing audio chunk", "video_id", videoID, "chunk", i, "total_chunks", len(chunkFiles))
+			resp, err := w.callWhisperWithRetry(ctx, chunkPath, videoID)
+			if err != nil {
+				return fmt.Errorf("failed to process chunk %d: %w", i, err)
+			}
+
+			// Adjust timestamps and append segments
+			for _, segment := range resp.Segments {
+				segment.Start += totalDuration
+				segment.End += totalDuration
+				finalResp.Segments = append(finalResp.Segments, segment)
+			}
+
+			// Use the chunk's duration to offset the next chunk's segments
+			// If Whisper doesn't return duration per chunk reliably, we'd need ffprobe
+			if resp.Duration > 0 {
+				totalDuration += resp.Duration
+			} else {
+				// Fallback to extraction duration if possible, or skip (though it might cause overlap)
+				slog.Warn("Whisper did not return duration for chunk", "video_id", videoID, "chunk", i)
+				// We could use ffprobe here if needed
+			}
+
+			if i == 0 {
+				finalResp.Language = resp.Language
 			}
 		}
-	}()
-
-	resp, err := w.openAIClient.CreateTranscription(apiCtx, openai.AudioRequest{
-		Model:    openai.Whisper1,
-		FilePath: audioPath,
-		Format:   openai.AudioResponseFormatVerboseJSON,
-		Language: "",
-	})
-
-	close(done)
-
-	elapsed := time.Since(startTime)
-	if err != nil {
-		slog.Error("Whisper API call failed", "error", err, "elapsed_seconds", elapsed.Seconds(), "audio_size_mb", float64(audioInfo.Size())/(1024*1024))
-		return fmt.Errorf("failed to create transcription: %w", err)
+		finalResp.Duration = totalDuration
 	}
 
 	slog.Info("Whisper transcription completed",
 		"video_id", videoID,
-		"language", resp.Language,
-		"duration", resp.Duration,
-		"segments", len(resp.Segments),
-		"elapsed_seconds", elapsed.Seconds())
+		"language", finalResp.Language,
+		"duration", finalResp.Duration,
+		"segments", len(finalResp.Segments))
 
-	vttContent := w.convertToWebVTTOpenAI(resp)
+	vttContent := w.convertToWebVTTOpenAI(finalResp)
 
 	vttKey := fmt.Sprintf("captions/%s/%s.vtt", teamID, videoID)
 	vttReader := strings.NewReader(vttContent)
@@ -110,12 +135,24 @@ func (w *VideoWorker) generateTranscriptOpenAI(ctx context.Context, videoID, tea
 	}
 
 	captionID := uuid.New().String()
-	languageLabel := w.getLanguageLabel(resp.Language)
+	languageLabel := w.getLanguageLabel(finalResp.Language)
+
+	// Verify the video still exists before inserting caption track
+	// (video might have been deleted during processing)
+	var videoExists bool
+	if err := w.db.Model(&models.Video{}).Select("1").Where("id = ? AND team_id = ?", videoID, teamID).Limit(1).Row().Scan(&videoExists); err != nil {
+		slog.Warn("Failed to verify video exists before inserting caption", "video_id", videoID, "error", err)
+		return fmt.Errorf("failed to verify video exists: %w", err)
+	}
+	if !videoExists {
+		slog.Info("Video was deleted during caption generation, skipping caption track insert", "video_id", videoID)
+		return nil // Don't error out - this is expected if user deletes video during processing
+	}
 
 	caption := models.CaptionTrack{
 		ID:       captionID,
 		VideoID:  videoID,
-		Lang:     resp.Language,
+		Lang:     finalResp.Language,
 		Label:    &languageLabel,
 		URL:      fmt.Sprintf("/api/v1/videos/%s/captions/%s/file", videoID, captionID),
 		FileUUID: &captionID,
@@ -125,8 +162,64 @@ func (w *VideoWorker) generateTranscriptOpenAI(ctx context.Context, videoID, tea
 		return fmt.Errorf("failed to save caption track: %w", err)
 	}
 
-	slog.Info("Transcript saved successfully", "video_id", videoID, "language", resp.Language, "caption_id", captionID)
+	slog.Info("Transcript saved successfully", "video_id", videoID, "language", finalResp.Language, "caption_id", captionID)
 	return nil
+}
+
+func (w *VideoWorker) callWhisperWithRetry(ctx context.Context, audioPath, videoID string) (*openai.AudioResponse, error) {
+	var lastErr error
+	maxRetries := 3
+	startTime := time.Now()
+
+	for attempt := 0; attempt < maxRetries; attempt++ {
+		if attempt > 0 {
+			slog.Info("Retrying Whisper API call", "video_id", videoID, "attempt", attempt, "error", lastErr)
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(time.Duration(attempt) * 5 * time.Second): // Simple backoff
+			}
+		}
+
+		// Increase timeout to 90 minutes for long videos
+		apiCtx, cancel := context.WithTimeout(ctx, 90*time.Minute)
+		defer cancel()
+
+		done := make(chan struct{})
+		go func() {
+			ticker := time.NewTicker(30 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-done:
+					return
+				case <-ticker.C:
+					elapsed := time.Since(startTime)
+					slog.Info("Still waiting for Whisper API response", "video_id", videoID, "elapsed_seconds", elapsed.Seconds())
+				}
+			}
+		}()
+
+		resp, err := w.openAIClient.CreateTranscription(apiCtx, openai.AudioRequest{
+			Model:    openai.Whisper1,
+			FilePath: audioPath,
+			Format:   openai.AudioResponseFormatVerboseJSON,
+			Language: "",
+		})
+		close(done)
+
+		if err == nil {
+			return &resp, nil
+		}
+
+		lastErr = err
+		// If it's a 4xx error (other than 429), don't retry
+		if strings.Contains(err.Error(), "status code: 4") && !strings.Contains(err.Error(), "429") {
+			break
+		}
+	}
+
+	return nil, fmt.Errorf("whisper API call failed after %d attempts: %w", maxRetries, lastErr)
 }
 
 // convertToWebVTTOpenAI converts OpenAI Whisper response to WebVTT format and limits cue length.

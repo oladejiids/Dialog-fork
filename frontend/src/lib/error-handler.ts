@@ -1,17 +1,17 @@
-import { toast } from "sonner"
+import { toast } from "sonner";
 
 export interface ApiError {
   error?: {
-    code?: string
-    message?: string
-  }
-  message?: string
+    code?: string;
+    message?: string;
+  };
+  message?: string;
 }
 
 export interface ErrorHandlerOptions {
-  showToast?: boolean
-  fallbackMessage?: string
-  context?: string
+  showToast?: boolean;
+  fallbackMessage?: string;
+  context?: string;
 }
 
 /**
@@ -19,32 +19,32 @@ export interface ErrorHandlerOptions {
  */
 export function extractErrorMessage(error: unknown): string {
   // Handle API error responses
-  if (error && typeof error === 'object') {
-    const apiError = error as ApiError
-    
+  if (error && typeof error === "object") {
+    const apiError = error as ApiError;
+
     // Try nested error.message first
     if (apiError.error?.message) {
-      return apiError.error.message
+      return apiError.error.message;
     }
-    
+
     // Try direct message
     if (apiError.message) {
-      return apiError.message
+      return apiError.message;
     }
   }
-  
+
   // Handle Error instances
   if (error instanceof Error) {
-    return error.message
+    return error.message;
   }
-  
+
   // Handle string errors
-  if (typeof error === 'string') {
-    return error
+  if (typeof error === "string") {
+    return error;
   }
-  
+
   // Unknown error format
-  return 'An unexpected error occurred'
+  return "An unexpected error occurred";
 }
 
 /**
@@ -56,26 +56,28 @@ export function handleApiError(
 ): string {
   const {
     showToast = true,
-    fallbackMessage = 'An error occurred',
-    context = '',
-  } = options
-  
-  const message = extractErrorMessage(error)
-  const displayMessage = message || fallbackMessage
-  const fullMessage = context ? `${context}: ${displayMessage}` : displayMessage
-  
+    fallbackMessage = "An error occurred",
+    context = "",
+  } = options;
+
+  const message = extractErrorMessage(error);
+  const displayMessage = message || fallbackMessage;
+  const fullMessage = context
+    ? `${context}: ${displayMessage}`
+    : displayMessage;
+
   if (showToast) {
-    toast.error(fullMessage)
+    toast.error(fullMessage);
   }
-  
+
   // Log to console for debugging
-  console.error('API Error:', {
+  console.error("API Error:", {
     context,
     message: displayMessage,
     original: error,
-  })
-  
-  return fullMessage
+  });
+
+  return fullMessage;
 }
 
 /**
@@ -85,23 +87,57 @@ export async function handleFetchError(
   response: Response,
   options: ErrorHandlerOptions = {}
 ): Promise<string> {
-  let errorData: ApiError = {}
-  
+  let errorData: ApiError = {};
+
   try {
-    errorData = await response.json().catch(() => ({}))
+    errorData = await response.json().catch(() => ({}));
   } catch {
     // If JSON parsing fails, use status text
   }
-  
-  const message = extractErrorMessage(errorData) || response.statusText || 'Request failed'
-  
+
+  const message =
+    extractErrorMessage(errorData) || response.statusText || "Request failed";
+
   return handleApiError(
     { error: { message } },
     {
       ...options,
       fallbackMessage: `Request failed: ${response.status}`,
     }
-  )
+  );
+}
+
+/**
+ * Parses a failed API response and throws an Error with a meaningful message.
+ */
+export async function throwApiError(
+  response: Response,
+  fallback?: string
+): Promise<never> {
+  let errorData: any = {};
+  try {
+    const text = await response.text();
+    if (text) {
+      try {
+        errorData = JSON.parse(text);
+      } catch {
+        errorData = { message: text };
+      }
+    }
+  } catch {
+    // Ignore errors reading response body
+  }
+
+  let message =
+    extractErrorMessage(errorData) ||
+    fallback ||
+    getStatusMessage(response.status);
+
+  if (message) {
+    message = message.charAt(0).toUpperCase() + message.slice(1);
+  }
+
+  throw new Error(message);
 }
 
 /**
@@ -112,10 +148,10 @@ export async function withErrorHandling<T>(
   options: ErrorHandlerOptions = {}
 ): Promise<T | null> {
   try {
-    return await operation()
+    return await operation();
   } catch (error) {
-    handleApiError(error, options)
-    return null
+    handleApiError(error, options);
+    return null;
   }
 }
 
@@ -125,32 +161,32 @@ export async function withErrorHandling<T>(
 export function getStatusMessage(status: number): string {
   switch (status) {
     case 400:
-      return 'Invalid request'
+      return "Invalid request";
     case 401:
-      return 'Authentication required'
+      return "Authentication required";
     case 403:
-      return 'Access denied'
+      return "Access denied";
     case 404:
-      return 'Not found'
+      return "Not found";
     case 409:
-      return 'Conflict - resource already exists'
+      return "Conflict - resource already exists";
     case 410:
-      return 'Resource no longer available'
+      return "Resource no longer available";
     case 422:
-      return 'Validation error'
+      return "Validation error";
     case 429:
-      return 'Too many requests - please try again later'
+      return "Too many requests - please try again later";
     case 500:
-      return 'Server error'
+      return "Server error";
     case 503:
-      return 'Service unavailable'
+      return "Service unavailable";
     default:
       if (status >= 400 && status < 500) {
-        return 'Client error'
+        return "Client error";
       }
       if (status >= 500) {
-        return 'Server error'
+        return "Server error";
       }
-      return 'Request failed'
+      return "Request failed";
   }
 }

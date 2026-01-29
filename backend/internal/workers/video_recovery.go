@@ -2,6 +2,7 @@ package workers
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"strings"
@@ -16,6 +17,33 @@ import (
 type VideoRecoveryService struct {
 	db          *gorm.DB
 	videoWorker *VideoWorker
+}
+
+// deleteVideoIfNotFound deletes a video record if the original file is not found,
+// respecting the SKIP_CLEANUP environment variable. This is the single source of truth
+// for video deletion across all recovery functions.
+func (s *VideoRecoveryService) deleteVideoIfNotFound(ctx context.Context, video *models.Video) {
+	_ = ctx
+	skipCleanup := strings.ToLower(strings.TrimSpace(os.Getenv("SKIP_CLEANUP"))) == "true"
+
+	if skipCleanup {
+		slog.Warn("Recovery: Skipping deletion of video (SKIP_CLEANUP=true)",
+			"video_id", video.ID,
+			"team_id", video.TeamID,
+			"source", video.Source)
+		return
+	}
+
+	slog.Info("Recovery: Deleting video (original file does not exist)",
+		"video_id", video.ID,
+		"team_id", video.TeamID,
+		"source", video.Source)
+
+	if err := s.db.Delete(video).Error; err != nil {
+		slog.Error("Recovery: Failed to delete video from database",
+			"video_id", video.ID,
+			"error", err)
+	}
 }
 
 // StartRecoveryService initializes and starts the recovery service.
@@ -56,14 +84,16 @@ func (s *VideoRecoveryService) recoverVideos(ctx context.Context) {
 	slog.Info("Running video recovery cycle")
 	s.findStuckVideos(ctx)
 	s.findFailedVideos(ctx)
+	s.findStuckRecordings(ctx)
 }
 
 func (s *VideoRecoveryService) findStuckVideos(ctx context.Context) {
 	var stuckVideos []models.Video
-	// Videos stuck in processing for more than 1 minute
-	// TODO: Increase to 30m in production
-	threshold := time.Now().Add(-1 * time.Minute)
 
+	// Videos stuck in processing for more than 90 minutes
+	threshold := time.Now().Add(-90 * time.Minute)
+
+	_ = ctx
 	if err := s.db.Where("state = ? AND updated_at < ?", models.VideoStateProcessing, threshold).Find(&stuckVideos).Error; err != nil {
 		slog.Error("Recovery: Failed to query stuck videos", "error", err)
 		return
@@ -72,7 +102,12 @@ func (s *VideoRecoveryService) findStuckVideos(ctx context.Context) {
 	if len(stuckVideos) > 0 {
 		slog.Info("Recovery: Found stuck videos", "count", len(stuckVideos))
 		for _, video := range stuckVideos {
-			slog.Info("Recovery: Retrying stuck video processing", "video_id", video.ID, "team_id", video.TeamID)
+			// Check if video is actually stuck (not just processing normally)
+			minutesStuck := time.Since(video.UpdatedAt).Minutes()
+			slog.Info("Recovery: Retrying stuck video processing",
+				"video_id", video.ID,
+				"team_id", video.TeamID,
+				"minutes_stuck", minutesStuck)
 			s.videoWorker.ProcessVideo(video.ID, video.TeamID)
 		}
 	}
@@ -80,31 +115,205 @@ func (s *VideoRecoveryService) findStuckVideos(ctx context.Context) {
 
 func (s *VideoRecoveryService) findFailedVideos(ctx context.Context) {
 	var failedVideos []models.Video
-	// Videos stuck in processing for over 10 minutes with no thumbnail (abandoned uploads)
-	threshold := time.Now().Add(-10 * time.Minute)
 
-	if err := s.db.Where("state = ? AND created_at < ? AND (thumbnail_url IS NULL OR thumbnail_url = '' OR thumbnail_url LIKE '/api/v1/videos/%/thumbnail')",
-		models.VideoStateProcessing, threshold).Find(&failedVideos).Error; err != nil {
+	recordingThreshold := time.Now().Add(-30 * time.Minute)
+	uploadThreshold := time.Now().Add(-10 * time.Minute)
+
+	recordings := []models.Video{}
+	if err := s.db.Where("state = ? AND created_at < ? AND source = ? AND (thumbnail_url IS NULL OR thumbnail_url = '' OR thumbnail_url LIKE '/api/v1/videos/%/thumbnail')",
+		models.VideoStateProcessing, recordingThreshold, models.VideoSourceRecording).Find(&recordings).Error; err != nil {
+		slog.Error("Recovery: Failed to query failed recordings", "error", err)
+	} else {
+		failedVideos = append(failedVideos, recordings...)
+	}
+
+	uploads := []models.Video{}
+	if err := s.db.Where("state = ? AND created_at < ? AND source = ? AND (thumbnail_url IS NULL OR thumbnail_url = '' OR thumbnail_url LIKE '/api/v1/videos/%/thumbnail')",
+		models.VideoStateProcessing, uploadThreshold, models.VideoSourceUpload).Find(&uploads).Error; err != nil {
 		slog.Error("Recovery: Failed to query failed uploads", "error", err)
+	} else {
+		failedVideos = append(failedVideos, uploads...)
+	}
+
+	if len(failedVideos) == 0 {
 		return
 	}
 
-	if len(failedVideos) > 0 {
-		slog.Info("Recovery: Found potentially failed uploads", "count", len(failedVideos))
+	slog.Info("Recovery: Found potentially failed videos", "count", len(failedVideos))
 
-		// Check if cleanup is disabled via environment variable
-		skipCleanup := strings.ToLower(strings.TrimSpace(os.Getenv("SKIP_CLEANUP"))) == "true"
+	store := buckets.NewFromEnv()
 
-		for _, video := range failedVideos {
-			if skipCleanup {
-				slog.Warn("Recovery: Skipping deletion of failed upload (SKIP_CLEANUP=true)", "video_id", video.ID)
+	for _, video := range failedVideos {
+		videoKey := fmt.Sprintf("videos/%s/%s", video.TeamID, video.ID)
+		if video.Source == models.VideoSourceRecording {
+			videoKey += ".mp4"
+		}
+
+		exists, err := store.FileExists(ctx, videoKey)
+		if err != nil {
+			slog.Warn("Recovery: Failed to check file existence",
+				"error", err,
+				"video_id", video.ID,
+				"key", videoKey)
+			continue
+		}
+
+		if exists {
+			slog.Info("Recovery: File exists, retrying processing",
+				"video_id", video.ID,
+				"team_id", video.TeamID,
+				"source", video.Source,
+				"key", videoKey)
+
+			s.videoWorker.ProcessVideo(video.ID, video.TeamID)
+			continue
+		}
+
+		s.deleteVideoIfNotFound(ctx, &video)
+	}
+}
+
+func (s *VideoRecoveryService) findStuckRecordings(ctx context.Context) {
+	var stuckRecordings []models.Video
+	// Videos stuck in "recording" state for more than 5 minutes
+	// This gives LiveKit time to upload the file
+	threshold := time.Now().Add(-5 * time.Minute)
+
+	if err := s.db.Where("state = ? AND source = ? AND created_at < ?",
+		models.VideoStateRecording, models.VideoSourceRecording, threshold).Find(&stuckRecordings).Error; err != nil {
+		slog.Error("Recovery: Failed to query stuck recordings", "error", err)
+		return
+	}
+
+	if len(stuckRecordings) == 0 {
+		return
+	}
+
+	slog.Info("Recovery: Found videos stuck in recording state", "count", len(stuckRecordings))
+
+	store := buckets.NewFromEnv()
+	maxAttempts := 4
+	attemptInterval := 2 * time.Minute
+
+	for _, video := range stuckRecordings {
+		// Get the associated CallRecording to find storage path and check if recording has ended
+		var recording models.CallRecording
+		if err := s.db.Where("video_id = ?", video.ID).First(&recording).Error; err != nil {
+			slog.Warn("Recovery: No recording found for video",
+				"video_id", video.ID,
+				"error", err)
+			continue
+		}
+
+		// Only process if recording has ended
+		// Don't process videos while recording is still in progress
+		if recording.Status == "processing" {
+			slog.Debug("Recovery: Recording still in progress, skipping",
+				"video_id", video.ID,
+				"recording_status", recording.Status)
+			continue
+		}
+
+		// If recording failed, mark video as failed too
+		if recording.Status == "failed" {
+			slog.Info("Recovery: Recording failed, marking video as failed",
+				"video_id", video.ID,
+				"recording_status", recording.Status)
+			if err := s.db.Model(&video).Update("state", models.VideoStateFailed).Error; err != nil {
+				slog.Error("Recovery: Failed to mark video as failed",
+					"error", err,
+					"video_id", video.ID)
+			}
+			continue
+		}
+
+		// If recording doesn't have storage path yet, it means webhook hasn't arrived
+		// Check both the recording's storage path and the expected video path
+		possiblePaths := []string{}
+		if recording.StoragePath != "" {
+			possiblePaths = append(possiblePaths, recording.StoragePath)
+		}
+		// Also check the expected video path (videos/{teamID}/{videoID}.mp4)
+		expectedPath := fmt.Sprintf("videos/%s/%s.mp4", video.TeamID, video.ID)
+		possiblePaths = append(possiblePaths, expectedPath)
+
+		fileFound := false
+		var foundPath string
+
+		for _, path := range possiblePaths {
+			exists, err := store.FileExists(ctx, path)
+			if err != nil {
+				slog.Warn("Recovery: Failed to check file existence",
+					"error", err,
+					"video_id", video.ID,
+					"path", path)
 				continue
 			}
 
-			// Delete failed video from database and storage
-			slog.Info("Recovery: Deleting failed upload", "video_id", video.ID, "team_id", video.TeamID)
-			if err := s.db.Delete(&video).Error; err != nil {
-				slog.Error("Recovery: Failed to delete video from database", "video_id", video.ID, "error", err)
+			if exists {
+				fileFound = true
+				foundPath = path
+				break
+			}
+		}
+
+		if fileFound {
+			slog.Info("Recovery: File found for stuck recording, transitioning to processing",
+				"video_id", video.ID,
+				"team_id", video.TeamID,
+				"path", foundPath)
+
+			// Update recording storage path if it wasn't set
+			if recording.StoragePath == "" {
+				recording.StoragePath = foundPath
+				if err := s.db.Save(&recording).Error; err != nil {
+					slog.Error("Recovery: Failed to update recording storage path",
+						"error", err,
+						"video_id", video.ID)
+				}
+			}
+
+			// Transition to processing and start processing
+			if err := s.db.Model(&video).Update("state", models.VideoStateProcessing).Error; err != nil {
+				slog.Error("Recovery: Failed to update video state to processing",
+					"error", err,
+					"video_id", video.ID)
+				continue
+			}
+
+			s.videoWorker.ProcessVideo(video.ID, video.TeamID)
+			continue
+		}
+
+		// File not found - check if we've been trying for too long
+		// Calculate how many recovery cycles we've been checking (after initial 5 min wait)
+		timeSinceCreation := time.Since(video.CreatedAt)
+		initialWaitTime := 5 * time.Minute
+		maxWaitTime := initialWaitTime + (attemptInterval * time.Duration(maxAttempts))
+
+		// If video is older than max wait time, mark as failed
+		if timeSinceCreation >= maxWaitTime {
+			slog.Warn("Recovery: File not found after multiple attempts, deleting video",
+				"video_id", video.ID,
+				"team_id", video.TeamID,
+				"time_since_creation", timeSinceCreation,
+				"max_wait_time", maxWaitTime)
+
+			s.deleteVideoIfNotFound(ctx, &video)
+		} else {
+			// Update UpdatedAt to track that we checked this cycle
+			now := time.Now()
+			if err := s.db.Model(&video).Update("updated_at", now).Error; err != nil {
+				slog.Warn("Recovery: Failed to update video timestamp",
+					"error", err,
+					"video_id", video.ID)
+			} else {
+				cyclesChecked := int((timeSinceCreation - initialWaitTime) / attemptInterval)
+				slog.Info("Recovery: File not found yet, will retry in next cycle",
+					"video_id", video.ID,
+					"time_since_creation", timeSinceCreation,
+					"cycles_checked", cyclesChecked,
+					"max_attempts", maxAttempts)
 			}
 		}
 	}

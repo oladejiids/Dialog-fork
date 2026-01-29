@@ -343,6 +343,8 @@ export default function VideoDetailPage() {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const hasCustomDurationRef = useRef(false)
   const [currentTime, setCurrentTime] = useState(0)
+  // Bump when underlying player becomes ready so we can (re)attach listeners
+  const [playerReadyTick, setPlayerReadyTick] = useState(0)
 
   // Track transcoding completion for seamless transition
   const wasTranscodingRef = useRef(false)
@@ -626,7 +628,7 @@ export default function VideoDetailPage() {
       el.removeEventListener('pause', handlePauseEvent)
       el.removeEventListener('ended', handleEndedEvent)
     }
-  }, [flushSegmentsAndRefresh, streamSource, hasCurrentUserWatchedCompletely])
+  }, [flushSegmentsAndRefresh, streamSource, hasCurrentUserWatchedCompletely, playerReadyTick])
 
   const seekToTime = useCallback((targetTime: number) => {
     const el = videoRef.current
@@ -831,7 +833,7 @@ export default function VideoDetailPage() {
       el.removeEventListener('loadedmetadata', handleMetadata)
       restoreDuration()
     }
-  }, [video?.duration])
+  }, [video?.duration, playerReadyTick])
 
   // Update current time as video plays
   useEffect(() => {
@@ -861,7 +863,7 @@ export default function VideoDetailPage() {
     return () => {
       el.removeEventListener('timeupdate', handleTimeUpdate)
     }
-  }, [watchTracker, parseVTTTimestamp, transcript.segments])
+  }, [watchTracker, parseVTTTimestamp, transcript.segments, playerReadyTick])
 
   // Exit dense mode when video starts playing
   useEffect(() => {
@@ -884,7 +886,7 @@ export default function VideoDetailPage() {
     return () => {
       el.removeEventListener('play', handlePlay)
     }
-  }, [])
+  }, [playerReadyTick])
 
   // Initialize first segment as active when transcript loads
   useEffect(() => {
@@ -910,12 +912,24 @@ export default function VideoDetailPage() {
         behavior: 'smooth'
       })
     }
-  }, [activeSegmentIndex])
+  }, [activeSegmentIndex, currentTime])
 
   // Detect when user scrolls past the active segment to enable dense mode
   useEffect(() => {
     const container = transcriptContainerRef.current
     if (!container) return
+
+    // Also update active segment using currentTime as a fallback in case events are missed
+    if (transcript.segments.length > 0) {
+      const idx = transcript.segments.findIndex((segment, index) => {
+        const start = parseVTTTimestamp(segment.start)
+        const nextStart = index < transcript.segments.length - 1
+          ? parseVTTTimestamp(transcript.segments[index + 1].start)
+          : Infinity
+        return currentTime >= start && currentTime < nextStart
+      })
+      setActiveSegmentIndex(idx >= 0 ? idx : null)
+    }
 
     const handleScroll = () => {
       if (activeSegmentIndex === null || !activeSegmentRef.current) {
@@ -1017,7 +1031,7 @@ export default function VideoDetailPage() {
     return () => {
       container.removeEventListener('scroll', handleScroll)
     }
-  }, [activeSegmentIndex])
+  }, [activeSegmentIndex, currentTime, parseVTTTimestamp, transcript.segments])
 
   const handlePlay = useCallback(() => {
     if (!hasTrackedPlayback && !isProcessing && id) {
@@ -1278,6 +1292,7 @@ export default function VideoDetailPage() {
         onSeeked={handleSeeked}
         onRateChange={handleRateChange}
         onTimeUpdate={setCurrentTime}
+        onCanPlay={() => setPlayerReadyTick((t) => t + 1)}
         onCommentClick={(commentId) => {
           setHighlightedCommentId(commentId)
           setTimeout(() => setHighlightedCommentId(null), 2000)

@@ -12,6 +12,7 @@ import { PiPCallOverlay } from '@/components/call/pip-call-overlay';
 
 // Lazy load all page components for code splitting
 const LoginPage = lazy(() => import('./components/pages/login'));
+const SignupWithInvitePage = lazy(() => import('@/components/pages/signup-with-invite').then(m => ({ default: m.SignupWithInvitePage })));
 const HomeAnon = lazy(() => import('@/components/pages/home-anon'));
 const Home = lazy(() => import('@/components/pages/home'));
 const OnboardingPage = lazy(() => import('@/components/pages/onboarding'));
@@ -30,6 +31,7 @@ const InvitePage = lazy(() => import('@/components/pages/invite'));
 const ProjectSettingsPage = lazy(() => import('@/components/pages/project-settings'));
 const CalendarPage = lazy(() => import('@/components/pages/calendar'));
 const TasksPage = lazy(() => import('@/components/pages/tasks'));
+const TaskDetail = lazy(() => import('@/components/pages/task-detail'));
 const UsersPage = lazy(() => import('@/components/pages/users'));
 const UserVideosPage = lazy(() => import('@/components/pages/user-videos'));
 const ActivityPage = lazy(() => import('@/components/pages/activity'));
@@ -72,9 +74,25 @@ function App() {
   // Redirect to onboarding when authenticated but no team selected
   useEffect(() => {
     if (isAuthenticated && !profile?.team) {
+      // Skip if already on onboarding page to avoid redirect loops
+      if (location.pathname.startsWith('/onboarding')) {
+        return;
+      }
+
+      // Skip if on signup page (user is in the middle of signup flow)
+      if (location.pathname.startsWith('/signup')) {
+        return;
+      }
+
       // First, fetch user's teams
       fetch(apiUrl('/teams'), { credentials: 'include' })
-        .then(res => res.ok ? res.json() : [])
+        .then(res => {
+          if (!res.ok) {
+            // Silently handle errors - just redirect to onboarding
+            return [];
+          }
+          return res.json();
+        })
         .then(userTeams => {
           if (userTeams.length > 0) {
             // Switch to the first available team
@@ -87,18 +105,21 @@ function App() {
             }).then(() => {
               // Refresh the page or trigger a reload to update the profile
               window.location.reload();
+            }).catch(() => {
+              // If switch fails, go to onboarding
+              navigate('/onboarding', { replace: true });
             });
           } else {
-            // No teams, go to onboarding
+            // No teams, go to onboarding (this is expected for new users)
             navigate('/onboarding', { replace: true });
           }
         })
         .catch(() => {
-          // On error, go to onboarding
+          // On error, silently go to onboarding (expected for new users)
           navigate('/onboarding', { replace: true });
         });
     }
-  }, [isAuthenticated, profile?.team, navigate]);
+  }, [isAuthenticated, profile?.team, navigate, location.pathname]);
 
   // Render a simple layout when signed out (no sidebar)
   // Include live-call route for recording bot access (when auth bypass is enabled)
@@ -114,8 +135,9 @@ function App() {
             <Route path="/shared/project/:shareId" element={<SharedProjectPage />} />
             <Route path="/shared/call/:shareId" element={<SharedCall />} />
             {/* Allow live-call route for recording bot (when VITE_DISABLE_LIVE_CALL_AUTH=true) */}
-            <Route path="/live-call/:callId" element={<LiveCall />} />
+            <Route path="/live-call/:meetingCode" element={<LiveCall />} />
             <Route path="/login" element={<LoginPage />} />
+            <Route path="/signup" element={<SignupWithInvitePage />} />
             <Route path="/auth/callback" element={<AuthCallbackPage />} />
             <Route path="/invite/:invitecode" element={<InvitePage />} />
             {/* Catch-all for signed-out */}
@@ -167,6 +189,7 @@ function App() {
             <Route path="/calendar" element={<CalendarPage />} />
             {/* Tasks route */}
             <Route path="/tasks" element={<TasksPage />} />
+            <Route path="/tasks/:projectSlug/:taskNumber" element={<TaskDetail />} />
             {/* Users routes */}
             <Route path="/users" element={<UsersPage />} />
             <Route path="/users/:userId" element={<UserVideosPage />} />
@@ -190,10 +213,10 @@ function App() {
             {/* Call routes */}
             <Route path="/calls" element={<CallsHome />} />
             <Route path="/calls/active" element={<ActiveCallsPage />} />
-            <Route path="/live-call/:callId" element={<LiveCall />} />
+            <Route path="/live-call/:meetingCode" element={<LiveCall />} />
             {/* Call routes end */}
             <Route path="/shared/call/:shareId" element={<SharedCall />} />
-            <Route path="/calls/:callId" element={<CallDetail />} />
+            <Route path="/calls/:meetingCode" element={<CallDetail />} />
             {/* Catch-all for signed-in */}
             <Route path="*" element={<NotFound />} />
           </Routes>
@@ -267,7 +290,7 @@ function MyVideosPage() {
 
     const intervalId = window.setInterval(() => {
       fetchVideos({ silent: true })
-    }, 1000)
+    }, 30000)
 
     return () => {
       window.clearInterval(intervalId)
@@ -444,7 +467,7 @@ function ProjectVideosPage() {
 
     const intervalId = window.setInterval(() => {
       fetchProjectAndVideos({ silent: true })
-    }, 1000)
+    }, 30000)
 
     return () => {
       window.clearInterval(intervalId)

@@ -221,7 +221,7 @@ func seedLargeDataset(t *testing.T, db *gorm.DB) {
 	// Create many videos to test index performance
 	for i := 1; i <= 100; i++ {
 		projectSlug := fmt.Sprintf("load-project-%d", (i%5)+1)
-		
+
 		// Create project if it doesn't exist
 		if i <= 5 {
 			project := models.Project{

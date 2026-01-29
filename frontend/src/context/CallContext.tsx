@@ -1,17 +1,24 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Room, RoomEvent, Participant } from 'livekit-client';
+import { Room, RoomEvent, Participant, Track } from 'livekit-client';
 import { apiRequest, apiUrl } from '@/lib/api';
 import { useAuth } from './AuthContext';
 import { SessionConflictDialog } from '@/components/partials/session-conflict-dialog';
 import { toast } from 'sonner';
+import { JOIN_SOUND_BASE64 } from '@/constants/join-sound';
+import { extractErrorMessage } from '@/lib/error-handler';
 
 
 interface JoinCallResponse {
   token: string;
   serverUrl: string;
   roomName: string;
-  callId: string;
+  meetingCode: string;
+  callIdUuid?: string;
+  autoJoinedProject?: boolean;
+  projectSlug?: string;
+  projectName?: string;
+  projectRole?: string;
 }
 
 interface CallMetadata {
@@ -23,8 +30,8 @@ interface CallMetadata {
 }
 
 interface CallState {
-  callId: string | null;
-  actualCallId: string | null;
+  meetingCode: string | null;
+  callIdUuid: string | null;
   displayName: string;
   room: Room | null;
   participants: Participant[];
@@ -32,22 +39,25 @@ interface CallState {
   hasJoined: boolean;
   isConnecting: boolean;
   isRecording: boolean;
+  isRecordingStarting: boolean;
   egressId: string | null;
   isOrganizer: boolean;
+  projectRole: string | null;
+  canRecord: boolean;
   error: string | null;
   isMuted: boolean;
   isVideoOff: boolean;
 }
 
 interface ConflictState {
-  callId: string;
+  meetingCode: string;
   name: string;
   mediaOptions?: { audio: boolean; video: boolean };
   isLoading?: boolean;
 }
 
 interface CallContextValue extends CallState {
-  joinCall: (callId: string, displayName: string, mediaOptions?: { audio: boolean; video: boolean }) => Promise<boolean>;
+  joinCall: (meetingCode: string, displayName: string, mediaOptions?: { audio: boolean; video: boolean }) => Promise<boolean>;
   leaveCall: () => Promise<void>;
   minimizeCall: () => void;
   expandCall: () => void;
@@ -62,11 +72,11 @@ const CallContext = createContext<CallContextValue | undefined>(undefined);
 export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { profile } = useAuth();
+  const { profile, isAuthenticated } = useAuth();
+  const isNavigatingRef = useRef(false);
 
-  // Core state
-  const [callId, setCallId] = useState<string | null>(null);
-  const [actualCallId, setActualCallId] = useState<string | null>(null);
+  const [meetingCode, setMeetingCode] = useState<string | null>(null);
+  const [callIdUuid, setCallIdUuid] = useState<string | null>(null);
   const [displayName, setDisplayName] = useState<string>('');
   const [room, setRoom] = useState<Room | null>(null);
   const [participants, setParticipants] = useState<Participant[]>([]);
@@ -74,28 +84,29 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [hasJoined, setHasJoined] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  // Recording state
   const [isRecording, setIsRecording] = useState(false);
+  const [isRecordingStarting, setIsRecordingStarting] = useState(false);
   const [egressId, setEgressId] = useState<string | null>(null);
   const [isOrganizer, setIsOrganizer] = useState(false);
-
-  // Media state
+  const [projectRole, setProjectRole] = useState<string | null>(null);
+  const [canRecord, setCanRecord] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [isVideoOff, setIsVideoOff] = useState(false);
-
-  // Conflict state
   const [conflictState, setConflictState] = useState<ConflictState | null>(null);
-
-  // Refs to avoid stale closures
   const roomRef = useRef<Room | null>(null);
+  const isTogglingRecordingRef = useRef<boolean>(false);
+  const recordingStartTimeRef = useRef<number | null>(null);
 
-  // Update participants list
   const updateParticipants = useCallback((currentRoom: Room) => {
     const remotes = Array.from(currentRoom.remoteParticipants.values());
-    // Filter out recording bots
     const visibleRemotes = remotes.filter(p => {
+      // Filter out recording bots
       if (p.identity && p.identity.startsWith('recording-bot-')) {
+        return false;
+      }
+      // Filter out transcription agents
+      // Transcription agents have identity like "agent-AJ_..." (assigned by LiveKit) or "transcription-agent-..."
+      if (p.identity && (p.identity.startsWith('agent-AJ_') || p.identity.startsWith('transcription-agent-'))) {
         return false;
       }
       // @ts-expect-error - isHidden might not be in types
@@ -111,10 +122,8 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setParticipants(isLocalBot ? [...visibleRemotes] : [localP, ...visibleRemotes]);
   }, []);
 
-  // Join a call
-  const joinCall = useCallback(async (newCallId: string, name: string, mediaOptions?: { audio: boolean; video: boolean }, force: boolean = false): Promise<boolean> => {
+  const joinCall = useCallback(async (newMeetingCode: string, name: string, mediaOptions?: { audio: boolean; video: boolean }, force: boolean = false): Promise<boolean> => {
     if (room) {
-      // Already in a call - disconnect first
       await room.disconnect();
       setRoom(null);
       roomRef.current = null;
@@ -122,60 +131,67 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     setIsConnecting(true);
     setError(null);
-    setCallId(newCallId);
+    setMeetingCode(newMeetingCode);
     setDisplayName(name);
 
     try {
-      // Fetch token: Use special endpoint for bots, regular for users
       const isBot = name === 'Recording Bot' || displayName === 'Recording Bot';
-      const endpoint = isBot ? `/calls/${newCallId}/join-bot` : `/calls/${newCallId}/join`;
+      const endpoint = isBot ? `/calls/${newMeetingCode}/join-bot` : `/calls/${newMeetingCode}/join`;
       const query = force ? '?force=true' : '';
 
-      let response: JoinCallResponse & { meetingCode?: string };
+      const response: JoinCallResponse = isBot
+        ? await (async () => {
+            const res = await fetch(apiUrl(endpoint), {
+              method: 'POST',
+              credentials: 'omit',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ displayName: name })
+            });
+
+            if (!res.ok) {
+              let errorData;
+              try {
+                errorData = await res.json();
+              } catch {
+                throw new Error(`Request failed: ${res.statusText || res.status}`);
+              }
+              const message = extractErrorMessage(errorData);
+              throw new Error(message);
+            }
+            return await res.json();
+          })()
+        : await apiRequest<JoinCallResponse>(
+            endpoint + query,
+            {
+              method: 'POST',
+              body: JSON.stringify({ displayName: name }),
+            }
+          );
+
+      let meetingCodeForRedirect: string | null = null;
 
       if (isBot) {
-        // Use fetch directly to force omit credentials
-        const res = await fetch(apiUrl(endpoint), {
-          method: 'POST',
-          credentials: 'omit',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ displayName: name })
-        });
-
-        if (!res.ok) {
-          const errorText = await res.text().catch(() => 'Unknown error');
-          throw new Error(errorText || `Request failed with status ${res.status}`);
-        }
-        response = await res.json();
-      } else {
-        response = await apiRequest<JoinCallResponse>(
-          endpoint + query,
-          {
-            method: 'POST',
-            body: JSON.stringify({ displayName: name }),
-          }
-        );
-      }
-
-      if (isBot) {
-        // Bot flow: Use data from join response, skip protected metadata fetch
-        setActualCallId(response.callId);
+        setCallIdUuid(response.callIdUuid || null);
         setIsOrganizer(false);
-        // Bot doesn't need to know if recording is active, it IS the recording agent usually
+        setProjectRole(null);
+        setCanRecord(false);
       } else {
-        // Regular user flow: Fetch full call metadata (protected)
-        const callData = await fetch(apiUrl(`calls/${newCallId}`), { credentials: 'include' })
+        const callData = await fetch(apiUrl(`calls/${newMeetingCode}`), { credentials: 'include' })
           .then(res => res.json()) as CallMetadata;
 
-        setActualCallId(callData.id);
+        setCallIdUuid(callData.id);
         setIsOrganizer(callData.createdBy === profile?.id);
 
-        // Canonicalize URL: If we joined via UUID but have a meeting code, redirect to meeting code
-        if (callData.meetingCode && newCallId !== callData.meetingCode) {
-          // Prevent double-join by aborting this attempt and redirecting
-          navigate(`/live-call/${callData.meetingCode}`, { replace: true });
-          setIsConnecting(false);
-          return false;
+        // Store project role and determine if user can record
+        const role = response.projectRole || null;
+        setProjectRole(role);
+        
+        // Only members and owners can record, not guests
+        const canUserRecord = role !== null && role.toLowerCase() !== 'guest';
+        setCanRecord(canUserRecord);
+
+        if (callData.meetingCode && newMeetingCode !== callData.meetingCode) {
+          meetingCodeForRedirect = callData.meetingCode;
         }
 
         if (callData.isRecordingActive) {
@@ -184,9 +200,13 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setEgressId(callData.activeRecordingEgressId);
           }
         }
+
+        // Show toast if user was auto-joined to project
+        if (response.autoJoinedProject && response.projectName) {
+          toast.success(`Joined ${response.projectName} project`);
+        }
       }
 
-      // Request media permissions
       let hasAudioPermission = false;
       let hasVideoPermission = false;
 
@@ -196,13 +216,26 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         hasVideoPermission = stream.getVideoTracks().length > 0;
         stream.getTracks().forEach(track => track.stop());
       } catch (permErr) {
-        console.warn('Camera/microphone permission denied:', permErr);
+        if (permErr instanceof Error && permErr.name !== 'NotAllowedError') {
+          console.warn('Media permission check failed:', permErr);
+        }
       }
 
-      // Create and connect room
       const newRoom = new Room({
         adaptiveStream: true,
         dynacast: true,
+        videoCaptureDefaults: {
+          resolution: {
+            width: 1280,
+            height: 720,
+            frameRate: 30,
+          },
+        },
+        audioCaptureDefaults: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
         publishDefaults: {
           videoCodec: 'vp9',
           red: true,
@@ -210,8 +243,16 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         },
       });
 
-      // Set up event listeners
-      newRoom.on(RoomEvent.ParticipantConnected, () => updateParticipants(newRoom));
+      newRoom.on(RoomEvent.ParticipantConnected, () => {
+        updateParticipants(newRoom);
+        try {
+          const audio = new Audio(JOIN_SOUND_BASE64);
+          audio.volume = 0.5;
+          audio.play().catch(e => console.warn("Failed to play join sound:", e));
+        } catch (e) {
+          console.warn("Failed to initialize join audio:", e);
+        }
+      });
       newRoom.on(RoomEvent.ParticipantDisconnected, () => updateParticipants(newRoom));
       newRoom.on(RoomEvent.Connected, () => updateParticipants(newRoom));
       newRoom.on(RoomEvent.Disconnected, () => {
@@ -219,23 +260,37 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setRoom(null);
         roomRef.current = null;
         setHasJoined(false);
-        setCallId(null);
+        setMeetingCode(null);
         setIsMinimized(false);
+        // Reset navigation flag when disconnected
+        isNavigatingRef.current = false;
       });
 
-      // Listen for track mute/unmute
-      newRoom.on(RoomEvent.TrackMuted, () => {
+      const syncMediaState = () => {
         const localParticipant = newRoom.localParticipant;
-        setIsMuted(!localParticipant.isMicrophoneEnabled);
-        setIsVideoOff(!localParticipant.isCameraEnabled);
+        const isMicEnabled = localParticipant.isMicrophoneEnabled;
+        const isCamEnabled = localParticipant.isCameraEnabled;
+        
+        setIsMuted(!isMicEnabled);
+        setIsVideoOff(!isCamEnabled);
+      };
+
+      newRoom.on(RoomEvent.TrackMuted, () => {
+        syncMediaState();
       });
       newRoom.on(RoomEvent.TrackUnmuted, () => {
-        const localParticipant = newRoom.localParticipant;
-        setIsMuted(!localParticipant.isMicrophoneEnabled);
-        setIsVideoOff(!localParticipant.isCameraEnabled);
+        syncMediaState();
+      });
+      newRoom.on(RoomEvent.LocalTrackPublished, () => {
+        syncMediaState();
+      });
+      newRoom.on(RoomEvent.LocalTrackUnpublished, () => {
+        syncMediaState();
+      });
+      newRoom.on(RoomEvent.Connected, () => {
+        syncMediaState();
       });
 
-      // Connect
       await newRoom.connect(response.serverUrl, response.token);
 
       roomRef.current = newRoom;
@@ -243,7 +298,12 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setHasJoined(true);
       setIsMinimized(false);
 
-      // Enable media if permitted AND requested
+      if (meetingCodeForRedirect) {
+        setTimeout(() => {
+          navigate(`/live-call/${meetingCodeForRedirect}`, { replace: true });
+        }, 50);
+      }
+
       const shouldEnableMic = hasAudioPermission && (mediaOptions?.audio ?? true);
       const shouldEnableCam = hasVideoPermission && (mediaOptions?.video ?? true);
 
@@ -272,56 +332,57 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
     } catch (err) {
-      const error = err as { message?: string; status?: number };
       console.error('Failed to join call:', err);
 
-      // Check for meeting ended (410)
-      if (error.message && (error.message.includes("meeting has ended") || error.status === 410)) {
+      const errorObj = err as { message?: string; status?: number };
+      const errStatus = errorObj.status;
+
+      if (errStatus === 410) {
         toast.error("This meeting has already ended");
-        setCallId(null);
+        setMeetingCode(null);
         return false;
       }
 
-      // Check for session conflict
-      if (err instanceof Error && err.message && err.message.includes("You are already in this call")) {
-        // Show conflict dialog
-        setConflictState({ callId: newCallId, name, mediaOptions });
-        return false;
-      }
-      let errorMessage = err instanceof Error ? err.message : 'Failed to join call';
-      // Sanitize: If message looks like HTML (starts with <), show generic error
+      let errorMessage = extractErrorMessage(err);
+
       if (errorMessage.trim().startsWith('<')) {
         errorMessage = 'Connection failed. The server returned an invalid response.';
       }
 
+      if (errorMessage.includes("meeting has ended")) {
+        toast.error("This meeting has already ended");
+        setMeetingCode(null);
+        return false;
+      }
+
+      if (errorMessage.includes("You are already in this call")) {
+        setConflictState({ meetingCode: newMeetingCode, name, mediaOptions });
+        return false;
+      }
+
       setError(errorMessage);
-      setCallId(null);
+      setIsConnecting(false);
       return false;
     } finally {
       setIsConnecting(false);
     }
-    // Success path if no error thrown
     return true;
   }, [room, profile?.id, updateParticipants, displayName, navigate]);
 
   const handleConflictConfirm = useCallback(async () => {
     if (conflictState) {
       setConflictState(prev => prev ? ({ ...prev, isLoading: true }) : null);
-      const { callId, name, mediaOptions } = conflictState;
+      const { meetingCode, name, mediaOptions } = conflictState;
 
       try {
-        // Retry with force=true
-        const success = await joinCall(callId, name, mediaOptions, true);
+        const success = await joinCall(meetingCode, name, mediaOptions, true);
         if (success) {
-          // On success, close dialog
           setConflictState(null);
         } else {
-          // On failure (e.g. timeout), stop loading so user can retry
           setConflictState(prev => prev ? ({ ...prev, isLoading: false }) : null);
         }
       } catch (err) {
         console.error("Force join failed", err);
-        // On error, stop loading but keep dialog open so user can retry
         setConflictState(prev => prev ? ({ ...prev, isLoading: false }) : null);
       }
     }
@@ -332,16 +393,18 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsConnecting(false);
   }, []);
 
-  // Leave call completely
   const leaveCall = useCallback(async () => {
+    // Set flag to prevent duplicate navigation from call_ended handler
+    isNavigatingRef.current = true;
+    
     if (roomRef.current) {
       await roomRef.current.disconnect();
     }
     setRoom(null);
     roomRef.current = null;
     setParticipants([]);
-    setCallId(null);
-    setActualCallId(null);
+    setMeetingCode(null);
+    setCallIdUuid(null);
     setHasJoined(false);
     setIsMinimized(false);
     setIsRecording(false);
@@ -349,100 +412,209 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setError(null);
   }, []);
 
-  // Minimize to PiP
   const minimizeCall = useCallback(() => {
     if (room && hasJoined) {
       setIsMinimized(true);
     }
   }, [room, hasJoined]);
 
-  // Expand from PiP
   const expandCall = useCallback(() => {
-    if (room && hasJoined && callId) {
+    if (room && hasJoined && meetingCode) {
       setIsMinimized(false);
-      navigate(`/live-call/${encodeURIComponent(callId)}`);
+      navigate(`/live-call/${encodeURIComponent(meetingCode)}`);
     }
-  }, [room, hasJoined, callId, navigate]);
+  }, [room, hasJoined, meetingCode, navigate]);
 
-  // Toggle mute
   const toggleMute = useCallback(async () => {
     if (!room) return;
     try {
-      const newMuteState = !isMuted;
-      await room.localParticipant.setMicrophoneEnabled(!newMuteState);
-      setIsMuted(newMuteState);
+      const localParticipant = room.localParticipant;
+      const currentMuted = !localParticipant.isMicrophoneEnabled;
+      const isTryingToUnmute = currentMuted;
+      
+      if (isTryingToUnmute) {
+        const microphonePublication = localParticipant.getTrackPublication(Track.Source.Microphone);
+        const hasMicrophoneTrack = !!microphonePublication?.track;
+        
+        if (!hasMicrophoneTrack) {
+          try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            stream.getTracks().forEach(track => track.stop());
+          } catch (permErr) {
+            console.error('[CallContext] toggleMute - Microphone permission error', permErr);
+            if (permErr instanceof Error && 
+                (permErr.name === 'NotAllowedError' || 
+                 permErr.name === 'PermissionDeniedError' ||
+                 permErr.message.toLowerCase().includes('permission'))) {
+              throw new Error('Microphone permission denied');
+            }
+            throw permErr;
+          }
+        }
+      }
+      
+      await localParticipant.setMicrophoneEnabled(currentMuted);
+      
+      await new Promise(resolve => setTimeout(resolve, 50));
+      
+      const updatedLocalParticipant = room.localParticipant;
+      setIsMuted(!updatedLocalParticipant.isMicrophoneEnabled);
     } catch (err) {
       console.error('Failed to toggle mute:', err);
+      throw err;
     }
-  }, [room, isMuted]);
+  }, [room]);
 
-  // Toggle video
   const toggleVideo = useCallback(async () => {
-    if (!room) return;
+    if (!room) {
+      return;
+    }
+    
     try {
-      const newVideoOffState = !isVideoOff;
-      await room.localParticipant.setCameraEnabled(!newVideoOffState);
+      const localParticipant = room.localParticipant;
+      const isCamEnabledBefore = localParticipant.isCameraEnabled;
+      const currentVideoOff = !isCamEnabledBefore;
+      const cameraPublicationBefore = localParticipant.getTrackPublication(Track.Source.Camera);
+      const hasCameraTrackBefore = !!cameraPublicationBefore?.track;
+      
+      if (currentVideoOff) {
+        if (!hasCameraTrackBefore) {
+          try {
+            const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+            stream.getTracks().forEach(track => track.stop());
+          } catch (permErr) {
+            console.error('[CallContext] toggleVideo - Camera permission error', permErr);
+            if (permErr instanceof Error && 
+                (permErr.name === 'NotAllowedError' || 
+                 permErr.name === 'PermissionDeniedError' ||
+                 permErr.message.toLowerCase().includes('permission'))) {
+              throw new Error('Camera permission denied');
+            }
+            throw permErr;
+          }
+        }
+      }
+      
+      await localParticipant.setCameraEnabled(currentVideoOff);
+      
+      await new Promise(resolve => setTimeout(resolve, 50));
+      
+      const updatedLocalParticipant = room.localParticipant;
+      const isCamEnabledAfter = updatedLocalParticipant.isCameraEnabled;
+      
+      const newVideoOffState = !isCamEnabledAfter;
       setIsVideoOff(newVideoOffState);
     } catch (err) {
-      console.error('Failed to toggle video:', err);
+      console.error('[CallContext] toggleVideo - Error occurred', err);
+      throw err;
     }
-  }, [room, isVideoOff]);
+  }, [room]);
 
-  // Toggle recording
   const toggleRecording = useCallback(async () => {
-    const recordingCallId = actualCallId || callId;
-    if (!recordingCallId || !room) return;
+    if (!meetingCode || !room) return;
+
+    // Prevent duplicate start/stop requests
+    if (isTogglingRecordingRef.current) {
+      console.log('[Recording] Toggle already in progress, ignoring duplicate request');
+      return;
+    }
+
+    isTogglingRecordingRef.current = true;
 
     try {
       if (isRecording && egressId) {
-        // Stop recording
-        const url = `/calls/${recordingCallId}/recording/stop?egressId=${encodeURIComponent(egressId)}`;
+        // Check if minimum recording time has elapsed (15 seconds)
+        const MIN_RECORDING_TIME = 15000; // 15 seconds in milliseconds
+        const now = Date.now();
+        const startTime = recordingStartTimeRef.current;
+        
+        if (startTime) {
+          const elapsed = now - startTime;
+          if (elapsed < MIN_RECORDING_TIME) {
+            const remaining = Math.ceil((MIN_RECORDING_TIME - elapsed) / 1000);
+            console.log(`[Recording] ⏳ Pipeline still initializing, wait ${remaining}s more`);
+            toast.info(`Recording is starting... please wait ${remaining} more seconds`, { 
+              duration: 3000 
+            });
+            isTogglingRecordingRef.current = false;
+            return; // Block stop request
+          }
+        }
+
+        console.log('[Recording] 🛑 Stopping recording', {
+          egressId,
+          elapsed: startTime ? `${((now - startTime) / 1000).toFixed(1)}s` : 'unknown',
+        });
+        
+        const url = `/calls/${meetingCode}/recording/stop?egressId=${encodeURIComponent(egressId)}`;
         await apiRequest(url, { method: 'POST' });
 
-        // Broadcast to other participants
-        const encoder = new TextEncoder();
-        const payload = encoder.encode(JSON.stringify({ type: 'recording', status: 'stopped' }));
-        await room.localParticipant.publishData(payload, { reliable: true });
-
+        // Backend broadcasts the stopped message and terminates the call
+        // Don't try to publishData here - room is being closed by backend
+        // Update state optimistically for immediate UI feedback
         setIsRecording(false);
         setEgressId(null);
+        recordingStartTimeRef.current = null;
+        
+        console.log('[Recording] ✅ Recording stopped successfully');
       } else {
-        // Start recording
+        console.log('[Recording] ▶️  Starting recording', { 
+          meetingCode, 
+          timestamp: new Date().toISOString() 
+        });
+        
+        setIsRecordingStarting(true);
+        recordingStartTimeRef.current = Date.now();
+        
         const response = await apiRequest<{ egressId: string }>(
-          `/calls/${recordingCallId}/recording/start`,
+          `/calls/${meetingCode}/recording/start`,
           { method: 'POST' }
         );
 
-        // Broadcast to other participants
-        const encoder = new TextEncoder();
-        const payload = encoder.encode(JSON.stringify({ type: 'recording', status: 'started' }));
-        await room.localParticipant.publishData(payload, { reliable: true });
+        console.log('[Recording] 🎬 Recording API success', { 
+          egressId: response.egressId,
+          timestamp: new Date().toISOString()
+        });
 
+        // Backend broadcasts the started message to all participants
+        // The dataReceived handler will update state when backend broadcast arrives
+        // We set local state optimistically for immediate UI feedback
         setEgressId(response.egressId);
         setIsRecording(true);
+
+        // After 15 seconds, clear "starting" state
+        setTimeout(() => {
+          console.log('[Recording] ✅ Pipeline fully initialized');
+          setIsRecordingStarting(false);
+        }, 15000);
       }
     } catch (err) {
-      console.error('Failed to toggle recording:', err);
+      console.error('[Recording] ❌ Failed to toggle recording:', err);
+      
+      // Reset recording starting state on error
+      if (isRecordingStarting) {
+        setIsRecordingStarting(false);
+        recordingStartTimeRef.current = null;
+      }
+      
       throw err;
+    } finally {
+      isTogglingRecordingRef.current = false;
     }
-  }, [room, callId, actualCallId, isRecording, egressId]);
+  }, [room, meetingCode, isRecording, egressId, isRecordingStarting]);
 
-  // Auto-minimize when navigating away from call page
   useEffect(() => {
     const isOnCallPage = location.pathname.startsWith('/live-call/');
 
-    // If in a call, not minimized, and navigated away from call page -> auto-minimize
     if (room && hasJoined && !isMinimized && !isOnCallPage) {
       setIsMinimized(true);
     }
 
-    // If navigated back to the call page while minimized -> auto-expand
     if (room && hasJoined && isMinimized && isOnCallPage) {
       setIsMinimized(false);
     }
   }, [location.pathname, room, hasJoined, isMinimized]);
 
-  // Listen for recording status from other participants
   useEffect(() => {
     if (!room) return;
 
@@ -453,19 +625,38 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         if (message.type === 'recording' && message.status) {
           setIsRecording(message.status === 'started');
+          
+          // Sync egressId across all participants
+          if (message.status === 'started' && message.egressId) {
+            setEgressId(message.egressId);
+            setIsRecordingStarting(false); // Clear starting state when broadcast confirms
+            console.log('[Recording] Synced egressId from broadcast:', message.egressId);
+          } else if (message.status === 'stopped') {
+            setEgressId(null);
+            setIsRecordingStarting(false); // Ensure starting state is cleared
+            recordingStartTimeRef.current = null;
+            console.log('[Recording] Cleared egressId from broadcast');
+          }
         } else if (message.type === 'call_ended') {
-          // Host ended the meeting
-          toast.info('Meeting ended by host', { duration: 3000 });
+          if (isNavigatingRef.current) {
+            leaveCall();
+            return;
+          }
 
-          // Force leave logic locally
+          toast.info('Meeting ended by host', { duration: 3000 });
+          isNavigatingRef.current = true;
           leaveCall();
 
-          // Redirect
-          if (message.videoId && message.videoId.length > 0) {
-            navigate(`/videos/${message.videoId}`);
-          } else {
-            navigate('/');
-          }
+          // Delay redirect to allow backend webhook handler time to check file existence and transition video state
+          setTimeout(() => {
+            if (!isAuthenticated) {
+              const code = meetingCode || null;
+              const signupUrl = code ? `/signup?invite=${code}` : '/signup';
+              navigate(signupUrl);
+            } else {
+              navigate('/all');
+            }
+          }, 2000);
         }
       } catch (err) {
         console.error('Failed to parse data message:', err);
@@ -476,9 +667,8 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       room.off('dataReceived', handleDataReceived);
     };
-  }, [room, leaveCall, navigate]);
+  }, [room, leaveCall, navigate, isAuthenticated, meetingCode]);
 
-  // Handle Organizer Transfer events
   useEffect(() => {
     if (!room) return;
 
@@ -491,8 +681,6 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (message.userId === profile?.id) {
             setIsOrganizer(true);
           } else {
-            // If we were the organizer, we lost it (though usually only organizer can transfer)
-            // But valid to ensure we are not if someone else is
             setIsOrganizer(false);
           }
         }
@@ -505,9 +693,37 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => { room.off('dataReceived', handleDataReceived); };
   }, [room, profile?.id]);
 
-  const value = useMemo<CallContextValue>(() => ({
-    callId,
-    actualCallId,
+  const value = useMemo<CallContextValue>(() => {
+    return {
+      meetingCode,
+      callIdUuid,
+      displayName,
+      room,
+      participants,
+      isMinimized,
+      hasJoined,
+      isConnecting,
+      isRecording,
+      isRecordingStarting,
+      egressId,
+      isOrganizer,
+      projectRole,
+      canRecord,
+      error,
+      isMuted,
+      isVideoOff,
+      joinCall,
+      leaveCall,
+      minimizeCall,
+      expandCall,
+      toggleMute,
+      toggleVideo,
+      toggleRecording,
+      setDisplayName,
+    };
+  }, [
+    meetingCode,
+    callIdUuid,
     displayName,
     room,
     participants,
@@ -515,31 +731,11 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     hasJoined,
     isConnecting,
     isRecording,
+    isRecordingStarting,
     egressId,
     isOrganizer,
-    error,
-    isMuted,
-    isVideoOff,
-    joinCall,
-    leaveCall,
-    minimizeCall,
-    expandCall,
-    toggleMute,
-    toggleVideo,
-    toggleRecording,
-    setDisplayName,
-  }), [
-    callId,
-    actualCallId,
-    displayName,
-    room,
-    participants,
-    isMinimized,
-    hasJoined,
-    isConnecting,
-    isRecording,
-    egressId,
-    isOrganizer,
+    projectRole,
+    canRecord,
     error,
     isMuted,
     isVideoOff,

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { apiUrl } from '@/lib/api'
+import { extractErrorMessage } from '@/lib/error-handler'
 
 export type ShareLink = {
   id: string
@@ -48,7 +49,8 @@ export function useShareLinks({ resourceId }: UseShareLinksProps) {
       setLinks(data)
       setHasPermission(true)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to fetch share links')
+      const message = extractErrorMessage(err)
+      setError(message || 'Failed to fetch share links')
       setLinks([])
     } finally {
       setLoading(false)
@@ -71,15 +73,22 @@ export function useShareLinks({ resourceId }: UseShareLinksProps) {
       })
 
       if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}))
-        throw new Error(errorData.error?.message || 'Failed to create share link')
+        let errorData;
+        try {
+          errorData = await response.json();
+        } catch {
+          throw new Error('Failed to create share link');
+        }
+        const message = extractErrorMessage(errorData);
+        throw new Error(message || 'Failed to create share link');
       }
 
       const newLink: ShareLink = await response.json()
       setLinks(prev => [newLink, ...prev])
       return newLink
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create share link')
+      const message = extractErrorMessage(err)
+      setError(message || 'Failed to create share link')
       return null
     }
   }, [resourceId])
@@ -96,14 +105,21 @@ export function useShareLinks({ resourceId }: UseShareLinksProps) {
       })
 
       if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}))
-        throw new Error(errorData.error?.message || 'Failed to revoke share link')
+        let errorData;
+        try {
+          errorData = await response.json();
+        } catch {
+          throw new Error('Failed to revoke share link');
+        }
+        const message = extractErrorMessage(errorData);
+        throw new Error(message || 'Failed to revoke share link');
       }
 
       setLinks(prev => prev.filter(link => link.id !== id))
       return true
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to revoke share link')
+      const message = extractErrorMessage(err)
+      setError(message || 'Failed to revoke share link')
       return false
     }
   }, [])

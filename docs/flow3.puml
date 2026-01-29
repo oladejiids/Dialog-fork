@@ -1,0 +1,13 @@
+@startuml
+
+if (Can Solve It?) then (no)
+  :Discuss with Others;
+  if (Solution Found?) then (no)
+    :aaaaaaaaa;
+  else (yes)
+    :bbbbbbbbb;
+  endif
+else (yes)
+    :ccccccccc;
+endif
+@enduml

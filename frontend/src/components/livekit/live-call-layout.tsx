@@ -2,15 +2,17 @@ import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { ChatOverlay } from './chat-overlay';
 import { Room } from 'livekit-client';
+import { useIsMobile } from '@/hooks/use-mobile';
+import { Sheet, SheetContent } from '@/components/ui/sheet';
 
 interface LiveCallLayoutProps {
-    children: ReactNode; // Main video content
+    children: ReactNode;
     room: Room | null;
     chatOpen: boolean;
     onToggleChat: () => void;
-    callId?: string;
+    meetingCode?: string;
     isRecording?: boolean;
-    // Control bar controls could be passed here or handled by the children/context
+    isRecordingStarting?: boolean;
 }
 
 export function LiveCallLayout({
@@ -18,39 +20,69 @@ export function LiveCallLayout({
     room,
     chatOpen,
     onToggleChat,
-    callId,
-    isRecording
+    meetingCode,
+    isRecording,
+    isRecordingStarting
 }: LiveCallLayoutProps) {
+    const isMobile = useIsMobile();
+
     return (
-        <div className="flex h-[calc(100vh-4rem)] w-full bg-black overflow-hidden relative">
+        <div className={cn(
+            "flex w-full bg-black overflow-hidden relative",
+            isMobile ? "h-[calc(100vh-4rem)]" : "h-[calc(100vh-4rem)]"
+        )}>
             {/* Main Video Stage */}
-            <main className="flex-1 relative flex flex-col min-w-0 overflow-hidden transition-all duration-300 ease-in-out">
+            <main className={cn(
+                "flex-1 relative flex flex-col min-w-0 overflow-hidden transition-all duration-300 ease-in-out",
+                isMobile && "pt-[env(safe-area-inset-top,0px)]"
+            )}>
                 {/* Global Recording Indicator */}
-                {isRecording && (
-                    <div className="absolute top-4 left-4 z-50 flex items-center gap-2 px-3 py-1.5 bg-red-500/90 backdrop-blur-sm rounded-full shadow-sm animate-pulse">
+                {(isRecording || isRecordingStarting) && (
+                    <div className={cn(
+                        "absolute z-50 flex items-center gap-2 px-3 py-1.5 backdrop-blur-sm rounded-full shadow-sm animate-pulse",
+                        isRecordingStarting 
+                            ? "bg-yellow-500/90" 
+                            : "bg-red-500/90",
+                        isMobile ? "top-[calc(1rem+env(safe-area-inset-top,0px))] left-4" : "top-4 left-4"
+                    )}>
                         <div className="w-2.5 h-2.5 rounded-full bg-white" />
-                        <span className="text-white text-xs font-bold tracking-wider">REC</span>
+                        <span className="text-white text-xs font-bold tracking-wider">
+                            {isRecordingStarting ? "STARTING..." : "REC"}
+                        </span>
                     </div>
                 )}
                 {children}
             </main>
 
-            {/* Chat Sidebar */}
-            <aside
-                className={cn(
-                    "flex-none bg-background transition-all duration-300 ease-in-out border-l border-border overflow-hidden",
-                    chatOpen ? "w-[360px]" : "w-0 border-l-0"
-                )}
-            >
-                <div className="h-full w-[360px]"> {/* Fixed width inner container to prevent squashing content during transition */}
-                    <ChatOverlay
-                        room={room}
-                        show={chatOpen}
-                        onClose={onToggleChat}
-                        callId={callId}
-                    />
-                </div>
-            </aside>
+            {/* Chat - Sidebar on desktop, Bottom Sheet on mobile */}
+            {isMobile ? (
+                <Sheet open={chatOpen} onOpenChange={onToggleChat}>
+                    <SheetContent side="bottom" className="h-[85vh] p-0 flex flex-col">
+                        <ChatOverlay
+                            room={room}
+                            show={chatOpen}
+                            onClose={onToggleChat}
+                            meetingCode={meetingCode}
+                        />
+                    </SheetContent>
+                </Sheet>
+            ) : (
+                <aside
+                    className={cn(
+                        "flex-none bg-background transition-all duration-300 ease-in-out border-l border-border overflow-hidden",
+                        chatOpen ? "w-[360px]" : "w-0 border-l-0"
+                    )}
+                >
+                    <div className="h-full w-[360px]">
+                        <ChatOverlay
+                            room={room}
+                            show={chatOpen}
+                            onClose={onToggleChat}
+                            meetingCode={meetingCode}
+                        />
+                    </div>
+                </aside>
+            )}
         </div>
     );
 }

@@ -54,6 +54,7 @@ export function RecordedVideoUploadModal({
   const [canRetry, setCanRetry] = useState(false)
   const [quotaError, setQuotaError] = useState<string | null>(null)
   const [showConfirmClose, setShowConfirmClose] = useState(false)
+  const [showCancelConfirm, setShowCancelConfirm] = useState(false)
   const recordedBlob = videoBlob
   const videoRef = useRef<HTMLVideoElement>(null)
   const [videoDuration, setVideoDuration] = useState<number | null>(null)
@@ -250,14 +251,21 @@ export function RecordedVideoUploadModal({
   }, [retryCount, handleUpload])
 
   const handleClose = useCallback(() => {
+    // Show confirmation if upload failed and can retry
     if (canRetry && uploadError) {
       setShowConfirmClose(true)
       return
     }
     
+    // Show confirmation if upload is in progress or video is ready to upload
+    if (isUploading || (recordedBlob && !uploadProgress?.stage)) {
+      setShowCancelConfirm(true)
+      return
+    }
+    
     cleanupBlob()
     onClose()
-  }, [canRetry, uploadError, cleanupBlob, onClose])
+  }, [canRetry, uploadError, isUploading, recordedBlob, uploadProgress, cleanupBlob, onClose])
 
   const handleConfirmClose = useCallback(() => {
     setShowConfirmClose(false)
@@ -267,6 +275,16 @@ export function RecordedVideoUploadModal({
 
   const handleCancelClose = useCallback(() => {
     setShowConfirmClose(false)
+  }, [])
+
+  const handleConfirmCancel = useCallback(() => {
+    setShowCancelConfirm(false)
+    cleanupBlob()
+    onClose()
+  }, [cleanupBlob, onClose])
+
+  const handleCancelCancel = useCallback(() => {
+    setShowCancelConfirm(false)
   }, [])
 
   if (!open) {
@@ -431,10 +449,43 @@ export function RecordedVideoUploadModal({
               </div>
               <div className="flex justify-end gap-2">
                 <Button variant="outline" onClick={handleCancelClose}>
-                  Cancel
+                  Keep Recording
                 </Button>
                 <Button variant="destructive" onClick={handleConfirmClose}>
                   Discard
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation Modal for Cancel Upload */}
+      {showCancelConfirm && (
+        <div className="fixed inset-0 z-[80]">
+          <div className="absolute inset-0 bg-black/50" onClick={handleCancelCancel} />
+          <div className="relative z-10 flex h-full items-center justify-center px-4 py-6 sm:px-6 sm:py-10">
+            <div
+              className="w-full max-w-sm rounded-lg border bg-background p-4 shadow-lg"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="cancel-confirm-modal-title"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div id="cancel-confirm-modal-title" className="text-base font-medium mb-2">
+                Cancel Upload?
+              </div>
+              <div className="text-sm text-muted-foreground mb-4">
+                {isUploading 
+                  ? 'Your upload is in progress. Canceling will discard the recording and stop the upload.'
+                  : 'Are you sure you want to cancel? Your recording will be discarded.'}
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" onClick={handleCancelCancel}>
+                  Keep Recording
+                </Button>
+                <Button variant="destructive" onClick={handleConfirmCancel}>
+                  Yes, Cancel
                 </Button>
               </div>
             </div>
