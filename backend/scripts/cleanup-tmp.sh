@@ -20,3 +20,5 @@ if [ "$REMOVED_DIRS" -gt 0 ]; then
 fi
 
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] /tmp cleanup completed"
+
+# TODO: also clean npm cache and other temp locations if needed
