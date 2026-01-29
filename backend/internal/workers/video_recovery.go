@@ -63,8 +63,8 @@ func (s *VideoRecoveryService) recoverVideos(ctx context.Context) {
 func (s *VideoRecoveryService) findStuckVideos(ctx context.Context) {
 	var stuckVideos []models.Video
 
-	// Videos stuck in processing for more than 30 minutes
-	threshold := time.Now().Add(-30 * time.Minute)
+	// Videos stuck in processing for more than 90 minutes
+	threshold := time.Now().Add(-90 * time.Minute)
 
 	_ = ctx
 	if err := s.db.Where("state = ? AND updated_at < ?", models.VideoStateProcessing, threshold).Find(&stuckVideos).Error; err != nil {
