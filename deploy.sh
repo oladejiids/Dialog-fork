@@ -145,7 +145,8 @@ create_tarball() {
         docker-compose.yml \
         .env \
         .env.example \
-        README.md
+        README.md \
+        Makefile
     
     log_info "Tarball created: $TARBALL ($(du -h $TARBALL | cut -f1))" >&2
     echo "$TARBALL"
@@ -225,6 +226,23 @@ deploy_on_vm() {
         mkdir -p $DEPLOY_DIR/livekit/caddy_data
         mkdir -p $DEPLOY_DIR/backend/logs
         mkdir -p $DEPLOY_DIR/nginx/logs
+        
+        echo '=== Setting up cleanup script ==='
+        chmod +x $DEPLOY_DIR/backend/scripts/cleanup-tmp.sh
+        sudo cp $DEPLOY_DIR/backend/scripts/cleanup-tmp.sh /usr/local/bin/cleanup-tmp.sh
+        
+        echo '=== Installing hourly cron job for /tmp cleanup ==='
+        # Check if cron job already exists
+        if ! sudo crontab -l 2>/dev/null | grep -q 'cleanup-tmp.sh'; then
+            # Use heredoc to safely pass cron line without expansion
+            (sudo crontab -l 2>/dev/null || true; cat << 'CRONEOF'
+0 * * * * /usr/local/bin/cleanup-tmp.sh >> /var/log/cleanup-tmp.log 2>&1
+CRONEOF
+) | sudo crontab -
+            echo 'Cron job installed successfully'
+        else
+            echo 'Cron job already exists, skipping installation'
+        fi
         
         echo '=== Stopping existing containers ==='
         sudo docker compose down || true
