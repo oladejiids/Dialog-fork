@@ -562,6 +562,29 @@ func (w *VideoWorker) downloadVideo(ctx context.Context, teamID, videoID, destPa
 			lastErr = err
 		}
 
+		// Check if this is a 404 "object doesn't exist" error - means upload failed
+		if strings.Contains(lastErr.Error(), "object doesn't exist") || strings.Contains(lastErr.Error(), "notFound") {
+			slog.Error("Video file does not exist in storage - upload must have failed. Deleting video from database",
+				"video_id", videoID,
+				"team_id", teamID,
+				"error", lastErr)
+
+			// Delete the video from the database
+			if deleteResult := w.db.Delete(&models.Video{}, "id = ? AND team_id = ?", videoID, teamID); deleteResult.Error != nil {
+				slog.Error("Failed to delete video from database after detecting missing upload",
+					"video_id", videoID,
+					"team_id", teamID,
+					"error", deleteResult.Error)
+			} else {
+				slog.Info("Video successfully deleted from database",
+					"video_id", videoID,
+					"team_id", teamID,
+					"rows_deleted", deleteResult.RowsAffected)
+			}
+
+			return fmt.Errorf("video upload failed - file not found in storage at %s", videoKey)
+		}
+
 		if attempt == maxRetries {
 			if video.Source == models.VideoSourceRecording {
 				return fmt.Errorf("failed to get recording video after %d attempts (tried %s and %s): %w",

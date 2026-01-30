@@ -174,9 +174,12 @@ export default function Home() {
 
     console.log('Starting video polling - processing videos detected')
     pollingIntervalRef.current = setInterval(() => {
-      console.log('Polling for video updates...')
-      fetchVideos()
-    }, 1000)
+      // Only poll if the tab is visible to save server resources
+      if (document.visibilityState === 'visible') {
+        console.log('Polling for video updates...')
+        fetchVideos()
+      }
+    }, 30000) // Increase to 30 seconds for better server performance
 
     return () => {
       if (pollingIntervalRef.current) {

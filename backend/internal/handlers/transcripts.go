@@ -44,9 +44,9 @@ type TranscriptSegmentPayload struct {
 // @Produce json
 // @Param payload body TranscriptWebhookPayload true "Transcript webhook payload"
 // @Success 200 {object} map[string]string
-// @Failure 400 {object} ErrorResponse
-// @Failure 404 {object} ErrorResponse
-// @Failure 500 {object} ErrorResponse
+// @Failure 400 {object} ErrorEnvelope
+// @Failure 404 {object} ErrorEnvelope
+// @Failure 500 {object} ErrorEnvelope
 // @Router /webhooks/livekit/transcripts [post]
 func (h *Handler) HandleTranscriptWebhook(c *gin.Context) {
 	// Verify webhook secret if configured
@@ -363,8 +363,8 @@ func (h *Handler) handleTranscriptError(c *gin.Context, payload *TranscriptWebho
 // @Produce json
 // @Param id path string true "Call ID"
 // @Success 200 {object} models.Transcript
-// @Failure 404 {object} ErrorResponse
-// @Failure 500 {object} ErrorResponse
+// @Failure 404 {object} ErrorEnvelope
+// @Failure 500 {object} ErrorEnvelope
 // @Router /calls/{id}/transcript [get]
 func (h *Handler) GetCallTranscript(c *gin.Context) {
 	callID, err := uuid.Parse(c.Param("id"))
@@ -396,9 +396,9 @@ func (h *Handler) GetCallTranscript(c *gin.Context) {
 // @Param id path string true "Call ID"
 // @Param format query string false "Export format (text, srt, json)" default(text)
 // @Success 200 {string} string "Transcript content"
-// @Failure 400 {object} ErrorResponse
-// @Failure 404 {object} ErrorResponse
-// @Failure 500 {object} ErrorResponse
+// @Failure 400 {object} ErrorEnvelope
+// @Failure 404 {object} ErrorEnvelope
+// @Failure 500 {object} ErrorEnvelope
 // @Router /calls/{id}/transcript/export [get]
 func (h *Handler) ExportCallTranscript(c *gin.Context) {
 	callID, err := uuid.Parse(c.Param("id"))
@@ -465,9 +465,9 @@ func (h *Handler) getTranscriptService() *services.TranscriptService {
 // @Produce json
 // @Param payload body map[string]string true "Lock request (call_id, room_name, agent_identity)"
 // @Success 200 {object} map[string]interface{}
-// @Failure 400 {object} ErrorResponse
-// @Failure 409 {object} ErrorResponse "Lock already held by another agent"
-// @Failure 500 {object} ErrorResponse
+// @Failure 400 {object} ErrorEnvelope
+// @Failure 409 {object} ErrorEnvelope "Lock already held by another agent"
+// @Failure 500 {object} ErrorEnvelope
 // @Router /webhooks/livekit/transcripts/lock/acquire [post]
 func (h *Handler) AcquireTranscriptionLock(c *gin.Context) {
 	expectedSecret := os.Getenv("TRANSCRIPTION_WEBHOOK_SECRET")
@@ -632,9 +632,9 @@ func (h *Handler) AcquireTranscriptionLock(c *gin.Context) {
 // @Produce json
 // @Param payload body map[string]string true "Lock release request (call_id, room_name, agent_identity, lock_id)"
 // @Success 200 {object} map[string]string
-// @Failure 400 {object} ErrorResponse
-// @Failure 404 {object} ErrorResponse
-// @Failure 500 {object} ErrorResponse
+// @Failure 400 {object} ErrorEnvelope
+// @Failure 404 {object} ErrorEnvelope
+// @Failure 500 {object} ErrorEnvelope
 // @Router /webhooks/livekit/transcripts/lock/release [post]
 func (h *Handler) ReleaseTranscriptionLock(c *gin.Context) {
 	expectedSecret := os.Getenv("TRANSCRIPTION_WEBHOOK_SECRET")

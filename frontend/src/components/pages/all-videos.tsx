@@ -152,7 +152,7 @@ export default function AllVideosPage() {
 
     const intervalId = window.setInterval(() => {
       fetchVideos({ silent: true })
-    }, 1000)
+    }, 30000)
 
     return () => {
       window.clearInterval(intervalId)

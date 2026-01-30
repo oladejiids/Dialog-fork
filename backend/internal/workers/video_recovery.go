@@ -19,6 +19,33 @@ type VideoRecoveryService struct {
 	videoWorker *VideoWorker
 }
 
+// deleteVideoIfNotFound deletes a video record if the original file is not found,
+// respecting the SKIP_CLEANUP environment variable. This is the single source of truth
+// for video deletion across all recovery functions.
+func (s *VideoRecoveryService) deleteVideoIfNotFound(ctx context.Context, video *models.Video) {
+	_ = ctx
+	skipCleanup := strings.ToLower(strings.TrimSpace(os.Getenv("SKIP_CLEANUP"))) == "true"
+
+	if skipCleanup {
+		slog.Warn("Recovery: Skipping deletion of video (SKIP_CLEANUP=true)",
+			"video_id", video.ID,
+			"team_id", video.TeamID,
+			"source", video.Source)
+		return
+	}
+
+	slog.Info("Recovery: Deleting video (original file does not exist)",
+		"video_id", video.ID,
+		"team_id", video.TeamID,
+		"source", video.Source)
+
+	if err := s.db.Delete(video).Error; err != nil {
+		slog.Error("Recovery: Failed to delete video from database",
+			"video_id", video.ID,
+			"error", err)
+	}
+}
+
 // StartRecoveryService initializes and starts the recovery service.
 func StartRecoveryService(ctx context.Context, db *gorm.DB) {
 	store := buckets.NewFromEnv()
@@ -62,9 +89,9 @@ func (s *VideoRecoveryService) recoverVideos(ctx context.Context) {
 
 func (s *VideoRecoveryService) findStuckVideos(ctx context.Context) {
 	var stuckVideos []models.Video
-	// Videos stuck in processing for more than 30 minutes in production
-	// This gives enough time for normal processing but catches truly stuck videos
-	threshold := time.Now().Add(-30 * time.Minute)
+
+	// Videos stuck in processing for more than 90 minutes
+	threshold := time.Now().Add(-90 * time.Minute)
 
 	_ = ctx
 	if err := s.db.Where("state = ? AND updated_at < ?", models.VideoStateProcessing, threshold).Find(&stuckVideos).Error; err != nil {
@@ -114,8 +141,6 @@ func (s *VideoRecoveryService) findFailedVideos(ctx context.Context) {
 
 	slog.Info("Recovery: Found potentially failed videos", "count", len(failedVideos))
 
-	skipCleanup := strings.ToLower(strings.TrimSpace(os.Getenv("SKIP_CLEANUP"))) == "true"
-
 	store := buckets.NewFromEnv()
 
 	for _, video := range failedVideos {
@@ -144,24 +169,7 @@ func (s *VideoRecoveryService) findFailedVideos(ctx context.Context) {
 			continue
 		}
 
-		if skipCleanup {
-			slog.Warn("Recovery: Skipping deletion of failed video (SKIP_CLEANUP=true)",
-				"video_id", video.ID,
-				"team_id", video.TeamID,
-				"source", video.Source)
-			continue
-		}
-
-		slog.Info("Recovery: Deleting failed video (file does not exist)",
-			"video_id", video.ID,
-			"team_id", video.TeamID,
-			"source", video.Source)
-
-		if err := s.db.Delete(&video).Error; err != nil {
-			slog.Error("Recovery: Failed to delete video from database",
-				"video_id", video.ID,
-				"error", err)
-		}
+		s.deleteVideoIfNotFound(ctx, &video)
 	}
 }
 
@@ -285,17 +293,13 @@ func (s *VideoRecoveryService) findStuckRecordings(ctx context.Context) {
 
 		// If video is older than max wait time, mark as failed
 		if timeSinceCreation >= maxWaitTime {
-			slog.Warn("Recovery: File not found after multiple attempts, marking as failed",
+			slog.Warn("Recovery: File not found after multiple attempts, deleting video",
 				"video_id", video.ID,
 				"team_id", video.TeamID,
 				"time_since_creation", timeSinceCreation,
 				"max_wait_time", maxWaitTime)
 
-			if err := s.db.Model(&video).Update("state", models.VideoStateFailed).Error; err != nil {
-				slog.Error("Recovery: Failed to mark video as failed",
-					"error", err,
-					"video_id", video.ID)
-			}
+			s.deleteVideoIfNotFound(ctx, &video)
 		} else {
 			// Update UpdatedAt to track that we checked this cycle
 			now := time.Now()
