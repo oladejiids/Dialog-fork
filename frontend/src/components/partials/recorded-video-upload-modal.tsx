@@ -14,6 +14,8 @@ import {
   RECORDING_FILENAME_PREFIX,
   RECORDING_FILE_EXTENSION
 } from "@/constants/recording"
+import { videoStorage } from "@/lib/video-storage"
+import { toast } from "sonner"
 
 interface RecordedVideoUploadModalProps {
   open: boolean
@@ -222,6 +224,7 @@ export function RecordedVideoUploadModal({
       
       if (result.success) {
         cleanupBlob()
+        await videoStorage.clearVideo()
         onUploadComplete?.(result.videoId)
       } else if (retryCount < MAX_UPLOAD_RETRIES) {
         setUploadError(result.error || 'Upload failed')
@@ -237,6 +240,25 @@ export function RecordedVideoUploadModal({
       }
     }
   }, [title, projectSlug, recordedBlob, checkQuota, validateFileSize, uploadVideo, retryCount, cleanupBlob, onUploadComplete, videoDuration])
+
+  const handleSaveForLater = async () => {
+    if (!recordedBlob) return
+    try {
+      await videoStorage.saveVideo(recordedBlob, {
+        title: title || "Untitled Recording",
+        duration: videoDuration || 0,
+        recordedAt: new Date().toISOString(),
+        type: recordedBlob.type,
+        projectSlug: projectSlug || undefined,
+      })
+      toast.success("Recording saved locally. You can load it next time.")
+      cleanupBlob()
+      onClose()
+    } catch (err) {
+      console.error("Failed to save for later:", err)
+      toast.error("Failed to save recording locally.")
+    }
+  }
 
   const handleRetry = useCallback(() => {
     if (retryCount >= MAX_UPLOAD_RETRIES) {
@@ -451,6 +473,13 @@ export function RecordedVideoUploadModal({
                 <Button variant="outline" onClick={handleCancelClose}>
                   Keep Recording
                 </Button>
+                <Button
+                  variant="secondary"
+                  onClick={handleSaveForLater}
+                  className="bg-blue-600 hover:bg-blue-700 text-white border-none"
+                >
+                  Save and Close
+                </Button>
                 <Button variant="destructive" onClick={handleConfirmClose}>
                   Discard
                 </Button>
@@ -483,6 +512,13 @@ export function RecordedVideoUploadModal({
               <div className="flex justify-end gap-2">
                 <Button variant="outline" onClick={handleCancelCancel}>
                   Keep Recording
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={handleSaveForLater}
+                  className="bg-blue-600 hover:bg-blue-700 text-white border-none"
+                >
+                  Save and Close
                 </Button>
                 <Button variant="destructive" onClick={handleConfirmCancel}>
                   Yes, Cancel

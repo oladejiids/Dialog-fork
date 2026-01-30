@@ -5,6 +5,7 @@
 @import "@vidstack/react/player/styles/base.css";
 @import "@vidstack/react/player/styles/default/theme.css";
 @import "@vidstack/react/player/styles/default/layouts/video.css";
+@import "leaflet/dist/leaflet.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -187,7 +188,8 @@ hanko-profile {
   --button-min-width: max-content;
 }
 
-hanko-auth::part(container), hanko-profile::part(container) {
+hanko-auth::part(container),
+hanko-profile::part(container) {
   border-radius: var(--radius);
 }
 
@@ -264,13 +266,14 @@ hanko-profile {
   font-size: 12px;
   white-space: nowrap;
   max-width: 200px;
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1);
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1),
+    0 2px 4px -2px rgba(0, 0, 0, 0.1);
   pointer-events: none;
   z-index: 50;
 }
 
 .video-comment-marker-tooltip::after {
-  content: '';
+  content: "";
   position: absolute;
   top: 100%;
   left: 50%;
@@ -294,15 +297,15 @@ hanko-profile {
   .pb-safe {
     padding-bottom: max(1rem, env(safe-area-inset-bottom));
   }
-  
+
   .pt-safe {
     padding-top: max(1rem, env(safe-area-inset-top));
   }
-  
+
   .top-safe {
     top: max(1rem, env(safe-area-inset-top));
   }
-  
+
   .bottom-safe {
     bottom: max(1rem, env(safe-area-inset-bottom));
   }

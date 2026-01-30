@@ -14,6 +14,8 @@ import { useMultipartUpload, type UploadProgress } from "@/hooks/use-multipart-u
 import { apiUrl, coerceArrayResponse } from "@/lib/api"
 import { NewVideoButton } from "@/components/partials/new-video-button"
 import { ProjectQuickJoinModal } from "@/components/partials/project-quick-join-modal"
+import { videoStorage } from "@/lib/video-storage"
+import { toast } from "sonner"
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 
@@ -68,6 +70,7 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
   const [checkingMembership, setCheckingMembership] = useState(false)
   const [joiningProject, setJoiningProject] = useState(false)
   const [showQuickJoinModal, setShowQuickJoinModal] = useState(false)
+  const [hasSavedVideo, setHasSavedVideo] = useState(false)
   const canUpload = Boolean(uploadTitle.trim() && uploadProject && uploadFile)
 
   const startUpload = async () => {
@@ -122,6 +125,7 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
 
     if (result.success) {
       uploadedVideoId = result.videoId
+      await videoStorage.clearVideo()
       setPendingItems(prev => prev.map(item => item.id === placeholderId ? { ...item, id: uploadedVideoId } : item))
     } else if (result.error) {
       setUploadError(result.error)
@@ -131,7 +135,14 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
   // Set page title
   useEffect(() => {
     document.title = title ? `${title} - Ascents Dialog` : 'Videos - Ascents Dialog'
-  }, [title])
+    
+    // Check for saved video on mount
+    const checkSaved = async () => {
+      const saved = await videoStorage.hasSavedVideo()
+      setHasSavedVideo(saved)
+    }
+    checkSaved()
+  }, [title, uploadOpen])
 
   // Reset and default project when opening modal
   useEffect(() => {
@@ -232,6 +243,27 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
       console.error('Error joining project:', error)
     } finally {
       setJoiningProject(false)
+    }
+  }
+
+  const handleLoadLast = async () => {
+    try {
+      const saved = await videoStorage.getLastVideo()
+      if (saved) {
+        setUploadTitle(saved.metadata.title)
+        if (saved.metadata.projectSlug) {
+          setUploadProject(saved.metadata.projectSlug)
+        }
+        // Convert Blob to File for consistency with uploadFile state
+        const file = new File([saved.blob], `recording_${Date.now()}.webm`, {
+          type: saved.blob.type || "video/webm",
+        })
+        setUploadFile(file)
+        toast.success("Loaded last saved recording")
+      }
+    } catch (err) {
+      console.error("Failed to load last recording:", err)
+      toast.error("Failed to load saved recording")
     }
   }
 
@@ -554,9 +586,27 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
                     {uploadFile ? (
                       <span className="font-medium">{uploadFile.name}</span>
                     ) : (
-                      <>
-                        <span className="font-medium">Drag & drop</span> a video file here, or <span className="underline">browse</span>
-                      </>
+                      <div className="flex flex-col items-center gap-3">
+                        <span>
+                          <span className="font-medium">Drag & drop</span> a video file here, or <span className="underline">browse</span>
+                        </span>
+                        {hasSavedVideo && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="mt-2"
+                            onClick={(e) => {
+                              e.preventDefault()
+                              e.stopPropagation()
+                              handleLoadLast()
+                            }}
+                          >
+                            <RotateCcw className="mr-2 h-4 w-4" />
+                            Load Last Recording
+                          </Button>
+                        )}
+                      </div>
                     )}
                   </label>
                   {(isUploading || uploadProgress) && (

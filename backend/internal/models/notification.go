@@ -5,11 +5,12 @@ import "time"
 type NotificationType string
 
 const (
-	NotificationTypeComment      NotificationType = "comment"
-	NotificationTypeMention      NotificationType = "mention"
-	NotificationTypeTaskAssigned NotificationType = "task_assigned"
-	NotificationTypeTaskComment  NotificationType = "task_comment"
-	NotificationTypeTaskMention  NotificationType = "task_mention"
+	NotificationTypeComment         NotificationType = "comment"
+	NotificationTypeMention         NotificationType = "mention"
+	NotificationTypeTaskAssigned    NotificationType = "task_assigned"
+	NotificationTypeTaskComment     NotificationType = "task_comment"
+	NotificationTypeTaskMention     NotificationType = "task_mention"
+	NotificationTypeSessionReminder NotificationType = "session_reminder"
 )
 
 // Notification represents a user notification

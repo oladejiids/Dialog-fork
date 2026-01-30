@@ -1,27 +1,61 @@
-import type { TaskActivity, TaskView } from "@/types/tasks";
-import { ChevronRight, Plus } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { format } from "date-fns";
+import type { TaskView } from "@/types/tasks";
+import { ChevronRight, Plus, PlayCircle } from "lucide-react";
 import { ActivityTimeline } from "./activity-timeline";
+import {
+  fetchTaskReflectionVideos,
+  type TaskReflectionVideo,
+} from "@/lib/tasks-api";
 
-export function TaskActivity({
-  task,
-  nonce,
-}: {
-  task: TaskView;
-  nonce: number;
-}) {
+export function TaskActivity({ task, nonce }: { task: TaskView; nonce: number }) {
+  const navigate = useNavigate();
+  const [videos, setVideos] = useState<TaskReflectionVideo[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    const loadVideos = async () => {
+      setLoading(true);
+      try {
+        const data = await fetchTaskReflectionVideos(
+          task.projectSlug,
+          task.number
+        );
+        if (mounted) {
+          setVideos(data.items);
+        }
+      } catch (err) {
+        console.error("Failed to load reflection videos", err);
+      } finally {
+        if (mounted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    loadVideos();
+    return () => {
+      mounted = false;
+    };
+  }, [task.id, task.projectSlug, task.number, nonce]);
+
   return (
     <>
       <div className="space-y-3">
-        <button className="flex items-center justify-between w-full group/sec">
+        <div className="flex items-center justify-between w-full">
           <div className="flex items-center gap-2 text-[#A3A3A3]">
             <ChevronRight className="h-4 w-4 rotate-90" />
             <span className="text-xs font-medium uppercase tracking-wider">
               Created from meeting
             </span>
+            <span className="text-[10px] bg-white/5 px-2 py-0.5 rounded text-white/20 font-medium normal-case tracking-normal ml-2">
+              Coming Soon
+            </span>
           </div>
-          <Plus className="h-3.5 w-3.5 text-[#858699] opacity-0 group-hover/sec:opacity-100 transition-opacity" />
-        </button>
-        <div className="p-4 bg-[#262626] rounded-xl border border-white/[0.04] space-y-1">
+        </div>
+        <div className="p-4 bg-[#262626] rounded-xl border border-white/[0.04] space-y-1 opacity-40 pointer-events-none select-none">
           <p className="text-sm font-medium text-white">Design Review</p>
           <p className="text-xs text-[#858699]">Dec 12, 11:30am - 12:30pm</p>
         </div>
@@ -29,21 +63,66 @@ export function TaskActivity({
 
       {/* Video updates */}
       <div className="space-y-3">
-        <button className="flex items-center justify-between w-full group/sec">
+        <div className="flex items-center justify-between w-full group/sec">
           <div className="flex items-center gap-2 text-[#A3A3A3]">
             <ChevronRight className="h-4 w-4 rotate-90" />
             <span className="text-xs font-medium uppercase tracking-wider">
               Video updates
             </span>
           </div>
-          <Plus className="h-3.5 w-3.5 text-[#858699] opacity-0 group-hover/sec:opacity-100 transition-opacity" />
-        </button>
-        <div className="p-4 bg-[#262626] rounded-xl border border-white/[0.04] space-y-1">
-          <p className="text-sm font-medium text-white">
-            GW- work updates- 29 Dec
-          </p>
-          <p className="text-xs text-[#858699]">Dec 29, 10:00pm</p>
+          <Plus className="h-3.5 w-3.5 text-[#858699] opacity-0 group-hover/sec:opacity-100 transition-opacity cursor-pointer" />
         </div>
+
+        {loading && (
+          <div className="p-4 bg-[#262626]/50 rounded-xl border border-white/[0.04] text-center">
+            <p className="text-xs text-[#858699] animate-pulse">
+              Loading videos...
+            </p>
+          </div>
+        )}
+
+        {!loading && videos.length === 0 && (
+          <div className="p-4 bg-[#262626]/30 rounded-xl border border-white/[0.04] text-center border-dashed">
+            <p className="text-xs text-[#858699]">No reflection videos yet</p>
+          </div>
+        )}
+
+        {!loading &&
+          videos.map((video) => (
+            <button
+              key={video.id}
+              onClick={() =>
+                navigate(`/projects/${video.projectSlug}/${video.id}`)
+              }
+              className="flex items-start gap-4 w-full p-4 bg-[#262626] rounded-xl border border-white/[0.04] text-left hover:bg-[#2e2e2e] transition-all group hover:border-white/10"
+            >
+              <div className="relative w-20 h-12 rounded-lg bg-[#1a1a1a] overflow-hidden flex-shrink-0 border border-white/5">
+                {video.thumbnailUrl ? (
+                  <img
+                    src={video.thumbnailUrl}
+                    alt={video.title}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center">
+                    <PlayCircle className="h-5 w-5 text-[#858699]" />
+                  </div>
+                )}
+                <div className="absolute inset-0 bg-black/20 group-hover:bg-black/0 transition-colors" />
+                <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-black/40">
+                  <PlayCircle className="h-6 w-6 text-white" />
+                </div>
+              </div>
+              <div className="min-w-0 flex-1 space-y-1">
+                <p className="text-sm font-medium text-white line-clamp-1 group-hover:text-blue-400 transition-colors">
+                  {video.title}
+                </p>
+                <p className="text-[11px] text-[#858699]">
+                  {format(new Date(video.createdAt), "MMM d, h:mm a")}
+                </p>
+              </div>
+            </button>
+          ))}
       </div>
 
       <div className="h-[1px] bg-white/[0.04] -mx-6" />

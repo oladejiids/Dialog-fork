@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom';
 import App from './App.jsx';
 import { AuthProvider } from './context/AuthContext';
 import { CallProvider } from './context/CallContext';
+import { DialogProvider } from './context/DialogContext';
 import './context/AuthContext';
 import './index.css';
 import './lib/fetch-interceptor';
@@ -22,7 +23,9 @@ createRoot(document.getElementById('root')!).render(
     <BrowserRouter>
       <AuthProvider>
         <CallProvider>
-          <App />
+          <DialogProvider>
+            <App />
+          </DialogProvider>
         </CallProvider>
       </AuthProvider>
     </BrowserRouter>

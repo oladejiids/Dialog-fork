@@ -21,7 +21,7 @@ export function TaskDescription({
 }) {
   const [localTitle, setLocalTitle] = useState(task.title);
   const [localDescription, setLocalDescription] = useState(
-    task.description || ""
+    task.description || "",
   );
 
   // Sync local state with task prop when it changes (e.g. from external update)
@@ -76,27 +76,35 @@ export function TaskDescription({
       </div>
 
       {/* Mock Attachments */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {[1, 2].map((i) => (
-          <div
-            key={i}
-            className="flex items-center gap-3 p-3 bg-[#4345632C] border border-[#52526F40] rounded-xl hover:bg-white/4 transition-colors cursor-pointer group"
-          >
-            <div className="h-10 w-10 bg-white/5 rounded-lg flex items-center justify-center">
-              <FileText className="h-5 w-5 text-slate-400" />
+      <div className="space-y-3 pt-2">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-white/20 flex items-center justify-between">
+          <span>Attachments</span>
+          <span className="text-[10px] bg-white/5 px-2 py-0.5 rounded text-white/20 font-medium normal-case tracking-normal">
+            Coming Soon
+          </span>
+        </h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 opacity-40 pointer-events-none select-none">
+          {[1, 2].map((i) => (
+            <div
+              key={i}
+              className="flex items-center gap-3 p-3 bg-[#4345632C] border border-[#52526F40] rounded-xl transition-colors group"
+            >
+              <div className="h-10 w-10 bg-white/5 rounded-lg flex items-center justify-center">
+                <FileText className="h-5 w-5 text-slate-400" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-medium text-slate-200 truncate">
+                  Attached{i === 1 ? "" : "2"}.pdf
+                </p>
+                <p className="text-[11px] text-slate-500 font-mono">5.11 MB</p>
+              </div>
+              <ChevronRight className="h-4 w-4 text-slate-600 transition-colors" />
             </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium text-slate-200 truncate">
-                Attached{i === 1 ? "" : "2"}.pdf
-              </p>
-              <p className="text-[11px] text-slate-500 font-mono">5.11 MB</p>
-            </div>
-            <ChevronRight className="h-4 w-4 text-slate-600 group-hover:text-slate-400 transition-colors" />
+          ))}
+          <div className="flex items-center gap-2 p-1">
+            <p className="text-xs font-medium text-[#A3A3A3]">Attach file</p>
+            <PlusIcon className="h-4 w-4 text-[#858699]" />
           </div>
-        ))}
-        <div className="flex items-center gap-2 p-1 cursor-pointer">
-          <p className="text-xs font-medium text-[#A3A3A3]">Attach file</p>
-          <PlusIcon className="h-4 w-4 text-[#858699]" />
         </div>
       </div>
 

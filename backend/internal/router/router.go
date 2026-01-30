@@ -94,6 +94,11 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.GET("/me/quota", h.Quota)
 	protected.GET("/me/projects", h.MyProjects)
 	protected.GET("/me/activity-heatmap", h.ActivityHeatmap)
+	protected.POST("/me/start-day", h.StartMyDay)
+	protected.POST("/me/end-day", h.EndMyDay)
+	protected.GET("/me/day-stats", h.GetMyDayStats)
+	protected.DELETE("/me/day-activity", h.WipeDayActivity)
+	protected.GET("/me/team-tracking", h.GetTeamActivityTracking)
 
 	// Projects
 	protected.GET("/projects", h.ListProjects)
@@ -114,6 +119,7 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.PATCH("/projects/:slug/tasks/:number", h.UpdateTaskByNumber)
 	protected.DELETE("/projects/:slug/tasks/:number", h.DeleteTaskByNumber)
 	protected.GET("/projects/:slug/tasks/:number/activity", h.ListTaskActivity)
+	protected.GET("/projects/:slug/tasks/:number/reflection-videos", h.GetTaskReflectionVideos)
 	protected.POST("/projects/:slug/tasks/:number/comments", h.AddTaskComment)
 	protected.GET("/projects/:slug/tasks/states", h.ListTaskStates)
 	protected.PUT("/projects/:slug/tasks/states", h.UpsertTaskStates)
@@ -138,6 +144,9 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.GET("/teams/invitecode/:teamId", h.GenerateInviteCode)
 	protected.POST("/teams/join/:code", h.JoinTeam)
 	protected.GET("/teams/:teamId/members", h.ListTeamMembers)
+	protected.GET("/teams/:teamId/activity", h.GetTeamActivity)
+	protected.GET("/users/:userId/activity", h.GetUserActivityDetail)
+	protected.GET("/users/:userId/stats", h.GetUserStats)
 
 	// Videos
 	protected.GET("/projects/:slug/videos", h.ListProjectVideos)
@@ -147,6 +156,19 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.PATCH("/videos/:id", h.UpdateVideo)
 	protected.PATCH("/videos/:id/move", h.MoveVideo)
 	protected.DELETE("/videos/:id", h.DeleteVideo)
+
+	// Time Tracking Sessions
+	protected.POST("/sessions/start", h.StartSession)
+	protected.POST("/sessions/:id/pause", h.PauseSession)
+	protected.POST("/sessions/:id/resume", h.ResumeSession)
+	protected.PATCH("/sessions/:id/update", h.UpdateSession)
+	protected.POST("/sessions/:id/end", h.EndSession)
+	protected.POST("/sessions/:id/reflect", h.ReflectSession)
+	// Reflection video tasks
+	protected.GET("/videos/:id/reflection-tasks", h.GetReflectionTasks)
+	protected.POST("/videos/:id/reflection-tasks", h.AddReflectionTask)
+	protected.PATCH("/videos/:id/reflection-tasks/:taskId", h.UpdateReflectionTask)
+	protected.DELETE("/videos/:id/reflection-tasks/:taskId", h.UnlinkReflectionTask)
 	// Video share links
 	protected.POST("/videos/:id/sharelinks", h.CreateVideoShare)
 	protected.GET("/videos/:id/sharelinks", h.ListVideoShares)

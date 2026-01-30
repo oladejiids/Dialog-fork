@@ -147,6 +147,12 @@ func main() {
 		&models.CallActivity{},
 		&models.CallParticipationSummary{},
 		&models.TaskActivity{},
+		&models.LocationPoint{},
+		&models.Session{},
+		&models.SessionTask{},
+		&models.SessionUpdate{},
+		&models.SessionReflection{},
+		&models.DayStats{},
 		&models.Transcript{},
 		&models.TranscriptSegment{},
 		&models.TranscriptSpeaker{},
@@ -170,6 +176,11 @@ func main() {
 	callActivator := jobs.NewScheduledCallActivator(dbase)
 	callActivator.Start(ctx)
 	slog.Info("Scheduled call activator started")
+	// turbo
+	// Start session monitor job
+	sessionMonitor := jobs.NewSessionMonitorJob(dbase)
+	sessionMonitor.Start(ctx)
+	slog.Info("Session monitor job started")
 
 	// Initialize Services & Jobs
 	lkService, err := services.NewLiveKitService()
