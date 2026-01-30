@@ -1235,6 +1235,7 @@ definitions:
     - task_assigned
     - task_comment
     - task_mention
+    - session_reminder
     type: string
     x-enum-varnames:
     - NotificationTypeComment
@@ -1242,6 +1243,7 @@ definitions:
     - NotificationTypeTaskAssigned
     - NotificationTypeTaskComment
     - NotificationTypeTaskMention
+    - NotificationTypeSessionReminder
   models.ShareLink:
     properties:
       createdAt:
