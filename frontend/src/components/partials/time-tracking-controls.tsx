@@ -30,8 +30,8 @@ import {
   type Session,
   type DayStats,
 } from "@/lib/api/time-tracking";
-import { fetchTasks, fetchProjects } from "@/lib/tasks-api";
-import type { ApiTask, ProjectOption } from "@/types/tasks";
+import { createTask } from "@/lib/tasks-api";
+import type { ApiTask } from "@/types/tasks";
 import { format } from "date-fns";
 import { ReflectSessionPopover } from "@/components/partials/reflect-session-popover";
 import { TaskSelector } from "@/components/partials/task-selector";
@@ -361,17 +361,15 @@ function StartSessionView({
   } | null>(null);
   const [isDetecting, setIsDetecting] = useState(true);
   const [starting, setStarting] = useState(false);
-  const [search, setSearch] = useState("");
-  const [searchResults, setSearchResults] = useState<ApiTask[]>([]);
-  const [searching, setSearching] = useState(false);
-  const [showResults, setShowResults] = useState(false);
   const [mapType, setMapType] = useState<"standard" | "satellite">("standard");
   const [mapSearch, setMapSearch] = useState("");
   const [mapSearchResults, setMapSearchResults] = useState<any[]>([]);
   const [mapSearching, setMapSearching] = useState(false);
   const [currentTime, setCurrentTime] = useState(new Date());
-  const [projects, setProjects] = useState<ProjectOption[]>([]);
-  const [selectedProject, setSelectedProject] = useState<string>("all");
+  const [pendingTask, setPendingTask] = useState<{
+    title: string;
+    projectSlug: string;
+  } | null>(null);
 
   const isFirstSession = !stats || stats.totalSessions === 0;
 
@@ -456,43 +454,6 @@ function StartSessionView({
     }
   }, [isFirstSession, lastSession]);
 
-  useEffect(() => {
-    const loadProjects = async () => {
-      try {
-        const res = await fetchProjects();
-        setProjects(res.items);
-      } catch (err) {
-        console.error("Failed to load projects:", err);
-      }
-    };
-    loadProjects();
-  }, []);
-
-  useEffect(() => {
-    if (search.length > 1) {
-      const delayDebounceFn = setTimeout(async () => {
-        setSearching(true);
-        try {
-          const res = await fetchTasks({
-            search,
-            limit: 10,
-            projectSlug:
-              selectedProject === "all" ? undefined : selectedProject,
-          });
-          setSearchResults(res.items);
-          setShowResults(true);
-        } catch (err) {
-          console.error("Search failed:", err);
-        } finally {
-          setSearching(false);
-        }
-      }, 300);
-
-      return () => clearTimeout(delayDebounceFn);
-    } else {
-      setShowResults(false);
-    }
-  }, [search]);
 
   const handleStart = async () => {
     if (!stats) {
@@ -500,22 +461,36 @@ function StartSessionView({
     }
     setStarting(true);
 
-    const taskToStart =
-      isContinue && lastSession?.tasks?.[0]
-        ? {
-            id: lastSession.tasks[0].taskId,
-            slug: lastSession.tasks[0].projectSlug,
-            number: lastSession.tasks[0].taskNumber,
-          }
-        : selectedTask
-          ? {
-              id: selectedTask.id,
-              slug: selectedTask.projectSlug,
-              number: selectedTask.number,
-            }
-          : undefined;
-
     try {
+      let taskToStart =
+        isContinue && lastSession?.tasks?.[0]
+          ? {
+              id: lastSession.tasks[0].taskId,
+              slug: lastSession.tasks[0].projectSlug,
+              number: lastSession.tasks[0].taskNumber,
+            }
+          : selectedTask
+            ? {
+                id: selectedTask.id,
+                slug: selectedTask.projectSlug,
+                number: selectedTask.number,
+              }
+            : undefined;
+
+      if (!isContinue && pendingTask) {
+        const newTask = await createTask({
+          title: pendingTask.title,
+          projectSlug: pendingTask.projectSlug,
+          state: "Todo",
+          progress: 0,
+        });
+        taskToStart = {
+          id: newTask.id,
+          slug: newTask.projectSlug,
+          number: newTask.number,
+        };
+      }
+
       await timeTrackingApi.startSession({
         localDate,
         locationName: location.name,
@@ -866,75 +841,10 @@ function StartSessionView({
             <label className="text-[15px] font-medium text-white">
               What's your immediate next task?
             </label>
-            <div className="flex gap-2 relative mt-2">
-              <div className="relative flex-1">
-                <input
-                  className="w-full bg-[#141414] border border-white/10 rounded-lg py-2.5 px-4 text-[15px] text-white placeholder:text-[#505050] focus:outline-none focus:ring-2 focus:ring-white/5 transition-all"
-                  placeholder="Search /pick task you'll work on next."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  onFocus={() => {
-                    if (searchResults.length > 0) setShowResults(true);
-                  }}
-                />
-                {searching && (
-                  <div className="absolute right-3 top-3 animate-spin border-2 border-white/20 border-t-white rounded-full size-4" />
-                )}
-              </div>
-
-              <div className="relative shrink-0">
-                <select
-                  value={selectedProject}
-                  onChange={(e) => setSelectedProject(e.target.value)}
-                  className="appearance-none bg-[#141414] border border-white/10 rounded-lg h-full px-3 pr-8 text-white text-[13px] focus:outline-none focus:ring-2 focus:ring-white/5 transition-all cursor-pointer min-w-[70px]"
-                >
-                  <option value="all">All</option>
-                  {projects.map((p) => (
-                    <option key={p.slug} value={p.slug}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-                <div className="absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none">
-                  <ChevronDown className="size-3.5 text-muted-foreground" />
-                </div>
-              </div>
-
-              {showResults && (
-                <div
-                  className="absolute top-full left-0 right-0 mt-1 bg-[#1A1A1A] border border-white/10 rounded-lg shadow-2xl z-[1001] max-h-[300px] overflow-y-auto"
-                  onMouseLeave={() => setShowResults(false)}
-                >
-                  {searchResults.map((t) => (
-                    <div
-                      key={t.id}
-                      onClick={() => {
-                        setSelectedTask(t);
-                        setShowResults(false);
-                        setSearch("");
-                      }}
-                      className="p-3 hover:bg-white/5 cursor-pointer flex flex-col gap-0.5"
-                    >
-                      <div className="flex items-center gap-2">
-                        <span className="text-[#707070] font-mono text-xs">
-                          {t.projectSlug}-{t.number}
-                        </span>
-                        <span className="text-white text-sm">{t.title}</span>
-                      </div>
-                      <span className="text-[#505050] text-xs">
-                        {t.state} • Updated{" "}
-                        {format(new Date(t.updatedAt), "MMM d")}
-                      </span>
-                    </div>
-                  ))}
-                  {searchResults.length === 0 && (
-                    <div className="p-4 text-center text-muted-foreground text-sm">
-                      No tasks found
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
+            <TaskSelector
+              onSelect={setSelectedTask}
+              onPendingCreateChange={setPendingTask}
+            />
             <p className="text-[#707070] text-[13px] italic">
               Choose one concrete task that moves your nearest goal forward.
             </p>
@@ -1020,77 +930,10 @@ function StartSessionView({
 
             {!isContinue && (
               <div className="ml-8 space-y-3">
-                <div className="flex gap-2 relative">
-                  <div className="relative flex-1">
-                    <input
-                      className="w-full bg-[#141414] border border-white/10 rounded-lg py-2.5 px-4 text-[15px] text-white placeholder:text-[#505050] focus:outline-none focus:ring-2 focus:ring-white/5 transition-all"
-                      placeholder="Search /pick task you'll work on next."
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                      onFocus={() => {
-                        if (searchResults.length > 0) setShowResults(true);
-                      }}
-                    />
-                    {searching && (
-                      <div className="absolute right-3 top-3 animate-spin border-2 border-white/20 border-t-white rounded-full size-4" />
-                    )}
-                  </div>
-
-                  <div className="relative shrink-0">
-                    <select
-                      value={selectedProject}
-                      onChange={(e) => setSelectedProject(e.target.value)}
-                      className="appearance-none bg-[#141414] border border-white/10 rounded-lg h-full px-3 pr-8 text-white text-[13px] focus:outline-none focus:ring-2 focus:ring-white/5 transition-all cursor-pointer min-w-[70px]"
-                    >
-                      <option value="all">All</option>
-                      {projects.map((p) => (
-                        <option key={p.slug} value={p.slug}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
-                    <div className="absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none">
-                      <ChevronDown className="size-3.5 text-muted-foreground" />
-                    </div>
-                  </div>
-
-                  {showResults && (
-                    <div
-                      className="absolute top-full left-0 right-0 mt-1 bg-[#1A1A1A] border border-white/10 rounded-lg shadow-2xl z-[1001] max-h-[300px] overflow-y-auto"
-                      onMouseLeave={() => setShowResults(false)}
-                    >
-                      {searchResults.map((t) => (
-                        <div
-                          key={t.id}
-                          onClick={() => {
-                            setSelectedTask(t);
-                            setShowResults(false);
-                            setSearch("");
-                          }}
-                          className="p-3 hover:bg-white/5 cursor-pointer flex flex-col gap-0.5"
-                        >
-                          <div className="flex items-center gap-2">
-                            <span className="text-[#707070] font-mono text-xs">
-                              {t.projectSlug}-{t.number}
-                            </span>
-                            <span className="text-white text-sm">
-                              {t.title}
-                            </span>
-                          </div>
-                          <span className="text-[#505050] text-xs">
-                            {t.state} • Updated{" "}
-                            {format(new Date(t.updatedAt), "MMM d")}
-                          </span>
-                        </div>
-                      ))}
-                      {searchResults.length === 0 && (
-                        <div className="p-4 text-center text-muted-foreground text-sm">
-                          No tasks found
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
+                <TaskSelector
+                  onSelect={setSelectedTask}
+                  onPendingCreateChange={setPendingTask}
+                />
                 <p className="text-[#707070] text-[13px] italic">
                   Choose one concrete task that moves your nearest goal forward.
                 </p>
@@ -1111,7 +954,12 @@ function StartSessionView({
         <Button
           className="px-4 py-2 rounded-lg bg-[#E8E8E8] text-black hover:bg-white text-sm font-medium transition-colors"
           onClick={handleStart}
-          disabled={starting || disableNewSession || isDetecting}
+          disabled={
+            starting ||
+            disableNewSession ||
+            isDetecting ||
+            (!isContinue && !selectedTask && !pendingTask)
+          }
         >
           {starting
             ? "Starting..."
@@ -1119,7 +967,9 @@ function StartSessionView({
               ? "Pending Reflection"
               : isDetecting
                 ? "Detecting..."
-                : "Save & Start Session"}
+                : !isContinue && pendingTask
+                  ? "Create task & Start Session"
+                  : "Save & Start Session"}
         </Button>
       </div>
     </div>
@@ -1497,21 +1347,47 @@ function AddUpdateView({
     null,
   );
   const [updating, setUpdating] = useState(false);
+  const [pendingTask, setPendingTask] = useState<{
+    title: string;
+    projectSlug: string;
+  } | null>(null);
 
   const handleUpdate = async (shouldSwitch: boolean) => {
     setUpdating(true);
     try {
+      let taskToStart = selectedNextTask
+        ? {
+            id: selectedNextTask.id,
+            slug: selectedNextTask.projectSlug,
+            number: selectedNextTask.number,
+          }
+        : undefined;
+
+      if (shouldSwitch && pendingTask) {
+        const newTask = await createTask({
+          title: pendingTask.title,
+          projectSlug: pendingTask.projectSlug,
+          state: "Todo",
+          progress: 0,
+        });
+        taskToStart = {
+          id: newTask.id,
+          slug: newTask.projectSlug,
+          number: newTask.number,
+        };
+      }
+
       const updateData: any = {
         updateType: "text",
-        content: `Updated ${activeTask?.taskTitle || "task"} - ${progress}% (${taskState})${selectedNextTask ? `. Switching to ${selectedNextTask.projectSlug}-${selectedNextTask.number}` : ""}`,
+        content: `Updated ${activeTask?.taskTitle || "task"} - ${progress}% (${taskState})${taskToStart ? `. Switching to ${taskToStart.slug}-${taskToStart.number}` : ""}`,
         progress,
         state: taskState,
       };
 
-      if (shouldSwitch && selectedNextTask) {
-        updateData.newTaskID = selectedNextTask.id;
-        updateData.projectSlug = selectedNextTask.projectSlug;
-        updateData.taskNumber = selectedNextTask.number;
+      if (shouldSwitch && taskToStart) {
+        updateData.newTaskID = taskToStart.id;
+        updateData.projectSlug = taskToStart.slug;
+        updateData.taskNumber = taskToStart.number;
       }
 
       await timeTrackingApi.updateSession(session.id, updateData);
@@ -1630,7 +1506,10 @@ function AddUpdateView({
             </Button>
           </div>
         ) : (
-          <TaskSelector onSelect={setSelectedNextTask} />
+          <TaskSelector
+            onSelect={setSelectedNextTask}
+            onPendingCreateChange={setPendingTask}
+          />
         )}
         <p className="text-[12px] text-white/30 italic">
           Choose one concrete task that moves your nearest goal forward.
@@ -1654,9 +1533,13 @@ function AddUpdateView({
             handleUpdate(true);
             onClose();
           }}
-          disabled={updating || !selectedNextTask}
+          disabled={updating || (!selectedNextTask && !pendingTask)}
         >
-          {updating ? "Switching..." : "Switch & Continue"}
+          {updating
+            ? "Switching..."
+            : pendingTask
+              ? "Create task & Continue"
+              : "Switch & Continue"}
         </Button>
       </div>
     </div>
