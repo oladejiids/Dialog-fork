@@ -1286,65 +1286,6 @@ function ActiveSessionView({
               ))}
             </div>
           </div>
-
-          <Popover open={isSwitchOpen} onOpenChange={setIsSwitchOpen}>
-            <PopoverTrigger asChild>
-              <button className="flex items-center gap-2 text-[14px] text-white/60 hover:text-white transition-colors pl-1">
-                <span>Switch Task</span>
-                <Plus className="size-3.5" />
-              </button>
-            </PopoverTrigger>
-            <PopoverContent
-              className="w-[440px] p-0 bg-transparent border-none shadow-none"
-              side="bottom"
-              align="start"
-              sideOffset={12}
-            >
-              <div className="bg-[#0A0A0A] border border-white/10 rounded-2xl shadow-2xl">
-                <div className="p-6 space-y-6">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-white font-medium">Switch Task</h3>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="text-white/40 hover:text-white -mr-2 h-8 w-8"
-                      onClick={() => setIsSwitchOpen(false)}
-                    >
-                      <X className="size-4" />
-                    </Button>
-                  </div>
-                  <TaskSelector
-                    onSelect={async (task) => {
-                      setIsSwitching(true);
-                      try {
-                        await timeTrackingApi.updateSession(session.id, {
-                          updateType: "text",
-                          content: `Switched to ${task.projectSlug}-${task.number}: ${task.title}`,
-                          newTaskID: task.id,
-                          projectSlug: task.projectSlug,
-                          taskNumber: task.number,
-                        });
-                        await onUpdate();
-                        setIsSwitchOpen(false);
-                      } catch (err) {
-                        console.error("Failed to switch task:", err);
-                      } finally {
-                        setIsSwitching(false);
-                      }
-                    }}
-                  />
-                  <Button
-                    variant="outline"
-                    className="w-full bg-[#121212] border-white/10 text-white/80"
-                    onClick={() => setIsSwitchOpen(false)}
-                    disabled={isSwitching}
-                  >
-                    {isSwitching ? "Switching..." : "Cancel"}
-                  </Button>
-                </div>
-              </div>
-            </PopoverContent>
-          </Popover>
         </div>
       </div>
 
