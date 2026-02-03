@@ -1156,9 +1156,7 @@ function ActiveSessionView({
   const [isUpdateOpen, setIsUpdateOpen] = useState(false);
 
   const startTimeObj = new Date(session.startTime);
-  const diffHours =
-    (new Date().getTime() - startTimeObj.getTime()) / (1000 * 60 * 60);
-  const isReflectionDisabled = diffHours < 2;
+  const isReflectionDisabled = elapsed < 7200;
   const isUpdateDisabled = false;
 
   const handlePauseResume = async () => {
@@ -1377,9 +1375,13 @@ function ActiveSessionView({
 
         {/* Hints */}
         <div className="text-xs text-[#A3A3A3] pt-2">
-          {session.status === "paused"
-            ? "Session paused. To publish a 2-hour reflection, tap End & Reflect."
-            : "Pause session then use End session & reflect to submit your 2-hour reflection."}
+          {isReflectionDisabled ? (
+            `Reflection available in ${formatTime(7200 - elapsed)}`
+          ) : session.status === "paused" ? (
+            "Session paused. To publish a 2-hour reflection, tap End & Reflect."
+          ) : (
+            "2-hour reflection available after pause"
+          )}
         </div>
       </div>
 
@@ -1404,7 +1406,7 @@ function ActiveSessionView({
                     onClick={handleEnd}
                     disabled={ending || isReflectionDisabled}
                   >
-                    {ending ? "Ending..." : "End & reflect session"}
+                    {ending ? "Ending..." : "End & reflect session (2h)"}
                   </Button>
                 </div>
               </TooltipTrigger>
