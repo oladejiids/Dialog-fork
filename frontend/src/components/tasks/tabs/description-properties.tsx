@@ -74,16 +74,20 @@ export function DescriptionProperties({
     setTempProgress(task.progress);
   }, [task.progress]);
 
-  // Debounce onUpdate for progress
-  useEffect(() => {
-    if (tempProgress === task.progress) return;
+  const isProgressChanged = tempProgress !== task.progress;
 
-    const timer = setTimeout(() => {
-      onUpdate(task, { progress: tempProgress });
-    }, 500);
+  const handleConfirmProgress = async () => {
+    try {
+      await onUpdate(task, { progress: tempProgress });
+    } catch (error) {
+      // Error is handled in onUpdate (toast.error)
+      setTempProgress(task.progress); // Revert on failure
+    }
+  };
 
-    return () => clearTimeout(timer);
-  }, [tempProgress, task.progress, task, onUpdate]);
+  const handleCancelProgress = () => {
+    setTempProgress(task.progress);
+  };
 
   useEffect(() => {
     if (searchQuery.length < 3) {
@@ -333,9 +337,29 @@ export function DescriptionProperties({
                           group-hover/slider:[&::-webkit-slider-thumb]:scale-110"
               />
             </div>
-            <span className="text-[13px] font-mono text-[#858699] min-w-[36px] text-right">
-              {tempProgress}%
-            </span>
+            <div className="flex items-center gap-1.5 min-w-[36px] justify-end">
+              <span className="text-[13px] font-mono text-[#858699]">
+                {tempProgress}%
+              </span>
+              {isProgressChanged && (
+                <div className="flex items-center gap-1 ml-1 animate-in fade-in zoom-in duration-200">
+                  <button
+                    onClick={handleConfirmProgress}
+                    className="h-5 w-5 rounded-md bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20 flex items-center justify-center transition-colors"
+                    title="Confirm progress update"
+                  >
+                    <Check className="h-3 w-3" />
+                  </button>
+                  <button
+                    onClick={handleCancelProgress}
+                    className="h-5 w-5 rounded-md bg-red-500/10 text-red-500 hover:bg-red-500/20 flex items-center justify-center transition-colors"
+                    title="Cancel update"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </PropertyRow>
 
