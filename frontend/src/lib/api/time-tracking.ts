@@ -90,6 +90,7 @@ export interface UserTrackingUser {
   name: string;
   avatarUrl: string;
   status: "active" | "paused" | "offline";
+  inMeeting: boolean;
   lastActiveAt?: string;
   monthlyStats: Record<number, UserTrackingMonthlyStats>;
 }

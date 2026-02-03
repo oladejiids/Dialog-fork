@@ -946,6 +946,22 @@ func (h *Handler) GetTeamActivityTracking(c *gin.Context) {
 		lastSessionMap[ls.UserID] = ls.EndTime
 	}
 
+	// Fetch users currently in active calls
+	type ActiveParticipant struct {
+		UserID string
+	}
+	var activeMeetingParticipants []ActiveParticipant
+	h.DB.Table("call_participants").
+		Select("call_participants.user_id").
+		Joins("JOIN calls ON call_participants.call_id = calls.id").
+		Where("calls.status = 'active' AND call_participants.left_at IS NULL AND call_participants.user_id IN ?", userIDs).
+		Scan(&activeMeetingParticipants)
+
+	inMeetingMap := make(map[string]bool)
+	for _, ap := range activeMeetingParticipants {
+		inMeetingMap[ap.UserID] = true
+	}
+
 	// Build response structures
 	type DayTrackingInfo struct {
 		TotalWorkedSec int64      `json:"totalWorkedSec"`
@@ -961,6 +977,7 @@ func (h *Handler) GetTeamActivityTracking(c *gin.Context) {
 		Name         string                  `json:"name"`
 		AvatarURL    string                  `json:"avatarUrl"`
 		Status       string                  `json:"status"` // active, paused, offline
+		InMeeting    bool                    `json:"inMeeting"`
 		LastActiveAt *time.Time              `json:"lastActiveAt"`
 		MonthlyStats map[int]DayTrackingInfo `json:"monthlyStats"`
 	}
@@ -982,6 +999,7 @@ func (h *Handler) GetTeamActivityTracking(c *gin.Context) {
 			UserID:       member.UserID,
 			Name:         name,
 			AvatarURL:    avatar,
+			InMeeting:    inMeetingMap[member.UserID],
 			MonthlyStats: make(map[int]DayTrackingInfo),
 		}
 
