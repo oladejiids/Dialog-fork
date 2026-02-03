@@ -12,7 +12,6 @@ import {
   Play,
   X,
   Sun,
-  ChevronDown,
   Plus,
   Search,
   LayoutGrid,
@@ -1247,9 +1246,9 @@ function ActiveSessionView({
               <Play className="size-4 fill-current" />
               {pausing ? "Resuming..." : "Resume session"}
             </Button>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <div className="flex-1">
+            <div className="flex-1">
+              <Tooltip>
+                <TooltipTrigger asChild>
                   <Button
                     variant="outline"
                     className="w-full px-4 py-2 rounded-lg bg-transparent border-white/10 text-white hover:bg-white/5 text-sm font-medium transition-colors"
@@ -1258,14 +1257,14 @@ function ActiveSessionView({
                   >
                     {ending ? "Ending..." : "End & reflect session (2h)"}
                   </Button>
-                </div>
-              </TooltipTrigger>
-              <TooltipContent className="bg-[#E5E5E5] text-black border-none shadow-lg py-2 px-3 rounded-lg text-xs font-medium">
-                {isReflectionDisabled
-                  ? "2-hour reflection will be available after pause"
-                  : "Session Paused. To create a 2-hour session reflection, tap End & Reflect."}
-              </TooltipContent>
-            </Tooltip>
+                </TooltipTrigger>
+                <TooltipContent className="bg-[#E5E5E5] text-black border-none shadow-lg py-2 px-3 rounded-lg text-xs font-medium">
+                  {isReflectionDisabled
+                    ? "2-hour reflection will be available after pause"
+                    : "Session Paused. To create a 2-hour session reflection, tap End & Reflect."}
+                </TooltipContent>
+              </Tooltip>
+            </div>
           </div>
         ) : (
           <>
@@ -1280,9 +1279,9 @@ function ActiveSessionView({
             </Button>
 
             <Popover open={isUpdateOpen} onOpenChange={setIsUpdateOpen}>
-              <PopoverTrigger asChild>
-                <Tooltip>
-                  <TooltipTrigger asChild>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <PopoverTrigger asChild>
                     <Button
                       className={`px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 bg-white text-black hover:bg-white/80`}
                       disabled={isUpdateDisabled}
@@ -1290,13 +1289,13 @@ function ActiveSessionView({
                       <Edit2 className="size-4 border-b border-b-black" />
                       Log task update
                     </Button>
-                  </TooltipTrigger>
-                  <TooltipContent className="bg-[#E5E5E5] text-black border-none shadow-lg py-2 px-3 rounded-lg text-xs font-medium">
-                    Record a change (progress or switch). We'll timestamp and
-                    store task history.
-                  </TooltipContent>
-                </Tooltip>
-              </PopoverTrigger>
+                  </PopoverTrigger>
+                </TooltipTrigger>
+                <TooltipContent className="bg-[#E5E5E5] text-black border-none shadow-lg py-2 px-3 rounded-lg text-xs font-medium">
+                  Record a change (progress or switch). We'll timestamp and
+                  store task history.
+                </TooltipContent>
+              </Tooltip>
               <PopoverContent
                 className="w-[440px] p-0 bg-transparent border-none shadow-none"
                 side="top"
