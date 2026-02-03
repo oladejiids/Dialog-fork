@@ -21,6 +21,11 @@ import {
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
   timeTrackingApi,
   type Session,
   type DayStats,
@@ -225,87 +230,97 @@ export function TimeTrackingControls() {
         open={showTimeTrackingControls}
         onOpenChange={setShowTimeTrackingControls}
       >
-        <PopoverTrigger asChild>
-          <Button
-            variant="default"
-            size="default"
-            className="h-9 px-3 rounded-lg bg-white border-muted shadow-sm hover:bg-white flex items-center gap-2 transition-all cursor-pointer"
-            onClick={!stats ? handleStartDay : undefined}
-          >
-            <Target className="size-[14px] text-black" />
-            <span className="text-sm tracking-tight text-black">
-              {getButtonLabel()}
-            </span>
-            {activeSession && (
-              <div
-                className={`ml-2 flex items-center justify-center size-7 rounded-full border-2 transition-colors ${
-                  activeSession.status === "active"
-                    ? "border-red-500 hover:bg-red-50"
-                    : "border-green-500 hover:bg-green-50"
-                }`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handlePauseResume();
-                }}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <PopoverTrigger asChild>
+              <Button
+                variant="default"
+                size="default"
+                className="h-9 px-3 rounded-lg bg-white border-muted shadow-sm hover:bg-white flex items-center gap-2 transition-all cursor-pointer"
+                onClick={!stats ? handleStartDay : undefined}
               >
-                {activeSession.status === "active" ? (
-                  <Pause className="size-3 text-red-500 fill-red-500" />
-                ) : (
-                  <Play className="size-3 text-green-500 fill-green-500 ml-0.5" />
+                <Target className="size-[14px] text-black" />
+                <span className="text-sm tracking-tight text-black">
+                  {getButtonLabel()}
+                </span>
+                {activeSession && (
+                  <div
+                    className={`ml-2 flex items-center justify-center size-7 rounded-full border-2 transition-colors ${
+                      activeSession.status === "active"
+                        ? "border-red-500 hover:bg-red-50"
+                        : "border-green-500 hover:bg-green-50"
+                    }`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handlePauseResume();
+                    }}
+                  >
+                    {activeSession.status === "active" ? (
+                      <Pause className="size-3 text-red-500 fill-red-500" />
+                    ) : (
+                      <Play className="size-3 text-green-500 fill-green-500 ml-0.5" />
+                    )}
+                  </div>
                 )}
-              </div>
-            )}
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent
-          className={cn(
-            "w-[512px] p-0 bg-[#0A0A0A] border-[#1f1f23] rounded-2xl shadow-2xl mt-2",
-            showReflection && "max-h-[calc(100vh-100px)] overflow-y-auto",
+              </Button>
+            </PopoverTrigger>
+          </TooltipTrigger>
+          {!activeSession && (
+            <TooltipContent className="bg-[#E5E5E5] text-black border-none shadow-lg py-3 px-4 rounded-xl text-[14px] font-medium">
+              Sessions are 2 hours. After 2 hours you'll be asked to reflect on
+              what you accomplished.
+            </TooltipContent>
           )}
-          align="end"
-        >
-          {showReflection ? (
-            <ReflectSessionPopover
-              session={showReflection}
-              onComplete={(takeBreak) => {
-                setShowReflection(null);
-                fetchStats();
-                if (takeBreak) setShowTimeTrackingControls(false);
-              }}
-              onUpdate={async () => {
-                await fetchStats();
-              }}
-            />
-          ) : activeSession ? (
-            <ActiveSessionView
-              session={activeSession}
-              onEnd={(s) => setShowReflection(s)}
-              onClose={() => setShowTimeTrackingControls(false)}
-              onPauseResume={handlePauseResume}
-              elapsed={elapsed}
-              formatTime={formatTime}
-              onUpdate={async () => {
-                await fetchStats();
-              }}
-              stats={stats}
-              daySessions={daySessions}
-              onWipe={handleWipe}
-              onEndDay={() => handleEndDayAction(localDate)}
-            />
-          ) : (
-            <StartSessionView
-              stats={stats}
-              onStart={fetchStats}
-              onClose={() => setShowTimeTrackingControls(false)}
-              localDate={localDate}
-              handleStartDay={handleStartDay}
-              lastSession={lastSession}
-              onWipe={handleWipe}
-              onEndDay={() => handleEndDayAction(localDate)}
-              disableNewSession={showReflection !== null}
-            />
-          )}
-        </PopoverContent>
+        </Tooltip>
+            <PopoverContent
+              className={cn(
+                "w-[512px] p-0 bg-[#0A0A0A] border-[#1f1f23] rounded-2xl shadow-2xl mt-2",
+                showReflection && "max-h-[calc(100vh-100px)] overflow-y-auto",
+              )}
+              align="end"
+            >
+              {showReflection ? (
+                <ReflectSessionPopover
+                  session={showReflection}
+                  onComplete={(takeBreak) => {
+                    setShowReflection(null);
+                    fetchStats();
+                    if (takeBreak) setShowTimeTrackingControls(false);
+                  }}
+                  onUpdate={async () => {
+                    await fetchStats();
+                  }}
+                />
+              ) : activeSession ? (
+                <ActiveSessionView
+                  session={activeSession}
+                  onEnd={(s) => setShowReflection(s)}
+                  onClose={() => setShowTimeTrackingControls(false)}
+                  onPauseResume={handlePauseResume}
+                  elapsed={elapsed}
+                  formatTime={formatTime}
+                  onUpdate={async () => {
+                    await fetchStats();
+                  }}
+                  stats={stats}
+                  daySessions={daySessions}
+                  onWipe={handleWipe}
+                  onEndDay={() => handleEndDayAction(localDate)}
+                />
+              ) : (
+                <StartSessionView
+                  stats={stats}
+                  onStart={fetchStats}
+                  onClose={() => setShowTimeTrackingControls(false)}
+                  localDate={localDate}
+                  handleStartDay={handleStartDay}
+                  lastSession={lastSession}
+                  onWipe={handleWipe}
+                  onEndDay={() => handleEndDayAction(localDate)}
+                  disableNewSession={showReflection !== null}
+                />
+              )}
+            </PopoverContent>
       </Popover>
     </div>
   );
@@ -1357,7 +1372,16 @@ function ActiveSessionView({
         </span>
       </div>
 
-      <div className="h-px bg-white/5 mx-[-24px]" />
+      <div>
+        <div className="h-px bg-white/5 mx-[-24px]" />
+
+        {/* Hints */}
+        <div className="text-xs text-[#A3A3A3] pt-2">
+          {session.status === "paused"
+            ? "Session paused. To publish a 2-hour reflection, tap End & Reflect."
+            : "Pause session then use End session & reflect to submit your 2-hour reflection."}
+        </div>
+      </div>
 
       {/* Footer Buttons */}
       <div className="flex items-center justify-between gap-3">
@@ -1371,14 +1395,25 @@ function ActiveSessionView({
               <Play className="size-4 fill-current" />
               {pausing ? "Resuming..." : "Resume session"}
             </Button>
-            <Button
-              variant="outline"
-              className="flex-1 px-4 py-2 rounded-lg bg-transparent border-white/10 text-white hover:bg-white/5 text-sm font-medium transition-colors"
-              onClick={handleEnd}
-              disabled={ending || isReflectionDisabled}
-            >
-              {ending ? "Ending..." : "End & reflect session"}
-            </Button>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <div className="flex-1">
+                  <Button
+                    variant="outline"
+                    className="w-full px-4 py-2 rounded-lg bg-transparent border-white/10 text-white hover:bg-white/5 text-sm font-medium transition-colors"
+                    onClick={handleEnd}
+                    disabled={ending || isReflectionDisabled}
+                  >
+                    {ending ? "Ending..." : "End & reflect session"}
+                  </Button>
+                </div>
+              </TooltipTrigger>
+              <TooltipContent className="bg-[#E5E5E5] text-black border-none shadow-lg py-2 px-3 rounded-lg text-xs font-medium">
+                {isReflectionDisabled
+                  ? "2-hour reflection will be available after pause"
+                  : "Session Paused. To create a 2-hour session reflection, tap End & Reflect."}
+              </TooltipContent>
+            </Tooltip>
           </div>
         ) : (
           <>
@@ -1394,17 +1429,21 @@ function ActiveSessionView({
 
             <Popover open={isUpdateOpen} onOpenChange={setIsUpdateOpen}>
               <PopoverTrigger asChild>
-                <Button
-                  className={`px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 ${
-                    isUpdateDisabled
-                      ? "bg-white/10 text-white/20 cursor-not-allowed"
-                      : "bg-[#222] text-white hover:bg-[#444]"
-                  }`}
-                  disabled={isUpdateDisabled}
-                >
-                  <Edit2 className="size-4 border-b border-b-white" />
-                  Add Update
-                </Button>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      className={`px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 bg-white text-black hover:bg-white/80`}
+                      disabled={isUpdateDisabled}
+                    >
+                      <Edit2 className="size-4 border-b border-b-black" />
+                      Log task update
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent className="bg-[#E5E5E5] text-black border-none shadow-lg py-2 px-3 rounded-lg text-xs font-medium">
+                    Record a change (progress or switch). We'll timestamp and
+                    store task history.
+                  </TooltipContent>
+                </Tooltip>
               </PopoverTrigger>
               <PopoverContent
                 className="w-[440px] p-0 bg-transparent border-none shadow-none"
