@@ -121,6 +121,7 @@ func (h *Handler) StartSession(c *gin.Context) {
 		LocationName string  `json:"locationName"`
 		Lat          float64 `json:"lat"`
 		Lng          float64 `json:"lng"`
+		Timezone     string  `json:"timezone"`
 		TaskID       uint    `json:"taskId"`
 		ProjectSlug  string  `json:"projectSlug"`
 		TaskNumber   int64   `json:"taskNumber"`
@@ -176,6 +177,7 @@ func (h *Handler) StartSession(c *gin.Context) {
 		LocationName:  req.LocationName,
 		LocationLat:   req.Lat,
 		LocationLng:   req.Lng,
+		Timezone:      req.Timezone,
 		SessionNumber: sessionNumber,
 		LocalDate:     effectiveLocalDate,
 	}

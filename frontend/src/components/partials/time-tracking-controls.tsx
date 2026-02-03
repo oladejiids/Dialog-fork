@@ -495,6 +495,7 @@ function StartSessionView({
         locationName: location.name,
         lat: location.lat,
         lng: location.lng,
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         taskId: taskToStart?.id,
         projectSlug: taskToStart?.slug,
         taskNumber: taskToStart?.number,
