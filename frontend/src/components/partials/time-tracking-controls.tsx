@@ -16,8 +16,8 @@ import {
   Plus,
   Search,
   LayoutGrid,
-  Lock,
   PauseCircle,
+  Edit2,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -1138,9 +1138,7 @@ function ActiveSessionView({
 }) {
   const [pausing, setPausing] = useState(false);
   const [ending, setEnding] = useState(false);
-  const [isSwitching, setIsSwitching] = useState(false);
   const [isUpdateOpen, setIsUpdateOpen] = useState(false);
-  const [isSwitchOpen, setIsSwitchOpen] = useState(false);
 
   const startTimeObj = new Date(session.startTime);
   const diffHours =
@@ -1404,7 +1402,7 @@ function ActiveSessionView({
                   }`}
                   disabled={isUpdateDisabled}
                 >
-                  <Lock className="size-4" />
+                  <Edit2 className="size-4 border-b border-b-white" />
                   Add Update
                 </Button>
               </PopoverTrigger>
