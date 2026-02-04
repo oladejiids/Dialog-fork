@@ -191,7 +191,7 @@ export function TimeTrackingControls() {
 
   const getButtonLabel = () => {
     if (activeSession) return formatTime(elapsed);
-    if (!stats) return "Start my day";
+    if (!stats || stats.endOfDayAt) return "Start my day";
     return `Start session ${stats.totalSessions + 1}`;
   };
 
