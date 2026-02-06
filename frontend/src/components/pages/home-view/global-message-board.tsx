@@ -1,0 +1,191 @@
+import { useState } from "react";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { ExternalLink } from "lucide-react";
+import type { BroadcastMessage, BroadcastMessageType } from "./types";
+import { GlobalMessagesModal } from "./global-messages-modal";
+import { BroadcastThread } from "./broadcast-thread";
+import { BroadcastComposer } from "./broadcast-composer";
+
+function getInitials(name: string): string {
+  return name
+    .split(" ")
+    .map((n) => n[0])
+    .join("")
+    .toUpperCase()
+    .slice(0, 2);
+}
+
+const typeIcons: Record<BroadcastMessageType, string> = {
+  Decision: "\u2714\uFE0F",
+  Request: "\uD83D\uDCE9",
+  Idea: "\uD83D\uDCA1",
+  Question: "\u2753",
+};
+
+function timeAgo(dateStr: string): string {
+  const now = new Date();
+  const d = new Date(dateStr);
+  const diffMs = now.getTime() - d.getTime();
+  const mins = Math.floor(diffMs / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  return `${days}d ago`;
+}
+
+function MessagePreview({
+  message,
+  onClick,
+}: {
+  message: BroadcastMessage;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className="w-full text-left p-3 rounded-lg hover:bg-muted/30 transition-colors space-y-1"
+    >
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <Avatar className="size-6">
+            <AvatarImage
+              src={message.authorAvatarUrl}
+              alt={message.authorName}
+            />
+            <AvatarFallback className="text-[8px]">
+              {getInitials(message.authorName)}
+            </AvatarFallback>
+          </Avatar>
+          <span className="text-sm font-medium">{message.authorName}</span>
+          <span className="text-xs text-muted-foreground">
+            &bull; {message.type}
+          </span>
+        </div>
+        <span className="text-xs text-muted-foreground">
+          {timeAgo(message.createdAt)}
+        </span>
+      </div>
+      <p className="text-sm text-muted-foreground line-clamp-2">
+        {message.content}
+      </p>
+      {message.relatedItem && (
+        <div className="text-xs text-muted-foreground flex items-center gap-1">
+          {message.relatedItemIcon && (
+            <span>{message.relatedItemIcon}</span>
+          )}
+          {message.relatedItem}
+        </div>
+      )}
+      {message.replyCount > 0 && (
+        <div className="flex items-center gap-2 text-xs">
+          <span className="text-emerald-400 flex items-center gap-1">
+            <span className="size-1.5 rounded-full bg-emerald-400" />
+            {message.replyCount} repl{message.replyCount === 1 ? "y" : "ies"}
+          </span>
+          {message.isClosed && (
+            <span className="text-muted-foreground">
+              &bull; Discussion Closed
+            </span>
+          )}
+        </div>
+      )}
+    </button>
+  );
+}
+
+export function GlobalMessageBoard({
+  messages,
+  onBroadcast,
+  onReply,
+}: {
+  messages: BroadcastMessage[];
+  onBroadcast?: (content: string, type: BroadcastMessageType) => void;
+  onReply?: (messageId: string, content: string) => void;
+}) {
+  const [showModal, setShowModal] = useState(false);
+  const [selectedThread, setSelectedThread] = useState<BroadcastMessage | null>(
+    null,
+  );
+  const [showComposer, setShowComposer] = useState(false);
+
+  const previewMessages = messages.slice(0, 3);
+
+  return (
+    <>
+      <Card className="h-full py-0 overflow-hidden">
+        <CardContent className="p-4 h-full flex flex-col">
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-sm font-semibold text-foreground">
+              Global message board
+            </h2>
+            <button
+              onClick={() => setShowModal(true)}
+              className="p-1 rounded hover:bg-muted transition-colors"
+              title="Expand"
+            >
+              <ExternalLink className="size-4 text-muted-foreground" />
+            </button>
+          </div>
+
+          <div className="flex-1 min-h-0 overflow-y-auto scrollbar-hide space-y-1 divide-y divide-border/50">
+            {previewMessages.map((msg) => (
+              <MessagePreview
+                key={msg.id}
+                message={msg}
+                onClick={() => setSelectedThread(msg)}
+              />
+            ))}
+          </div>
+
+          <div className="mt-3 pt-2 border-t">
+            <Button
+              variant="outline"
+              className="w-full text-sm"
+              onClick={() => setShowComposer(true)}
+            >
+              Broadcast Message
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Expanded Global Messages Modal */}
+      <GlobalMessagesModal
+        open={showModal}
+        onClose={() => setShowModal(false)}
+        messages={messages}
+        onSelectThread={setSelectedThread}
+        onBroadcast={() => {
+          setShowModal(false);
+          setShowComposer(true);
+        }}
+      />
+
+      {/* Broadcast Thread Detail */}
+      {selectedThread && (
+        <BroadcastThread
+          open={!!selectedThread}
+          onClose={() => setSelectedThread(null)}
+          message={selectedThread}
+          onReply={(content) => {
+            onReply?.(selectedThread.id, content);
+          }}
+        />
+      )}
+
+      {/* Broadcast Composer */}
+      <BroadcastComposer
+        open={showComposer}
+        onClose={() => setShowComposer(false)}
+        onSend={(content, type) => {
+          onBroadcast?.(content, type);
+          setShowComposer(false);
+        }}
+      />
+    </>
+  );
+}
