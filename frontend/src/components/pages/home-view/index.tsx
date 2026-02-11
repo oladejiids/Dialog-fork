@@ -50,13 +50,13 @@ export default function HomeView() {
   };
 
   return (
-    <div className="flex flex-1 flex-col gap-4 p-4 min-h-0">
+    <div className="flex flex-1 flex-col gap-4 p-4 min-h-0 h-full overflow-hidden">
       {/* Top row: Spatial Awareness (left, wide) + Org Pulse + Team Reflections (right) */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4" style={{ minHeight: "340px" }}>
-        <div className="lg:col-span-2">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 shrink-0" style={{ height: "340px" }}>
+        <div className="lg:col-span-2 min-h-0">
           <SpatialAwareness members={mockMembers} meetings={mockMeetings} />
         </div>
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-4 min-h-0">
           <OrgPulseBar
             stats={mockPulseStats}
             projects={mockProjects}
@@ -72,13 +72,13 @@ export default function HomeView() {
       {/* Bottom row: Meetings + Tasks (left), Global Messages (center), Live Activities (right) */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 flex-1 min-h-0">
         {/* Left column: Upcoming Meetings + Tasks */}
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-4 min-h-0 overflow-y-auto scrollbar-hide">
           <UpcomingMeetings meetings={mockMeetings} />
           <TasksSection tasks={mockTasks} />
         </div>
 
         {/* Center column: Global Message Board */}
-        <div className="min-h-[400px]">
+        <div className="min-h-0 h-full">
           <GlobalMessageBoard
             messages={mockMessages}
             onBroadcast={handleBroadcast}
@@ -87,7 +87,7 @@ export default function HomeView() {
         </div>
 
         {/* Right column: Live Activities */}
-        <div className="min-h-[400px]">
+        <div className="min-h-0 h-full">
           <LiveActivities activities={mockActivities} />
         </div>
       </div>

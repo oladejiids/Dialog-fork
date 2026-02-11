@@ -203,6 +203,7 @@ function App() {
       <AppSidebar />
       <SidebarInset>
         <AppHeader />
+        <div className="flex flex-1 flex-col min-h-0 overflow-hidden">
         <Suspense fallback={<PageLoader />}>
           <Routes>
             <Route path="/" element={<HomeView />} />
@@ -275,6 +276,7 @@ function App() {
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>
+        </div>
       </SidebarInset>
       <PiPCallOverlay />
     </SidebarProvider>

@@ -8,6 +8,8 @@ export type TeamMember = {
   latitude?: number;
   longitude?: number;
   sessionName?: string;
+  totalWorkedSec?: number;
+  sessions?: number;
 };
 
 export type MeetingParticipant = {

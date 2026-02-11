@@ -1,6 +1,10 @@
 import { useState } from "react";
-import { Card, CardContent } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import {
+  Tooltip,
+  TooltipTrigger,
+  TooltipContent,
+} from "@/components/ui/tooltip";
 import {
   Dialog,
   DialogContent,
@@ -19,7 +23,7 @@ function getInitials(name: string): string {
 }
 
 function formatDate(dateStr: string): string {
-  const d = new Date(dateStr);
+  const d = new Date(dateStr + "T12:00:00");
   return d.toLocaleDateString("en-US", {
     weekday: "short",
     day: "numeric",
@@ -27,64 +31,90 @@ function formatDate(dateStr: string): string {
   });
 }
 
+// Fixed rotations so cards fan out like stacked files/folders
+const ROTATIONS = [-18, 12, -8, 22, -14, 6];
+
+function ReflectionStack({ day }: { day: ReflectionDay }) {
+  const count = day.reflections.length;
+
+  if (count === 0) {
+    return <span className="size-2 rounded-full bg-[#333]" />;
+  }
+
+  const shown = day.reflections.slice(0, 4);
+
+  return (
+    <div className="relative w-8 h-10">
+      {shown.map((r, i) => (
+        <div
+          key={r.id}
+          className="absolute top-1/2 left-1/2 w-6 h-8 rounded-sm overflow-hidden border border-[#222] shadow-sm bg-slate-700"
+          style={{
+            transform: `translate(-50%, -50%) rotate(${ROTATIONS[i % ROTATIONS.length]}deg)`,
+            zIndex: i,
+          }}
+        >
+          {r.avatarUrl ? (
+            <img
+              src={r.avatarUrl}
+              alt={r.userName}
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center text-[7px] text-white font-medium bg-slate-600">
+              {getInitials(r.userName)}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function TeamReflections({ days }: { days: ReflectionDay[] }) {
   const [selectedDay, setSelectedDay] = useState<ReflectionDay | null>(null);
 
   return (
     <>
-      <Card className="h-full py-0 overflow-hidden">
-        <CardContent className="p-4 h-full flex flex-col">
-          <h2 className="text-sm font-semibold text-foreground mb-3">
-            Team reflections
-          </h2>
-          <div className="flex-1 min-h-0 overflow-y-auto scrollbar-hide">
-            <div className="grid grid-cols-7 gap-1">
-              {days.map((day) => {
-                const count = day.reflections.length;
-                const hasReflections = count > 0;
-                return (
-                  <button
-                    key={day.date}
-                    onClick={() => hasReflections && setSelectedDay(day)}
-                    className={`group relative aspect-square rounded-md flex items-center justify-center transition-colors ${
-                      hasReflections
-                        ? "cursor-pointer hover:bg-muted/50"
-                        : "cursor-default"
-                    }`}
-                    title={
-                      hasReflections
-                        ? `${formatDate(day.date)} - ${count} Reflection${count !== 1 ? "s" : ""}`
-                        : formatDate(day.date)
-                    }
-                  >
-                    {hasReflections ? (
-                      <div className="flex flex-wrap gap-0.5 items-center justify-center p-0.5">
-                        {day.reflections.slice(0, 4).map((r) => (
-                          <Avatar key={r.id} className="size-4">
-                            <AvatarImage src={r.avatarUrl} alt={r.userName} />
-                            <AvatarFallback className="text-[6px]">
-                              {getInitials(r.userName)}
-                            </AvatarFallback>
-                          </Avatar>
-                        ))}
-                      </div>
-                    ) : (
-                      <span className="size-2 rounded-full bg-muted" />
-                    )}
-                    {/* Hover tooltip */}
-                    {hasReflections && (
-                      <div className="hidden group-hover:block absolute -top-8 left-1/2 -translate-x-1/2 px-2 py-1 rounded bg-popover text-popover-foreground text-[10px] shadow-lg border whitespace-nowrap z-50">
-                        {formatDate(day.date)} &bull; {count} Reflection
-                        {count !== 1 ? "s" : ""}
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+      <div className="h-full rounded-xl bg-[#111] overflow-hidden p-4 flex flex-col">
+        <h2 className="text-sm font-semibold text-white mb-3">
+          Team reflections
+        </h2>
+        <div className="flex-1 min-h-0 overflow-y-auto scrollbar-hide">
+          <div className="grid grid-cols-7 gap-y-2 gap-x-1">
+            {days.map((day) => {
+              const count = day.reflections.length;
+              const hasReflections = count > 0;
+              return (
+                <Tooltip key={day.date}>
+                  <TooltipTrigger asChild>
+                    <button
+                      onClick={() => hasReflections && setSelectedDay(day)}
+                      className={`relative flex items-center justify-center py-1 rounded-md transition-colors ${
+                        hasReflections
+                          ? "cursor-pointer hover:bg-white/5"
+                          : "cursor-default"
+                      }`}
+                    >
+                      <ReflectionStack day={day} />
+                    </button>
+                  </TooltipTrigger>
+                  {hasReflections && (
+                    <TooltipContent
+                      side="bottom"
+                      sideOffset={4}
+                      className="px-3 py-1.5 rounded-lg bg-white text-[#111] text-[11px] font-medium shadow-xl border-none"
+                    >
+                      {formatDate(day.date)} &bull; {count} Reflection
+                      {count !== 1 ? "s" : ""}
+                    </TooltipContent>
+                  )}
+                </Tooltip>
+              );
+            })}
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
 
       {/* Reflections detail modal */}
       <Dialog

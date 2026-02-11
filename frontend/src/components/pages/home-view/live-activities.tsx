@@ -1,8 +1,5 @@
-import { useState } from "react";
-import { Card, CardContent } from "@/components/ui/card";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Button } from "@/components/ui/button";
-import { Filter } from "lucide-react";
 import type { LiveActivity } from "./types";
 
 function getInitials(name: string): string {
@@ -23,16 +20,33 @@ function formatActivityTime(dateStr: string): string {
   if (mins < 1) return "just now";
   if (mins < 60) return `${mins} minute${mins !== 1 ? "s" : ""} ago`;
   const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours} hour${hours !== 1 ? "s" : ""} ago`;
+  if (hours < 6) return `${hours} hour${hours !== 1 ? "s" : ""} ago`;
 
-  return d.toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-  }) + " at " + d.toLocaleTimeString("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-  });
+  // Same day → "Today at HH:MM AM"
+  if (
+    d.getDate() === now.getDate() &&
+    d.getMonth() === now.getMonth() &&
+    d.getFullYear() === now.getFullYear()
+  ) {
+    return (
+      "Today at " +
+      d.toLocaleTimeString("en-US", {
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true,
+      })
+    );
+  }
+
+  return (
+    d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) +
+    " at " +
+    d.toLocaleTimeString("en-US", {
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    })
+  );
 }
 
 export function LiveActivities({
@@ -42,6 +56,19 @@ export function LiveActivities({
 }) {
   const [showFilter, setShowFilter] = useState(false);
   const [filterKeyword, setFilterKeyword] = useState("");
+  const [showBottomFade, setShowBottomFade] = useState(true);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const checkScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 20;
+    setShowBottomFade(!atBottom);
+  }, []);
+
+  useEffect(() => {
+    checkScroll();
+  }, [checkScroll, activities]);
 
   const filtered = filterKeyword
     ? activities.filter(
@@ -53,68 +80,72 @@ export function LiveActivities({
     : activities;
 
   return (
-    <Card className="h-full py-0 overflow-hidden">
-      <CardContent className="p-4 h-full flex flex-col">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-sm font-semibold text-foreground">
-            Live activities
-          </h2>
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-7 text-xs"
-            onClick={() => setShowFilter(!showFilter)}
-          >
-            <Filter className="size-3 mr-1" />
-            Filter
-          </Button>
+    <div className="h-full rounded-xl bg-[#111] overflow-hidden p-4 flex flex-col">
+      <div className="flex items-center justify-between mb-3">
+        <h2 className="text-sm font-semibold text-white">Live activities</h2>
+        <button
+          onClick={() => setShowFilter(!showFilter)}
+          className="px-2.5 py-1 rounded-md border border-[#333] text-[11px] text-[#888] hover:text-white hover:border-[#555] transition-colors"
+        >
+          Filter
+        </button>
+      </div>
+
+      {showFilter && (
+        <div className="mb-3">
+          <input
+            type="text"
+            value={filterKeyword}
+            onChange={(e) => setFilterKeyword(e.target.value)}
+            placeholder="Filter activities..."
+            className="w-full rounded-lg border border-[#333] bg-[#1a1a1a] px-3 py-1.5 text-xs text-white outline-none focus:border-[#555] placeholder:text-[#555]"
+          />
         </div>
+      )}
 
-        {showFilter && (
-          <div className="mb-3">
-            <input
-              type="text"
-              value={filterKeyword}
-              onChange={(e) => setFilterKeyword(e.target.value)}
-              placeholder="Filter activities..."
-              className="w-full rounded-md border bg-background px-3 py-1.5 text-xs outline-none focus:ring-2 focus:ring-ring placeholder:text-muted-foreground"
-            />
-          </div>
-        )}
-
-        <div className="flex-1 min-h-0 overflow-y-auto scrollbar-hide space-y-1">
+      <div className="relative flex-1 min-h-0">
+        <div
+          ref={scrollRef}
+          onScroll={checkScroll}
+          className="h-full overflow-y-auto scrollbar-hide space-y-1.5"
+        >
           {filtered.length === 0 ? (
-            <div className="flex items-center justify-center h-full text-sm text-muted-foreground">
+            <div className="flex items-center justify-center h-full text-sm text-[#555]">
               No activities yet
             </div>
           ) : (
             filtered.map((activity) => (
               <div
                 key={activity.id}
-                className="flex items-start gap-3 py-3 border-b border-border/30 last:border-0"
+                className="flex items-start gap-3 p-3 rounded-xl bg-[#1a1a1a]"
               >
                 <Avatar className="size-7 shrink-0 mt-0.5">
                   <AvatarImage
                     src={activity.userAvatarUrl}
                     alt={activity.userName}
                   />
-                  <AvatarFallback className="text-[9px]">
+                  <AvatarFallback className="text-[9px] bg-[#333] text-[#aaa]">
                     {getInitials(activity.userName)}
                   </AvatarFallback>
                 </Avatar>
                 <div className="flex-1 min-w-0">
                   <p className="text-sm">
-                    <span className="font-medium">{activity.userName}</span>{" "}
-                    <span className="text-muted-foreground">
+                    <span className="font-medium text-white">
+                      {activity.userName}
+                    </span>{" "}
+                    <span className="text-[#999]">
                       {activity.action}
+                      {activity.detail && (
+                        <>
+                          {" "}
+                          <span className="text-[#ccc]">
+                            {activity.detail}
+                          </span>
+                        </>
+                      )}
                     </span>
                   </p>
-                  {activity.detail && (
-                    <p className="text-xs text-muted-foreground mt-0.5 truncate">
-                      {activity.detail}
-                    </p>
-                  )}
-                  <span className="text-xs text-muted-foreground">
+                  <span className="text-[11px] text-[#666]">
                     {formatActivityTime(activity.createdAt)}
                   </span>
                 </div>
@@ -122,7 +153,18 @@ export function LiveActivities({
             ))
           )}
         </div>
-      </CardContent>
-    </Card>
+
+        {/* Bottom fade gradient — hidden when scrolled to bottom */}
+        {showBottomFade && filtered.length > 0 && (
+          <div
+            className="absolute bottom-0 left-0 right-0 h-16 pointer-events-none"
+            style={{
+              background:
+                "linear-gradient(to bottom, transparent 0%, #111 100%)",
+            }}
+          />
+        )}
+      </div>
+    </div>
   );
 }

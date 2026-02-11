@@ -39,6 +39,8 @@ export const mockMembers: TeamMember[] = [
     latitude: 21.15,
     longitude: 79.09,
     sessionName: "7h 15m / 3",
+    totalWorkedSec: 26100,
+    sessions: 3,
   },
   {
     id: "2",
@@ -49,6 +51,8 @@ export const mockMembers: TeamMember[] = [
     isOnline: true,
     latitude: 45.46,
     longitude: 9.19,
+    totalWorkedSec: 14400,
+    sessions: 2,
   },
   {
     id: "3",
@@ -59,6 +63,8 @@ export const mockMembers: TeamMember[] = [
     isOnline: true,
     latitude: 38.72,
     longitude: -9.14,
+    totalWorkedSec: 10800,
+    sessions: 1,
   },
   {
     id: "4",
@@ -69,6 +75,8 @@ export const mockMembers: TeamMember[] = [
     isOnline: true,
     latitude: 40.71,
     longitude: -74.01,
+    totalWorkedSec: 3600,
+    sessions: 1,
   },
   {
     id: "5",
@@ -79,6 +87,8 @@ export const mockMembers: TeamMember[] = [
     isOnline: true,
     latitude: 51.51,
     longitude: -0.13,
+    totalWorkedSec: 18000,
+    sessions: 2,
   },
   {
     id: "6",
@@ -89,6 +99,8 @@ export const mockMembers: TeamMember[] = [
     isOnline: false,
     latitude: 37.77,
     longitude: -122.42,
+    totalWorkedSec: 0,
+    sessions: 0,
   },
   {
     id: "7",
@@ -99,6 +111,8 @@ export const mockMembers: TeamMember[] = [
     isOnline: true,
     latitude: 19.08,
     longitude: 72.88,
+    totalWorkedSec: 21600,
+    sessions: 3,
   },
   {
     id: "8",
@@ -109,6 +123,8 @@ export const mockMembers: TeamMember[] = [
     isOnline: true,
     latitude: 52.52,
     longitude: 13.41,
+    totalWorkedSec: 16200,
+    sessions: 2,
   },
   {
     id: "9",
@@ -119,6 +135,8 @@ export const mockMembers: TeamMember[] = [
     isOnline: true,
     latitude: 35.68,
     longitude: 139.69,
+    totalWorkedSec: 28800,
+    sessions: 4,
   },
   {
     id: "10",
@@ -129,6 +147,8 @@ export const mockMembers: TeamMember[] = [
     isOnline: true,
     latitude: -23.55,
     longitude: -46.63,
+    totalWorkedSec: 7200,
+    sessions: 1,
   },
   {
     id: "11",
@@ -139,6 +159,8 @@ export const mockMembers: TeamMember[] = [
     isOnline: true,
     latitude: 21.15,
     longitude: 79.09,
+    totalWorkedSec: 19800,
+    sessions: 2,
   },
   {
     id: "12",
@@ -149,21 +171,26 @@ export const mockMembers: TeamMember[] = [
     isOnline: true,
     latitude: 40.42,
     longitude: -3.7,
+    totalWorkedSec: 12600,
+    sessions: 2,
   },
 ];
 
 export const mockMeetings: Meeting[] = [
   {
     id: "m1",
-    title: "Design sync",
-    scheduledAt: minutesFromNow(25),
-    endTime: hoursFromNow(1.5),
+    title: "Design Sync",
+    scheduledAt: minutesAgo(18),
+    endTime: hoursFromNow(1),
     participants: [
       { id: "1", name: "Gaurav" },
       { id: "3", name: "Francis" },
       { id: "5", name: "Ella" },
+      { id: "8", name: "Leo" },
+      { id: "12", name: "Maria" },
+      { id: "9", name: "Nina" },
     ],
-    isActive: false,
+    isActive: true,
     meetingCode: "design-sync-001",
   },
   {
@@ -478,6 +505,68 @@ export const mockActivities: LiveActivity[] = [
     userName: "Sejal",
     action: "completed standup recording",
     createdAt: hoursAgo(10),
+  },
+  {
+    id: "a9",
+    userId: "12",
+    userName: "Maria",
+    action: "uploaded design assets for",
+    detail: "Onboarding v2",
+    createdAt: hoursAgo(11),
+  },
+  {
+    id: "a10",
+    userId: "11",
+    userName: "Arjun",
+    action: "started a new session",
+    createdAt: hoursAgo(12),
+  },
+  {
+    id: "a11",
+    userId: "3",
+    userName: "Francis",
+    action: "shared a recording with the team",
+    detail: "Sprint Retro",
+    createdAt: hoursAgo(14),
+  },
+  {
+    id: "a12",
+    userId: "1",
+    userName: "Gaurav",
+    action: "closed task",
+    detail: "Fix sidebar layout bug",
+    createdAt: hoursAgo(16),
+  },
+  {
+    id: "a13",
+    userId: "5",
+    userName: "Ella",
+    action: "commented on",
+    detail: "Q1 Roadmap doc",
+    createdAt: hoursAgo(18),
+  },
+  {
+    id: "a14",
+    userId: "4",
+    userName: "David",
+    action: "ended his day after 6h 45m",
+    createdAt: hoursAgo(20),
+  },
+  {
+    id: "a15",
+    userId: "9",
+    userName: "Nina",
+    action: "scheduled a meeting",
+    detail: "Design Review - Friday",
+    createdAt: hoursAgo(22),
+  },
+  {
+    id: "a16",
+    userId: "2",
+    userName: "Luigi",
+    action: "uploaded a video update",
+    detail: "Weekly check-in",
+    createdAt: hoursAgo(23),
   },
 ];
 
