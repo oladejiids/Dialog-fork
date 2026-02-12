@@ -75,7 +75,6 @@ type homeActivity struct {
 // GetHomePresence returns team members who GM'd today with location/session data.
 func (h *Handler) GetHomePresence(c *gin.Context) {
 	teamID := c.GetString("team.id")
-	today := time.Now().Format("2006-01-02")
 
 	// Step 1: Get all team member user IDs
 	var memberIDs []string
@@ -92,32 +91,70 @@ func (h *Handler) GetHomePresence(c *gin.Context) {
 		return
 	}
 
-	// Step 2: Get DayStats for today for team members
+	// Step 2: Find team members with an open day (end_of_day_at IS NULL).
+	// This is timezone-agnostic — the client sets local_date, so we don't
+	// compare against server time. An open day means the user GM'd and
+	// hasn't ended their day yet.
 	var dayStats []models.DayStats
-	if err := h.DB.Where("user_id IN ?", memberIDs).
-		Where("local_date = ?", today).
+	if err := h.DB.Where("user_id IN ? AND end_of_day_at IS NULL", memberIDs).
+		Order("good_morning_at DESC").
 		Find(&dayStats).Error; err != nil {
 		slog.Error("home presence: failed to get day stats", "error", err)
 		respondError(c, http.StatusInternalServerError, "failed to get day stats")
 		return
 	}
 
-	if len(dayStats) == 0 {
+	// Build map: userID -> DayStats (keep latest per user)
+	dayStatsMap := make(map[string]models.DayStats, len(dayStats))
+	for _, ds := range dayStats {
+		if _, exists := dayStatsMap[ds.UserID]; !exists {
+			dayStatsMap[ds.UserID] = ds
+		}
+	}
+
+	// Step 2b: Also find any team members with active/paused sessions right
+	// now, even if their DayStats wasn't captured above (edge case safety).
+	var activeSessions []models.Session
+	if err := h.DB.Where("user_id IN ? AND team_id = ? AND status IN ?",
+		memberIDs, teamID, []string{"active", "paused"}).
+		Order("start_time DESC").
+		Find(&activeSessions).Error; err != nil {
+		slog.Warn("home presence: failed to get active sessions", "error", err)
+	}
+	for _, s := range activeSessions {
+		if _, exists := dayStatsMap[s.UserID]; !exists {
+			// Synthesise a minimal DayStats so the user appears in the list
+			dayStatsMap[s.UserID] = models.DayStats{
+				UserID:    s.UserID,
+				LocalDate: s.LocalDate,
+			}
+		}
+	}
+
+	if len(dayStatsMap) == 0 {
 		c.JSON(http.StatusOK, []presenceMember{})
 		return
 	}
 
-	// Build map: userID -> DayStats
-	dayStatsMap := make(map[string]models.DayStats, len(dayStats))
 	var gmUserIDs []string
-	for _, ds := range dayStats {
-		dayStatsMap[ds.UserID] = ds
-		gmUserIDs = append(gmUserIDs, ds.UserID)
+	for uid := range dayStatsMap {
+		gmUserIDs = append(gmUserIDs, uid)
 	}
 
-	// Step 3: Get latest session per user for today
+	// Step 3: Get latest session per user (use the local_date from their
+	// DayStats so the query matches exactly what the client sent).
+	// Collect all relevant local dates.
+	localDates := make(map[string]bool)
+	for _, ds := range dayStatsMap {
+		localDates[ds.LocalDate] = true
+	}
+	var dateList []string
+	for d := range localDates {
+		dateList = append(dateList, d)
+	}
+
 	var sessions []models.Session
-	if err := h.DB.Where("user_id IN ? AND team_id = ? AND local_date = ?", gmUserIDs, teamID, today).
+	if err := h.DB.Where("user_id IN ? AND team_id = ? AND local_date IN ?", gmUserIDs, teamID, dateList).
 		Order("start_time DESC").
 		Find(&sessions).Error; err != nil {
 		slog.Error("home presence: failed to get sessions", "error", err)
@@ -315,6 +352,8 @@ func (h *Handler) GetHomeMeetings(c *gin.Context) {
 	teamID := c.GetString("team.id")
 	now := time.Now()
 	weekLater := now.AddDate(0, 0, 7)
+	// Use 2-day window for session location lookup to avoid timezone mismatches
+	yesterday := now.AddDate(0, 0, -1).Format("2006-01-02")
 	today := now.Format("2006-01-02")
 
 	// 1. Active calls
@@ -392,9 +431,9 @@ func (h *Handler) GetHomeMeetings(c *gin.Context) {
 			}
 		}
 
-		// Get latest session location per user for today
+		// Get latest session location per user (2-day window for timezone safety)
 		var sessions []models.Session
-		if err := h.DB.Where("user_id IN ? AND team_id = ? AND local_date = ?", allUserIDs, teamID, today).
+		if err := h.DB.Where("user_id IN ? AND team_id = ? AND local_date IN ?", allUserIDs, teamID, []string{yesterday, today}).
 			Order("start_time DESC").
 			Find(&sessions).Error; err == nil {
 			for _, s := range sessions {
