@@ -133,7 +133,7 @@ export default function HomeView() {
     async (messageId: string, content: string) => {
       try {
         await addBroadcastReply(messageId, content);
-        // Refresh the broadcast thread to get updated reply count
+        // Refresh the broadcast thread to get updated reply count + replies
         const updated = await fetchBroadcastThread(messageId);
         setMessages((prev) =>
           prev.map((m) => (m.id === messageId ? updated : m)),
@@ -144,6 +144,18 @@ export default function HomeView() {
     },
     [],
   );
+
+  const handleOpenThread = useCallback(async (messageId: string) => {
+    try {
+      // Fetch full thread with replies so they're available immediately
+      const full = await fetchBroadcastThread(messageId);
+      setMessages((prev) =>
+        prev.map((m) => (m.id === messageId ? full : m)),
+      );
+    } catch (err) {
+      console.error("Failed to load thread:", err);
+    }
+  }, []);
 
   return (
     <div className="flex flex-1 flex-col gap-4 p-4 min-h-0 h-full overflow-hidden">
@@ -182,6 +194,7 @@ export default function HomeView() {
             messages={messages}
             onBroadcast={handleBroadcast}
             onReply={handleReply}
+            onOpenThread={handleOpenThread}
           />
         </div>
 

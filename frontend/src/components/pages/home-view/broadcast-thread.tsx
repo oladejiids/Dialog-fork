@@ -74,7 +74,7 @@ export function BroadcastThread({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-2xl max-h-[80vh] flex flex-col">
+      <DialogContent className="w-[720px] h-[600px] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-2rem)] flex flex-col">
         <DialogHeader>
           <div className="flex items-center gap-3">
             <button

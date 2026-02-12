@@ -101,10 +101,12 @@ export function GlobalMessageBoard({
   messages,
   onBroadcast,
   onReply,
+  onOpenThread,
 }: {
   messages: BroadcastMessage[];
   onBroadcast?: (content: string, type: BroadcastMessageType) => void;
   onReply?: (messageId: string, content: string) => void;
+  onOpenThread?: (messageId: string) => void;
 }) {
   const [showModal, setShowModal] = useState(false);
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
@@ -114,6 +116,11 @@ export function GlobalMessageBoard({
   const selectedThread = selectedThreadId
     ? messages.find((m) => m.id === selectedThreadId) ?? null
     : null;
+
+  const openThread = (id: string) => {
+    setSelectedThreadId(id);
+    onOpenThread?.(id);
+  };
 
   const previewMessages = messages.slice(0, 3);
 
@@ -139,7 +146,7 @@ export function GlobalMessageBoard({
               <MessagePreview
                 key={msg.id}
                 message={msg}
-                onClick={() => setSelectedThreadId(msg.id)}
+                onClick={() => openThread(msg.id)}
               />
             ))}
           </div>
@@ -161,7 +168,7 @@ export function GlobalMessageBoard({
         open={showModal}
         onClose={() => setShowModal(false)}
         messages={messages}
-        onSelectThread={(msg) => setSelectedThreadId(msg.id)}
+        onSelectThread={(msg) => openThread(msg.id)}
         onBroadcast={() => {
           setShowModal(false);
           setShowComposer(true);

@@ -71,7 +71,7 @@ export function BroadcastComposer({
         if (!o) handleClose();
       }}
     >
-      <DialogContent className="max-w-lg p-0 gap-0 bg-[#0c0c0c] border-[#222] text-white rounded-2xl overflow-hidden [&>button]:hidden">
+      <DialogContent className="w-[720px] h-[600px] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-2rem)] p-0 gap-0 flex flex-col bg-[#0c0c0c] border-[#222] text-white rounded-2xl overflow-hidden [&>button]:hidden">
         {/* Header */}
         <div className="flex items-center gap-2 px-5 py-3.5">
           {/* Type selector dropdown */}
@@ -115,14 +115,13 @@ export function BroadcastComposer({
         </div>
 
         {/* Textarea */}
-        <div className="px-5 py-4 min-h-[120px]">
+        <div className="px-5 py-4 flex-1 min-h-0">
           <textarea
             ref={textareaRef}
             value={content}
             onChange={(e) => setContent(e.target.value)}
             placeholder="Add message content"
-            rows={4}
-            className="w-full bg-transparent text-sm text-white placeholder:text-[#555] outline-none resize-none"
+            className="w-full h-full bg-transparent text-sm text-white placeholder:text-[#555] outline-none resize-none"
           />
         </div>
 
