@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { SpatialAwareness } from "./spatial-awareness";
 import { OrgPulseBar } from "./org-pulse-bar";
@@ -7,24 +7,50 @@ import { UpcomingMeetings } from "./upcoming-meetings";
 import { GlobalMessageBoard } from "./global-message-board";
 import { TasksSection } from "./tasks-section";
 import { LiveActivities } from "./live-activities";
-import type { BroadcastMessageType } from "./types";
-
-// Mock data - to be replaced with API calls
+import type {
+  BroadcastMessageType,
+  TeamMember,
+  Meeting,
+  OrgPulseStats,
+  ReflectionDay,
+  BroadcastMessage,
+  TaskItem,
+  LiveActivity,
+} from "./types";
 import {
-  mockMembers,
-  mockMeetings,
-  mockPulseStats,
-  mockReflectionDays,
-  mockMessages,
-  mockTasks,
-  mockActivities,
-  mockProjects,
-} from "./mock-data";
+  fetchPresence,
+  fetchPulse,
+  fetchReflections,
+  fetchHomeMeetings,
+  fetchMyTasks,
+  fetchActivities,
+  fetchBroadcasts,
+  fetchProjectList,
+  createBroadcast,
+  addBroadcastReply,
+  fetchBroadcastThread,
+} from "@/lib/home-api";
 
 export default function HomeView() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [selectedProject, setSelectedProject] = useState("all");
+
+  // Data state
+  const [members, setMembers] = useState<TeamMember[]>([]);
+  const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [pulseStats, setPulseStats] = useState<OrgPulseStats>({
+    tasksCreated: 0,
+    tasksCompleted: 0,
+    activeMeetings: 0,
+  });
+  const [reflectionDays, setReflectionDays] = useState<ReflectionDay[]>([]);
+  const [messages, setMessages] = useState<BroadcastMessage[]>([]);
+  const [tasks, setTasks] = useState<TaskItem[]>([]);
+  const [activities, setActivities] = useState<LiveActivity[]>([]);
+  const [projects, setProjects] = useState<{ slug: string; name: string }[]>(
+    [],
+  );
 
   // Auto-navigate to meeting if meeting code is in URL params
   useEffect(() => {
@@ -39,32 +65,105 @@ export default function HomeView() {
     document.title = "Home - Ascents Dialog";
   }, []);
 
-  const handleBroadcast = (content: string, type: BroadcastMessageType) => {
-    // TODO: API call to create broadcast message
-    console.log("Broadcast:", { content, type });
-  };
+  // Initial data fetch — all sections load independently
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
 
-  const handleReply = (messageId: string, content: string) => {
-    // TODO: API call to reply to broadcast
-    console.log("Reply:", { messageId, content });
-  };
+    async function loadAll() {
+      const [
+        presenceRes,
+        meetingsRes,
+        reflectionsRes,
+        tasksRes,
+        activitiesRes,
+        broadcastsRes,
+        projectsRes,
+        pulseRes,
+      ] = await Promise.allSettled([
+        fetchPresence(signal),
+        fetchHomeMeetings(signal),
+        fetchReflections(28, signal),
+        fetchMyTasks(signal),
+        fetchActivities(30, signal),
+        fetchBroadcasts(signal),
+        fetchProjectList(signal),
+        fetchPulse("all", signal),
+      ]);
+
+      if (presenceRes.status === "fulfilled") setMembers(presenceRes.value);
+      if (meetingsRes.status === "fulfilled") setMeetings(meetingsRes.value);
+      if (reflectionsRes.status === "fulfilled")
+        setReflectionDays(reflectionsRes.value);
+      if (tasksRes.status === "fulfilled") setTasks(tasksRes.value);
+      if (activitiesRes.status === "fulfilled")
+        setActivities(activitiesRes.value);
+      if (broadcastsRes.status === "fulfilled")
+        setMessages(broadcastsRes.value);
+      if (projectsRes.status === "fulfilled") setProjects(projectsRes.value);
+      if (pulseRes.status === "fulfilled") setPulseStats(pulseRes.value);
+    }
+
+    loadAll();
+    return () => controller.abort();
+  }, []);
+
+  // Refresh pulse stats when project filter changes
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchPulse(selectedProject, controller.signal)
+      .then(setPulseStats)
+      .catch(() => {});
+    return () => controller.abort();
+  }, [selectedProject]);
+
+  const handleBroadcast = useCallback(
+    async (content: string, type: BroadcastMessageType) => {
+      try {
+        const newMsg = await createBroadcast(content, type);
+        setMessages((prev) => [newMsg, ...prev]);
+      } catch (err) {
+        console.error("Failed to create broadcast:", err);
+      }
+    },
+    [],
+  );
+
+  const handleReply = useCallback(
+    async (messageId: string, content: string) => {
+      try {
+        await addBroadcastReply(messageId, content);
+        // Refresh the broadcast thread to get updated reply count
+        const updated = await fetchBroadcastThread(messageId);
+        setMessages((prev) =>
+          prev.map((m) => (m.id === messageId ? updated : m)),
+        );
+      } catch (err) {
+        console.error("Failed to reply:", err);
+      }
+    },
+    [],
+  );
 
   return (
     <div className="flex flex-1 flex-col gap-4 p-4 min-h-0 h-full overflow-hidden">
       {/* Top row: Spatial Awareness (left, wide) + Org Pulse + Team Reflections (right) */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 shrink-0" style={{ height: "340px" }}>
+      <div
+        className="grid grid-cols-1 lg:grid-cols-3 gap-4 shrink-0"
+        style={{ height: "340px" }}
+      >
         <div className="lg:col-span-2 min-h-0">
-          <SpatialAwareness members={mockMembers} meetings={mockMeetings} />
+          <SpatialAwareness members={members} meetings={meetings} />
         </div>
         <div className="flex flex-col gap-4 min-h-0">
           <OrgPulseBar
-            stats={mockPulseStats}
-            projects={mockProjects}
+            stats={pulseStats}
+            projects={projects}
             selectedProject={selectedProject}
             onProjectChange={setSelectedProject}
           />
           <div className="flex-1 min-h-0">
-            <TeamReflections days={mockReflectionDays} />
+            <TeamReflections days={reflectionDays} />
           </div>
         </div>
       </div>
@@ -73,14 +172,14 @@ export default function HomeView() {
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 flex-1 min-h-0">
         {/* Left column: Upcoming Meetings + Tasks */}
         <div className="flex flex-col gap-4 min-h-0 overflow-y-auto scrollbar-hide">
-          <UpcomingMeetings meetings={mockMeetings} />
-          <TasksSection tasks={mockTasks} />
+          <UpcomingMeetings meetings={meetings} />
+          <TasksSection tasks={tasks} />
         </div>
 
         {/* Center column: Global Message Board */}
         <div className="min-h-0 h-full">
           <GlobalMessageBoard
-            messages={mockMessages}
+            messages={messages}
             onBroadcast={handleBroadcast}
             onReply={handleReply}
           />
@@ -88,7 +187,7 @@ export default function HomeView() {
 
         {/* Right column: Live Activities */}
         <div className="min-h-0 h-full">
-          <LiveActivities activities={mockActivities} />
+          <LiveActivities activities={activities} />
         </div>
       </div>
     </div>

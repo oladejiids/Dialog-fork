@@ -223,6 +223,20 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.PATCH("/notifications/:id/unread", h.MarkNotificationUnread)
 	protected.POST("/notifications/read-all", h.MarkAllNotificationsRead)
 
+	// Home dashboard
+	protected.GET("/home/presence", h.GetHomePresence)
+	protected.GET("/home/pulse", h.GetHomePulse)
+	protected.GET("/home/reflections", h.GetHomeReflections)
+	protected.GET("/home/meetings", h.GetHomeMeetings)
+	protected.GET("/home/activities", h.GetHomeActivities)
+
+	// Broadcasts
+	protected.GET("/broadcasts", h.ListBroadcasts)
+	protected.POST("/broadcasts", h.CreateBroadcast)
+	protected.GET("/broadcasts/:id", h.GetBroadcast)
+	protected.POST("/broadcasts/:id/replies", h.AddBroadcastReply)
+	protected.PATCH("/broadcasts/:id/close", h.CloseBroadcast)
+
 	// Public share links (no auth required)
 	api.GET("/share/:id/info", h.ShareGetInfo)
 	api.GET("/share/:id/video", h.ShareGetVideo)
