@@ -107,10 +107,13 @@ export function GlobalMessageBoard({
   onReply?: (messageId: string, content: string) => void;
 }) {
   const [showModal, setShowModal] = useState(false);
-  const [selectedThread, setSelectedThread] = useState<BroadcastMessage | null>(
-    null,
-  );
+  const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [showComposer, setShowComposer] = useState(false);
+
+  // Derive the full message from props so it stays in sync after replies
+  const selectedThread = selectedThreadId
+    ? messages.find((m) => m.id === selectedThreadId) ?? null
+    : null;
 
   const previewMessages = messages.slice(0, 3);
 
@@ -136,7 +139,7 @@ export function GlobalMessageBoard({
               <MessagePreview
                 key={msg.id}
                 message={msg}
-                onClick={() => setSelectedThread(msg)}
+                onClick={() => setSelectedThreadId(msg.id)}
               />
             ))}
           </div>
@@ -158,7 +161,7 @@ export function GlobalMessageBoard({
         open={showModal}
         onClose={() => setShowModal(false)}
         messages={messages}
-        onSelectThread={setSelectedThread}
+        onSelectThread={(msg) => setSelectedThreadId(msg.id)}
         onBroadcast={() => {
           setShowModal(false);
           setShowComposer(true);
@@ -169,7 +172,7 @@ export function GlobalMessageBoard({
       {selectedThread && (
         <BroadcastThread
           open={!!selectedThread}
-          onClose={() => setSelectedThread(null)}
+          onClose={() => setSelectedThreadId(null)}
           message={selectedThread}
           onReply={(content) => {
             onReply?.(selectedThread.id, content);
