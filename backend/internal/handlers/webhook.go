@@ -223,13 +223,31 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 						slog.Info("No agent found, attempting to dispatch",
 							"room", webhookData.Room.Name,
 							"agent_count_from_check", 0)
-						if err := h.LiveKit.DispatchTranscriptionAgent(webhookData.Room.Name); err != nil {
-							slog.Error("Failed to dispatch transcription agent",
-								"error", err,
-								"room", webhookData.Room.Name)
+
+						// Throttle dispatches - don't dispatch if we already did recently
+						h.DispatchMu.Lock()
+						lastDispatch, exists := h.PendingDispatches[webhookData.Room.Name]
+						if exists && time.Since(lastDispatch) < 30*time.Second {
+							h.DispatchMu.Unlock()
+							slog.Info("Throttling transcription agent dispatch, already dispatched recently",
+								"room", webhookData.Room.Name,
+								"last_dispatch", lastDispatch)
 						} else {
-							slog.Info("Successfully dispatched transcription agent after participant joined",
-								"room", webhookData.Room.Name)
+							h.PendingDispatches[webhookData.Room.Name] = time.Now()
+							h.DispatchMu.Unlock()
+
+							if err := h.LiveKit.DispatchTranscriptionAgent(webhookData.Room.Name); err != nil {
+								slog.Error("Failed to dispatch transcription agent",
+									"error", err,
+									"room", webhookData.Room.Name)
+								// Clear from pending if it failed immediately
+								h.DispatchMu.Lock()
+								delete(h.PendingDispatches, webhookData.Room.Name)
+								h.DispatchMu.Unlock()
+							} else {
+								slog.Info("Successfully dispatched transcription agent after participant joined",
+									"room", webhookData.Room.Name)
+							}
 						}
 					} else {
 						slog.Info("Transcription agent found via service check, skipping dispatch",

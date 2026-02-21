@@ -8,6 +8,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/buckets"
@@ -22,18 +23,22 @@ import (
 )
 
 type Handler struct {
-	DB              *gorm.DB
-	ThumbCache      *tcache.Cache
-	Store           buckets.ObjectStore
-	ThumbMaxAge     string
-	StorageLimit    int64
-	VideosLimit     int64
-	VideoWorker     *workers.VideoWorker
-	DurationWorker  *workers.DurationWorker
-	APIBasePath     string
-	LiveKit         *services.LiveKitService
-	ActivityService *services.ActivityService
+	DB               *gorm.DB
+	ThumbCache       *tcache.Cache
+	Store            buckets.ObjectStore
+	ThumbMaxAge      string
+	StorageLimit     int64
+	VideosLimit      int64
+	VideoWorker      *workers.VideoWorker
+	DurationWorker   *workers.DurationWorker
+	APIBasePath      string
+	LiveKit          *services.LiveKitService
+	ActivityService  *services.ActivityService
 	RedisLockService *services.RedisLockService
+
+	// Throttling for transcription agent dispatches
+	DispatchMu        sync.Mutex
+	PendingDispatches map[string]time.Time
 }
 
 func New(db *gorm.DB) *Handler {
@@ -94,6 +99,8 @@ func New(db *gorm.DB) *Handler {
 	// Initialize and start duration calculation worker
 	h.DurationWorker = workers.NewDurationWorker(h.ActivityService, 2) // 2 concurrent workers
 	h.DurationWorker.Start()
+
+	h.PendingDispatches = make(map[string]time.Time)
 
 	return h
 }

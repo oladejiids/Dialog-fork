@@ -51,6 +51,8 @@ import { DeviceSelectorMenu } from './device-selector-menu';
 import { useDeviceManager } from '@/hooks/use-device-manager';
 import { useCall } from '@/context/CallContext';
 import { apiUrl } from '@/lib/api';
+import { playSound } from '@/lib/sounds';
+
 
 interface CustomControlBarProps {
     room: Room | null;
@@ -71,6 +73,43 @@ interface CustomControlBarProps {
     onToggleCaptions?: () => void;
 }
 
+function Timer({ startTime, label, className }: { startTime: number | null, label?: string, className?: string }) {
+    const [elapsed, setElapsed] = useState(0);
+
+    useEffect(() => {
+        if (!startTime) {
+            setElapsed(0);
+            return;
+        }
+
+        const interval = setInterval(() => {
+            setElapsed(Math.floor((Date.now() - startTime) / 1000));
+        }, 1000);
+
+        return () => clearInterval(interval);
+    }, [startTime]);
+
+    if (!startTime) return null;
+
+    const formatTime = (seconds: number) => {
+        const h = Math.floor(seconds / 3600);
+        const m = Math.floor((seconds % 3600) / 60);
+        const s = seconds % 60;
+        return [
+            h > 0 ? h : null,
+            m.toString().padStart(h > 0 ? 2 : 1, '0'),
+            s.toString().padStart(2, '0')
+        ].filter(Boolean).join(':');
+    };
+
+    return (
+        <div className={cn("flex items-center gap-1.5 font-mono text-xs tabular-nums", className)}>
+            {label && <span className="text-muted-foreground uppercase text-[10px] tracking-wider">{label}</span>}
+            <span>{formatTime(elapsed)}</span>
+        </div>
+    );
+}
+
 export function CustomControlBar({
     room,
     onLeave,
@@ -89,7 +128,26 @@ export function CustomControlBar({
     captionsEnabled = true,
     onToggleCaptions,
 }: CustomControlBarProps) {
-    const { isMuted, isVideoOff, toggleMute: contextToggleMute, toggleVideo: contextToggleVideo, callIdUuid, meetingCode } = useCall();
+    const { 
+        isMuted, 
+        isVideoOff, 
+        toggleMute: contextToggleMute, 
+        toggleVideo: contextToggleVideo, 
+        callIdUuid, 
+        meetingCode,
+        callStartTime
+    } = useCall();
+    
+    // Track recording start time locally for UI timer
+    const [recordingStartTime, setRecordingStartTime] = useState<number | null>(null);
+
+    useEffect(() => {
+        if (isRecording && !recordingStartTime) {
+            setRecordingStartTime(Date.now());
+        } else if (!isRecording) {
+            setRecordingStartTime(null);
+        }
+    }, [isRecording, recordingStartTime]);
     
     const localParticipant = room?.localParticipant;
     const actualVideoOff = localParticipant ? !localParticipant.isCameraEnabled : isVideoOff;
@@ -200,6 +258,7 @@ export function CustomControlBar({
 
         try {
             await contextToggleMute();
+            playSound('pop');
         } catch (err) {
             const isTryingToUnmute = !isMuted;
             
@@ -243,6 +302,7 @@ export function CustomControlBar({
 
         try {
             await contextToggleVideo();
+            playSound('pop');
             await new Promise(resolve => setTimeout(resolve, 150));
         } catch (err) {
             const currentVideoOff = !localParticipant.isCameraEnabled;
@@ -301,6 +361,7 @@ export function CustomControlBar({
         try {
             const newState = !isScreenSharing;
             await localParticipant.setScreenShareEnabled(newState);
+            playSound('share');
         } catch (err) {
             console.error('Failed to toggle screen share:', err);
             toast.error('Failed to toggle screen share');
@@ -347,6 +408,7 @@ export function CustomControlBar({
             }
 
             setIsHandRaised(newHandState);
+            if (newHandState) playSound('pop');
         } catch (err) {
             console.error('Failed to toggle hand raise:', err);
             toast.error('Failed to toggle hand raise');
@@ -770,6 +832,18 @@ export function CustomControlBar({
                 >
                     {isCollapsed ? <ChevronRight className="size-5" /> : <ChevronLeft className="size-5" />}
                 </Button>
+
+                {!isCollapsed && (
+                    <div className="flex items-center gap-4 px-2">
+                        <Timer startTime={callStartTime} className="text-muted-foreground" />
+                        {isRecording && (
+                            <div className="flex items-center gap-2 px-2 py-0.5 bg-red-500/10 rounded-full border border-red-500/20">
+                                <div className="size-1.5 rounded-full bg-red-500 animate-pulse" />
+                                <Timer startTime={recordingStartTime} className="text-red-500 text-[10px]" />
+                            </div>
+                        )}
+                    </div>
+                )}
 
                 {!isCollapsed && (
                     <>

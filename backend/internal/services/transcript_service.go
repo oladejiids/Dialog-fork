@@ -71,6 +71,25 @@ func (s *TranscriptService) AddSegment(ctx context.Context, segment *models.Tran
 		segment.UserID = s.lookupUserIDFromParticipant(segment.CallID, segment.ParticipantIdentity)
 	}
 
+	// Deduplication: check if a similar segment already exists
+	// We check for same CallID, SpeakerID (or ParticipantIdentity), and StartTimeMs
+	var existing models.TranscriptSegment
+	query := s.db.Where("call_id = ? AND start_time_ms = ?", segment.CallID, segment.StartTimeMs)
+	if segment.SpeakerID != nil && *segment.SpeakerID != "" {
+		query = query.Where("speaker_id = ?", *segment.SpeakerID)
+	} else if segment.ParticipantIdentity != nil && *segment.ParticipantIdentity != "" {
+		query = query.Where("participant_identity = ?", *segment.ParticipantIdentity)
+	}
+
+	if err := query.First(&existing).Error; err == nil {
+		slog.Info("Skipping duplicate transcript segment",
+			"call_id", segment.CallID,
+			"speaker", segment.SpeakerName,
+			"start_time", segment.StartTimeMs,
+			"text", segment.Text[:min(20, len(segment.Text))])
+		return nil
+	}
+
 	tx := s.db.WithContext(ctx).Begin()
 	defer func() {
 		if r := recover(); r != nil {
@@ -110,11 +129,31 @@ func (s *TranscriptService) AddSegmentsBatch(ctx context.Context, segments []mod
 
 	// Lookup user_id for all segments that need it
 	callID := segments[0].CallID
+	uniqueSegments := make([]models.TranscriptSegment, 0, len(segments))
 	for i := range segments {
 		if segments[i].UserID == nil && segments[i].ParticipantIdentity != nil {
 			segments[i].UserID = s.lookupUserIDFromParticipant(callID, segments[i].ParticipantIdentity)
 		}
+
+		// Quick deduplication for batch (within the batch itself + against DB)
+		var existing models.TranscriptSegment
+		query := s.db.Where("call_id = ? AND start_time_ms = ?", callID, segments[i].StartTimeMs)
+		if segments[i].SpeakerID != nil && *segments[i].SpeakerID != "" {
+			query = query.Where("speaker_id = ?", *segments[i].SpeakerID)
+		} else if segments[i].ParticipantIdentity != nil && *segments[i].ParticipantIdentity != "" {
+			query = query.Where("participant_identity = ?", *segments[i].ParticipantIdentity)
+		}
+
+		if err := query.First(&existing).Error; err != nil {
+			// No existing found, add to batch
+			uniqueSegments = append(uniqueSegments, segments[i])
+		}
 	}
+
+	if len(uniqueSegments) == 0 {
+		return nil
+	}
+	segments = uniqueSegments
 
 	tx := s.db.WithContext(ctx).Begin()
 	defer func() {
@@ -279,4 +318,10 @@ func formatSRTTimestamp(ms int64) string {
 	milliseconds := ms % 1000
 	return fmt.Sprintf("%02d:%02d:%02d,%03d",
 		hours, minutes%60, seconds%60, milliseconds)
+}
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
 }
