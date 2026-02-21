@@ -312,6 +312,11 @@ CRONEOF
         echo '=== Stopping existing containers ==='
         sudo docker compose down || true
         
+        echo '=== Fixing Windows line endings (CRLF -> LF) ==='
+        find $DEPLOY_DIR -name '*.sh' -exec sed -i 's/\r$//' {} +
+        find $DEPLOY_DIR -name 'Makefile' -exec sed -i 's/\r$//' {} +
+        find $DEPLOY_DIR -name 'Dockerfile' -exec sed -i 's/\r$//' {} +
+
         echo '=== Substituting environment variables in LiveKit configs ==='
         if [ -f $DEPLOY_DIR/livekit/substitute_env.sh ]; then
             cd $DEPLOY_DIR
