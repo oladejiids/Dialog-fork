@@ -9,6 +9,7 @@ mcp-server/dist
 .env
 .env.local
 .env.prod
+.env.vm
 
 agent-service/node_modules
 agent-service/dist
