@@ -10,8 +10,11 @@ import (
 	"strings"
 	"time"
 
+	"sort"
+
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -1222,7 +1225,7 @@ func (h *Handler) DeleteTaskByNumber(c *gin.Context) {
 		return
 	}
 
-	if _, ok := h.ensureProjectPermission(c, projectSlug, true); !ok {
+	if _, ok := h.ensureProjectPermission(c, projectSlug, false); !ok {
 		return
 	}
 
@@ -1236,7 +1239,30 @@ func (h *Handler) DeleteTaskByNumber(c *gin.Context) {
 		return
 	}
 
-	if err := h.DB.Delete(&task).Error; err != nil {
+	err = h.DB.Transaction(func(tx *gorm.DB) error {
+		// Delete related data that might not be cascaded at DB level
+		if err := tx.Where("task_id = ?", task.ID).Delete(&models.TaskActivity{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("task_id = ?", task.ID).Delete(&models.SessionTask{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("task_id = ?", task.ID).Delete(&models.Notification{}).Error; err != nil {
+			return err
+		}
+		// Dependencies are cascaded in model now, but manual cleanup ensures it works even without migration
+		if err := tx.Where("task_id = ? OR depends_on_task_id = ?", task.ID, task.ID).Delete(&models.TaskDependency{}).Error; err != nil {
+			return err
+		}
+
+		// Finally delete the task
+		if err := tx.Delete(&task).Error; err != nil {
+			return err
+		}
+		return nil
+	})
+
+	if err != nil {
 		respondError(c, http.StatusInternalServerError, "could not delete task")
 		return
 	}
@@ -1615,4 +1641,95 @@ func (h *Handler) AddTaskComment(c *gin.Context) {
 	}
 
 	c.Status(http.StatusCreated)
+}
+
+// GetTaskReflectionVideos returns reflection videos for sessions associated with the task.
+func (h *Handler) GetTaskReflectionVideos(c *gin.Context) {
+	projectSlug := c.Param("slug")
+	teamID := c.GetString("team.id")
+	numberStr := c.Param("number")
+	number, err := strconv.ParseInt(numberStr, 10, 64)
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "invalid number")
+		return
+	}
+
+	var task models.Task
+	if err := h.DB.First(&task, "project_slug = ? AND number = ? AND team_id = ?", projectSlug, number, teamID).Error; err != nil {
+		respondError(c, http.StatusNotFound, "task not found")
+		return
+	}
+
+	var sessionIDs []uuid.UUID
+	h.DB.Model(&models.SessionTask{}).Where("task_id = ?", task.ID).Pluck("session_id", &sessionIDs)
+
+	if len(sessionIDs) == 0 {
+		c.JSON(http.StatusOK, gin.H{"items": []interface{}{}})
+		return
+	}
+
+	type ReflectionWithVideo struct {
+		SessionID uuid.UUID `json:"sessionId"`
+		VideoID   string    `json:"videoId"`
+		CreatedAt time.Time `json:"createdAt"`
+	}
+
+	var reflections []ReflectionWithVideo
+	h.DB.Table("session_reflections").
+		Select("session_id, video_id, created_at").
+		Where("session_id IN ? AND video_id IS NOT NULL", sessionIDs).
+		Find(&reflections)
+
+	if len(reflections) == 0 {
+		c.JSON(http.StatusOK, gin.H{"items": []interface{}{}})
+		return
+	}
+
+	videoIDs := make([]string, 0, len(reflections))
+	reflectionMap := make(map[string]ReflectionWithVideo)
+	for _, r := range reflections {
+		videoIDs = append(videoIDs, r.VideoID)
+		reflectionMap[r.VideoID] = r
+	}
+
+	var videos []models.Video
+	if err := h.DB.Where("id IN ?", videoIDs).Find(&videos).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	type VideoItem struct {
+		ID           string    `json:"id"`
+		Title        string    `json:"title"`
+		CreatedAt    time.Time `json:"createdAt"`
+		ProjectSlug  string    `json:"projectSlug"`
+		ThumbnailURL string    `json:"thumbnailUrl"`
+	}
+
+	items := make([]VideoItem, 0, len(videos))
+	for _, v := range videos {
+		date := v.CreatedAt
+		if r, ok := reflectionMap[v.ID]; ok {
+			date = r.CreatedAt
+		}
+		items = append(items, VideoItem{
+			ID:          v.ID,
+			Title:       v.Title,
+			CreatedAt:   date,
+			ProjectSlug: v.ProjectSlug,
+			ThumbnailURL: func() string {
+				if v.ThumbnailURL != nil && *v.ThumbnailURL != "" {
+					return *v.ThumbnailURL
+				}
+				return h.apiURL("/videos/" + v.ID + "/thumbnail")
+			}(),
+		})
+	}
+
+	// Sort by date descending
+	sort.Slice(items, func(i, j int) bool {
+		return items[i].CreatedAt.After(items[j].CreatedAt)
+	})
+
+	c.JSON(http.StatusOK, gin.H{"items": items})
 }

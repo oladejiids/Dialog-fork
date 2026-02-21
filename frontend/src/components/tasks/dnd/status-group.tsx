@@ -19,6 +19,8 @@ export function StatusGroup({
   onAddTask,
   members,
   activeDragTaskId,
+  collapsedTasks,
+  onToggleCollapse,
 }: {
   status: string;
   projectSlug: string;
@@ -31,6 +33,8 @@ export function StatusGroup({
   onAddTask: (status: string, projectSlug: string) => void;
   members: ProjectMember[];
   activeDragTaskId?: number | null;
+  collapsedTasks?: Set<number>;
+  onToggleCollapse?: (taskId: number) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({
     id: `status:${projectSlug}:${status}`,
@@ -59,7 +63,7 @@ export function StatusGroup({
         ref={setNodeRef}
         className={cn(
           "overflow-hidden transition-colors min-h-[40px]",
-          isOver && "bg-primary/5 border-primary/20 ring-1 ring-primary/10"
+          isOver && "bg-primary/5 border-primary/20 ring-1 ring-primary/10",
         )}
       >
         {tasks.map((task, index) => (
@@ -75,25 +79,28 @@ export function StatusGroup({
               depth={0}
               activeDragTaskId={activeDragTaskId}
               isLast={index === tasks.length - 1 && !task.hasChildren}
+              isCollapsed={collapsedTasks?.has(task.id)}
+              onToggleCollapse={() => onToggleCollapse?.(task.id)}
             />
-            {task.children.map((child, childIndex) => (
-              <DraggableTaskRow
-                key={child.id}
-                task={child}
-                onUpdate={(p) => onUpdateTask(child, p)}
-                onDelete={() => onDeleteTask(child)}
-                onView={() => onViewTask(child)}
-                onDuplicate={() => onDuplicateTask(child)}
-                onCreateSubtask={() => onCreateSubtask(child)}
-                members={members}
-                depth={1}
-                activeDragTaskId={activeDragTaskId}
-                isLast={
-                  index === tasks.length - 1 &&
-                  childIndex === task.children.length - 1
-                }
-              />
-            ))}
+            {!collapsedTasks?.has(task.id) &&
+              task.children.map((child, childIndex) => (
+                <DraggableTaskRow
+                  key={child.id}
+                  task={child}
+                  onUpdate={(p) => onUpdateTask(child, p)}
+                  onDelete={() => onDeleteTask(child)}
+                  onView={() => onViewTask(child)}
+                  onDuplicate={() => onDuplicateTask(child)}
+                  onCreateSubtask={() => onCreateSubtask(child)}
+                  members={members}
+                  depth={1}
+                  activeDragTaskId={activeDragTaskId}
+                  isLast={
+                    index === tasks.length - 1 &&
+                    childIndex === task.children.length - 1
+                  }
+                />
+              ))}
           </div>
         ))}
         {tasks.length === 0 && (

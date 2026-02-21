@@ -1,12 +1,18 @@
 import type { ProjectMember, TaskView } from "@/types/tasks";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "../ui/button";
-import { LinkIcon, Maximize2, MoreHorizontal } from "lucide-react";
+import { LinkIcon, Maximize2, MoreHorizontal, Trash2 } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TaskDescription } from "./tabs/task-description";
 import { TaskActivity } from "./tabs/task-activity";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 export function PropertyRow({
   label,
@@ -32,6 +38,7 @@ export function TaskSheetDetail({
   onNavigate,
   onUpdate,
   onCreateSubtask,
+  onDelete,
 }: {
   taskId: number | null;
   tasks: TaskView[];
@@ -41,7 +48,10 @@ export function TaskSheetDetail({
   onNavigate: (id: number) => void;
   onUpdate: (task: any, payload: any) => Promise<void>;
   onCreateSubtask: (title: string, parentTask: TaskView) => Promise<void>;
+  onDelete: (task: TaskView) => Promise<void>;
 }) {
+  const [activeTab, setActiveTab] = useState("description");
+
   const task = useMemo(() => {
     if (taskId === null) return null;
     const findInTree = (list: TaskView[]): TaskView | null => {
@@ -106,7 +116,7 @@ export function TaskSheetDetail({
 
         <div className="flex-1 overflow-y-auto px-6 py-4 space-y-8">
           {/* Tabs & Meta Actions */}
-          <Tabs defaultValue="description">
+          <Tabs value={activeTab} onValueChange={setActiveTab}>
             <div className="flex items-center justify-between">
               <TabsList className="bg-[#262626] h-9 p-0.5 max-w-max">
                 <TabsTrigger
@@ -122,13 +132,33 @@ export function TaskSheetDetail({
                   Activity
                 </TabsTrigger>
               </TabsList>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8 text-slate-400"
-              >
-                <MoreHorizontal className="h-4 w-4" />
-              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8 text-slate-400 hover:text-white"
+                  >
+                    <MoreHorizontal className="h-4 w-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="end"
+                  className="w-48 bg-[#1C1C1C] border-[#2D2D2D] p-1 shadow-2xl"
+                >
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      if (task) {
+                        onDelete(task);
+                      }
+                    }}
+                    className="text-[#F87171] focus:bg-white/5 focus:text-[#F87171] px-3 py-2.5 cursor-pointer text-[14px] leading-tight font-medium"
+                  >
+                    <Trash2 className="h-4 w-4 mr-2" />
+                    Delete Task
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
 
             <TabsContent value="description" className="space-y-8 mt-6">
@@ -145,7 +175,9 @@ export function TaskSheetDetail({
 
             <TabsContent value="activity" className="space-y-8 mt-6">
               {/* Created from meeting */}
-              <TaskActivity task={task} nonce={activityRefreshNonce} />
+              {activeTab === "activity" && (
+                <TaskActivity task={task} nonce={activityRefreshNonce} />
+              )}
             </TabsContent>
           </Tabs>
         </div>

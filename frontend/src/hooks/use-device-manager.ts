@@ -205,10 +205,10 @@ export function useDeviceManager({
         return [...frontCameras, ...prioritizedBackCameras, ...otherCameras];
       })();
 
-      const persistedAudioInput = sessionStorage.getItem('selectedAudioInputId');
-      const persistedAudioOutput = sessionStorage.getItem('selectedAudioOutputId');
-      const persistedVideoInput = sessionStorage.getItem('selectedVideoInputId');
-      const persistedFacingMode = sessionStorage.getItem('facingMode') as 'user' | 'environment' | null;
+      const persistedAudioInput = localStorage.getItem('selectedAudioInputId');
+      const persistedAudioOutput = localStorage.getItem('selectedAudioOutputId');
+      const persistedVideoInput = localStorage.getItem('selectedVideoInputId');
+      const persistedFacingMode = localStorage.getItem('facingMode') as 'user' | 'environment' | null;
 
       const selectedAudioInputId = autoSelectDefault
         ? (persistedAudioInput && audioInputDevices.find(d => d.deviceId === persistedAudioInput)?.deviceId) ||
@@ -284,7 +284,7 @@ export function useDeviceManager({
     try {
       if (!room) {
         setState(prev => ({ ...prev, selectedAudioInputId: deviceId, isLoading: false }));
-        sessionStorage.setItem('selectedAudioInputId', deviceId);
+        localStorage.setItem('selectedAudioInputId', deviceId);
         switchingDeviceRef.current = { type: null, deviceId: null };
         return;
       }
@@ -391,7 +391,7 @@ export function useDeviceManager({
       await Promise.all(Array.from(audioElements).map(setSinkIdOnElement));
 
       setState(prev => ({ ...prev, selectedAudioOutputId: deviceId }));
-      sessionStorage.setItem('selectedAudioOutputId', deviceId);
+      localStorage.setItem('selectedAudioOutputId', deviceId);
     } catch (err) {
       console.error('Failed to switch audio output:', err);
       setState(prev => ({
@@ -417,7 +417,7 @@ export function useDeviceManager({
     try {
       if (!room) {
         setState(prev => ({ ...prev, selectedVideoInputId: deviceId, isLoading: false }));
-        sessionStorage.setItem('selectedVideoInputId', deviceId);
+        localStorage.setItem('selectedVideoInputId', deviceId);
         switchingDeviceRef.current = { type: null, deviceId: null };
         return;
       }
@@ -492,7 +492,7 @@ export function useDeviceManager({
     try {
       if (!room) {
         setState(prev => ({ ...prev, currentFacingMode: facingMode, isLoading: false }));
-        sessionStorage.setItem('facingMode', facingMode);
+        localStorage.setItem('facingMode', facingMode);
         switchingDeviceRef.current = { type: null, deviceId: null };
         return;
       }

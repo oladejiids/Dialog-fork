@@ -5,8 +5,8 @@ import { apiRequest, apiUrl } from '@/lib/api';
 import { useAuth } from './AuthContext';
 import { SessionConflictDialog } from '@/components/partials/session-conflict-dialog';
 import { toast } from 'sonner';
-import { JOIN_SOUND_BASE64 } from '@/constants/join-sound';
 import { extractErrorMessage } from '@/lib/error-handler';
+import { playSound } from '@/lib/sounds';
 
 
 interface JoinCallResponse {
@@ -47,6 +47,7 @@ interface CallState {
   error: string | null;
   isMuted: boolean;
   isVideoOff: boolean;
+  callStartTime: number | null;
 }
 
 interface ConflictState {
@@ -65,6 +66,7 @@ interface CallContextValue extends CallState {
   toggleVideo: () => Promise<void>;
   toggleRecording: () => Promise<void>;
   setDisplayName: (name: string) => void;
+  callStartTime: number | null;
 }
 
 const CallContext = createContext<CallContextValue | undefined>(undefined);
@@ -92,6 +94,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [canRecord, setCanRecord] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [isVideoOff, setIsVideoOff] = useState(false);
+  const [callStartTime, setCallStartTime] = useState<number | null>(null);
   const [conflictState, setConflictState] = useState<ConflictState | null>(null);
   const roomRef = useRef<Room | null>(null);
   const isTogglingRecordingRef = useRef<boolean>(false);
@@ -245,16 +248,16 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       newRoom.on(RoomEvent.ParticipantConnected, () => {
         updateParticipants(newRoom);
-        try {
-          const audio = new Audio(JOIN_SOUND_BASE64);
-          audio.volume = 0.5;
-          audio.play().catch(e => console.warn("Failed to play join sound:", e));
-        } catch (e) {
-          console.warn("Failed to initialize join audio:", e);
-        }
+        playSound('join');
       });
-      newRoom.on(RoomEvent.ParticipantDisconnected, () => updateParticipants(newRoom));
-      newRoom.on(RoomEvent.Connected, () => updateParticipants(newRoom));
+      newRoom.on(RoomEvent.ParticipantDisconnected, () => {
+        updateParticipants(newRoom);
+        playSound('leave');
+      });
+      newRoom.on(RoomEvent.Connected, () => {
+        updateParticipants(newRoom);
+        setCallStartTime(Date.now());
+      });
       newRoom.on(RoomEvent.Disconnected, () => {
         setParticipants([]);
         setRoom(null);
@@ -262,6 +265,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setHasJoined(false);
         setMeetingCode(null);
         setIsMinimized(false);
+        setCallStartTime(null);
         // Reset navigation flag when disconnected
         isNavigatingRef.current = false;
       });
@@ -355,8 +359,17 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return false;
       }
 
-      if (errorMessage.includes("You are already in this call")) {
+      if (errorMessage.includes("already in this call")) {
         setConflictState({ meetingCode: newMeetingCode, name, mediaOptions });
+        return false;
+      }
+
+      if (errorMessage.includes("membership") || errStatus === 403) {
+        toast.error("Membership Required", {
+          description: "This dialogue call is exclusive to project members. Please request access or contact the project owner.",
+          duration: 6000,
+        });
+        setIsConnecting(false);
         return false;
       }
 
@@ -398,7 +411,21 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     isNavigatingRef.current = true;
     
     if (roomRef.current) {
-      await roomRef.current.disconnect();
+      const room = roomRef.current;
+      const localParticipant = room.localParticipant;
+      
+      if (localParticipant) {
+        // Stop all published tracks (camera, mic, screen share)
+        const publications = Array.from(localParticipant.trackPublications.values());
+        for (const pub of publications) {
+          if (pub.track) {
+            console.log(`[CallContext] Stopping track: ${pub.track.source}`);
+            pub.track.stop();
+          }
+        }
+      }
+      
+      await room.disconnect();
     }
     setRoom(null);
     roomRef.current = null;
@@ -407,9 +434,9 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCallIdUuid(null);
     setHasJoined(false);
     setIsMinimized(false);
-    setIsRecording(false);
     setEgressId(null);
     setError(null);
+    setCallStartTime(null);
   }, []);
 
   const minimizeCall = useCallback(() => {
@@ -711,6 +738,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       canRecord,
       error,
       isMuted,
+      setIsMuted,
       isVideoOff,
       joinCall,
       leaveCall,
@@ -720,6 +748,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       toggleVideo,
       toggleRecording,
       setDisplayName,
+      callStartTime,
     };
   }, [
     meetingCode,
@@ -746,6 +775,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     toggleMute,
     toggleVideo,
     toggleRecording,
+    callStartTime,
   ]);
 
   return (

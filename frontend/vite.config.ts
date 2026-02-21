@@ -36,6 +36,7 @@ export default defineConfig({
           ],
           // Split other utility libraries
           'utils-vendor': ['axios', 'qrcode', 'sonner', 'clsx', 'tailwind-merge'],
+          'mapbox-vendor': ['mapbox-gl'],
         },
       },
     },

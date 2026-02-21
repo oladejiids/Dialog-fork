@@ -139,7 +139,7 @@ function CommentThread({
               {!readOnly && (
                 <button
                   onClick={() => onReplyClick(comment.id)}
-                  className="text-xs text-muted-foreground hover:text-foreground mt-1.5 inline-flex items-center gap-1"
+                  className="text-xs text-muted-foreground hover:text-foreground mt-1.5 inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Reply className="h-3 w-3" />
                   Reply
@@ -378,6 +378,12 @@ export function TimestampedCommentsPanel({
     }
   }, [highlightedCommentId])
 
+  useEffect(() => {
+    if (replyingToId && textareaRef.current) {
+      textareaRef.current.focus()
+    }
+  }, [replyingToId])
+
   const insertMention = useCallback((user: { id: string; name: string }) => {
     if (mentionTriggerIndex === null) return
     const before = newComment.slice(0, mentionTriggerIndex)
@@ -519,7 +525,7 @@ export function TimestampedCommentsPanel({
               }}
               onKeyDown={handleKeyDown}
               placeholder={replyingToId ? "Write a reply..." : "Add a comment..."}
-              className="min-h-12 w-full rounded-md border bg-background px-2 py-1.5 text-sm resize-none"
+              className="min-h-32 w-full rounded-md border bg-background px-3 py-2.5 text-sm leading-relaxed resize-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-colors"
               disabled={isSubmitting}
             />
 

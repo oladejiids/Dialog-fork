@@ -7881,14 +7881,16 @@ const docTemplate = `{
                 "mention",
                 "task_assigned",
                 "task_comment",
-                "task_mention"
+                "task_mention",
+                "session_reminder"
             ],
             "x-enum-varnames": [
                 "NotificationTypeComment",
                 "NotificationTypeMention",
                 "NotificationTypeTaskAssigned",
                 "NotificationTypeTaskComment",
-                "NotificationTypeTaskMention"
+                "NotificationTypeTaskMention",
+                "NotificationTypeSessionReminder"
             ]
         },
         "models.ShareLink": {

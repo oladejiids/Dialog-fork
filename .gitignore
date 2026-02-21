@@ -2,11 +2,20 @@ backend/backend
 backend/*.upx
 gcp.env
 livekit/caddy_data/*
+mcp-server/node_modules
+mcp-server/dist
 
 # Environment files
 .env
 .env.local
 .env.prod
+.env.vm
+
+agent-service/node_modules
+agent-service/dist
+
+mcp-server/node_modules
+mcp-server/dist
 
 # Logs
 nginx/logs/*.log

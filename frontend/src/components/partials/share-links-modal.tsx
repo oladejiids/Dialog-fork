@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { useDialog } from '@/context/DialogContext'
 import { Copy, Loader2, Trash2, X, QrCode, Eye, Calendar, ExternalLink } from 'lucide-react'
 import { useShareLinks } from '@/hooks/use-share-links'
 import QRCode from 'qrcode'
@@ -12,6 +13,7 @@ type Props = {
 }
 
 export default function ShareLinksModal({ resourceId, resourceTitle, open, onClose }: Props) {
+  const { confirm } = useDialog()
   const { links, loading, error, hasPermission, create, revoke, copy, reload, getShareUrl } = useShareLinks({ resourceId })
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; message: string } | null>(null)
   const [creating, setCreating] = useState(false)
@@ -82,9 +84,12 @@ export default function ShareLinksModal({ resourceId, resourceTitle, open, onClo
   }
 
   const handleRevokeLink = async (id: string) => {
-    if (!confirm('Are you sure you want to revoke this share link? It will no longer be accessible.')) {
-      return
-    }
+    const ok = await confirm({
+      title: 'Revoke Share Link',
+      message: 'Are you sure you want to revoke this share link? It will no longer be accessible.',
+      variant: 'destructive',
+    })
+    if (!ok) return
 
     setRevokingId(id)
     setFeedback(null)

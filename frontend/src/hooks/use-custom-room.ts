@@ -163,6 +163,14 @@ export function useCustomRoom({
 
     return () => {
       if (currentRoom) {
+        const localP = currentRoom.localParticipant;
+        if (localP) {
+          localP.trackPublications.forEach(pub => {
+            if (pub.track) {
+              pub.track.stop();
+            }
+          });
+        }
         currentRoom.disconnect();
       }
     };

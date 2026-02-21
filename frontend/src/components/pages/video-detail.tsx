@@ -10,7 +10,7 @@ import ShareLinksModal from "@/components/partials/share-links-modal"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 // removed Card imports as we redirect to 404 instead of inline message
-import { Eye, MessageSquare, Share2, CalendarDays, Clock, MoreHorizontal, Trash2, ChevronDown, Check, X, Loader2, Download, RefreshCw, Pencil } from "lucide-react"
+import { Eye, MessageSquare, Share2, CalendarDays, Clock, MoreHorizontal, Trash2, ChevronDown, Check, X, Loader2, Download, RefreshCw, Pencil, BarChart2 } from "lucide-react"
 import { useAuth } from "@/context/AuthContext"
 import { useRequireAuth } from "@/hooks/use-require-auth"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
@@ -21,6 +21,7 @@ import { useVideoWatchTracker } from "@/hooks/use-video-watch-tracker"
 import { VideoPlayer } from "@/components/partials/video-player"
 import { MoveVideoModal } from "@/components/partials/move-video-modal"
 import { TimestampedCommentsPanel } from "@/components/partials/timestamped-comments"
+import { VideoTasks } from "@/components/partials/video-tasks"
 import { apiUrl } from "@/lib/api"
 
 const parseDurationStringToSeconds = (value: string | undefined | null): number | null => {
@@ -79,7 +80,7 @@ export default function VideoDetailPage() {
   // Require authentication - will redirect to home if not authenticated
   useRequireAuth()
 
-  const { video, comments, captions, transcript, metrics, watchers, timelineDurationSeconds, loading, error, addComment, deleteComment, updateVideo, deleteVideo, trackView, refetch, refreshWatchers, isProcessing, isTranscoding } = useVideoDetail(id)
+  const { video, comments, captions, transcript, metrics, watchers, timelineDurationSeconds, loading, error, addComment, deleteComment, updateVideo, deleteVideo, trackView, refetch, refreshWatchers, isProcessing, isTranscoding, reflectionTasks, addReflectionTask, updateReflectionTask, unlinkReflectionTask } = useVideoDetail(id)
   const { src: streamSource } = useStreamingVideoSource(video?.streamUrl)
   const { profile } = useAuth()
   const currentUserId = profile?.id ?? null
@@ -87,6 +88,11 @@ export default function VideoDetailPage() {
   // Handle 404 by checking if user is member of video's team and auto-switching
   const [checkingTeam, setCheckingTeam] = useState(false)
   const [hasAttemptedSwitch, setHasAttemptedSwitch] = useState(false)
+  const [activeTab, setActiveTab] = useState<'comments' | 'tasks'>('comments')
+
+  const isReflectionVideo = video?.projectSlug === 'reflections'
+  // Auto-switch to tasks tab if it's a reflection video and we might have tasks? 
+  // No, keep comments as default but allow switching.
 
   useEffect(() => {
     const attemptTeamSwitch = async () => {
@@ -1618,7 +1624,22 @@ export default function VideoDetailPage() {
         <Collapsible open={commentsOpen} onOpenChange={handleCommentsToggle}>
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <div className="text-sm font-medium">Comments</div>
+              <div className="flex items-center gap-4">
+                <button 
+                  className={`text-sm font-medium pb-2 border-b-2 transition-colors ${activeTab === 'comments' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground'}`}
+                  onClick={() => setActiveTab('comments')}
+                >
+                  Comments ({comments.length})
+                </button>
+                {isReflectionVideo && (
+                  <button 
+                    className={`text-sm font-medium pb-2 border-b-2 transition-colors ${activeTab === 'tasks' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground'}`}
+                    onClick={() => setActiveTab('tasks')}
+                  >
+                    Tasks ({reflectionTasks.length})
+                  </button>
+                )}
+              </div>
               <CollapsibleTrigger asChild>
                 <Button variant="ghost" size="icon" className="h-8 w-8 transition-transform data-[state=open]:rotate-180">
                   <ChevronDown className="size-4" />
@@ -1639,6 +1660,17 @@ export default function VideoDetailPage() {
                 storageKey={video?.id}
                 mentionableUsers={teamMembers}
               />
+              {activeTab === 'tasks' && isReflectionVideo && (
+                <div className="p-4 bg-muted/30 rounded-lg mt-2">
+                  <VideoTasks
+                    tasks={reflectionTasks}
+                    isOwner={isOwner}
+                    onAddTask={addReflectionTask}
+                    onUpdateTask={updateReflectionTask}
+                    onUnlinkTask={unlinkReflectionTask}
+                  />
+                </div>
+              )}
             </CollapsibleContent>
           </div>
         </Collapsible>
@@ -1898,24 +1930,51 @@ export default function VideoDetailPage() {
       <div className="hidden lg:flex w-80 xl:w-96 flex-shrink-0 flex-col">
         <div className="sticky top-4 rounded-lg border bg-background shadow-sm overflow-hidden">
           <div className="px-6 py-4 border-b bg-background">
-            <div className="flex items-center gap-2 font-semibold">
-              <MessageSquare className="size-5" />
-              <span>Comments</span>
-              <span className="text-sm font-normal text-muted-foreground">({comments.length})</span>
+            <div className="flex items-center gap-6">
+              <button 
+                className={`flex items-center gap-2 font-semibold pb-1 border-b-2 transition-all ${activeTab === 'comments' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+                onClick={() => setActiveTab('comments')}
+              >
+                <MessageSquare className="size-4" />
+                <span>Comments</span>
+                <span className="text-sm font-normal opacity-70">({comments.length})</span>
+              </button>
+              {isReflectionVideo && (
+                <button 
+                  className={`flex items-center gap-2 font-semibold pb-1 border-b-2 transition-all ${activeTab === 'tasks' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+                  onClick={() => setActiveTab('tasks')}
+                >
+                  <BarChart2 className="size-4" />
+                  <span>Tasks</span>
+                  <span className="text-sm font-normal opacity-70">({reflectionTasks.length})</span>
+                </button>
+              )}
             </div>
           </div>
-          <TimestampedCommentsPanel
-            comments={comments}
-            currentTime={currentTime}
-            currentUserId={currentUserId}
-            onSeek={seekToTime}
-            onAddComment={addComment}
-            onDeleteComment={deleteComment}
-            highlightedCommentId={highlightedCommentId}
-            className="h-[calc(100vh-12rem)] max-h-[calc(100vh-12rem)]"
-            storageKey={video?.id}
-            mentionableUsers={teamMembers}
-          />
+          {activeTab === 'comments' ? (
+            <TimestampedCommentsPanel
+              comments={comments}
+              currentTime={currentTime}
+              currentUserId={currentUserId}
+              onSeek={seekToTime}
+              onAddComment={addComment}
+              onDeleteComment={deleteComment}
+              highlightedCommentId={highlightedCommentId}
+              className="h-[calc(100vh-12rem)] max-h-[calc(100vh-12rem)]"
+              storageKey={video?.id}
+              mentionableUsers={teamMembers}
+            />
+          ) : (
+            <div className="h-[calc(100vh-12rem)] max-h-[calc(100vh-12rem)] overflow-y-auto px-6 custom-scrollbar">
+              <VideoTasks
+                tasks={reflectionTasks}
+                isOwner={isOwner}
+                onAddTask={addReflectionTask}
+                onUpdateTask={updateReflectionTask}
+                onUnlinkTask={unlinkReflectionTask}
+              />
+            </div>
+          )}
         </div>
       </div>
 

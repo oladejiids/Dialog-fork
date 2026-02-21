@@ -321,13 +321,74 @@ func (h *Handler) CreateVideo(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "invalid request")
 		return
 	}
+
+	teamID := c.GetString("team.id")
+	userID := currentUserID(c)
+
+	// Auto-create "reflections" project if it doesn't exist
+	if req.ProjectSlug == "reflections" {
+		var p models.Project
+		if err := h.DB.First(&p, "slug = ? AND team_id = ?", req.ProjectSlug, teamID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				// Create the project
+				p = models.Project{
+					Slug:   "reflections",
+					Name:   "Reflections",
+					TeamID: teamID,
+				}
+				if err := h.DB.Create(&p).Error; err != nil {
+					respondError(c, http.StatusInternalServerError, "could not create reflections project")
+					return
+				}
+
+				// If no owners copied, add current user as owner
+				if userID != "" {
+					pm := models.ProjectMember{
+						ProjectSlug: p.Slug,
+						UserID:      userID,
+						Email:       c.GetString("user.email"),
+						Name:        c.GetString("user.name"),
+						Role:        "owner",
+					}
+					h.DB.Create(&pm)
+				}
+
+				slog.Info("auto-created reflections project", "team_id", teamID)
+			} else {
+				respondError(c, http.StatusInternalServerError, "db error checking project")
+				return
+			}
+		} else {
+			// Project exists, ensure current user is a member
+			if userID != "" {
+				var pm models.ProjectMember
+				if err := h.DB.Where("project_slug = ? AND user_id = ?", p.Slug, userID).First(&pm).Error; err != nil {
+					if errors.Is(err, gorm.ErrRecordNotFound) {
+						// User not a member, add them
+						newPm := models.ProjectMember{
+							ProjectSlug: p.Slug,
+							UserID:      userID,
+							Email:       c.GetString("user.email"),
+							Name:        c.GetString("user.name"),
+							Role:        "member",
+						}
+						if err := h.DB.Create(&newPm).Error; err != nil {
+							slog.Warn("Failed to auto-add user to reflections project", "error", err, "user_id", userID)
+						} else {
+							slog.Info("auto-added user to reflections project", "user_id", userID, "project", p.Slug)
+						}
+					}
+				}
+			}
+		}
+	}
+
 	proj, ok := h.ensureProjectPermission(c, req.ProjectSlug, false)
 	if !ok {
 		return
 	}
 	// Check quota
 	var videosCount int64
-	teamID := c.GetString("team.id")
 	if err := h.DB.Model(&models.Video{}).Where("team_id = ?", teamID).Count(&videosCount).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
@@ -336,7 +397,7 @@ func (h *Handler) CreateVideo(c *gin.Context) {
 		respondError(c, http.StatusForbidden, "video quota exceeded")
 		return
 	}
-	uploaderID := currentUserID(c)
+	uploaderID := userID
 	var uploadedByPtr *string
 	if strings.TrimSpace(uploaderID) != "" {
 		uploaderID = strings.TrimSpace(uploaderID)

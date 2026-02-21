@@ -90,7 +90,7 @@ func (h *Handler) CreateCall(c *gin.Context) {
 
 	// Validate Project Slug existence
 	var project models.Project
-	if err := h.DB.Select("slug").Where("slug = ?", projectSlug).First(&project).Error; err != nil {
+	if err := h.DB.Select("slug, team_id").Where("slug = ?", projectSlug).First(&project).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
 			respondError(c, http.StatusBadRequest, "Invalid project slug")
 		} else {
@@ -147,6 +147,10 @@ func (h *Handler) CreateCall(c *gin.Context) {
 		InvitedUserIDs:     req.InvitedUserIDs,
 		InviteWholeTeam:    req.InviteWholeTeam,
 		CreatedBy:          &userID,
+	}
+
+	if teamUUID, err := uuid.Parse(project.TeamID); err == nil {
+		call.TeamID = &teamUUID
 	}
 
 	if err := h.DB.Create(call).Error; err != nil {
@@ -588,6 +592,23 @@ func (h *Handler) JoinCall(c *gin.Context) {
 
 	if err != nil {
 		if err == gorm.ErrRecordNotFound {
+			// Ensure we have a TeamID if it's missing (legacy calls)
+			if call.TeamID == nil {
+				var project models.Project
+				if err := h.DB.Select("team_id").Where("slug = ?", call.ProjectSlug).First(&project).Error; err == nil {
+					if teamUUID, err := uuid.Parse(project.TeamID); err == nil {
+						call.TeamID = &teamUUID
+					}
+				}
+			}
+
+			// If still nil, we can't search for team membership or auto-add
+			if call.TeamID == nil {
+				slog.Error("call missing TeamID even after recovery attempt", "callID", call.ID, "projectSlug", call.ProjectSlug)
+				respondError(c, http.StatusInternalServerError, "Failed to resolve call team")
+				return
+			}
+
 			// User is not a project member - check team membership
 			var tm models.TeamMember
 			err := h.DB.Where("team_id = ? AND user_id = ?", call.TeamID, userID.String()).First(&tm).Error

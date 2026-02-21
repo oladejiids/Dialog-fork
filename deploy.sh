@@ -25,6 +25,7 @@ VM_ZONE="us-central1-a"
 DEPLOY_DIR="/opt/dialog"
 FORCE_OS=""  # Can be set via --os flag
 STOP_AFTER=""  # Control for step-by-step execution
+WITH_ENV=false  # Whether to deploy .env.prod files
 
 # Colors for output
 RED='\033[0;31m'
@@ -91,28 +92,71 @@ check_prerequisites() {
 create_tarball() {
     local os_type=$(detect_os)
     log_info "Creating deployment tarball..." >&2
-    
-    if [ ! -f .env ]; then
-        log_error ".env file not found! Please create one before deploying."
-        exit 1
-    fi
-    
+
     # Create a temporary directory for the tarball
     TEMP_DIR=$(mktemp -d)
     TARBALL="$TEMP_DIR/ascents-dialog-deploy.tar.gz"
-    
+
+    # If --with-env, prepare .env.prod files as .env in a staging dir
+    local env_staging=""
+    if [ "$WITH_ENV" = true ]; then
+        env_staging="$TEMP_DIR/env-staging"
+        mkdir -p "$env_staging"
+
+        # Copy .env.prod files as .env into staging
+        local missing_envs=()
+        if [ -f .env.prod ]; then
+            cp .env.prod "$env_staging/root.env"
+        else
+            missing_envs+=("root .env.prod")
+        fi
+        if [ -f backend/.env.prod ]; then
+            cp backend/.env.prod "$env_staging/backend.env"
+        else
+            missing_envs+=("backend/.env.prod")
+        fi
+        if [ -f frontend/.env.prod ]; then
+            cp frontend/.env.prod "$env_staging/frontend.env"
+        else
+            missing_envs+=("frontend/.env.prod")
+        fi
+        if [ -f transcription-agent/.env.prod ]; then
+            cp transcription-agent/.env.prod "$env_staging/transcription-agent.env"
+        else
+            missing_envs+=("transcription-agent/.env.prod")
+        fi
+        if [ -f agent-service/.env.prod ]; then
+            cp agent-service/.env.prod "$env_staging/agent-service.env"
+        else
+            log_warn "agent-service/.env.prod not found, skipping" >&2
+        fi
+
+        if [ ${#missing_envs[@]} -gt 0 ]; then
+            log_error "Missing .env.prod files: ${missing_envs[*]}"
+            log_error "Run with --with-env only after creating .env.prod files."
+            log_error "To pull from VM: gcloud compute scp ascents-dialog:/opt/dialog/.env .env.prod"
+            exit 1
+        fi
+
+        log_info "Including .env.prod files in deployment" >&2
+    else
+        log_info "Skipping .env files (use --with-env to include .env.prod files)" >&2
+    fi
+
     # Build tar command with OS-specific settings
-    local tar_cmd="tar -czf \"$TARBALL\""
-    
+    # Create uncompressed first so we can append env files if needed
+    local TAR_UNCOMPRESSED="${TARBALL%.gz}"
+    local tar_cmd="tar -cf \"$TAR_UNCOMPRESSED\""
+
     # On Mac, use COPYFILE_DISABLE to prevent macOS metadata files (._ files)
     # which can cause issues when extracted on Linux
     if [ "$os_type" = "mac" ]; then
-        tar_cmd="COPYFILE_DISABLE=1 tar -czf \"$TARBALL\""
+        tar_cmd="COPYFILE_DISABLE=1 tar -cf \"$TAR_UNCOMPRESSED\""
         log_info "Using Mac-specific tar settings (COPYFILE_DISABLE=1)" >&2
     fi
-    
+
     # Create tarball excluding unnecessary files
-    # NOTE: .env files are INCLUDED for production deployment
+    # .env files are always excluded from source dirs — only deployed via --with-env
     eval $tar_cmd \
         --exclude='node_modules' \
         --exclude='backend/backend' \
@@ -132,8 +176,10 @@ create_tarball() {
         --exclude='__pycache__' \
         --exclude='.pytest_cache' \
         --exclude='venv' \
+        --exclude='.env' \
         --exclude='.env.local' \
         --exclude='.env.prod' \
+        --exclude='.env.vm' \
         --exclude='gcp.env' \
         --exclude='.coso' \
         -C . \
@@ -142,12 +188,31 @@ create_tarball() {
         nginx \
         livekit \
         transcription-agent \
+        agent-service \
         docker-compose.yml \
-        .env \
         .env.example \
         README.md \
         Makefile
-    
+
+    # If --with-env, append the .env.prod files (renamed to .env) into the tarball
+    if [ "$WITH_ENV" = true ] && [ -n "$env_staging" ]; then
+        if [ -f "$env_staging/root.env" ]; then
+            cp "$env_staging/root.env" "$env_staging/.env"
+            tar -rf "$TAR_UNCOMPRESSED" -C "$env_staging" .env
+            rm "$env_staging/.env"
+        fi
+        for svc in backend frontend transcription-agent agent-service; do
+            if [ -f "$env_staging/${svc}.env" ]; then
+                mkdir -p "$env_staging/$svc"
+                cp "$env_staging/${svc}.env" "$env_staging/$svc/.env"
+                tar -rf "$TAR_UNCOMPRESSED" -C "$env_staging" "$svc/.env"
+            fi
+        done
+    fi
+
+    # Compress the tarball
+    gzip -f "$TAR_UNCOMPRESSED"
+
     log_info "Tarball created: $TARBALL ($(du -h $TARBALL | cut -f1))" >&2
     echo "$TARBALL"
 }
@@ -203,7 +268,7 @@ deploy_on_vm() {
         sudo chown -R \$(whoami):\$(whoami) $DEPLOY_DIR
         rm /tmp/ascents-dialog-deploy.tar.gz
         
-        echo '=== Production .env file extracted from tarball ==='
+        echo '=== Files extracted ==='
         
         echo '=== Checking Docker installation ==='
         if ! command -v docker &> /dev/null; then
@@ -247,6 +312,11 @@ CRONEOF
         echo '=== Stopping existing containers ==='
         sudo docker compose down || true
         
+        echo '=== Fixing Windows line endings (CRLF -> LF) ==='
+        find $DEPLOY_DIR -name '*.sh' -exec sed -i 's/\r$//' {} +
+        find $DEPLOY_DIR -name 'Makefile' -exec sed -i 's/\r$//' {} +
+        find $DEPLOY_DIR -name 'Dockerfile' -exec sed -i 's/\r$//' {} +
+
         echo '=== Substituting environment variables in LiveKit configs ==='
         if [ -f $DEPLOY_DIR/livekit/substitute_env.sh ]; then
             cd $DEPLOY_DIR
@@ -324,6 +394,7 @@ Options:
     -i, --instance NAME    GCP VM instance name (default: $VM_INSTANCE)
     -z, --zone ZONE        GCP zone (default: $VM_ZONE)
     -d, --dir PATH         Deployment directory on VM (default: $DEPLOY_DIR)
+    -e, --with-env         Include .env.prod files in deployment (overwrites VM .env files)
     -o, --os OS            Force OS detection (mac|linux). Auto-detected if not specified.
     -s, --stage STAGE      Stop after a specific stage (check, package, transfer)
     -h, --help             Show this help message
@@ -334,18 +405,25 @@ Stages:
     transfer    Run checks, packaging, and file transfer (no deployment)
 
 Environment Variables:
-    USE_IAP_TUNNEL         Set to "true" to use IAP tunneling (default: true)
+    USE_IAP_TUNNEL         Set to "true" to use IAP tunneling (default: false)
 
 Examples:
+    $0                                     # Deploy code only (no env changes)
+    $0 --with-env                          # Deploy code + .env.prod files
     $0 --instance my-vm --zone us-east1-b
-    $0 --stage package                    # Only create the tarball
-    $0 --os mac                           # Force Mac settings
-    $0 --os linux                          # Force Linux settings
+    $0 --stage package                     # Only create the tarball
+
+Env file management:
+    By default, .env files on the VM are NOT touched. To update env vars:
+    1. Edit the relevant .env.prod file locally (e.g., frontend/.env.prod)
+    2. Run: $0 --with-env
+
+    .env.prod files: .env.prod, backend/.env.prod, frontend/.env.prod,
+                     transcription-agent/.env.prod, agent-service/.env.prod
 
 Before running:
     1. Ensure you have gcloud CLI installed and authenticated
-    2. Update VM_INSTANCE with your actual instance name
-    3. Ensure you have a .env file configured
+    2. Ensure .env.prod files exist if using --with-env
 
 EOF
 }
@@ -377,6 +455,10 @@ while [[ $# -gt 0 ]]; do
             fi
             shift 2
             ;;
+        -e|--with-env)
+            WITH_ENV=true
+            shift
+            ;;
         -s|--stage)
             STOP_AFTER="$2"
             shift 2
@@ -407,6 +489,7 @@ log_info "Configuration:"
 log_info "  Instance: $VM_INSTANCE ($VM_ZONE)"
 log_info "  Target:   $DEPLOY_DIR"
 log_info "  IAP Tunnel: $USE_IAP_TUNNEL"
+log_info "  Deploy env: $WITH_ENV"
 if [ -n "$STOP_AFTER" ]; then
     log_info "  Stage:    Stop after '$STOP_AFTER'"
 fi
@@ -441,7 +524,8 @@ log_info "=========================================="
 log_info ""
 log_info "Next steps:"
 log_info "1. SSH to VM: gcloud compute ssh $VM_INSTANCE --zone=$VM_ZONE"
-log_info "2. Check logs: cd $DEPLOY_DIR && docker compose logs -f"
-log_info "3. Configure .env file if using .env.example"
+log_info "2. Check logs: cd $DEPLOY_DIR && sudo docker compose logs -f"
 log_info ""
-log_warn "Remember to configure your firewall rules to allow HTTP/HTTPS traffic!"
+if [ "$WITH_ENV" = false ]; then
+    log_info "Note: .env files were NOT deployed. Use --with-env to include .env.prod files."
+fi

@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useDialog } from "@/context/DialogContext";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -142,6 +143,7 @@ function formatSeconds(total: number): string {
 }
 
 export default function ProjectsIndexPage() {
+  const { alert } = useDialog();
   const navigate = useNavigate();
   const { pathname, state, search } = useLocation() as {
     pathname: string;

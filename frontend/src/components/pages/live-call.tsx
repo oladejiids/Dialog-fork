@@ -34,6 +34,7 @@ import { LiveCallLayout } from '@/components/livekit/live-call-layout';
 import { CustomVideoConference } from '@/components/livekit/custom-video-conference';
 import { CustomControlBar } from '@/components/livekit/custom-control-bar';
 import { DeviceSettings } from '@/components/partials/device-settings';
+import { playSound } from '@/lib/sounds';
 
 // Minimal call metadata used for pre-join state
 type CallMetadata = {
@@ -120,7 +121,7 @@ function PreJoinLobby({
         // Permission query not supported, continue with getUserMedia
       }
 
-      const selectedVideoDeviceId = sessionStorage.getItem('selectedVideoInputId');
+      const selectedVideoDeviceId = localStorage.getItem('selectedVideoInputId');
       const videoConstraints: MediaTrackConstraints | boolean = selectedVideoDeviceId
         ? {
             deviceId: { exact: selectedVideoDeviceId },
@@ -212,7 +213,7 @@ function PreJoinLobby({
         // Permission query not supported, continue with getUserMedia
       }
 
-      const selectedAudioDeviceId = sessionStorage.getItem('selectedAudioInputId');
+      const selectedAudioDeviceId = localStorage.getItem('selectedAudioInputId');
       const audioConstraints: MediaTrackConstraints | boolean = selectedAudioDeviceId
         ? {
             deviceId: { exact: selectedAudioDeviceId },
@@ -292,6 +293,37 @@ function PreJoinLobby({
     }
   }, []);
 
+  // Cleanup function to stop all media streams
+  const cleanupMediaStreams = useCallback(() => {
+    console.log('[PreJoinLobby] Cleaning up media streams');
+    
+    if (videoStreamRef.current) {
+      videoStreamRef.current.getTracks().forEach(track => {
+        console.log('[PreJoinLobby] Stopping video track:', track.label);
+        track.stop();
+      });
+      videoStreamRef.current = null;
+    }
+    
+    if (audioStreamRef.current) {
+      audioStreamRef.current.getTracks().forEach(track => {
+        console.log('[PreJoinLobby] Stopping audio track:', track.label);
+        track.stop();
+      });
+      audioStreamRef.current = null;
+    }
+    
+    if (audioContextRef.current) {
+      audioContextRef.current.close();
+      audioContextRef.current = null;
+    }
+    
+    if (animationFrameRef.current) {
+      cancelAnimationFrame(animationFrameRef.current);
+      animationFrameRef.current = null;
+    }
+  }, []);
+
   useEffect(() => {
     const init = async () => {
       setIsLoading(true);
@@ -301,20 +333,9 @@ function PreJoinLobby({
     init();
 
     return () => {
-      if (videoStreamRef.current) {
-        videoStreamRef.current.getTracks().forEach(track => track.stop());
-      }
-      if (audioStreamRef.current) {
-        audioStreamRef.current.getTracks().forEach(track => track.stop());
-      }
-      if (audioContextRef.current) {
-        audioContextRef.current.close();
-      }
-      if (animationFrameRef.current) {
-        cancelAnimationFrame(animationFrameRef.current);
-      }
+      cleanupMediaStreams();
     };
-  }, [startCamera, startMic]);
+  }, [startCamera, startMic, cleanupMediaStreams]);
 
   // Attach video stream to video element when both are ready
   useEffect(() => {
@@ -361,12 +382,8 @@ function PreJoinLobby({
   }, [isMicOn, startMic]);
 
   const handleJoin = () => {
-    if (videoStreamRef.current) {
-      videoStreamRef.current.getTracks().forEach(track => track.stop());
-    }
-    if (audioStreamRef.current) {
-      audioStreamRef.current.getTracks().forEach(track => track.stop());
-    }
+    // Clean up preview streams before joining
+    cleanupMediaStreams();
     onJoin(isMicOn && hasMicPermission === true, isCameraOn && hasCameraPermission === true);
   };
 
@@ -612,6 +629,7 @@ export default function LiveCall() {
   
   const [liveCaptions, setLiveCaptions] = useState<LiveCaption[]>([]);
   const [captionsEnabled, setCaptionsEnabled] = useState(true);
+
   const captionTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const lastCaptionUpdateRef = useRef<number>(0);
   const captionsInitializedRef = useRef<boolean>(false);
@@ -642,6 +660,16 @@ export default function LiveCall() {
     }
   }, [isAuthenticated, authLoading, meetingCode, navigate]);
 
+  // Cleanup on unmount - ensure media sources are released
+  useEffect(() => {
+    return () => {
+      if (hasJoined) {
+        console.log('[LiveCall] Component unmounting, leaving call to release resources');
+        leaveCall();
+      }
+    };
+  }, [hasJoined, leaveCall]);
+
   useEffect(() => {
     if (hasJoined && meetingCode) {
       const storedMeetingCode = localStorage.getItem('onboarding_meeting_code');
@@ -660,8 +688,13 @@ export default function LiveCall() {
         const decoder = new TextDecoder();
         const message = JSON.parse(decoder.decode(payload));
         if (message.type === 'recording' && message.status) {
-          if (message.status === 'started') toast.info('Recording started');
-          else toast.info('Recording stopped');
+          if (message.status === 'started') {
+            toast.info('Recording started');
+            playSound('alert');
+          } else {
+            toast.info('Recording stopped');
+            playSound('alert');
+          }
         }
       } catch (err) { 
         console.error(err);
@@ -692,6 +725,39 @@ export default function LiveCall() {
     return () => { room.off('dataReceived', handleDataReceived); };
   }, [room, profile?.id]);
 
+  // Handle Screen Share Notifications & Sounds
+  useEffect(() => {
+    if (!room) return;
+
+    const handleTrackPublished = (publication: any, participant: any) => {
+      if (publication.source === 'screen_share') {
+        const isSelf = participant.identity === room.localParticipant.identity;
+        if (!isSelf) {
+            toast.info(`${participant.name || 'Someone'} started screen sharing`);
+        }
+        playSound('share');
+      }
+    };
+
+    const handleTrackUnpublished = (publication: any, participant: any) => {
+      if (publication.source === 'screen_share') {
+        const isSelf = participant.identity === room.localParticipant.identity;
+        if (!isSelf) {
+            toast.info(`${participant.name || 'Someone'} stopped screen sharing`);
+        }
+        playSound('share');
+      }
+    };
+
+    room.on(RoomEvent.TrackPublished, handleTrackPublished);
+    room.on(RoomEvent.TrackUnpublished, handleTrackUnpublished);
+
+    return () => {
+      room.off(RoomEvent.TrackPublished, handleTrackPublished);
+      room.off(RoomEvent.TrackUnpublished, handleTrackUnpublished);
+    };
+  }, [room]);
+
   // Track unread chat messages
   useEffect(() => {
     if (!room || !hasJoined || !meetingCode) return;
@@ -701,6 +767,17 @@ export default function LiveCall() {
         const decoder = new TextDecoder();
         const strData = decoder.decode(payload);
         const json = JSON.parse(strData);
+
+        if (json.type === 'reaction') {
+          playSound('pop'); 
+        }
+
+        if (json.type === 'hand_update' && json.handRaised) {
+          // Play sound for others raising hand (if participant is remote)
+          if (participant && participant.identity !== room.localParticipant.identity) {
+            playSound('pop');
+          }
+        }
 
         // Handle transcript captions - optimized for fast updates with smooth transitions
         if (json.type === 'transcript') {
@@ -813,6 +890,7 @@ export default function LiveCall() {
           // Only count if chat is closed and message is from another user
           if (!isChatOpen && !isFromCurrentUser) {
             setUnreadChatCount(prev => prev + 1);
+            playSound('message');
             
             // Show chat message banner notification
             showChatMessageBanner({
