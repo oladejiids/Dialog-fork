@@ -157,6 +157,8 @@ func main() {
 		&models.TranscriptSegment{},
 		&models.TranscriptSpeaker{},
 		&models.TranscriptionAgentLock{},
+		&models.BroadcastMessage{},
+		&models.BroadcastReply{},
 	); err != nil {
 		slog.Error("auto migrate", "err", err)
 		os.Exit(1)

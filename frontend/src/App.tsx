@@ -20,6 +20,7 @@ const SignupWithInvitePage = lazy(() =>
 );
 const HomeAnon = lazy(() => import("@/components/pages/home-anon"));
 const Home = lazy(() => import("@/components/pages/home"));
+const HomeView = lazy(() => import("@/components/pages/home-view"));
 const OnboardingPage = lazy(() => import("@/components/pages/onboarding"));
 const ShareResolver = lazy(() => import("@/components/pages/share-resolver"));
 const SharedVideoPlayer = lazy(() => import("@/components/pages/shared-video"));
@@ -202,9 +203,11 @@ function App() {
       <AppSidebar />
       <SidebarInset>
         <AppHeader />
+        <div className="flex flex-1 flex-col min-h-0 overflow-hidden">
         <Suspense fallback={<PageLoader />}>
           <Routes>
-            <Route path="/" element={<Home />} />
+            <Route path="/" element={<HomeView />} />
+            <Route path="/videos" element={<Home />} />
             <Route path="/onboarding" element={<OnboardingPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/auth/callback" element={<AuthCallbackPage />} />
@@ -273,6 +276,7 @@ function App() {
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>
+        </div>
       </SidebarInset>
       <PiPCallOverlay />
     </SidebarProvider>

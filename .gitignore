@@ -10,6 +10,12 @@ mcp-server/dist
 .env.local
 .env.prod
 
+agent-service/node_modules
+agent-service/dist
+
+mcp-server/node_modules
+mcp-server/dist
+
 # Logs
 nginx/logs/*.log
 backend/logs/
