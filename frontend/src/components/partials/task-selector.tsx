@@ -1,19 +1,39 @@
 import { useState, useEffect } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Plus, Trash2 } from "lucide-react";
 import { fetchTasks, fetchProjects } from "@/lib/tasks-api";
 import type { ApiTask, ProjectOption } from "@/types/tasks";
 
 interface TaskSelectorProps {
   onSelect: (task: ApiTask) => Promise<void> | void;
+  onPendingCreateChange?: (
+    pending: { title: string; projectSlug: string } | null,
+  ) => void;
 }
 
-export function TaskSelector({ onSelect }: TaskSelectorProps) {
+export function TaskSelector({
+  onSelect,
+  onPendingCreateChange,
+}: TaskSelectorProps) {
   const [search, setSearch] = useState("");
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [selectedProject, setSelectedProject] = useState("all");
   const [searchResults, setSearchResults] = useState<ApiTask[]>([]);
   const [searching, setSearching] = useState(false);
   const [showResults, setShowResults] = useState(false);
+  const [isCreating, setIsCreating] = useState(false);
+  const [newTitle, setNewTitle] = useState("");
+  const [newProjectSlug, setNewProjectSlug] = useState("");
+
+  useEffect(() => {
+    if (isCreating) {
+      onPendingCreateChange?.({
+        title: newTitle,
+        projectSlug: newProjectSlug,
+      });
+    } else {
+      onPendingCreateChange?.(null);
+    }
+  }, [isCreating, newTitle, newProjectSlug, onPendingCreateChange]);
 
   useEffect(() => {
     const loadProjects = async () => {
@@ -52,6 +72,48 @@ export function TaskSelector({ onSelect }: TaskSelectorProps) {
     }
   }, [search, selectedProject]);
 
+  if (isCreating) {
+    return (
+      <div className="bg-[#121212] border border-white/10 rounded-xl p-4 space-y-4">
+        <div className="flex items-center justify-between">
+          <input
+            autoFocus
+            className="flex-1 bg-transparent border-none p-0 text-[16px] text-white focus:ring-0 placeholder:text-white/20"
+            placeholder="Task title..."
+            value={newTitle}
+            onChange={(e) => setNewTitle(e.target.value)}
+          />
+          <button
+            onClick={() => setIsCreating(false)}
+            className="text-red-400/60 hover:text-red-400 transition-colors p-1"
+          >
+            <Trash2 className="size-4" />
+          </button>
+        </div>
+
+        <div className="relative">
+          <select
+            value={newProjectSlug}
+            onChange={(e) => setNewProjectSlug(e.target.value)}
+            className="appearance-none bg-transparent border-none p-0 pr-8 text-[15px] text-white/60 focus:ring-0 cursor-pointer w-full"
+          >
+            <option value="" disabled className="bg-[#121212]">
+              Select project
+            </option>
+            {projects.map((p: ProjectOption) => (
+              <option key={p.slug} value={p.slug} className="bg-[#121212]">
+                {p.name}
+              </option>
+            ))}
+          </select>
+          <div className="absolute right-0 top-1/2 -translate-y-1/2 pointer-events-none">
+            <ChevronDown className="size-4 text-white/20" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex gap-2 relative">
@@ -73,7 +135,7 @@ export function TaskSelector({ onSelect }: TaskSelectorProps) {
             className="appearance-none bg-[#121212] border border-white/10 rounded-xl h-full px-3 pr-8 text-white text-[13px] focus:outline-none transition-all cursor-pointer min-w-[70px]"
           >
             <option value="all">All</option>
-            {projects.map((p) => (
+            {projects.map((p: ProjectOption) => (
               <option key={p.slug} value={p.slug}>
                 {p.name}
               </option>
@@ -84,9 +146,9 @@ export function TaskSelector({ onSelect }: TaskSelectorProps) {
           </div>
         </div>
 
-        {showResults && searchResults.length > 0 && (
-          <div className="absolute top-full left-0 right-0 mt-1 bg-[#1A1A1A] border border-white/10 rounded-lg shadow-2xl z-50 max-h-[300px] overflow-y-auto">
-            {searchResults.map((t) => (
+        {showResults && (
+          <div className="absolute top-full left-0 right-0 mt-1 bg-[#1A1A1A] border border-white/10 rounded-lg shadow-2xl z-50 max-h-[300px] overflow-y-auto overflow-x-hidden">
+            {searchResults.map((t: ApiTask) => (
               <div
                 key={t.id}
                 onClick={async () => {
@@ -105,6 +167,21 @@ export function TaskSelector({ onSelect }: TaskSelectorProps) {
                 </div>
               </div>
             ))}
+
+            <div
+              onClick={() => {
+                setNewTitle(search);
+                setNewProjectSlug(
+                  selectedProject !== "all" ? selectedProject : "",
+                );
+                setIsCreating(true);
+                setShowResults(false);
+              }}
+              className="p-3 hover:bg-white/5 cursor-pointer flex items-center gap-2 text-white/60 hover:text-white border-t border-white/5"
+            >
+              <Plus className="size-4" />
+              <span className="text-sm">Create New Task</span>
+            </div>
           </div>
         )}
       </div>

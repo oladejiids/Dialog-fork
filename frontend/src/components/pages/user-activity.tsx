@@ -95,10 +95,30 @@ export default function UserActivityPage() {
     return `${s}s`;
   };
 
-  const tzAbbr =
-    new Intl.DateTimeFormat("en-US", { timeZoneName: "short" })
-      .formatToParts(new Date())
-      .find((part) => part.type === "timeZoneName")?.value || "Local";
+  const targetUserTimezone = latestSession?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const targetUserTime = new Date().toLocaleTimeString("en-US", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+    timeZone: targetUserTimezone,
+  });
+
+  const tzParts = new Intl.DateTimeFormat("en-US", {
+    timeZone: targetUserTimezone,
+    timeZoneName: "short",
+  }).formatToParts(new Date());
+
+  const tzAbbr = tzParts.find((part) => part.type === "timeZoneName")?.value || "Local";
+
+  // Calculate offset (e.g., +5:30)
+  const tzOffsetParts = new Intl.DateTimeFormat("en-US", {
+    timeZone: targetUserTimezone,
+    timeZoneName: "shortOffset",
+  }).formatToParts(new Date());
+  
+  const gmtOffset = tzOffsetParts
+    .find((part) => part.type === "timeZoneName")
+    ?.value?.replace("GMT", "") || "";
 
   if (loading && !stats) {
     return <ActivitySkeleton />;
@@ -128,9 +148,18 @@ export default function UserActivityPage() {
               <Sunrise className="size-5 text-white" />
               <span>{currentLocation}</span>
             </div>
-            <span>
-              {format(new Date(), "hh:mm aa")}, {tzAbbr} +5:30
-            </span>
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span className="cursor-help">
+                    {targetUserTime}, {tzAbbr} {tzAbbr.includes(gmtOffset) ? "" : gmtOffset}
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent className="bg-[#1a1a1a] border-[#222] text-white">
+                  <p>{latestSession?.timezone ? `User's local time (${latestSession.timezone})` : "Viewing in your local time (No timezone data stored)"}</p>
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
           </div>
           {canEndAndReflect && (
             <Button

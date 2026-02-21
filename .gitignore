@@ -2,6 +2,8 @@ backend/backend
 backend/*.upx
 gcp.env
 livekit/caddy_data/*
+mcp-server/node_modules
+mcp-server/dist
 
 # Environment files
 .env

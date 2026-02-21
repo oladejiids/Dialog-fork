@@ -121,6 +121,7 @@ func (h *Handler) StartSession(c *gin.Context) {
 		LocationName string  `json:"locationName"`
 		Lat          float64 `json:"lat"`
 		Lng          float64 `json:"lng"`
+		Timezone     string  `json:"timezone"`
 		TaskID       uint    `json:"taskId"`
 		ProjectSlug  string  `json:"projectSlug"`
 		TaskNumber   int64   `json:"taskNumber"`
@@ -137,21 +138,12 @@ func (h *Handler) StartSession(c *gin.Context) {
 	if activeDayErr == nil {
 		// Check if it's stale (started > 24h ago)
 		if time.Since(stats.GoodMorningAt) > 24*time.Hour {
-			// Auto end stale day
-			h.DB.Transaction(func(tx *gorm.DB) error {
-				now := time.Now()
-				stats.EndOfDayAt = &now
-				tx.Save(&stats)
-				// Also end sessions
-				var sessions []models.Session
-				if err := tx.Where("user_id = ? AND local_date = ? AND status IN ?", userID, stats.LocalDate, []string{"active", "paused"}).Find(&sessions).Error; err == nil {
-					for i := range sessions {
-						h.endSessionInternal(tx, &sessions[i], now)
-					}
-				}
-				return nil
-			})
-			activeDayErr = gorm.ErrRecordNotFound
+			// Use transaction to end stale day and sessions
+			if err := h.DB.Transaction(func(tx *gorm.DB) error {
+				return h.cleanupStaleDays(userID, tx)
+			}); err == nil {
+				activeDayErr = gorm.ErrRecordNotFound
+			}
 		}
 	}
 
@@ -185,6 +177,7 @@ func (h *Handler) StartSession(c *gin.Context) {
 		LocationName:  req.LocationName,
 		LocationLat:   req.Lat,
 		LocationLng:   req.Lng,
+		Timezone:      req.Timezone,
 		SessionNumber: sessionNumber,
 		LocalDate:     effectiveLocalDate,
 	}
@@ -541,9 +534,18 @@ func (h *Handler) GetMyDayStats(c *gin.Context) {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			// Midnight continuity: if requesting "today" but no stats, look for an active "yesterday"
 			activeDayErr := h.DB.Where("user_id = ? AND end_of_day_at IS NULL", userID).Order("good_morning_at desc").First(&stats).Error
-			if activeDayErr == nil && time.Since(stats.GoodMorningAt) < 24*time.Hour {
-				// Use this active day
-				date = stats.LocalDate
+			if activeDayErr == nil {
+				if time.Since(stats.GoodMorningAt) < 24*time.Hour {
+					// Use this active day
+					date = stats.LocalDate
+				} else {
+					// Stale day detected during stats fetch, auto-end it
+					h.DB.Transaction(func(tx *gorm.DB) error {
+						return h.cleanupStaleDays(userID, tx)
+					})
+					c.JSON(http.StatusOK, nil)
+					return
+				}
 			} else {
 				c.JSON(http.StatusOK, nil)
 				return
@@ -773,6 +775,33 @@ func (h *Handler) autoEndActiveDays(userID string, tx *gorm.DB) error {
 	return nil
 }
 
+func (h *Handler) cleanupStaleDays(userID string, tx *gorm.DB) error {
+	var staleStats []models.DayStats
+	// Find days started more than 24 hours ago that haven't ended
+	if err := tx.Where("user_id = ? AND end_of_day_at IS NULL AND good_morning_at < ?", userID, time.Now().Add(-24*time.Hour)).Find(&staleStats).Error; err != nil {
+		return err
+	}
+
+	now := time.Now()
+	for i := range staleStats {
+		staleStats[i].EndOfDayAt = &now
+		if err := tx.Save(&staleStats[i]).Error; err != nil {
+			return err
+		}
+
+		// Also end any active/paused sessions for this day
+		var sessions []models.Session
+		if err := tx.Where("user_id = ? AND local_date = ? AND status IN ?", userID, staleStats[i].LocalDate, []string{string(models.SessionStatusActive), string(models.SessionStatusPaused)}).Find(&sessions).Error; err == nil {
+			for j := range sessions {
+				if err := h.endSessionInternal(tx, &sessions[j], now); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
 // WipeDayActivity deletes all sessions and stats for a specific day
 // DELETE /me/day-activity
 func (h *Handler) WipeDayActivity(c *gin.Context) {
@@ -917,6 +946,22 @@ func (h *Handler) GetTeamActivityTracking(c *gin.Context) {
 		lastSessionMap[ls.UserID] = ls.EndTime
 	}
 
+	// Fetch users currently in active calls
+	type ActiveParticipant struct {
+		UserID string
+	}
+	var activeMeetingParticipants []ActiveParticipant
+	h.DB.Table("call_participants").
+		Select("call_participants.user_id").
+		Joins("JOIN calls ON call_participants.call_id = calls.id").
+		Where("calls.status = 'active' AND call_participants.left_at IS NULL AND call_participants.user_id IN ?", userIDs).
+		Scan(&activeMeetingParticipants)
+
+	inMeetingMap := make(map[string]bool)
+	for _, ap := range activeMeetingParticipants {
+		inMeetingMap[ap.UserID] = true
+	}
+
 	// Build response structures
 	type DayTrackingInfo struct {
 		TotalWorkedSec int64      `json:"totalWorkedSec"`
@@ -932,6 +977,7 @@ func (h *Handler) GetTeamActivityTracking(c *gin.Context) {
 		Name         string                  `json:"name"`
 		AvatarURL    string                  `json:"avatarUrl"`
 		Status       string                  `json:"status"` // active, paused, offline
+		InMeeting    bool                    `json:"inMeeting"`
 		LastActiveAt *time.Time              `json:"lastActiveAt"`
 		MonthlyStats map[int]DayTrackingInfo `json:"monthlyStats"`
 	}
@@ -953,6 +999,7 @@ func (h *Handler) GetTeamActivityTracking(c *gin.Context) {
 			UserID:       member.UserID,
 			Name:         name,
 			AvatarURL:    avatar,
+			InMeeting:    inMeetingMap[member.UserID],
 			MonthlyStats: make(map[int]DayTrackingInfo),
 		}
 

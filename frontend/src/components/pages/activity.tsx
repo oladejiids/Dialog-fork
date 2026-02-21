@@ -46,6 +46,7 @@ type UserTrackingInfo = {
   name: string;
   avatarUrl: string;
   status: "active" | "paused" | "offline";
+  inMeeting: boolean;
   lastActiveAt?: string;
   monthlyStats: Record<number, DayTrackingInfo>;
 };
@@ -303,20 +304,26 @@ function ActivityCard({
           </div>
 
           <div className="flex gap-2">
-            {user.status === "active" && (
+            {user.inMeeting && (
               <Badge className="bg-[#1a2b3c] text-[#0ea5e9] border-none hover:bg-[#1a2b3c] px-3 py-1 flex items-center gap-1.5 font-normal">
                 <div className="size-1.5 rounded-full bg-[#0ea5e9]" />
                 In meeting
               </Badge>
             )}
-            {todayData?.endOfDayAt ? (
+            {user.status === "active" && (
               <Badge className="bg-[#162a1c] text-[#22c55e] border-none hover:bg-[#162a1c] px-3 py-1 flex items-center gap-1.5 font-normal">
                 <div className="size-1.5 rounded-full bg-[#22c55e]" />
+                Active
+              </Badge>
+            )}
+            {todayData?.endOfDayAt ? (
+              <Badge className="bg-[#1a1a1a] text-gray-400 border-none hover:bg-[#1a1a1a] px-3 py-1 flex items-center gap-1.5 font-normal">
+                <div className="size-1.5 rounded-full bg-gray-400" />
                 EOD Done
               </Badge>
             ) : todayData ? (
-              <Badge className="bg-[#162a1c] text-[#22c55e] border-none hover:bg-[#162a1c] px-3 py-1 flex items-center gap-1.5 font-normal">
-                <div className="size-1.5 rounded-full bg-[#22c55e]" />
+              <Badge className="bg-[#1a1a1a] text-gray-300 border-none hover:bg-[#1a1a1a] px-3 py-1 flex items-center gap-1.5 font-normal">
+                <div className="size-1.5 rounded-full bg-gray-300" />
                 {formatDuration(todayData.totalWorkedSec)} /{" "}
                 {todayData.sessions}
               </Badge>

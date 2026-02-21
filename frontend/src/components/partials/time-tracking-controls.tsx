@@ -12,21 +12,25 @@ import {
   Play,
   X,
   Sun,
-  ChevronDown,
   Plus,
   Search,
   LayoutGrid,
-  Lock,
   PauseCircle,
+  Edit2,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import {
   timeTrackingApi,
   type Session,
   type DayStats,
 } from "@/lib/api/time-tracking";
-import { fetchTasks, fetchProjects } from "@/lib/tasks-api";
-import type { ApiTask, ProjectOption } from "@/types/tasks";
+import { createTask } from "@/lib/tasks-api";
+import type { ApiTask } from "@/types/tasks";
 import { format } from "date-fns";
 import { ReflectSessionPopover } from "@/components/partials/reflect-session-popover";
 import { TaskSelector } from "@/components/partials/task-selector";
@@ -187,7 +191,7 @@ export function TimeTrackingControls() {
 
   const getButtonLabel = () => {
     if (activeSession) return formatTime(elapsed);
-    if (!stats) return "Start my day";
+    if (!stats || stats.endOfDayAt) return "Start my day";
     return `Start session ${stats.totalSessions + 1}`;
   };
 
@@ -225,87 +229,97 @@ export function TimeTrackingControls() {
         open={showTimeTrackingControls}
         onOpenChange={setShowTimeTrackingControls}
       >
-        <PopoverTrigger asChild>
-          <Button
-            variant="default"
-            size="default"
-            className="h-9 px-3 rounded-lg bg-white border-muted shadow-sm hover:bg-white flex items-center gap-2 transition-all cursor-pointer"
-            onClick={!stats ? handleStartDay : undefined}
-          >
-            <Target className="size-[14px] text-black" />
-            <span className="text-sm tracking-tight text-black">
-              {getButtonLabel()}
-            </span>
-            {activeSession && (
-              <div
-                className={`ml-2 flex items-center justify-center size-7 rounded-full border-2 transition-colors ${
-                  activeSession.status === "active"
-                    ? "border-red-500 hover:bg-red-50"
-                    : "border-green-500 hover:bg-green-50"
-                }`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handlePauseResume();
-                }}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <PopoverTrigger asChild>
+              <Button
+                variant="default"
+                size="default"
+                className="h-9 px-3 rounded-lg bg-white border-muted shadow-sm hover:bg-white flex items-center gap-2 transition-all cursor-pointer"
+                onClick={!stats ? handleStartDay : undefined}
               >
-                {activeSession.status === "active" ? (
-                  <Pause className="size-3 text-red-500 fill-red-500" />
-                ) : (
-                  <Play className="size-3 text-green-500 fill-green-500 ml-0.5" />
+                <Target className="size-[14px] text-black" />
+                <span className="text-sm tracking-tight text-black">
+                  {getButtonLabel()}
+                </span>
+                {activeSession && (
+                  <div
+                    className={`ml-2 flex items-center justify-center size-7 rounded-full border-2 transition-colors ${
+                      activeSession.status === "active"
+                        ? "border-red-500 hover:bg-red-50"
+                        : "border-green-500 hover:bg-green-50"
+                    }`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handlePauseResume();
+                    }}
+                  >
+                    {activeSession.status === "active" ? (
+                      <Pause className="size-3 text-red-500 fill-red-500" />
+                    ) : (
+                      <Play className="size-3 text-green-500 fill-green-500 ml-0.5" />
+                    )}
+                  </div>
                 )}
-              </div>
-            )}
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent
-          className={cn(
-            "w-[512px] p-0 bg-[#0A0A0A] border-[#1f1f23] rounded-2xl shadow-2xl mt-2",
-            showReflection && "max-h-[calc(100vh-100px)] overflow-y-auto",
+              </Button>
+            </PopoverTrigger>
+          </TooltipTrigger>
+          {!activeSession && (
+            <TooltipContent className="bg-[#E5E5E5] text-black border-none shadow-lg py-3 px-4 rounded-xl text-[14px] font-medium">
+              Sessions are 2 hours. After 2 hours you'll be asked to reflect on
+              what you accomplished.
+            </TooltipContent>
           )}
-          align="end"
-        >
-          {showReflection ? (
-            <ReflectSessionPopover
-              session={showReflection}
-              onComplete={(takeBreak) => {
-                setShowReflection(null);
-                fetchStats();
-                if (takeBreak) setShowTimeTrackingControls(false);
-              }}
-              onUpdate={async () => {
-                await fetchStats();
-              }}
-            />
-          ) : activeSession ? (
-            <ActiveSessionView
-              session={activeSession}
-              onEnd={(s) => setShowReflection(s)}
-              onClose={() => setShowTimeTrackingControls(false)}
-              onPauseResume={handlePauseResume}
-              elapsed={elapsed}
-              formatTime={formatTime}
-              onUpdate={async () => {
-                await fetchStats();
-              }}
-              stats={stats}
-              daySessions={daySessions}
-              onWipe={handleWipe}
-              onEndDay={() => handleEndDayAction(localDate)}
-            />
-          ) : (
-            <StartSessionView
-              stats={stats}
-              onStart={fetchStats}
-              onClose={() => setShowTimeTrackingControls(false)}
-              localDate={localDate}
-              handleStartDay={handleStartDay}
-              lastSession={lastSession}
-              onWipe={handleWipe}
-              onEndDay={() => handleEndDayAction(localDate)}
-              disableNewSession={showReflection !== null}
-            />
-          )}
-        </PopoverContent>
+        </Tooltip>
+            <PopoverContent
+              className={cn(
+                "w-[512px] p-0 bg-[#0A0A0A] border-[#1f1f23] rounded-2xl shadow-2xl mt-2",
+                showReflection && "max-h-[calc(100vh-100px)] overflow-y-auto",
+              )}
+              align="end"
+            >
+              {showReflection ? (
+                <ReflectSessionPopover
+                  session={showReflection}
+                  onComplete={(takeBreak) => {
+                    setShowReflection(null);
+                    fetchStats();
+                    if (takeBreak) setShowTimeTrackingControls(false);
+                  }}
+                  onUpdate={async () => {
+                    await fetchStats();
+                  }}
+                />
+              ) : activeSession ? (
+                <ActiveSessionView
+                  session={activeSession}
+                  onEnd={(s) => setShowReflection(s)}
+                  onClose={() => setShowTimeTrackingControls(false)}
+                  onPauseResume={handlePauseResume}
+                  elapsed={elapsed}
+                  formatTime={formatTime}
+                  onUpdate={async () => {
+                    await fetchStats();
+                  }}
+                  stats={stats}
+                  daySessions={daySessions}
+                  onWipe={handleWipe}
+                  onEndDay={() => handleEndDayAction(localDate)}
+                />
+              ) : (
+                <StartSessionView
+                  stats={stats}
+                  onStart={fetchStats}
+                  onClose={() => setShowTimeTrackingControls(false)}
+                  localDate={localDate}
+                  handleStartDay={handleStartDay}
+                  lastSession={lastSession}
+                  onWipe={handleWipe}
+                  onEndDay={() => handleEndDayAction(localDate)}
+                  disableNewSession={showReflection !== null}
+                />
+              )}
+            </PopoverContent>
       </Popover>
     </div>
   );
@@ -346,17 +360,15 @@ function StartSessionView({
   } | null>(null);
   const [isDetecting, setIsDetecting] = useState(true);
   const [starting, setStarting] = useState(false);
-  const [search, setSearch] = useState("");
-  const [searchResults, setSearchResults] = useState<ApiTask[]>([]);
-  const [searching, setSearching] = useState(false);
-  const [showResults, setShowResults] = useState(false);
   const [mapType, setMapType] = useState<"standard" | "satellite">("standard");
   const [mapSearch, setMapSearch] = useState("");
   const [mapSearchResults, setMapSearchResults] = useState<any[]>([]);
   const [mapSearching, setMapSearching] = useState(false);
   const [currentTime, setCurrentTime] = useState(new Date());
-  const [projects, setProjects] = useState<ProjectOption[]>([]);
-  const [selectedProject, setSelectedProject] = useState<string>("all");
+  const [pendingTask, setPendingTask] = useState<{
+    title: string;
+    projectSlug: string;
+  } | null>(null);
 
   const isFirstSession = !stats || stats.totalSessions === 0;
 
@@ -441,43 +453,6 @@ function StartSessionView({
     }
   }, [isFirstSession, lastSession]);
 
-  useEffect(() => {
-    const loadProjects = async () => {
-      try {
-        const res = await fetchProjects();
-        setProjects(res.items);
-      } catch (err) {
-        console.error("Failed to load projects:", err);
-      }
-    };
-    loadProjects();
-  }, []);
-
-  useEffect(() => {
-    if (search.length > 1) {
-      const delayDebounceFn = setTimeout(async () => {
-        setSearching(true);
-        try {
-          const res = await fetchTasks({
-            search,
-            limit: 10,
-            projectSlug:
-              selectedProject === "all" ? undefined : selectedProject,
-          });
-          setSearchResults(res.items);
-          setShowResults(true);
-        } catch (err) {
-          console.error("Search failed:", err);
-        } finally {
-          setSearching(false);
-        }
-      }, 300);
-
-      return () => clearTimeout(delayDebounceFn);
-    } else {
-      setShowResults(false);
-    }
-  }, [search]);
 
   const handleStart = async () => {
     if (!stats) {
@@ -485,27 +460,42 @@ function StartSessionView({
     }
     setStarting(true);
 
-    const taskToStart =
-      isContinue && lastSession?.tasks?.[0]
-        ? {
-            id: lastSession.tasks[0].taskId,
-            slug: lastSession.tasks[0].projectSlug,
-            number: lastSession.tasks[0].taskNumber,
-          }
-        : selectedTask
-          ? {
-              id: selectedTask.id,
-              slug: selectedTask.projectSlug,
-              number: selectedTask.number,
-            }
-          : undefined;
-
     try {
+      let taskToStart =
+        isContinue && lastSession?.tasks?.[0]
+          ? {
+              id: lastSession.tasks[0].taskId,
+              slug: lastSession.tasks[0].projectSlug,
+              number: lastSession.tasks[0].taskNumber,
+            }
+          : selectedTask
+            ? {
+                id: selectedTask.id,
+                slug: selectedTask.projectSlug,
+                number: selectedTask.number,
+              }
+            : undefined;
+
+      if (!isContinue && pendingTask) {
+        const newTask = await createTask({
+          title: pendingTask.title,
+          projectSlug: pendingTask.projectSlug,
+          state: "Todo",
+          progress: 0,
+        });
+        taskToStart = {
+          id: newTask.id,
+          slug: newTask.projectSlug,
+          number: newTask.number,
+        };
+      }
+
       await timeTrackingApi.startSession({
         localDate,
         locationName: location.name,
         lat: location.lat,
         lng: location.lng,
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         taskId: taskToStart?.id,
         projectSlug: taskToStart?.slug,
         taskNumber: taskToStart?.number,
@@ -851,75 +841,10 @@ function StartSessionView({
             <label className="text-[15px] font-medium text-white">
               What's your immediate next task?
             </label>
-            <div className="flex gap-2 relative mt-2">
-              <div className="relative flex-1">
-                <input
-                  className="w-full bg-[#141414] border border-white/10 rounded-lg py-2.5 px-4 text-[15px] text-white placeholder:text-[#505050] focus:outline-none focus:ring-2 focus:ring-white/5 transition-all"
-                  placeholder="Search /pick task you'll work on next."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  onFocus={() => {
-                    if (searchResults.length > 0) setShowResults(true);
-                  }}
-                />
-                {searching && (
-                  <div className="absolute right-3 top-3 animate-spin border-2 border-white/20 border-t-white rounded-full size-4" />
-                )}
-              </div>
-
-              <div className="relative shrink-0">
-                <select
-                  value={selectedProject}
-                  onChange={(e) => setSelectedProject(e.target.value)}
-                  className="appearance-none bg-[#141414] border border-white/10 rounded-lg h-full px-3 pr-8 text-white text-[13px] focus:outline-none focus:ring-2 focus:ring-white/5 transition-all cursor-pointer min-w-[70px]"
-                >
-                  <option value="all">All</option>
-                  {projects.map((p) => (
-                    <option key={p.slug} value={p.slug}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-                <div className="absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none">
-                  <ChevronDown className="size-3.5 text-muted-foreground" />
-                </div>
-              </div>
-
-              {showResults && (
-                <div
-                  className="absolute top-full left-0 right-0 mt-1 bg-[#1A1A1A] border border-white/10 rounded-lg shadow-2xl z-[1001] max-h-[300px] overflow-y-auto"
-                  onMouseLeave={() => setShowResults(false)}
-                >
-                  {searchResults.map((t) => (
-                    <div
-                      key={t.id}
-                      onClick={() => {
-                        setSelectedTask(t);
-                        setShowResults(false);
-                        setSearch("");
-                      }}
-                      className="p-3 hover:bg-white/5 cursor-pointer flex flex-col gap-0.5"
-                    >
-                      <div className="flex items-center gap-2">
-                        <span className="text-[#707070] font-mono text-xs">
-                          {t.projectSlug}-{t.number}
-                        </span>
-                        <span className="text-white text-sm">{t.title}</span>
-                      </div>
-                      <span className="text-[#505050] text-xs">
-                        {t.state} • Updated{" "}
-                        {format(new Date(t.updatedAt), "MMM d")}
-                      </span>
-                    </div>
-                  ))}
-                  {searchResults.length === 0 && (
-                    <div className="p-4 text-center text-muted-foreground text-sm">
-                      No tasks found
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
+            <TaskSelector
+              onSelect={setSelectedTask}
+              onPendingCreateChange={setPendingTask}
+            />
             <p className="text-[#707070] text-[13px] italic">
               Choose one concrete task that moves your nearest goal forward.
             </p>
@@ -1005,77 +930,10 @@ function StartSessionView({
 
             {!isContinue && (
               <div className="ml-8 space-y-3">
-                <div className="flex gap-2 relative">
-                  <div className="relative flex-1">
-                    <input
-                      className="w-full bg-[#141414] border border-white/10 rounded-lg py-2.5 px-4 text-[15px] text-white placeholder:text-[#505050] focus:outline-none focus:ring-2 focus:ring-white/5 transition-all"
-                      placeholder="Search /pick task you'll work on next."
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                      onFocus={() => {
-                        if (searchResults.length > 0) setShowResults(true);
-                      }}
-                    />
-                    {searching && (
-                      <div className="absolute right-3 top-3 animate-spin border-2 border-white/20 border-t-white rounded-full size-4" />
-                    )}
-                  </div>
-
-                  <div className="relative shrink-0">
-                    <select
-                      value={selectedProject}
-                      onChange={(e) => setSelectedProject(e.target.value)}
-                      className="appearance-none bg-[#141414] border border-white/10 rounded-lg h-full px-3 pr-8 text-white text-[13px] focus:outline-none focus:ring-2 focus:ring-white/5 transition-all cursor-pointer min-w-[70px]"
-                    >
-                      <option value="all">All</option>
-                      {projects.map((p) => (
-                        <option key={p.slug} value={p.slug}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
-                    <div className="absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none">
-                      <ChevronDown className="size-3.5 text-muted-foreground" />
-                    </div>
-                  </div>
-
-                  {showResults && (
-                    <div
-                      className="absolute top-full left-0 right-0 mt-1 bg-[#1A1A1A] border border-white/10 rounded-lg shadow-2xl z-[1001] max-h-[300px] overflow-y-auto"
-                      onMouseLeave={() => setShowResults(false)}
-                    >
-                      {searchResults.map((t) => (
-                        <div
-                          key={t.id}
-                          onClick={() => {
-                            setSelectedTask(t);
-                            setShowResults(false);
-                            setSearch("");
-                          }}
-                          className="p-3 hover:bg-white/5 cursor-pointer flex flex-col gap-0.5"
-                        >
-                          <div className="flex items-center gap-2">
-                            <span className="text-[#707070] font-mono text-xs">
-                              {t.projectSlug}-{t.number}
-                            </span>
-                            <span className="text-white text-sm">
-                              {t.title}
-                            </span>
-                          </div>
-                          <span className="text-[#505050] text-xs">
-                            {t.state} • Updated{" "}
-                            {format(new Date(t.updatedAt), "MMM d")}
-                          </span>
-                        </div>
-                      ))}
-                      {searchResults.length === 0 && (
-                        <div className="p-4 text-center text-muted-foreground text-sm">
-                          No tasks found
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
+                <TaskSelector
+                  onSelect={setSelectedTask}
+                  onPendingCreateChange={setPendingTask}
+                />
                 <p className="text-[#707070] text-[13px] italic">
                   Choose one concrete task that moves your nearest goal forward.
                 </p>
@@ -1096,7 +954,12 @@ function StartSessionView({
         <Button
           className="px-4 py-2 rounded-lg bg-[#E8E8E8] text-black hover:bg-white text-sm font-medium transition-colors"
           onClick={handleStart}
-          disabled={starting || disableNewSession || isDetecting}
+          disabled={
+            starting ||
+            disableNewSession ||
+            isDetecting ||
+            (!isContinue && !selectedTask && !pendingTask)
+          }
         >
           {starting
             ? "Starting..."
@@ -1104,7 +967,9 @@ function StartSessionView({
               ? "Pending Reflection"
               : isDetecting
                 ? "Detecting..."
-                : "Save & Start Session"}
+                : !isContinue && pendingTask
+                  ? "Create task & Start Session"
+                  : "Save & Start Session"}
         </Button>
       </div>
     </div>
@@ -1138,14 +1003,10 @@ function ActiveSessionView({
 }) {
   const [pausing, setPausing] = useState(false);
   const [ending, setEnding] = useState(false);
-  const [isSwitching, setIsSwitching] = useState(false);
   const [isUpdateOpen, setIsUpdateOpen] = useState(false);
-  const [isSwitchOpen, setIsSwitchOpen] = useState(false);
 
   const startTimeObj = new Date(session.startTime);
-  const diffHours =
-    (new Date().getTime() - startTimeObj.getTime()) / (1000 * 60 * 60);
-  const isReflectionDisabled = diffHours < 2;
+  const isReflectionDisabled = elapsed < 7200;
   const isUpdateDisabled = false;
 
   const handlePauseResume = async () => {
@@ -1286,65 +1147,6 @@ function ActiveSessionView({
               ))}
             </div>
           </div>
-
-          <Popover open={isSwitchOpen} onOpenChange={setIsSwitchOpen}>
-            <PopoverTrigger asChild>
-              <button className="flex items-center gap-2 text-[14px] text-white/60 hover:text-white transition-colors pl-1">
-                <span>Switch Task</span>
-                <Plus className="size-3.5" />
-              </button>
-            </PopoverTrigger>
-            <PopoverContent
-              className="w-[440px] p-0 bg-transparent border-none shadow-none"
-              side="bottom"
-              align="start"
-              sideOffset={12}
-            >
-              <div className="bg-[#0A0A0A] border border-white/10 rounded-2xl shadow-2xl">
-                <div className="p-6 space-y-6">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-white font-medium">Switch Task</h3>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="text-white/40 hover:text-white -mr-2 h-8 w-8"
-                      onClick={() => setIsSwitchOpen(false)}
-                    >
-                      <X className="size-4" />
-                    </Button>
-                  </div>
-                  <TaskSelector
-                    onSelect={async (task) => {
-                      setIsSwitching(true);
-                      try {
-                        await timeTrackingApi.updateSession(session.id, {
-                          updateType: "text",
-                          content: `Switched to ${task.projectSlug}-${task.number}: ${task.title}`,
-                          newTaskID: task.id,
-                          projectSlug: task.projectSlug,
-                          taskNumber: task.number,
-                        });
-                        await onUpdate();
-                        setIsSwitchOpen(false);
-                      } catch (err) {
-                        console.error("Failed to switch task:", err);
-                      } finally {
-                        setIsSwitching(false);
-                      }
-                    }}
-                  />
-                  <Button
-                    variant="outline"
-                    className="w-full bg-[#121212] border-white/10 text-white/80"
-                    onClick={() => setIsSwitchOpen(false)}
-                    disabled={isSwitching}
-                  >
-                    {isSwitching ? "Switching..." : "Cancel"}
-                  </Button>
-                </div>
-              </div>
-            </PopoverContent>
-          </Popover>
         </div>
       </div>
 
@@ -1418,7 +1220,20 @@ function ActiveSessionView({
         </span>
       </div>
 
-      <div className="h-px bg-white/5 mx-[-24px]" />
+      <div>
+        <div className="h-px bg-white/5 mx-[-24px]" />
+
+        {/* Hints */}
+        <div className="text-xs text-[#A3A3A3] pt-2">
+          {isReflectionDisabled ? (
+            `Reflection available in ${formatTime(7200 - elapsed)}`
+          ) : session.status === "paused" ? (
+            "Session paused. To publish a 2-hour reflection, tap End & Reflect."
+          ) : (
+            "2-hour reflection available after pause"
+          )}
+        </div>
+      </div>
 
       {/* Footer Buttons */}
       <div className="flex items-center justify-between gap-3">
@@ -1432,14 +1247,25 @@ function ActiveSessionView({
               <Play className="size-4 fill-current" />
               {pausing ? "Resuming..." : "Resume session"}
             </Button>
-            <Button
-              variant="outline"
-              className="flex-1 px-4 py-2 rounded-lg bg-transparent border-white/10 text-white hover:bg-white/5 text-sm font-medium transition-colors"
-              onClick={handleEnd}
-              disabled={ending || isReflectionDisabled}
-            >
-              {ending ? "Ending..." : "End & reflect session"}
-            </Button>
+            <div className="flex-1">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="outline"
+                    className="w-full px-4 py-2 rounded-lg bg-transparent border-white/10 text-white hover:bg-white/5 text-sm font-medium transition-colors"
+                    onClick={handleEnd}
+                    disabled={ending || isReflectionDisabled}
+                  >
+                    {ending ? "Ending..." : "End & reflect session (2h)"}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent className="bg-[#E5E5E5] text-black border-none shadow-lg py-2 px-3 rounded-lg text-xs font-medium">
+                  {isReflectionDisabled
+                    ? "2-hour reflection will be available after pause"
+                    : "Session Paused. To create a 2-hour session reflection, tap End & Reflect."}
+                </TooltipContent>
+              </Tooltip>
+            </div>
           </div>
         ) : (
           <>
@@ -1454,19 +1280,23 @@ function ActiveSessionView({
             </Button>
 
             <Popover open={isUpdateOpen} onOpenChange={setIsUpdateOpen}>
-              <PopoverTrigger asChild>
-                <Button
-                  className={`px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 ${
-                    isUpdateDisabled
-                      ? "bg-white/10 text-white/20 cursor-not-allowed"
-                      : "bg-[#222] text-white hover:bg-[#444]"
-                  }`}
-                  disabled={isUpdateDisabled}
-                >
-                  <Lock className="size-4" />
-                  Add Update
-                </Button>
-              </PopoverTrigger>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <PopoverTrigger asChild>
+                    <Button
+                      className={`px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 bg-white text-black hover:bg-white/80`}
+                      disabled={isUpdateDisabled}
+                    >
+                      <Edit2 className="size-4 border-b border-b-black" />
+                      Log task update
+                    </Button>
+                  </PopoverTrigger>
+                </TooltipTrigger>
+                <TooltipContent className="bg-[#E5E5E5] text-black border-none shadow-lg py-2 px-3 rounded-lg text-xs font-medium">
+                  Record a change (progress or switch). We'll timestamp and
+                  store task history.
+                </TooltipContent>
+              </Tooltip>
               <PopoverContent
                 className="w-[440px] p-0 bg-transparent border-none shadow-none"
                 side="top"
@@ -1517,21 +1347,47 @@ function AddUpdateView({
     null,
   );
   const [updating, setUpdating] = useState(false);
+  const [pendingTask, setPendingTask] = useState<{
+    title: string;
+    projectSlug: string;
+  } | null>(null);
 
   const handleUpdate = async (shouldSwitch: boolean) => {
     setUpdating(true);
     try {
+      let taskToStart = selectedNextTask
+        ? {
+            id: selectedNextTask.id,
+            slug: selectedNextTask.projectSlug,
+            number: selectedNextTask.number,
+          }
+        : undefined;
+
+      if (shouldSwitch && pendingTask) {
+        const newTask = await createTask({
+          title: pendingTask.title,
+          projectSlug: pendingTask.projectSlug,
+          state: "Todo",
+          progress: 0,
+        });
+        taskToStart = {
+          id: newTask.id,
+          slug: newTask.projectSlug,
+          number: newTask.number,
+        };
+      }
+
       const updateData: any = {
         updateType: "text",
-        content: `Updated ${activeTask?.taskTitle || "task"} - ${progress}% (${taskState})${selectedNextTask ? `. Switching to ${selectedNextTask.projectSlug}-${selectedNextTask.number}` : ""}`,
+        content: `Updated ${activeTask?.taskTitle || "task"} - ${progress}% (${taskState})${taskToStart ? `. Switching to ${taskToStart.slug}-${taskToStart.number}` : ""}`,
         progress,
         state: taskState,
       };
 
-      if (shouldSwitch && selectedNextTask) {
-        updateData.newTaskID = selectedNextTask.id;
-        updateData.projectSlug = selectedNextTask.projectSlug;
-        updateData.taskNumber = selectedNextTask.number;
+      if (shouldSwitch && taskToStart) {
+        updateData.newTaskID = taskToStart.id;
+        updateData.projectSlug = taskToStart.slug;
+        updateData.taskNumber = taskToStart.number;
       }
 
       await timeTrackingApi.updateSession(session.id, updateData);
@@ -1650,7 +1506,10 @@ function AddUpdateView({
             </Button>
           </div>
         ) : (
-          <TaskSelector onSelect={setSelectedNextTask} />
+          <TaskSelector
+            onSelect={setSelectedNextTask}
+            onPendingCreateChange={setPendingTask}
+          />
         )}
         <p className="text-[12px] text-white/30 italic">
           Choose one concrete task that moves your nearest goal forward.
@@ -1674,9 +1533,13 @@ function AddUpdateView({
             handleUpdate(true);
             onClose();
           }}
-          disabled={updating || !selectedNextTask}
+          disabled={updating || (!selectedNextTask && !pendingTask)}
         >
-          {updating ? "Switching..." : "Switch & Continue"}
+          {updating
+            ? "Switching..."
+            : pendingTask
+              ? "Create task & Continue"
+              : "Switch & Continue"}
         </Button>
       </div>
     </div>

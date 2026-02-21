@@ -42,6 +42,7 @@ type Session struct {
 	SessionNumber    int           `gorm:"not null" json:"sessionNumber"`
 	LocalDate        string        `gorm:"size:10;index;not null" json:"localDate"` // YYYY-MM-DD
 	ReminderSent     bool          `gorm:"not null;default:false" json:"reminderSent"`
+	Timezone         string        `gorm:"size:50" json:"timezone"`
 
 	Tasks      []SessionTask      `gorm:"foreignKey:SessionID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE" json:"tasks"`
 	Updates    []SessionUpdate    `gorm:"foreignKey:SessionID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE" json:"updates"`

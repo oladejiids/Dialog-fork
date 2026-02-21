@@ -525,7 +525,7 @@ export function TimestampedCommentsPanel({
               }}
               onKeyDown={handleKeyDown}
               placeholder={replyingToId ? "Write a reply..." : "Add a comment..."}
-              className="min-h-12 w-full rounded-md border bg-background px-2 py-1.5 text-sm resize-none"
+              className="min-h-32 w-full rounded-md border bg-background px-3 py-2.5 text-sm leading-relaxed resize-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-colors"
               disabled={isSubmitting}
             />
 

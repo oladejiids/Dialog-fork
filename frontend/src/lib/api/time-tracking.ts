@@ -67,6 +67,7 @@ export interface Session {
   locationName?: string;
   locationLat?: number;
   locationLng?: number;
+  timezone?: string;
   sessionNumber: number;
   localDate: string;
   tasks?: SessionTask[];
@@ -89,6 +90,7 @@ export interface UserTrackingUser {
   name: string;
   avatarUrl: string;
   status: "active" | "paused" | "offline";
+  inMeeting: boolean;
   lastActiveAt?: string;
   monthlyStats: Record<number, UserTrackingMonthlyStats>;
 }
@@ -158,6 +160,7 @@ export const timeTrackingApi = {
     locationName?: string;
     lat?: number;
     lng?: number;
+    timezone?: string;
     taskId?: number;
     projectSlug?: string;
     taskNumber?: number;
