@@ -25,15 +25,16 @@ const (
 )
 
 type TaskActivity struct {
-	ID          uint             `gorm:"primaryKey" json:"id"`
-	TaskID      uint             `gorm:"not null;index" json:"taskId"`
-	UserID      string           `gorm:"size:36;not null;index" json:"userId"`
-	UserName    string           `gorm:"size:255" json:"userName"`
-	UserEmail   string           `gorm:"size:255" json:"userEmail"`
-	UserAvatar  string           `gorm:"size:255" json:"userAvatar"`
-	Type        TaskActivityType `gorm:"size:64;not null;index" json:"type"`
-	OldValue    string           `gorm:"type:text" json:"oldValue,omitempty"`
-	NewValue    string           `gorm:"type:text" json:"newValue,omitempty"`
-	CommentBody string           `gorm:"type:text" json:"commentBody,omitempty"`
-	CreatedAt   time.Time        `gorm:"autoCreateTime;index" json:"createdAt"`
+	ID           uint             `gorm:"primaryKey" json:"id"`
+	TaskID       uint             `gorm:"not null;index" json:"taskId"`
+	UserID       string           `gorm:"size:36;not null;index" json:"userId"`
+	UserName     string           `gorm:"size:255" json:"userName"`
+	UserEmail    string           `gorm:"size:255" json:"userEmail"`
+	UserAvatar   string           `gorm:"size:255" json:"userAvatar"`
+	Type         TaskActivityType `gorm:"size:64;not null;index" json:"type"`
+	OldValue     string           `gorm:"type:text" json:"oldValue,omitempty"`
+	NewValue     string           `gorm:"type:text" json:"newValue,omitempty"`
+	CommentBody  string           `gorm:"type:text" json:"commentBody,omitempty"`
+	LinkPreviews []LinkPreview    `gorm:"type:json;serializer:json" json:"linkPreviews,omitempty"`
+	CreatedAt    time.Time        `gorm:"autoCreateTime;index" json:"createdAt"`
 }

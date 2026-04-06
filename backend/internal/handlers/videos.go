@@ -1710,12 +1710,15 @@ func (h *Handler) AddComment(c *gin.Context) {
 		return
 	}
 	uid := userID.(string)
+	trimmedText := strings.TrimSpace(req.Text)
+	cachedLinkPreviews, hasMissingLinkPreviews := h.resolveLinkPreviewsFromCache(c.Request.Context(), trimmedText)
 
 	cm := models.Comment{
 		ID:              uuid.NewString(),
 		VideoID:         c.Param("id"),
 		AuthorID:        uid,
-		Text:            strings.TrimSpace(req.Text),
+		Text:            trimmedText,
+		LinkPreviews:    cachedLinkPreviews,
 		TimestampSec:    req.TimestampSec,
 		ParentCommentID: req.ParentCommentID,
 		CommentType:     "user",
@@ -1808,7 +1811,12 @@ func (h *Handler) AddComment(c *gin.Context) {
 		}
 	}
 
-	c.JSON(http.StatusCreated, h.commentToItem(cm))
+	response := h.commentToItem(cm)
+	if hasMissingLinkPreviews {
+		h.asyncEnrichCommentLinkPreviews(cm.ID, cm.Text, cm.LinkPreviews)
+	}
+
+	c.JSON(http.StatusCreated, response)
 }
 
 func extractMentionNames(text string) []string {
@@ -1901,6 +1909,7 @@ func (h *Handler) commentToItem(cm models.Comment) CommentItem {
 	return CommentItem{
 		ID:              cm.ID,
 		Text:            cm.Text,
+		LinkPreviews:    cm.LinkPreviews,
 		CreatedAt:       cm.CreatedAt.Format(time.RFC3339),
 		TimestampSec:    cm.TimestampSec,
 		ParentCommentID: cm.ParentCommentID,

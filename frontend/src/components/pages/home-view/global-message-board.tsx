@@ -7,6 +7,7 @@ import type { BroadcastMessage, BroadcastMessageType } from "./types";
 import { GlobalMessagesModal } from "./global-messages-modal";
 import { BroadcastThread } from "./broadcast-thread";
 import { BroadcastComposer } from "./broadcast-composer";
+import { RichTextWithPreviews } from "@/components/link-previews/rich-text-with-previews";
 
 function getInitials(name: string): string {
   return name
@@ -62,9 +63,14 @@ function MessagePreview({
           {timeAgo(message.createdAt)}
         </span>
       </div>
-      <p className="text-sm text-muted-foreground line-clamp-2">
-        {message.content}
-      </p>
+      <RichTextWithPreviews
+        className="text-sm text-muted-foreground"
+        linkPreviews={message.linkPreviews}
+        previewClassName="mt-2 space-y-2"
+        renderText={() => (
+          <p className="line-clamp-2">{message.content}</p>
+        )}
+      />
       {message.relatedItem && (
         <div className="text-xs text-muted-foreground flex items-center gap-1">
           {message.relatedItemIcon && (

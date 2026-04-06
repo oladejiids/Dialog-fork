@@ -60,6 +60,10 @@ func New(db *gorm.DB) *gin.Engine {
 	h := handlers.New(db)
 	h.APIBasePath = apiBase
 
+	// Public metadata responder for external crawlers.
+	r.GET("/share/:id", h.ShareMeta)
+	r.HEAD("/share/:id", h.ShareMeta)
+
 	// Health check endpoint (no auth required)
 	api.GET("/health", HealthCheck)
 
@@ -242,6 +246,9 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.GET("/api-keys", h.ListAPIKeys)
 	protected.DELETE("/api-keys/:id", h.DeleteAPIKey)
 	protected.GET("/api-keys/:id/logs", h.GetAPIKeyLogs)
+
+	// Link previews
+	protected.POST("/link-previews/resolve", h.ResolveLinkPreviews)
 
 	// Public share links (no auth required)
 	api.GET("/share/:id/info", h.ShareGetInfo)

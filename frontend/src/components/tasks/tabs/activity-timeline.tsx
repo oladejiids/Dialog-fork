@@ -27,6 +27,7 @@ import { Button } from "@/components/ui/button";
 import { PriorityIndicator } from "../priority-indicator";
 import { UserPopover } from "../user-popover";
 import { TaskPopover } from "../task-popover";
+import { RichTextWithPreviews } from "@/components/link-previews/rich-text-with-previews";
 
 const ACTIVITY_ICONS: Record<string, any> = {
   task_created: User,
@@ -539,9 +540,14 @@ export function ActivityTimeline({
                       {!isVideoUpdate &&
                         activity.type === "comment_added" &&
                         activity.commentBody && (
-                          <div className="mt-2.5 p-3 bg-white/[0.02] rounded-lg border border-white/[0.04] text-[#EEEFFC] text-[13px] leading-relaxed max-w-2xl">
-                            {renderCommentBody(activity.commentBody)}
-                          </div>
+                          <RichTextWithPreviews
+                            className="mt-2.5 p-3 bg-white/[0.02] rounded-lg border border-white/[0.04] text-[#EEEFFC] text-[13px] leading-relaxed max-w-2xl"
+                            linkPreviews={activity.linkPreviews}
+                            previewClassName="mt-2 space-y-2"
+                            renderText={() => (
+                              <>{renderCommentBody(activity.commentBody)}</>
+                            )}
+                          />
                         )}
                     </div>
                   </div>

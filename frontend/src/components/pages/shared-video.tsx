@@ -13,6 +13,7 @@ import { useVideoMetaTags } from '@/hooks/use-video-meta-tags'
 import { VideoPlayer } from '@/components/partials/video-player'
 import { TranscriptViewer } from '@/components/partials/transcript-viewer'
 import { TimestampedCommentsPanel } from '@/components/partials/timestamped-comments'
+import type { LinkPreview } from '@/types/link-previews'
 
 type VideoDetail = {
   id: string
@@ -64,6 +65,7 @@ type Comment = {
   author: string
   avatar?: string
   text: string
+  linkPreviews?: LinkPreview[]
   createdAt: string
   timestampSec?: number
 }
@@ -246,6 +248,30 @@ export default function SharedVideoPlayer() {
             author: String((c.author as Record<string, unknown>)?.name ?? 'Unknown'),
             avatar: String((c.author as Record<string, unknown>)?.avatarUrl ?? ''),
             text: String(c.text ?? ''),
+            linkPreviews: Array.isArray(c.linkPreviews)
+              ? c.linkPreviews
+                  .map((item) => {
+                    if (!item || typeof item !== 'object') return null
+                    const p = item as Record<string, unknown>
+                    const url = typeof p.url === 'string' ? p.url : ''
+                    const normalizedUrl = typeof p.normalizedUrl === 'string' ? p.normalizedUrl : ''
+                    if (!url || !normalizedUrl) return null
+                    return {
+                      url,
+                      normalizedUrl,
+                      title: typeof p.title === 'string' ? p.title : undefined,
+                      description: typeof p.description === 'string' ? p.description : undefined,
+                      siteName: typeof p.siteName === 'string' ? p.siteName : undefined,
+                      thumbnailUrl: typeof p.thumbnailUrl === 'string' ? p.thumbnailUrl : undefined,
+                      faviconUrl: typeof p.faviconUrl === 'string' ? p.faviconUrl : undefined,
+                      contentType: typeof p.contentType === 'string' ? p.contentType : undefined,
+                      provider: typeof p.provider === 'string' ? p.provider : undefined,
+                      fetchedAt: typeof p.fetchedAt === 'string' ? p.fetchedAt : undefined,
+                      expiresAt: typeof p.expiresAt === 'string' ? p.expiresAt : undefined,
+                    } as LinkPreview
+                  })
+                  .filter((preview): preview is LinkPreview => preview !== null)
+              : undefined,
             createdAt: String(c.createdAt ?? ''),
             timestampSec: typeof c.timestampSec === 'number' ? c.timestampSec : undefined,
           }))

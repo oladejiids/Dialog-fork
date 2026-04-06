@@ -159,6 +159,7 @@ func main() {
 		&models.TranscriptionAgentLock{},
 		&models.BroadcastMessage{},
 		&models.BroadcastReply{},
+		&models.URLPreviewCache{},
 		&models.APIKey{},
 		&models.APICallLog{},
 	); err != nil {

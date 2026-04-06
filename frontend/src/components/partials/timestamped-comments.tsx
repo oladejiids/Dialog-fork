@@ -7,6 +7,7 @@ import { Clock, MoreHorizontal, Trash2, MessageCircle, ChevronDown, Reply } from
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { commentMarkdownComponents } from '@/lib/markdown-components'
+import { RichTextWithPreviews } from '@/components/link-previews/rich-text-with-previews'
 import type { Comment } from '@/hooks/use-video-detail'
 
 interface TimestampedCommentsPanelProps {
@@ -128,14 +129,21 @@ function CommentThread({
                   })}
                 </span>
               </div>
-              <div className="text-sm mt-0.5 break-words prose prose-sm dark:prose-invert max-w-none">
-                <ReactMarkdown
-                  remarkPlugins={[remarkGfm]}
-                  components={commentMarkdownComponents}
-                >
-                  {comment.text}
-                </ReactMarkdown>
-              </div>
+              <RichTextWithPreviews
+                className="mt-0.5"
+                linkPreviews={comment.linkPreviews}
+                previewClassName="mt-2 space-y-2"
+                renderText={() => (
+                  <div className="text-sm break-words prose prose-sm dark:prose-invert max-w-none">
+                    <ReactMarkdown
+                      remarkPlugins={[remarkGfm]}
+                      components={commentMarkdownComponents}
+                    >
+                      {comment.text}
+                    </ReactMarkdown>
+                  </div>
+                )}
+              />
               {!readOnly && (
                 <button
                   onClick={() => onReplyClick(comment.id)}

@@ -1,3 +1,5 @@
+import type { LinkPreview } from "@/types/link-previews";
+
 export type TeamMember = {
   id: string;
   name: string;
@@ -57,6 +59,7 @@ export type BroadcastReply = {
   authorName: string;
   authorAvatarUrl?: string;
   content: string;
+  linkPreviews?: LinkPreview[];
   createdAt: string;
   isOnline?: boolean;
 };
@@ -67,6 +70,7 @@ export type BroadcastMessage = {
   authorName: string;
   authorAvatarUrl?: string;
   content: string;
+  linkPreviews?: LinkPreview[];
   type: BroadcastMessageType;
   createdAt: string;
   relatedItem?: string;

@@ -1610,7 +1610,20 @@ func (h *Handler) AddTaskComment(c *gin.Context) {
 		userAvatar = *user.AvatarURL
 	}
 
-	if err := h.logTaskActivity(nil, task.ID, userID, userName, userEmail, userAvatar, models.TaskActivityTypeCommentAdded, "", "", body.Comment); err != nil {
+	cachedLinkPreviews, hasMissingLinkPreviews := h.resolveLinkPreviewsFromCache(c.Request.Context(), body.Comment)
+
+	activity := models.TaskActivity{
+		TaskID:       task.ID,
+		UserID:       userID,
+		UserName:     userName,
+		UserEmail:    userEmail,
+		UserAvatar:   userAvatar,
+		Type:         models.TaskActivityTypeCommentAdded,
+		CommentBody:  body.Comment,
+		LinkPreviews: cachedLinkPreviews,
+	}
+
+	if err := h.DB.Create(&activity).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "could not add comment")
 		return
 	}
@@ -1638,6 +1651,10 @@ func (h *Handler) AddTaskComment(c *gin.Context) {
 			h.createTaskNotification(task.ID, task.Number, assignee.UserID, userID, userName, task.Title, projectSlug, models.NotificationTypeTaskComment)
 			notifiedUsers[assignee.UserID] = struct{}{}
 		}
+	}
+
+	if hasMissingLinkPreviews {
+		h.asyncEnrichTaskActivityLinkPreviews(activity.ID, body.Comment, activity.LinkPreviews)
 	}
 
 	c.Status(http.StatusCreated)

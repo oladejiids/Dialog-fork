@@ -10,6 +10,9 @@ import { toast } from 'sonner';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { cn } from '@/lib/utils';
 import { playSound } from '@/lib/sounds';
+import { RichTextWithPreviews } from '@/components/link-previews/rich-text-with-previews';
+import { resolveLinkPreviews } from '@/lib/link-previews';
+import type { LinkPreview } from '@/types/link-previews';
 
 interface ChatOverlayProps {
     room: Room | null;
@@ -31,6 +34,7 @@ interface ChatMessage {
     timestamp?: number;
     commentType?: string;
     segmentId?: string; // Actual segment ID for deduplication
+    linkPreviews?: LinkPreview[];
 
     replyTo?: {
         senderName: string;
@@ -39,6 +43,33 @@ interface ChatMessage {
 
     isRemote?: boolean;
     avatarUrl?: string;
+}
+
+const normalizeLinkPreviews = (value: unknown): LinkPreview[] | undefined => {
+    if (!Array.isArray(value)) return undefined;
+    const out = value
+        .map((item) => {
+            if (!item || typeof item !== 'object') return null;
+            const preview = item as Record<string, unknown>;
+            const url = typeof preview.url === 'string' ? preview.url.trim() : '';
+            const normalizedUrl = typeof preview.normalizedUrl === 'string' ? preview.normalizedUrl.trim() : '';
+            if (!url || !normalizedUrl) return null;
+            return {
+                url,
+                normalizedUrl,
+                title: typeof preview.title === 'string' ? preview.title : undefined,
+                description: typeof preview.description === 'string' ? preview.description : undefined,
+                siteName: typeof preview.siteName === 'string' ? preview.siteName : undefined,
+                thumbnailUrl: typeof preview.thumbnailUrl === 'string' ? preview.thumbnailUrl : undefined,
+                faviconUrl: typeof preview.faviconUrl === 'string' ? preview.faviconUrl : undefined,
+                contentType: typeof preview.contentType === 'string' ? preview.contentType : undefined,
+                provider: typeof preview.provider === 'string' ? preview.provider : undefined,
+                fetchedAt: typeof preview.fetchedAt === 'string' ? preview.fetchedAt : undefined,
+                expiresAt: typeof preview.expiresAt === 'string' ? preview.expiresAt : undefined,
+            } as LinkPreview;
+        })
+        .filter((preview): preview is LinkPreview => preview !== null);
+    return out.length > 0 ? out : undefined;
 }
 
 type ChatFilter = 'all' | 'messages' | 'captions';
@@ -126,6 +157,7 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                             avatarUrl: comment.author?.avatarUrl,
                             commentType: 'transcript',
                             segmentId: segmentId,
+                            linkPreviews: normalizeLinkPreviews(comment.linkPreviews),
                         };
                     }
                     // Handle regular chat messages
@@ -140,6 +172,7 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                         timestamp: comment.timestampSec ? comment.timestampSec * 1000 : undefined,
                     avatarUrl: comment.author?.avatarUrl,
                         commentType: comment.commentType || 'chat',
+                        linkPreviews: normalizeLinkPreviews(comment.linkPreviews),
                     };
                 });
                 
@@ -190,6 +223,10 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                             existingMap.set(key, msg);
                             addedCount++;
                         } else {
+                            const existing = existingMap.get(key);
+                            if (existing && (!existing.linkPreviews || existing.linkPreviews.length === 0) && msg.linkPreviews && msg.linkPreviews.length > 0) {
+                                existingMap.set(key, { ...existing, linkPreviews: msg.linkPreviews });
+                            }
                             skippedCount++;
                         }
                     });
@@ -298,7 +335,8 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                         replyTo: json.replyToSnapshot ? {
                             senderName: json.replyToSnapshot.senderName,
                             text: json.replyToSnapshot.text
-                        } : undefined
+                        } : undefined,
+                        linkPreviews: normalizeLinkPreviews(json.linkPreviews),
                     };
 
                     setMessages(prev => {
@@ -405,11 +443,13 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
             const msgID = crypto.randomUUID(); // Client-side ID for consistency
             const now = new Date();
             const text = newMessage.trim();
+            const resolvedLinkPreviews = await resolveLinkPreviews({ text, timeoutMs: 900 });
 
             const payloadP2P = {
                 type: 'chat',
                 id: msgID,
                 text: text,
+                linkPreviews: resolvedLinkPreviews,
                 timestamp: now.getTime(),
                 createdAt: now.toISOString(),
                 replyToId: replyingTo?.id,
@@ -437,7 +477,8 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                 replyTo: replyingTo ? {
                     senderName: replyingTo.senderName,
                     text: replyingTo.text
-                } : undefined
+                } : undefined,
+                linkPreviews: resolvedLinkPreviews,
             };
 
             setMessages(prev => [...prev, optimisiticMsg]);
@@ -452,7 +493,8 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                 body: JSON.stringify({
                     id: msgID,
                     text: text,
-                    replyToId: replyingTo?.id ? replyingTo.id : undefined
+                    replyToId: replyingTo?.id ? replyingTo.id : undefined,
+                    linkPreviews: resolvedLinkPreviews,
                 })
             })
             .then(async (res) => {
@@ -464,6 +506,7 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                             ...msg,
                             id: comment.id,
                             timestamp: comment.timestampSec,
+                            linkPreviews: normalizeLinkPreviews(comment.linkPreviews) ?? msg.linkPreviews,
                         } : msg
                     ));
                 }
@@ -618,17 +661,24 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                                         </div>
                                     )}
 
-                                    <div
-                                        className={cn(
-                                            "rounded-lg",
-                                            isMobile ? "px-2.5 py-1.5 text-sm" : "px-3 py-2 text-sm",
-                                            me
-                                                ? 'bg-primary text-primary-foreground'
-                                                : 'bg-muted'
+                                    <RichTextWithPreviews
+                                        className="w-full"
+                                        linkPreviews={msg.linkPreviews}
+                                        previewClassName="mt-2 space-y-2"
+                                        renderText={() => (
+                                            <div
+                                                className={cn(
+                                                    "rounded-lg",
+                                                    isMobile ? "px-2.5 py-1.5 text-sm" : "px-3 py-2 text-sm",
+                                                    me
+                                                        ? 'bg-primary text-primary-foreground'
+                                                        : 'bg-muted'
+                                                )}
+                                            >
+                                                {msg.text}
+                                            </div>
                                         )}
-                                    >
-                                        {msg.text}
-                                    </div>
+                                    />
                                 </div>
                             </div>
                         );

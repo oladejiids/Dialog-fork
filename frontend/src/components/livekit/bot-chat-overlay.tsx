@@ -2,6 +2,8 @@ import { RemoteParticipant, Room, RoomEvent } from 'livekit-client';
 import { useState, useEffect, useRef } from 'react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { apiUrl } from '@/lib/api';
+import { RichTextWithPreviews } from '@/components/link-previews/rich-text-with-previews';
+import type { LinkPreview } from '@/types/link-previews';
 
 interface BotChatOverlayProps {
     room: Room | null;
@@ -20,11 +22,39 @@ interface ChatMessage {
     timestamp?: number;
     commentType?: string;
     segmentId?: string; // Actual segment ID for deduplication
+    linkPreviews?: LinkPreview[];
 
     replyTo?: {
         senderName: string;
         text: string;
     };
+}
+
+const normalizeLinkPreviews = (value: unknown): LinkPreview[] | undefined => {
+    if (!Array.isArray(value)) return undefined;
+    const out = value
+        .map((item) => {
+            if (!item || typeof item !== 'object') return null;
+            const preview = item as Record<string, unknown>;
+            const url = typeof preview.url === 'string' ? preview.url.trim() : '';
+            const normalizedUrl = typeof preview.normalizedUrl === 'string' ? preview.normalizedUrl.trim() : '';
+            if (!url || !normalizedUrl) return null;
+            return {
+                url,
+                normalizedUrl,
+                title: typeof preview.title === 'string' ? preview.title : undefined,
+                description: typeof preview.description === 'string' ? preview.description : undefined,
+                siteName: typeof preview.siteName === 'string' ? preview.siteName : undefined,
+                thumbnailUrl: typeof preview.thumbnailUrl === 'string' ? preview.thumbnailUrl : undefined,
+                faviconUrl: typeof preview.faviconUrl === 'string' ? preview.faviconUrl : undefined,
+                contentType: typeof preview.contentType === 'string' ? preview.contentType : undefined,
+                provider: typeof preview.provider === 'string' ? preview.provider : undefined,
+                fetchedAt: typeof preview.fetchedAt === 'string' ? preview.fetchedAt : undefined,
+                expiresAt: typeof preview.expiresAt === 'string' ? preview.expiresAt : undefined,
+            } as LinkPreview;
+        })
+        .filter((preview): preview is LinkPreview => preview !== null);
+    return out.length > 0 ? out : undefined;
 }
 
 export function BotChatOverlay({ room, meetingCode, onMessageReceived }: BotChatOverlayProps) {
@@ -64,6 +94,7 @@ export function BotChatOverlay({ room, meetingCode, onMessageReceived }: BotChat
                             timestamp: comment.timestampSec ? comment.timestampSec * 1000 : undefined,
                             commentType: 'transcript',
                             segmentId: segmentId,
+                            linkPreviews: normalizeLinkPreviews(comment.linkPreviews),
                         };
                     }
                     // Handle regular chat messages
@@ -77,6 +108,7 @@ export function BotChatOverlay({ room, meetingCode, onMessageReceived }: BotChat
                         createdAt: comment.createdAt,
                         timestamp: comment.timestampSec ? comment.timestampSec * 1000 : undefined,
                         commentType: comment.commentType || 'chat',
+                        linkPreviews: normalizeLinkPreviews(comment.linkPreviews),
                         replyTo: comment.parentComment ? {
                             senderName: comment.parentComment.author?.name || 'Unknown',
                             text: comment.parentComment.text,
@@ -111,6 +143,11 @@ export function BotChatOverlay({ room, meetingCode, onMessageReceived }: BotChat
                         
                         if (!existingMap.has(key)) {
                             existingMap.set(key, msg);
+                        } else {
+                            const existing = existingMap.get(key);
+                            if (existing && (!existing.linkPreviews || existing.linkPreviews.length === 0) && msg.linkPreviews && msg.linkPreviews.length > 0) {
+                                existingMap.set(key, { ...existing, linkPreviews: msg.linkPreviews });
+                            }
                         }
                     });
                     
@@ -154,7 +191,8 @@ export function BotChatOverlay({ room, meetingCode, onMessageReceived }: BotChat
                         replyTo: json.replyToSnapshot ? {
                             senderName: json.replyToSnapshot.senderName,
                             text: json.replyToSnapshot.text
-                        } : undefined
+                        } : undefined,
+                        linkPreviews: normalizeLinkPreviews(json.linkPreviews),
                     };
 
                     setMessages(prev => {
@@ -268,11 +306,18 @@ export function BotChatOverlay({ room, meetingCode, onMessageReceived }: BotChat
                                         </div>
                                     )}
 
-                                    <div
-                                        className="px-3 py-2 rounded-lg text-sm bg-muted"
-                                    >
-                                        {msg.text}
-                                    </div>
+                                    <RichTextWithPreviews
+                                        className="w-full"
+                                        linkPreviews={msg.linkPreviews}
+                                        previewClassName="mt-2 space-y-2"
+                                        renderText={() => (
+                                            <div
+                                                className="px-3 py-2 rounded-lg text-sm bg-muted"
+                                            >
+                                                {msg.text}
+                                            </div>
+                                        )}
+                                    />
                                 </div>
                             </div>
                         );

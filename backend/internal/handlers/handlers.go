@@ -23,18 +23,20 @@ import (
 )
 
 type Handler struct {
-	DB               *gorm.DB
-	ThumbCache       *tcache.Cache
-	Store            buckets.ObjectStore
-	ThumbMaxAge      string
-	StorageLimit     int64
-	VideosLimit      int64
-	VideoWorker      *workers.VideoWorker
-	DurationWorker   *workers.DurationWorker
-	APIBasePath      string
-	LiveKit          *services.LiveKitService
-	ActivityService  *services.ActivityService
-	RedisLockService *services.RedisLockService
+	DB                  *gorm.DB
+	ThumbCache          *tcache.Cache
+	Store               buckets.ObjectStore
+	ThumbMaxAge         string
+	StorageLimit        int64
+	VideosLimit         int64
+	VideoWorker         *workers.VideoWorker
+	DurationWorker      *workers.DurationWorker
+	APIBasePath         string
+	LiveKit             *services.LiveKitService
+	ActivityService     *services.ActivityService
+	RedisLockService    *services.RedisLockService
+	LinkPreviewService  *services.LinkPreviewService
+	LinkPreviewsEnabled bool
 
 	// Throttling for transcription agent dispatches
 	DispatchMu        sync.Mutex
@@ -91,6 +93,11 @@ func New(db *gorm.DB) *Handler {
 	h.LiveKit = lkService
 
 	h.ActivityService = services.NewActivityService(db)
+
+	h.LinkPreviewsEnabled = !strings.EqualFold(strings.TrimSpace(os.Getenv("LINK_PREVIEWS_ENABLED")), "false")
+	if h.LinkPreviewsEnabled {
+		h.LinkPreviewService = services.NewLinkPreviewService(db, nil)
+	}
 
 	// Initialize Redis lock service (optional - fails gracefully if Redis unavailable)
 	redisLockService, err := services.NewRedisLockService()

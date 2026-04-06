@@ -9,6 +9,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft, Check, List, Send } from "lucide-react";
 import type { BroadcastMessage } from "./types";
+import { RichTextWithPreviews } from "@/components/link-previews/rich-text-with-previews";
 
 function getInitials(name: string): string {
   return name
@@ -139,7 +140,12 @@ export function BroadcastThread({
                 </div>
               </div>
             </div>
-            <p className="text-sm text-muted-foreground">{message.content}</p>
+            <RichTextWithPreviews
+              className="text-sm text-muted-foreground"
+              linkPreviews={message.linkPreviews}
+              previewClassName="mt-2 space-y-2"
+              renderText={() => <p>{message.content}</p>}
+            />
           </div>
 
           {/* Replies */}
@@ -168,7 +174,12 @@ export function BroadcastThread({
                     {timeAgo(reply.createdAt)}
                   </span>
                 </div>
-                <p className="text-sm text-muted-foreground">{reply.content}</p>
+                <RichTextWithPreviews
+                  className="text-sm text-muted-foreground"
+                  linkPreviews={reply.linkPreviews}
+                  previewClassName="mt-2 space-y-2"
+                  renderText={() => <p>{reply.content}</p>}
+                />
               </div>
             </div>
           ))}

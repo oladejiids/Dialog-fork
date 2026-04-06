@@ -71,6 +71,7 @@ func (h *Handler) CreateBroadcast(c *gin.Context) {
 	if user.AvatarURL != nil {
 		avatarUrl = *user.AvatarURL
 	}
+	cachedLinkPreviews, hasMissingLinkPreviews := h.resolveLinkPreviewsFromCache(c.Request.Context(), req.Content)
 
 	msg := models.BroadcastMessage{
 		TeamID:          teamID,
@@ -78,6 +79,7 @@ func (h *Handler) CreateBroadcast(c *gin.Context) {
 		AuthorName:      user.Name,
 		AuthorAvatarUrl: avatarUrl,
 		Content:         req.Content,
+		LinkPreviews:    cachedLinkPreviews,
 		Type:            models.BroadcastMessageType(req.Type),
 		RelatedItem:     req.RelatedItem,
 		RelatedItemIcon: req.RelatedItemIcon,
@@ -87,6 +89,10 @@ func (h *Handler) CreateBroadcast(c *gin.Context) {
 		slog.Error("failed to create broadcast", "error", err)
 		respondError(c, http.StatusInternalServerError, "failed to create broadcast")
 		return
+	}
+
+	if hasMissingLinkPreviews {
+		h.asyncEnrichBroadcastMessageLinkPreviews(msg.ID.String(), msg.Content, msg.LinkPreviews)
 	}
 
 	c.JSON(http.StatusCreated, msg)
@@ -151,6 +157,7 @@ func (h *Handler) AddBroadcastReply(c *gin.Context) {
 	if user.AvatarURL != nil {
 		replyAvatar = *user.AvatarURL
 	}
+	cachedLinkPreviews, hasMissingLinkPreviews := h.resolveLinkPreviewsFromCache(c.Request.Context(), req.Content)
 
 	reply := models.BroadcastReply{
 		BroadcastID:     msg.ID,
@@ -158,6 +165,7 @@ func (h *Handler) AddBroadcastReply(c *gin.Context) {
 		AuthorName:      user.Name,
 		AuthorAvatarUrl: replyAvatar,
 		Content:         req.Content,
+		LinkPreviews:    cachedLinkPreviews,
 	}
 
 	// Create reply and increment count in a transaction
@@ -172,6 +180,10 @@ func (h *Handler) AddBroadcastReply(c *gin.Context) {
 		slog.Error("failed to add broadcast reply", "error", err)
 		respondError(c, http.StatusInternalServerError, "failed to add reply")
 		return
+	}
+
+	if hasMissingLinkPreviews {
+		h.asyncEnrichBroadcastReplyLinkPreviews(reply.ID.String(), reply.Content, reply.LinkPreviews)
 	}
 
 	c.JSON(http.StatusCreated, reply)

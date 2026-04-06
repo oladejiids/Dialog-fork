@@ -1,3 +1,5 @@
+import type { LinkPreview } from "./link-previews";
+
 export type ApiTaskAssignee = {
   taskId?: number;
   userId: string;
@@ -77,6 +79,7 @@ export interface TaskActivity {
   oldValue?: string;
   newValue?: string;
   commentBody?: string;
+  linkPreviews?: LinkPreview[];
   createdAt: string;
 }
 

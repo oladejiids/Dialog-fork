@@ -585,6 +585,7 @@ func (h *Handler) ShareGetComments(c *gin.Context) {
 		out = append(out, CommentItem{
 			ID:           cm.ID,
 			Text:         cm.Text,
+			LinkPreviews: cm.LinkPreviews,
 			CreatedAt:    cm.CreatedAt.Format(time.RFC3339),
 			TimestampSec: cm.TimestampSec,
 			Author: CommentAuthor{

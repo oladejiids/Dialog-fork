@@ -291,11 +291,14 @@ func (h *Handler) PostCallChatMessage(c *gin.Context) {
 		return
 	}
 
+	cachedLinkPreviews, hasMissingLinkPreviews := h.resolveLinkPreviewsFromCache(c.Request.Context(), req.Text)
+
 	comment := models.Comment{
 		ID:           commentID,
 		VideoID:      *recording.VideoID,
 		AuthorID:     userID.String(),
 		Text:         req.Text,
+		LinkPreviews: cachedLinkPreviews,
 		TimestampSec: videoTimestampSec,
 		CommentType:  "chat",
 		CreatedAt:    time.Now().UTC(),
@@ -353,6 +356,10 @@ func (h *Handler) PostCallChatMessage(c *gin.Context) {
 	if err := query.First(&comment, "id = ?", comment.ID).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "failed to load comment")
 		return
+	}
+
+	if hasMissingLinkPreviews {
+		h.asyncEnrichCommentLinkPreviews(comment.ID, comment.Text, comment.LinkPreviews)
 	}
 
 	c.JSON(http.StatusOK, comment)
