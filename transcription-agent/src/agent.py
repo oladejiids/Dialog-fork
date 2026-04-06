@@ -307,6 +307,15 @@ class TranscriptionAgent:
                 api_key=settings.assemblyai_api_key,
                 language_code=settings.language,
             )
+        elif settings.stt_provider == "faster_whisper":
+            from .faster_whisper_stt import FasterWhisperSTT
+            if not settings.faster_whisper_url:
+                raise ValueError("FASTER_WHISPER_URL is required when STT_PROVIDER=faster_whisper")
+            stt = FasterWhisperSTT(
+                url=settings.faster_whisper_url,
+                api_key=settings.faster_whisper_api_key,
+                language=settings.language,
+            )
         else:
             raise ValueError(f"Unknown STT provider: {settings.stt_provider}")
         
