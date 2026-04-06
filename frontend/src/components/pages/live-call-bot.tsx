@@ -26,7 +26,9 @@ export default function LiveCallBot() {
   const [isChatOpen, setIsChatOpen] = useState(false);
   const collapseTimerRef = useRef<NodeJS.Timeout | null>(null);
   
-  const chatAlwaysOpen = import.meta.env.VITE_BOT_CHAT_ALWAYS_OPEN === 'true';
+  // Default to always-open chat for recording bot sessions.
+  // Auto-collapse is enabled only when explicitly set to "false".
+  const chatAlwaysOpen = import.meta.env.VITE_BOT_CHAT_ALWAYS_OPEN?.trim().toLowerCase() !== 'false';
 
   useEffect(() => {
     if (recordingBotBypassEnabled && !hasJoined && meetingCode) {
