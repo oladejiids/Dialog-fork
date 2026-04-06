@@ -77,9 +77,9 @@ func New(db *gorm.DB) *gin.Engine {
 		log.Fatalf("HANKO_API_URL not set; cannot start")
 	}
 
-	// Protected routes require valid hanko cookie
+	// Protected routes accept either API key OR Hanko cookie
 	protected := api.Group("")
-	protected.Use(auth.Middleware(validator))
+	protected.Use(middleware.OrAuthMiddleware(validator, db))
 	protected.Use(TeamScopeMiddleware(db, apiBase))
 	protected.Use(ActivityTrackingMiddleware(db)) // Track user activity on all authenticated requests
 
@@ -236,6 +236,12 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.GET("/broadcasts/:id", h.GetBroadcast)
 	protected.POST("/broadcasts/:id/replies", h.AddBroadcastReply)
 	protected.PATCH("/broadcasts/:id/close", h.CloseBroadcast)
+
+	// API Keys management
+	protected.POST("/api-keys", h.CreateAPIKey)
+	protected.GET("/api-keys", h.ListAPIKeys)
+	protected.DELETE("/api-keys/:id", h.DeleteAPIKey)
+	protected.GET("/api-keys/:id/logs", h.GetAPIKeyLogs)
 
 	// Public share links (no auth required)
 	api.GET("/share/:id/info", h.ShareGetInfo)

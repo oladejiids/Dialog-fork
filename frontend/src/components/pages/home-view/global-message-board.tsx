@@ -17,13 +17,6 @@ function getInitials(name: string): string {
     .slice(0, 2);
 }
 
-const typeIcons: Record<BroadcastMessageType, string> = {
-  Decision: "\u2714\uFE0F",
-  Request: "\uD83D\uDCE9",
-  Idea: "\uD83D\uDCA1",
-  Question: "\u2753",
-};
-
 function timeAgo(dateStr: string): string {
   const now = new Date();
   const d = new Date(dateStr);
