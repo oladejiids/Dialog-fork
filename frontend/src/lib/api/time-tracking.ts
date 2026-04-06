@@ -188,6 +188,7 @@ export const timeTrackingApi = {
       videoId?: string;
       progress?: number;
       state?: string;
+      sessionTaskID?: number;
       newTaskID?: number;
       removeSessionTaskID?: number;
       projectSlug?: string;

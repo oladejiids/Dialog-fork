@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -311,8 +312,9 @@ func (h *Handler) UpdateSession(c *gin.Context) {
 		UpdateType          string  `json:"updateType"` // text, audio, video
 		Content             string  `json:"content"`
 		VideoID             *string `json:"videoId"`
-		Progress            int     `json:"progress"`
+		Progress            *int    `json:"progress"`
 		State               string  `json:"state"`
+		SessionTaskID       uint    `json:"sessionTaskID"`
 		NewTaskID           uint    `json:"newTaskID"`
 		RemoveSessionTaskID uint    `json:"removeSessionTaskID"`
 		ProjectSlug         string  `json:"projectSlug"`
@@ -328,6 +330,27 @@ func (h *Handler) UpdateSession(c *gin.Context) {
 		respondError(c, http.StatusNotFound, "session not found")
 		return
 	}
+
+	actorName := c.GetString("user.name")
+	actorEmail := c.GetString("user.email")
+	actorAvatar := ""
+	var actor models.User
+	if err := h.DB.Select("name", "email", "avatar_url").Where("id = ?", userID).First(&actor).Error; err == nil {
+		if actorName == "" {
+			actorName = actor.Name
+		}
+		if actorEmail == "" {
+			actorEmail = actor.Email
+		}
+		if actor.AvatarURL != nil {
+			actorAvatar = *actor.AvatarURL
+		}
+	}
+	if actorName == "" {
+		actorName = h.getUserName(userID)
+	}
+
+	errSessionTaskNotFound := errors.New("session task not found")
 
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
 		now := time.Now()
@@ -347,21 +370,81 @@ func (h *Handler) UpdateSession(c *gin.Context) {
 		var lastTask models.SessionTask
 		hasLastTask := tx.Where("session_id = ?", session.ID).Order("created_at desc").First(&lastTask).Error == nil
 
+		var targetTask models.SessionTask
+		hasTargetTask := false
+		if req.SessionTaskID != 0 {
+			if err := tx.Where("id = ? AND session_id = ?", req.SessionTaskID, session.ID).First(&targetTask).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return errSessionTaskNotFound
+				}
+				return err
+			}
+			hasTargetTask = true
+		} else if hasLastTask {
+			targetTask = lastTask
+			hasTargetTask = true
+		}
+
 		// 1. Update progress and state if provided
-		if (req.Progress != 0 || req.State != "") && hasLastTask {
+		if req.Progress != nil || req.State != "" {
+			if !hasTargetTask {
+				return errSessionTaskNotFound
+			}
+
+			oldProgress := targetTask.Progress
+			oldState := targetTask.State
 			taskUpdates := make(map[string]interface{})
-			if req.Progress != 0 {
-				lastTask.Progress = req.Progress
-				taskUpdates["progress"] = req.Progress
+			if req.Progress != nil {
+				targetTask.Progress = normalizeProgress(*req.Progress)
+				taskUpdates["progress"] = targetTask.Progress
 			}
 			if req.State != "" {
-				lastTask.State = req.State
+				targetTask.State = req.State
 				taskUpdates["state"] = req.State
 			}
 
-			// Update the overall task
-			if err := tx.Model(&models.Task{}).Where("id = ?", lastTask.TaskID).Updates(taskUpdates).Error; err != nil {
-				return err
+			if len(taskUpdates) > 0 {
+				// Update the overall task
+				if err := tx.Model(&models.Task{}).Where("id = ?", targetTask.TaskID).Updates(taskUpdates).Error; err != nil {
+					return err
+				}
+				if err := tx.Save(&targetTask).Error; err != nil {
+					return err
+				}
+
+				if req.Progress != nil && targetTask.Progress != oldProgress {
+					if err := h.logTaskActivity(
+						tx,
+						targetTask.TaskID,
+						userID,
+						actorName,
+						actorEmail,
+						actorAvatar,
+						models.TaskActivityTypeProgressUpdated,
+						fmt.Sprintf("%d%%", oldProgress),
+						fmt.Sprintf("%d%%", targetTask.Progress),
+						"",
+					); err != nil {
+						return err
+					}
+				}
+
+				if req.State != "" && targetTask.State != oldState {
+					if err := h.logTaskActivity(
+						tx,
+						targetTask.TaskID,
+						userID,
+						actorName,
+						actorEmail,
+						actorAvatar,
+						models.TaskActivityTypeStateChanged,
+						oldState,
+						targetTask.State,
+						"",
+					); err != nil {
+						return err
+					}
+				}
 			}
 		}
 
@@ -375,11 +458,6 @@ func (h *Handler) UpdateSession(c *gin.Context) {
 			if err := tx.Save(&session).Error; err != nil {
 				return err
 			}
-			if err := tx.Save(&lastTask).Error; err != nil {
-				return err
-			}
-		} else if hasLastTask && req.Progress != 0 {
-			// Just save progress if not active (duration already accounted for when paused)
 			if err := tx.Save(&lastTask).Error; err != nil {
 				return err
 			}
@@ -416,6 +494,10 @@ func (h *Handler) UpdateSession(c *gin.Context) {
 	})
 
 	if err != nil {
+		if errors.Is(err, errSessionTaskNotFound) {
+			respondError(c, http.StatusNotFound, "session task not found")
+			return
+		}
 		respondError(c, http.StatusInternalServerError, "could not update session")
 		return
 	}
@@ -570,6 +652,20 @@ func (h *Handler) GetMyDayStats(c *gin.Context) {
 	for _, s := range sessions {
 		if s.Status == models.SessionStatusEnded && s.Reflection == nil {
 			pendingReflections = append(pendingReflections, s)
+		}
+	}
+	// If the requested day has no pending reflections, surface the latest unresolved
+	// ended session from previous days so users don't lose short sessions overnight.
+	if len(pendingReflections) == 0 {
+		var carryOver []models.Session
+		if err := h.DB.Preload("Tasks").Preload("Updates").Preload("Reflection").
+			Joins("LEFT JOIN session_reflections ON session_reflections.session_id = sessions.id").
+			Where("sessions.user_id = ? AND sessions.status = ? AND sessions.local_date <> ? AND session_reflections.session_id IS NULL",
+				userID, string(models.SessionStatusEnded), date).
+			Order("sessions.start_time DESC").
+			Limit(1).
+			Find(&carryOver).Error; err == nil {
+			pendingReflections = append(pendingReflections, carryOver...)
 		}
 	}
 

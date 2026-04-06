@@ -91,6 +91,7 @@ function App() {
   const { isAuthenticated, profile } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const shouldLockMainScroll = location.pathname === "/";
 
   // Redirect to onboarding when authenticated but no team selected
   useEffect(() => {
@@ -203,79 +204,88 @@ function App() {
       <AppSidebar />
       <SidebarInset>
         <AppHeader />
-        <div className="flex flex-1 flex-col min-h-0 overflow-hidden">
-        <Suspense fallback={<PageLoader />}>
-          <Routes>
-            <Route path="/" element={<HomeView />} />
-            <Route path="/videos" element={<Home />} />
-            <Route path="/onboarding" element={<OnboardingPage />} />
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/auth/callback" element={<AuthCallbackPage />} />
-            <Route path="/projects" element={<ProjectsIndexPage />} />
-            <Route path="/my" element={<MyVideosPage />} />
-            <Route path="/all" element={<AllVideosPage />} />
-            <Route
-              path="/projects/:slug/settings"
-              element={<ProjectSettingsPage />}
-            />
-            <Route
-              path="/projects/:slug/members"
-              element={<ProjectsIndexPage />}
-            />
-            <Route path="/projects/:slug" element={<ProjectVideosPage />} />
-            <Route path="/projects/:slug/:id" element={<VideoDetailPage />} />
-            <Route path="/invite/:invitecode" element={<InvitePage />} />
-            {/* Calendar route */}
-            <Route path="/calendar" element={<CalendarPage />} />
-            {/* Tasks route */}
-            <Route path="/tasks" element={<TasksPage />} />
-            <Route
-              path="/tasks/:projectSlug/:taskNumber"
-              element={<TaskDetail />}
-            />
-            {/* Users routes */}
-            <Route path="/users" element={<UsersPage />} />
-            <Route path="/users/:userId" element={<UserVideosPage />} />
-            <Route
-              path="/users/:userId/activity"
-              element={<UserActivityTimeline />}
-            />
-            {/* Insights routes -> Coming Soon */}
-            <Route path="/activity" element={<ActivityPage />} />
-            <Route path="/activity/:userId" element={<UserActivityPage />} />
-            <Route path="/activity/feed" element={<TeamActivityFeed />} />
-            <Route path="/summaries" element={<ComingSoon />} />
-            <Route path="/summaries/*" element={<ComingSoon />} />
-            <Route path="/goals" element={<ComingSoon />} />
-            <Route path="/goals/*" element={<ComingSoon />} />
-            <Route path="/qi" element={<ComingSoon />} />
-            {/* User routes -> Coming Soon */}
-            <Route path="/pricing" element={<ComingSoon />} />
-            <Route path="/account" element={<ComingSoon />} />
-            <Route path="/billing" element={<ComingSoon />} />
-            <Route path="/settings" element={<SettingsPage />} />
-            <Route path="/settings/:tab" element={<SettingsPage />} />
-            {/* Share link routes */}
-            <Route path="/share/:id" element={<ShareResolver />} />
-            <Route
-              path="/shared/video/:shareId"
-              element={<SharedVideoPlayer />}
-            />
-            <Route
-              path="/shared/project/:shareId"
-              element={<SharedProjectPage />}
-            />
-            {/* Call routes */}
-            <Route path="/calls" element={<CallsHome />} />
-            <Route path="/calls/active" element={<ActiveCallsPage />} />
-            <Route path="/live-call/:meetingCode" element={<LiveCall />} />
-            {/* Call routes end */}
-            <Route path="/shared/call/:shareId" element={<SharedCall />} />
-            <Route path="/calls/:meetingCode" element={<CallDetail />} />
-            {/* Catch-all for signed-in */}
-            <Route path="*" element={<NotFound />} />
-          </Routes>
-        </Suspense>
+        <div
+          className={`flex flex-1 flex-col min-h-0 ${
+            shouldLockMainScroll
+              ? "overflow-hidden"
+              : "overflow-x-hidden overflow-y-auto"
+          }`}
+        >
+          <Suspense fallback={<PageLoader />}>
+            <Routes>
+              <Route path="/" element={<HomeView />} />
+              <Route path="/videos" element={<Home />} />
+              <Route path="/onboarding" element={<OnboardingPage />} />
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/auth/callback" element={<AuthCallbackPage />} />
+              <Route path="/projects" element={<ProjectsIndexPage />} />
+              <Route path="/my" element={<MyVideosPage />} />
+              <Route path="/all" element={<AllVideosPage />} />
+              <Route
+                path="/projects/:slug/settings"
+                element={<ProjectSettingsPage />}
+              />
+              <Route
+                path="/projects/:slug/members"
+                element={<ProjectsIndexPage />}
+              />
+              <Route path="/projects/:slug" element={<ProjectVideosPage />} />
+              <Route
+                path="/projects/:slug/:id"
+                element={<VideoDetailPage />}
+              />
+              <Route path="/invite/:invitecode" element={<InvitePage />} />
+              {/* Calendar route */}
+              <Route path="/calendar" element={<CalendarPage />} />
+              {/* Tasks route */}
+              <Route path="/tasks" element={<TasksPage />} />
+              <Route
+                path="/tasks/:projectSlug/:taskNumber"
+                element={<TaskDetail />}
+              />
+              {/* Users routes */}
+              <Route path="/users" element={<UsersPage />} />
+              <Route path="/users/:userId" element={<UserVideosPage />} />
+              <Route
+                path="/users/:userId/activity"
+                element={<UserActivityTimeline />}
+              />
+              {/* Insights routes -> Coming Soon */}
+              <Route path="/activity" element={<ActivityPage />} />
+              <Route path="/activity/:userId" element={<UserActivityPage />} />
+              <Route path="/activity/feed" element={<TeamActivityFeed />} />
+              <Route path="/summaries" element={<ComingSoon />} />
+              <Route path="/summaries/*" element={<ComingSoon />} />
+              <Route path="/goals" element={<ComingSoon />} />
+              <Route path="/goals/*" element={<ComingSoon />} />
+              <Route path="/qi" element={<ComingSoon />} />
+              {/* User routes -> Coming Soon */}
+              <Route path="/pricing" element={<ComingSoon />} />
+              <Route path="/account" element={<ComingSoon />} />
+              <Route path="/billing" element={<ComingSoon />} />
+              <Route path="/settings" element={<SettingsPage />} />
+              <Route path="/settings/:tab" element={<SettingsPage />} />
+              {/* Share link routes */}
+              <Route path="/share/:id" element={<ShareResolver />} />
+              <Route
+                path="/shared/video/:shareId"
+                element={<SharedVideoPlayer />}
+              />
+              <Route
+                path="/shared/project/:shareId"
+                element={<SharedProjectPage />}
+              />
+              {/* Call routes */}
+              <Route path="/calls" element={<CallsHome />} />
+              <Route path="/calls/active" element={<ActiveCallsPage />} />
+              <Route path="/live-call/:meetingCode" element={<LiveCall />} />
+              {/* Call routes end */}
+              <Route path="/shared/call/:shareId" element={<SharedCall />} />
+              <Route path="/calls/:meetingCode" element={<CallDetail />} />
+              {/* Catch-all for signed-in */}
+              <Route path="*" element={<NotFound />} />
+            </Routes>
+          </Suspense>
         </div>
       </SidebarInset>
       <PiPCallOverlay />

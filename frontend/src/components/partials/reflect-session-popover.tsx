@@ -142,6 +142,7 @@ export function ReflectSessionPopover({
         try {
           await timeTrackingApi.updateSession(session.id, {
             updateType: "progress",
+            sessionTaskID: id,
             progress,
             projectSlug: task.projectSlug,
             taskNumber: task.taskNumber,

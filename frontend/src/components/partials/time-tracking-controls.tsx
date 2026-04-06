@@ -1382,6 +1382,7 @@ function AddUpdateView({
         content: `Updated ${activeTask?.taskTitle || "task"} - ${progress}% (${taskState})${taskToStart ? `. Switching to ${taskToStart.slug}-${taskToStart.number}` : ""}`,
         progress,
         state: taskState,
+        sessionTaskID: activeTask?.id,
       };
 
       if (shouldSwitch && taskToStart) {
