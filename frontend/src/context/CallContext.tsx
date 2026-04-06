@@ -576,12 +576,13 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const url = `/calls/${meetingCode}/recording/stop?egressId=${encodeURIComponent(egressId)}`;
         await apiRequest(url, { method: 'POST' });
 
-        // Backend broadcasts the stopped message and terminates the call
-        // Don't try to publishData here - room is being closed by backend
+        // Backend broadcasts the stopped message; the meeting remains active.
+        // Don't publishData from clients - server is source of truth for recording events.
         // Update state optimistically for immediate UI feedback
         setIsRecording(false);
         setEgressId(null);
         recordingStartTimeRef.current = null;
+        toast.success('Recording stopped. Meeting continues.');
         
         console.log('[Recording] ✅ Recording stopped successfully');
       } else {

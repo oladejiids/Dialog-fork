@@ -625,3 +625,305 @@ func TestParseRRULE(t *testing.T) {
 		})
 	}
 }
+
+func createRecordingTestCall(t *testing.T, db *gorm.DB, userID, teamID, projectSlug, meetingCode string) models.Call {
+	t.Helper()
+
+	user := models.User{
+		ID:    userID,
+		Email: "recording-tester@example.com",
+		Name:  "Recording Tester",
+	}
+	if err := db.Create(&user).Error; err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+
+	team := models.Team{
+		ID:   teamID,
+		Name: "Recording Team",
+	}
+	if err := db.Create(&team).Error; err != nil {
+		t.Fatalf("create team: %v", err)
+	}
+
+	project := models.Project{
+		Slug:   projectSlug,
+		TeamID: teamID,
+		Name:   "Recording Project",
+	}
+	if err := db.Create(&project).Error; err != nil {
+		t.Fatalf("create project: %v", err)
+	}
+
+	projectMember := models.ProjectMember{
+		ProjectSlug: projectSlug,
+		UserID:      userID,
+		Role:        "owner",
+		Email:       user.Email,
+		Name:        user.Name,
+	}
+	if err := db.Create(&projectMember).Error; err != nil {
+		t.Fatalf("create project member: %v", err)
+	}
+
+	now := time.Now().UTC()
+	call := models.Call{
+		ID:          uuid.New(),
+		ProjectSlug: projectSlug,
+		RoomName:    uuid.NewString(),
+		MeetingCode: meetingCode,
+		Title:       "Recording Flow Call",
+		Status:      "active",
+		StartedAt:   &now,
+	}
+	if err := db.Create(&call).Error; err != nil {
+		t.Fatalf("create call: %v", err)
+	}
+
+	return call
+}
+
+func TestStartRecording_AllowsWhenOnlyCompletedRecordingsExist(t *testing.T) {
+	db, h, r := setupCalls(t)
+
+	userID := uuid.NewString()
+	teamID := uuid.NewString()
+	projectSlug := "recording-project-completed"
+	meetingCode := utils.GenerateMeetingCode()
+	call := createRecordingTestCall(t, db, userID, teamID, projectSlug, meetingCode)
+
+	completedAt := time.Now().UTC()
+	existingVideoID := uuid.NewString()
+	existingRecording := models.CallRecording{
+		CallID:      call.ID,
+		EgressID:    "egress-completed-old",
+		Status:      "completed",
+		TeamID:      teamID,
+		VideoID:     &existingVideoID,
+		CompletedAt: &completedAt,
+	}
+	if err := db.Create(&existingRecording).Error; err != nil {
+		t.Fatalf("create completed recording: %v", err)
+	}
+
+	h.LiveKitStartRecordingFn = func(roomName, recordingType, botCallID, reqTeamID, videoID string) (string, error) {
+		return "egress-new-1", nil
+	}
+	h.LiveKitPublishDataFn = func(room string, data []byte) error {
+		return nil
+	}
+
+	r.POST("/calls/:id/recording/start", func(c *gin.Context) {
+		c.Set("user.subject", userID)
+		c.Set("team.id", teamID)
+		h.StartRecording(c)
+	})
+
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/calls/"+meetingCode+"/recording/start", nil)
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d body=%s", w.Code, w.Body.String())
+	}
+
+	var recordings []models.CallRecording
+	if err := db.Where("call_id = ?", call.ID).Order("created_at ASC").Find(&recordings).Error; err != nil {
+		t.Fatalf("list recordings: %v", err)
+	}
+	if len(recordings) != 2 {
+		t.Fatalf("expected 2 recordings after restart, got %d", len(recordings))
+	}
+
+	var processingCount int64
+	if err := db.Model(&models.CallRecording{}).
+		Where("call_id = ? AND status = ?", call.ID, "processing").
+		Count(&processingCount).Error; err != nil {
+		t.Fatalf("count processing recordings: %v", err)
+	}
+	if processingCount != 1 {
+		t.Fatalf("expected 1 processing recording, got %d", processingCount)
+	}
+}
+
+func TestStartRecording_BlocksWhenProcessingRecordingExists(t *testing.T) {
+	db, h, r := setupCalls(t)
+
+	userID := uuid.NewString()
+	teamID := uuid.NewString()
+	projectSlug := "recording-project-processing"
+	meetingCode := utils.GenerateMeetingCode()
+	call := createRecordingTestCall(t, db, userID, teamID, projectSlug, meetingCode)
+
+	videoID := uuid.NewString()
+	activeRecording := models.CallRecording{
+		CallID:   call.ID,
+		EgressID: "egress-processing-1",
+		Status:   "processing",
+		TeamID:   teamID,
+		VideoID:  &videoID,
+	}
+	if err := db.Create(&activeRecording).Error; err != nil {
+		t.Fatalf("create active recording: %v", err)
+	}
+
+	h.LiveKitStartRecordingFn = func(roomName, recordingType, botCallID, reqTeamID, videoID string) (string, error) {
+		return "egress-should-not-be-used", nil
+	}
+	h.LiveKitPublishDataFn = func(room string, data []byte) error {
+		return nil
+	}
+
+	r.POST("/calls/:id/recording/start", func(c *gin.Context) {
+		c.Set("user.subject", userID)
+		c.Set("team.id", teamID)
+		h.StartRecording(c)
+	})
+
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/calls/"+meetingCode+"/recording/start", nil)
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusConflict {
+		t.Fatalf("expected 409, got %d body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestStopRecording_DoesNotEndMeeting(t *testing.T) {
+	db, h, r := setupCalls(t)
+
+	userID := uuid.NewString()
+	teamID := uuid.NewString()
+	projectSlug := "recording-project-stop"
+	meetingCode := utils.GenerateMeetingCode()
+	call := createRecordingTestCall(t, db, userID, teamID, projectSlug, meetingCode)
+
+	videoID := uuid.NewString()
+	recording := models.CallRecording{
+		CallID:   call.ID,
+		EgressID: "egress-stop-1",
+		Status:   "processing",
+		TeamID:   teamID,
+		VideoID:  &videoID,
+	}
+	if err := db.Create(&recording).Error; err != nil {
+		t.Fatalf("create processing recording: %v", err)
+	}
+
+	h.LiveKitStopRecordingFn = func(egressID string) error {
+		return nil
+	}
+	h.LiveKitPublishDataFn = func(room string, data []byte) error {
+		return nil
+	}
+
+	r.POST("/calls/:id/recording/stop", func(c *gin.Context) {
+		c.Set("user.subject", userID)
+		c.Set("team.id", teamID)
+		h.StopRecording(c)
+	})
+
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/calls/"+meetingCode+"/recording/stop?egressId=egress-stop-1", nil)
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d body=%s", w.Code, w.Body.String())
+	}
+
+	var updatedCall models.Call
+	if err := db.First(&updatedCall, "id = ?", call.ID).Error; err != nil {
+		t.Fatalf("fetch call: %v", err)
+	}
+	if updatedCall.Status != "active" {
+		t.Fatalf("expected call status active, got %s", updatedCall.Status)
+	}
+	if updatedCall.EndedAt != nil {
+		t.Fatal("expected call ended_at to remain nil")
+	}
+
+	var updatedRecording models.CallRecording
+	if err := db.First(&updatedRecording, "id = ?", recording.ID).Error; err != nil {
+		t.Fatalf("fetch recording: %v", err)
+	}
+	if updatedRecording.Status != "stopped" {
+		t.Fatalf("expected recording status stopped, got %s", updatedRecording.Status)
+	}
+}
+
+func TestRecordingStartStopStart_SameCall(t *testing.T) {
+	db, h, r := setupCalls(t)
+
+	userID := uuid.NewString()
+	teamID := uuid.NewString()
+	projectSlug := "recording-project-restart"
+	meetingCode := utils.GenerateMeetingCode()
+	call := createRecordingTestCall(t, db, userID, teamID, projectSlug, meetingCode)
+
+	startCount := 0
+	h.LiveKitStartRecordingFn = func(roomName, recordingType, botCallID, reqTeamID, videoID string) (string, error) {
+		startCount++
+		if startCount == 1 {
+			return "egress-restart-1", nil
+		}
+		return "egress-restart-2", nil
+	}
+	h.LiveKitStopRecordingFn = func(egressID string) error {
+		return nil
+	}
+	h.LiveKitPublishDataFn = func(room string, data []byte) error {
+		return nil
+	}
+
+	r.POST("/calls/:id/recording/start", func(c *gin.Context) {
+		c.Set("user.subject", userID)
+		c.Set("team.id", teamID)
+		h.StartRecording(c)
+	})
+	r.POST("/calls/:id/recording/stop", func(c *gin.Context) {
+		c.Set("user.subject", userID)
+		c.Set("team.id", teamID)
+		h.StopRecording(c)
+	})
+
+	// Start #1
+	w1 := httptest.NewRecorder()
+	req1 := httptest.NewRequest(http.MethodPost, "/calls/"+meetingCode+"/recording/start", nil)
+	r.ServeHTTP(w1, req1)
+	if w1.Code != http.StatusOK {
+		t.Fatalf("start #1 expected 200, got %d body=%s", w1.Code, w1.Body.String())
+	}
+
+	// Stop #1
+	w2 := httptest.NewRecorder()
+	req2 := httptest.NewRequest(http.MethodPost, "/calls/"+meetingCode+"/recording/stop?egressId=egress-restart-1", nil)
+	r.ServeHTTP(w2, req2)
+	if w2.Code != http.StatusOK {
+		t.Fatalf("stop #1 expected 200, got %d body=%s", w2.Code, w2.Body.String())
+	}
+
+	// Start #2
+	w3 := httptest.NewRecorder()
+	req3 := httptest.NewRequest(http.MethodPost, "/calls/"+meetingCode+"/recording/start", nil)
+	r.ServeHTTP(w3, req3)
+	if w3.Code != http.StatusOK {
+		t.Fatalf("start #2 expected 200, got %d body=%s", w3.Code, w3.Body.String())
+	}
+
+	var processingCount int64
+	if err := db.Model(&models.CallRecording{}).
+		Where("call_id = ? AND status = ?", call.ID, "processing").
+		Count(&processingCount).Error; err != nil {
+		t.Fatalf("count processing recordings: %v", err)
+	}
+	if processingCount != 1 {
+		t.Fatalf("expected 1 processing recording after restart, got %d", processingCount)
+	}
+
+	var stoppedCount int64
+	if err := db.Model(&models.CallRecording{}).
+		Where("call_id = ? AND status = ?", call.ID, "stopped").
+		Count(&stoppedCount).Error; err != nil {
+		t.Fatalf("count stopped recordings: %v", err)
+	}
+	if stoppedCount != 1 {
+		t.Fatalf("expected 1 stopped recording after restart, got %d", stoppedCount)
+	}
+}

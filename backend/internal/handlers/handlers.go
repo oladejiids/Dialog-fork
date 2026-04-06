@@ -39,6 +39,11 @@ type Handler struct {
 	// Throttling for transcription agent dispatches
 	DispatchMu        sync.Mutex
 	PendingDispatches map[string]time.Time
+
+	// Test hooks for LiveKit side effects in recording flows.
+	LiveKitStartRecordingFn func(roomName string, recordingType string, callID string, teamID string, videoID string) (string, error)
+	LiveKitStopRecordingFn  func(egressID string) error
+	LiveKitPublishDataFn    func(room string, data []byte) error
 }
 
 func New(db *gorm.DB) *Handler {
@@ -337,6 +342,36 @@ func (h *Handler) getUserAccessibleProjectSlugs(c *gin.Context) ([]string, bool,
 
 func extractUUID(s string) (uuid.UUID, error) {
 	return uuid.Parse(s)
+}
+
+func (h *Handler) startLiveKitRecording(roomName string, recordingType string, callID string, teamID string, videoID string) (string, error) {
+	if h.LiveKitStartRecordingFn != nil {
+		return h.LiveKitStartRecordingFn(roomName, recordingType, callID, teamID, videoID)
+	}
+	if h.LiveKit == nil {
+		return "", errors.New("LiveKit service not configured")
+	}
+	return h.LiveKit.StartRecording(roomName, recordingType, callID, teamID, videoID)
+}
+
+func (h *Handler) stopLiveKitRecording(egressID string) error {
+	if h.LiveKitStopRecordingFn != nil {
+		return h.LiveKitStopRecordingFn(egressID)
+	}
+	if h.LiveKit == nil {
+		return errors.New("LiveKit service not configured")
+	}
+	return h.LiveKit.StopRecording(egressID)
+}
+
+func (h *Handler) publishLiveKitData(room string, data []byte) error {
+	if h.LiveKitPublishDataFn != nil {
+		return h.LiveKitPublishDataFn(room, data)
+	}
+	if h.LiveKit == nil {
+		return errors.New("LiveKit service not configured")
+	}
+	return h.LiveKit.PublishData(room, data)
 }
 
 func (h *Handler) logTaskActivity(tx *gorm.DB, taskID uint, userID, userName, userEmail, userAvatar string, activityType models.TaskActivityType, oldValue, newValue, comment string) error {

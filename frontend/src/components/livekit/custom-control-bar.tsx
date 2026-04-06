@@ -675,7 +675,7 @@ export function CustomControlBar({
                                             isRecordingStarting 
                                                 ? "Recording is starting... please wait" 
                                                 : isRecording 
-                                                    ? "Stop Recording & End Meeting" 
+                                                    ? "Stop Recording" 
                                                     : "Start Recording"
                                         }
                                     >
@@ -796,9 +796,9 @@ export function CustomControlBar({
                 <AlertDialog open={showStopRecordingDialog} onOpenChange={setShowStopRecordingDialog}>
                     <AlertDialogContent mobileAsSheet={true}>
                         <AlertDialogHeader>
-                            <AlertDialogTitle>Stop Recording & End Meeting?</AlertDialogTitle>
+                            <AlertDialogTitle>Stop Recording?</AlertDialogTitle>
                             <AlertDialogDescription>
-                                This will stop the recording and <strong>end the meeting for everyone</strong>.
+                                This will stop the recording. The meeting will continue for everyone.
                                 Are you sure you want to proceed?
                             </AlertDialogDescription>
                         </AlertDialogHeader>
@@ -807,7 +807,7 @@ export function CustomControlBar({
                                 onClick={handleConfirmStopRecording} 
                                 className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
                             >
-                                Stop & End Meeting
+                                Stop Recording
                             </AlertDialogAction>
                             <AlertDialogCancel>Cancel</AlertDialogCancel>
                         </AlertDialogFooter>
@@ -1003,7 +1003,7 @@ export function CustomControlBar({
                                     isRecordingStarting 
                                         ? "Recording is starting... please wait" 
                                         : isRecording 
-                                            ? "Stop Recording & End Meeting" 
+                                            ? "Stop Recording" 
                                             : "Start Recording"
                                 }
                             >
@@ -1110,16 +1110,16 @@ export function CustomControlBar({
             <AlertDialog open={showStopRecordingDialog} onOpenChange={setShowStopRecordingDialog}>
                 <AlertDialogContent mobileAsSheet={false}>
                     <AlertDialogHeader>
-                        <AlertDialogTitle>Stop Recording & End Meeting?</AlertDialogTitle>
+                        <AlertDialogTitle>Stop Recording?</AlertDialogTitle>
                         <AlertDialogDescription>
-                            This will stop the recording and <strong>end the meeting for everyone</strong>.
+                            This will stop the recording. The meeting will continue for everyone.
                             Are you sure you want to proceed?
                         </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                         <AlertDialogCancel>Cancel</AlertDialogCancel>
                         <AlertDialogAction onClick={handleConfirmStopRecording} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
-                            Stop & End Meeting
+                            Stop Recording
                         </AlertDialogAction>
                     </AlertDialogFooter>
                 </AlertDialogContent>

@@ -256,7 +256,8 @@ func (h *Handler) PostCallChatMessage(c *gin.Context) {
 	}
 
 	var recording models.CallRecording
-	recordingErr := h.DB.Where("call_id = ? AND status IN (?, ?)", call.ID, "processing", "completed").
+	recordingErr := h.DB.Where("call_id = ? AND status = ?", call.ID, "processing").
+		Order("created_at DESC").
 		First(&recording).Error
 
 	if recordingErr != nil {
@@ -274,13 +275,9 @@ func (h *Handler) PostCallChatMessage(c *gin.Context) {
 
 	var videoTimestampSec *float64
 
-	if recording.Status == "processing" {
-		recordingStartTime := recording.CreatedAt
-		secs := time.Since(recordingStartTime).Seconds()
-		videoTimestampSec = &secs
-	} else {
-		videoTimestampSec = nil
-	}
+	recordingStartTime := recording.CreatedAt
+	secs := time.Since(recordingStartTime).Seconds()
+	videoTimestampSec = &secs
 
 	commentID := uuid.New().String()
 	if req.ID != "" {
