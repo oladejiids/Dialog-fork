@@ -37,8 +37,8 @@ function timeAgo(dateStr: string): string {
 
 function useAutoRotate(mapRef: React.RefObject<MapRef | null>, speed = 0.3) {
   const isInteracting = useRef(false);
-  const resumeTimeout = useRef<ReturnType<typeof setTimeout>>();
-  const animationFrame = useRef<number>();
+  const resumeTimeout = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const animationFrame = useRef<number>(undefined);
 
   useEffect(() => {
     const map = mapRef.current?.getMap();

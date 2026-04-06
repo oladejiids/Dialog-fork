@@ -50,6 +50,29 @@ func TeamScopeMiddleware(db *gorm.DB, apiBase string) gin.HandlerFunc {
 		// Store user.id for handlers to use
 		c.Set("user.id", uid)
 
+		// SECURITY: If API key auth, team.id is already set and locked to the key's team
+		// Skip the team selection lookup to prevent team switching from affecting API access
+		if _, isAPIKey := c.Get("apikey.team_locked"); isAPIKey {
+			teamIDVal, _ := c.Get("team.id")
+			teamID, _ := teamIDVal.(string)
+
+			if !config.IsSuperAdmin(uid) {
+				var cnt int64
+				if err := db.Model(&models.TeamMember{}).
+					Where("team_id = ? AND user_id = ?", teamID, uid).
+					Count(&cnt).Error; err != nil {
+					c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": gin.H{"code": "db_error", "message": "failed to verify membership"}})
+					return
+				}
+				if cnt == 0 {
+					c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": gin.H{"code": "forbidden", "message": "API key's team access denied"}})
+					return
+				}
+			}
+			c.Next()
+			return
+		}
+
 		// Find selected team for user
 		var sel models.UserCurrentTeam
 		if err := db.First(&sel, "user_id = ?", uid).Error; err != nil {

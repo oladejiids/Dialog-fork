@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     # Optional Deepgram accuracy overrides (defaults are in code)
     deepgram_model: Optional[str] = None  # Override default model if needed
     deepgram_confidence_threshold: Optional[float] = None  # Override default threshold if needed
+
+    # Faster Whisper (self-hosted) configuration
+    faster_whisper_url: Optional[str] = None  # e.g. http://<VM_IP>/stt
+    faster_whisper_api_key: Optional[str] = None
     
     class Config:
         env_file = [".env.local", ".env"]

@@ -159,6 +159,8 @@ func main() {
 		&models.TranscriptionAgentLock{},
 		&models.BroadcastMessage{},
 		&models.BroadcastReply{},
+		&models.APIKey{},
+		&models.APICallLog{},
 	); err != nil {
 		slog.Error("auto migrate", "err", err)
 		os.Exit(1)
