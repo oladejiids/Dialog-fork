@@ -670,7 +670,11 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
             return;
           }
 
-          toast.info('Meeting ended by host', { duration: 3000 });
+          const reason = typeof message.reason === 'string' ? message.reason : '';
+          const endedMessage = reason === 'all_participants_left'
+            ? 'Meeting ended because everyone left'
+            : 'Meeting ended by host';
+          toast.info(endedMessage, { duration: 3000 });
           isNavigatingRef.current = true;
           leaveCall();
 

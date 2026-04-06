@@ -66,7 +66,7 @@ func (j *MeetingMonitorJob) checkEmptyRoomTimeouts() {
 			if err == nil {
 				humanCount := 0
 				for _, p := range participants {
-					if !strings.HasPrefix(p.Identity, "recording-bot-") && !strings.HasPrefix(p.Identity, "bot-") {
+					if !services.IsAutomatedParticipantIdentity(p.Identity) {
 						humanCount++
 					}
 				}
@@ -219,8 +219,7 @@ func (j *MeetingMonitorJob) verifyRoomIsEmpty(call *models.Call) (bool, error) {
 
 	humanCount := 0
 	for _, p := range participants {
-		isBot := strings.HasPrefix(p.Identity, "recording-bot-") || strings.HasPrefix(p.Identity, "bot-")
-		if !isBot {
+		if !services.IsAutomatedParticipantIdentity(p.Identity) {
 			humanCount++
 		}
 	}

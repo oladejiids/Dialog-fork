@@ -15,7 +15,9 @@ import (
 	"time"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/services"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/livekit/protocol/auth"
 	"github.com/livekit/protocol/webhook"
 	"gorm.io/gorm"
@@ -162,9 +164,9 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 		humanCount := 0
 		var identities []string
 		for _, p := range participants {
-			isBot := strings.HasPrefix(p.Identity, "recording-bot-") || strings.HasPrefix(p.Identity, "bot-")
-			identities = append(identities, fmt.Sprintf("%s(bot=%v)", p.Identity, isBot))
-			if !isBot {
+			isAutomated := services.IsAutomatedParticipantIdentity(p.Identity)
+			identities = append(identities, fmt.Sprintf("%s(automated=%v)", p.Identity, isAutomated))
+			if !isAutomated {
 				humanCount++
 			}
 		}
@@ -186,8 +188,18 @@ func (h *Handler) HandleLiveKitWebhook(c *gin.Context) {
 			now := time.Now()
 			updates["last_empty_at"] = &now
 
-			// Room is empty; MeetingMonitorJob will handle deletion after 5 minutes
-			slog.Info("Room is empty of humans, setting LastEmptyAt", "room", webhookData.Room.Name)
+			slog.Info("Room is empty of humans, scheduling graceful call termination",
+				"room", webhookData.Room.Name,
+				"call_id", call.ID,
+				"event", webhookData.Event)
+
+			// End immediately when the last human leaves.
+			// We still keep MeetingMonitorJob as a safety fallback for missed webhooks.
+			if webhookData.Event == "participant_left" {
+				callID := call.ID
+				roomName := webhookData.Room.Name
+				go h.endCallWhenRoomIsEmpty(callID, roomName)
+			}
 		} else {
 			// Not empty, ensure last_empty_at is nil
 			updates["last_empty_at"] = nil
@@ -688,4 +700,94 @@ func (h *Handler) waitForFileExists(ctx context.Context, storagePath string, max
 	}
 
 	return false, fmt.Errorf("file not found after %d attempts", maxRetries)
+}
+
+func (h *Handler) endCallWhenRoomIsEmpty(callID uuid.UUID, roomName string) {
+	var call models.Call
+	if err := h.DB.Where("id = ? AND status = ?", callID, "active").First(&call).Error; err != nil {
+		if err != gorm.ErrRecordNotFound {
+			slog.Error("Failed to fetch active call for empty-room termination",
+				"call_id", callID,
+				"room", roomName,
+				"error", err)
+		}
+		return
+	}
+
+	if h.LiveKit != nil {
+		participants, err := h.LiveKit.ListParticipants(call.RoomName)
+		if err == nil {
+			humanCount := 0
+			for _, p := range participants {
+				if !services.IsAutomatedParticipantIdentity(p.Identity) {
+					humanCount++
+				}
+			}
+
+			// A user rejoined before shutdown started, so keep the call alive.
+			if humanCount > 0 {
+				slog.Info("Skipping empty-room termination because humans rejoined",
+					"call_id", call.ID,
+					"room", call.RoomName,
+					"human_count", humanCount)
+				h.DB.Model(&call).Updates(map[string]interface{}{
+					"active_participant_count": humanCount,
+					"last_empty_at":            nil,
+				})
+				return
+			}
+		} else {
+			// If the room is already gone, proceed with DB cleanup.
+			isRoomNotFound := strings.Contains(err.Error(), "room not found") ||
+				strings.Contains(err.Error(), "Room could not be found") ||
+				strings.Contains(err.Error(), "requested room does not exist")
+
+			if !isRoomNotFound {
+				slog.Warn("Failed to re-verify room emptiness before termination; skipping",
+					"call_id", call.ID,
+					"room", call.RoomName,
+					"error", err)
+				return
+			}
+		}
+
+		// Stop active recordings before ending the call so final output is flushed.
+		var activeRecordings []models.CallRecording
+		if err := h.DB.Where("call_id = ? AND status = ?", call.ID, "processing").Find(&activeRecordings).Error; err != nil {
+			slog.Error("Failed to fetch active recordings for empty-room termination",
+				"call_id", call.ID,
+				"error", err)
+		} else {
+			stoppedAny := false
+			for _, recording := range activeRecordings {
+				if strings.TrimSpace(recording.EgressID) == "" {
+					continue
+				}
+				if err := h.LiveKit.StopRecording(recording.EgressID); err != nil {
+					slog.Error("Failed to stop recording during empty-room termination",
+						"call_id", call.ID,
+						"egress_id", recording.EgressID,
+						"error", err)
+				} else {
+					stoppedAny = true
+				}
+			}
+
+			if stoppedAny {
+				time.Sleep(2 * time.Second)
+			}
+		}
+	}
+
+	if err := h.terminateCall(&call, "", "", "all_participants_left"); err != nil {
+		slog.Error("Failed to terminate call after room became empty",
+			"call_id", call.ID,
+			"room", call.RoomName,
+			"error", err)
+		return
+	}
+
+	slog.Info("Terminated call after last participant left",
+		"call_id", call.ID,
+		"room", call.RoomName)
 }

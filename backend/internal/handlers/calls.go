@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/services"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/sharelinks"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/utils"
 	"github.com/gin-gonic/gin"
@@ -862,7 +863,7 @@ func (h *Handler) EndCall(c *gin.Context) {
 	}
 
 	// Use terminateCall helper which handles everything
-	if err := h.terminateCall(call, "", ""); err != nil {
+	if err := h.terminateCall(call, "", "", "host_ended"); err != nil {
 		slog.Error("failed to terminate call", "err", err)
 		// We still return success as the user intent is fulfilled (call is marked ended)
 	}
@@ -1137,7 +1138,7 @@ func (h *Handler) StopRecording(c *gin.Context) {
 	}
 
 	// Terminate call after recording stops - room deletion guarantees recording stops even if API call timed out
-	if err := h.terminateCall(call, videoID, projectSlug); err != nil {
+	if err := h.terminateCall(call, videoID, projectSlug, "host_ended"); err != nil {
 		slog.Error("failed to terminate call after stopping recording", "err", err)
 	}
 
@@ -1296,8 +1297,7 @@ func (h *Handler) GetActiveCalls(c *gin.Context) {
 
 		humanCount := 0
 		for _, p := range participants {
-			isBot := strings.HasPrefix(p.Identity, "recording-bot-") || strings.HasPrefix(p.Identity, "bot-")
-			if !isBot {
+			if !services.IsAutomatedParticipantIdentity(p.Identity) {
 				humanCount++
 			}
 		}
@@ -1363,8 +1363,7 @@ func (h *Handler) GetActiveCallParticipants(c *gin.Context) {
 
 	var results []ActiveParticipantResponse
 	for _, p := range participants {
-		isBot := strings.HasPrefix(p.Identity, "recording-bot-") || strings.HasPrefix(p.Identity, "bot-")
-		if isBot {
+		if services.IsAutomatedParticipantIdentity(p.Identity) {
 			continue
 		}
 
@@ -1934,7 +1933,7 @@ func (h *Handler) UploadRecordingToProject(c *gin.Context) {
 // 1. Updates DB status to "ended"
 // 2. Deletes the room (kicking all participants) - this effectively stops recordings too
 // 3. Explicitly cleans up recordings in DB/LiveKit for correctness
-func (h *Handler) terminateCall(call *models.Call, videoID string, projectSlug string) error {
+func (h *Handler) terminateCall(call *models.Call, videoID string, projectSlug string, reason string) error {
 	now := time.Now()
 	call.Status = "ended"
 	call.EndedAt = &now
@@ -1953,9 +1952,12 @@ func (h *Handler) terminateCall(call *models.Call, videoID string, projectSlug s
 	if h.LiveKit != nil {
 		// Broadcast "call_ended" event to all participants
 		// Include videoId and projectSlug if available so frontend can navigate to the project
+		if strings.TrimSpace(reason) == "" {
+			reason = "host_ended"
+		}
 		callEndedData := map[string]interface{}{
 			"type":   "call_ended",
-			"reason": "host_ended",
+			"reason": reason,
 		}
 		if videoID != "" {
 			callEndedData["videoId"] = videoID
@@ -1966,7 +1968,7 @@ func (h *Handler) terminateCall(call *models.Call, videoID string, projectSlug s
 		payload, err := json.Marshal(callEndedData)
 		if err != nil {
 			slog.Error("failed to marshal call_ended payload", "err", err)
-			payload = []byte(`{"type": "call_ended", "reason": "host_ended"}`)
+			payload = []byte(fmt.Sprintf(`{"type":"call_ended","reason":"%s"}`, reason))
 		}
 		if err := h.LiveKit.PublishData(call.RoomName, payload); err != nil {
 			slog.Error("failed to broadcast call_ended event", "err", err, "room", call.RoomName)
