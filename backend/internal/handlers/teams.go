@@ -475,7 +475,7 @@ func (h *Handler) SwitchTeam(c *gin.Context) {
 
 // JoinTeam godoc
 //
-//	@Summary	Join a team using 4-digit code
+//	@Summary	Join a team using 4-digit code (role derived from invite)
 //	@Tags		teams
 //	@Accept		json
 //	@Produce	json
@@ -522,6 +522,17 @@ func (h *Handler) JoinTeam(c *gin.Context) {
 		respondError(c, http.StatusGone, "invite expired")
 		return
 	}
+
+	inviteRole := normalizeInviteRole(inv.Role)
+	if inviteRole != inv.Role {
+		// Normalize legacy/unknown roles to member for forward compatibility.
+		if err := h.DB.Model(&models.TeamInvite{}).Where("id = ?", inv.ID).Update("role", inviteRole).Error; err != nil {
+			slog.Warn("failed to normalize invite role", "inviteId", inv.ID, "err", err)
+		} else {
+			inv.Role = inviteRole
+		}
+	}
+
 	uid := currentUserID(c)
 	emailAny, _ := c.Get("user.email")
 	email, _ := emailAny.(string)
@@ -534,24 +545,69 @@ func (h *Handler) JoinTeam(c *gin.Context) {
 	// Check if already a member
 	var existing models.TeamMember
 	if err := h.DB.First(&existing, "team_id = ? AND user_id = ?", inv.TeamID, uid).Error; err == nil {
-		respondError(c, http.StatusConflict, "already a member of this team")
+		// Upgrade-only behavior: guest can be promoted to member via member invite.
+		existingRole := strings.ToLower(strings.TrimSpace(existing.Role))
+		if existingRole == "guest" && inviteRole == "member" {
+			if err := h.DB.Model(&models.TeamMember{}).
+				Where("team_id = ? AND user_id = ?", existing.TeamID, existing.UserID).
+				Update("role", "member").Error; err != nil {
+				respondError(c, http.StatusInternalServerError, "failed to upgrade membership")
+				return
+			}
+
+			slog.Info("team member role upgraded via invite",
+				"event", "team.member.upgraded",
+				"user_id", uid,
+				"team_id", inv.TeamID,
+				"from_role", "guest",
+				"to_role", "member",
+				"invite_code", code,
+			)
+		} else {
+			respondError(c, http.StatusConflict, "already a member of this team")
+			return
+		}
+	} else if err != gorm.ErrRecordNotFound {
+		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
 
-	// Upsert membership by user or email
-	tm := models.TeamMember{TeamID: inv.TeamID, UserID: uid, Email: email, Name: name, Role: inv.Role, AddedAt: time.Now().UTC()}
-	if err := h.DB.Create(&tm).Error; err != nil {
-		respondError(c, http.StatusInternalServerError, err.Error())
-		return
+	if existing.UserID == "" {
+		// New membership from invite role
+		tm := models.TeamMember{
+			TeamID:  inv.TeamID,
+			UserID:  uid,
+			Email:   email,
+			Name:    name,
+			Role:    inviteRole,
+			AddedAt: time.Now().UTC(),
+		}
+		if err := h.DB.Create(&tm).Error; err != nil {
+			respondError(c, http.StatusInternalServerError, err.Error())
+			return
+		}
+
+		// Log team join
+		slog.Info("team joined",
+			"event", "team.joined",
+			"user_id", uid,
+			"team_id", inv.TeamID,
+			"invite_code", code,
+			"role", inviteRole,
+		)
 	}
 
-	// Log team join
-	slog.Info("team joined",
-		"event", "team.joined",
-		"user_id", uid,
-		"team_id", inv.TeamID,
-		"invite_code", code,
-	)
+	// Refresh selected team after successful join/upgrade.
+	rec := models.UserCurrentTeam{
+		UserID: uid,
+		TeamID: inv.TeamID,
+	}
+	if err := h.DB.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "user_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"team_id", "updated_at"}),
+	}).Create(&rec).Error; err != nil {
+		slog.Warn("failed to switch current team after join", "userId", uid, "teamId", inv.TeamID, "err", err)
+	}
 
 	// Auto-join project if meeting code provided (for guest users)
 	if reqBody.MeetingCode != "" {
@@ -660,7 +716,7 @@ func (h *Handler) GetTeamInfoByCode(c *gin.Context) {
 
 // GenerateInviteCode godoc
 //
-//	@Summary	Generate or get existing invite code for a specific team
+//	@Summary	Generate or get existing member invite code for a specific team
 //	@Tags		teams
 //	@Produce	json
 //	@Param		teamId	path		string	true	"Team ID"
@@ -675,10 +731,17 @@ func (h *Handler) GenerateInviteCode(c *gin.Context) {
 		return
 	}
 
-	// Check for existing active invite
+	// Check for existing active member-intent invite.
 	var inv models.TeamInvite
-	if err := h.DB.Where("team_id = ? AND expires_at > ?", teamID, time.Now().UTC()).First(&inv).Error; err == nil {
-		// Found active, return it
+	if err := h.DB.
+		Where("team_id = ? AND expires_at > ? AND (role = ? OR role = '' OR role IS NULL)",
+			teamID, time.Now().UTC(), "member").
+		Order("created_at DESC").
+		First(&inv).Error; err == nil {
+		// Normalize legacy blank role to member and reuse token.
+		if strings.TrimSpace(strings.ToLower(inv.Role)) != "member" {
+			_ = h.DB.Model(&models.TeamInvite{}).Where("id = ?", inv.ID).Update("role", "member").Error
+		}
 		c.JSON(http.StatusOK, GetTeamInviteCodeResponse{Code: inv.Token})
 		return
 	}
@@ -703,7 +766,7 @@ func (h *Handler) GenerateInviteCode(c *gin.Context) {
 		TeamID:    teamID,
 		Token:     token,
 		Email:     "",
-		Role:      "",
+		Role:      "member",
 		InvitedBy: nil,
 		CreatedAt: time.Now().UTC(),
 		ExpiresAt: time.Now().UTC().Add(24 * time.Hour),
@@ -724,6 +787,17 @@ func (h *Handler) GenerateInviteCode(c *gin.Context) {
 	)
 
 	c.JSON(http.StatusOK, GetTeamInviteCodeResponse{Code: token})
+}
+
+func normalizeInviteRole(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "guest":
+		return "guest"
+	case "member":
+		return "member"
+	default:
+		return "member"
+	}
 }
 
 // @Summary	Remove a member from a team

@@ -28,6 +28,7 @@ func setupCalls(t *testing.T) (*gorm.DB, *Handler, *gin.Engine) {
 		&models.User{},
 		&models.Team{},
 		&models.TeamMember{},
+		&models.TeamInvite{},
 		&models.UserCurrentTeam{},
 		&models.Project{},
 		&models.ProjectMember{},
@@ -55,6 +56,146 @@ func setupCalls(t *testing.T) (*gorm.DB, *Handler, *gin.Engine) {
 	r := gin.New()
 	r.Use(gin.Recovery())
 	return db, h, r
+}
+
+func TestGetTeamInviteCodeByMeetingCode_CreatesGuestInvite(t *testing.T) {
+	db, h, r := setupCalls(t)
+
+	teamID := uuid.New().String()
+	teamUUID, err := uuid.Parse(teamID)
+	if err != nil {
+		t.Fatalf("parse team uuid: %v", err)
+	}
+
+	project := models.Project{
+		Slug:   "proj-guest-invite",
+		Name:   "Guest Invite Project",
+		TeamID: teamID,
+	}
+	call := models.Call{
+		ProjectSlug: project.Slug,
+		RoomName:    "room-guest-invite",
+		MeetingCode: "123-456-789",
+		Title:       "Guest Invite Meeting",
+		Status:      "scheduled",
+		TeamID:      &teamUUID,
+	}
+
+	if err := db.Create(&models.Team{ID: teamID, Name: "Guest Team"}).Error; err != nil {
+		t.Fatalf("seed team: %v", err)
+	}
+	if err := db.Create(&project).Error; err != nil {
+		t.Fatalf("seed project: %v", err)
+	}
+	if err := db.Create(&call).Error; err != nil {
+		t.Fatalf("seed call: %v", err)
+	}
+
+	r.GET("/calls/team-invite-code/:meetingCode", h.GetTeamInviteCodeByMeetingCode)
+
+	req := httptest.NewRequest(http.MethodGet, "/calls/team-invite-code/"+call.MeetingCode, nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+
+	var resp struct {
+		TeamInviteCode string `json:"teamInviteCode"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if resp.TeamInviteCode == "" {
+		t.Fatalf("expected team invite code")
+	}
+
+	var inv models.TeamInvite
+	if err := db.First(&inv, "team_id = ? AND token = ?", teamID, resp.TeamInviteCode).Error; err != nil {
+		t.Fatalf("load invite: %v", err)
+	}
+	if inv.Role != "guest" {
+		t.Fatalf("expected invite role guest, got %q", inv.Role)
+	}
+}
+
+func TestGetTeamInviteCodeByMeetingCode_DoesNotReuseMemberInvite(t *testing.T) {
+	db, h, r := setupCalls(t)
+
+	teamID := uuid.New().String()
+	teamUUID, err := uuid.Parse(teamID)
+	if err != nil {
+		t.Fatalf("parse team uuid: %v", err)
+	}
+
+	project := models.Project{
+		Slug:   "proj-guest-separation",
+		Name:   "Guest Separation Project",
+		TeamID: teamID,
+	}
+	call := models.Call{
+		ProjectSlug: project.Slug,
+		RoomName:    "room-guest-separation",
+		MeetingCode: "987-654-321",
+		Title:       "Guest Separation Meeting",
+		Status:      "scheduled",
+		TeamID:      &teamUUID,
+	}
+
+	if err := db.Create(&models.Team{ID: teamID, Name: "Guest Team"}).Error; err != nil {
+		t.Fatalf("seed team: %v", err)
+	}
+	if err := db.Create(&project).Error; err != nil {
+		t.Fatalf("seed project: %v", err)
+	}
+	if err := db.Create(&call).Error; err != nil {
+		t.Fatalf("seed call: %v", err)
+	}
+
+	memberInvite := models.TeamInvite{
+		ID:        uuid.NewString(),
+		TeamID:    teamID,
+		Email:     "",
+		Role:      "member",
+		Token:     "1111",
+		CreatedAt: time.Now().UTC(),
+		ExpiresAt: time.Now().UTC().Add(2 * time.Hour),
+	}
+	if err := db.Create(&memberInvite).Error; err != nil {
+		t.Fatalf("seed member invite: %v", err)
+	}
+
+	r.GET("/calls/team-invite-code/:meetingCode", h.GetTeamInviteCodeByMeetingCode)
+
+	req := httptest.NewRequest(http.MethodGet, "/calls/team-invite-code/"+call.MeetingCode, nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+
+	var resp struct {
+		TeamInviteCode string `json:"teamInviteCode"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if resp.TeamInviteCode == "" {
+		t.Fatalf("expected team invite code")
+	}
+	if resp.TeamInviteCode == memberInvite.Token {
+		t.Fatalf("expected guest invite code, got member invite token %q", resp.TeamInviteCode)
+	}
+
+	var guestInvite models.TeamInvite
+	if err := db.First(&guestInvite, "team_id = ? AND token = ?", teamID, resp.TeamInviteCode).Error; err != nil {
+		t.Fatalf("load guest invite: %v", err)
+	}
+	if guestInvite.Role != "guest" {
+		t.Fatalf("expected guest invite role, got %q", guestInvite.Role)
+	}
 }
 
 // TestCreateCall tests basic call creation

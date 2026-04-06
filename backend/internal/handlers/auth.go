@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Me godoc
@@ -192,9 +193,8 @@ func contextBool(c *gin.Context, key string) (bool, bool) {
 	return false, false
 }
 
-// CompleteSignup handles the final step of user signup after Hanko authentication
-// At this point, the user is already authenticated via Hanko (has session cookie)
-// We just need to create their User record in our DB and add them to the team
+// CompleteSignup handles the final step of user signup after Hanko authentication.
+// Meeting-code signups receive guest access for both team/project participation.
 //
 // @Summary Complete user signup with meeting invite
 // @Tags auth
@@ -272,6 +272,8 @@ func (h *Handler) CompleteSignup(c *gin.Context) {
 		return
 	}
 
+	teamID := call.TeamID.String()
+
 	// Check if User Already Exists
 	var existingUser models.User
 	err = h.DB.Where("id = ?", hankoUserID).First(&existingUser).Error
@@ -281,18 +283,18 @@ func (h *Handler) CompleteSignup(c *gin.Context) {
 		slog.Info("user already exists, checking team membership", "userId", hankoUserID)
 
 		var membership models.TeamMember
-		err = h.DB.Where("user_id = ? AND team_id = ?", hankoUserID.String(), call.TeamID.String()).
+		err = h.DB.Where("user_id = ? AND team_id = ?", hankoUserID.String(), teamID).
 			First(&membership).Error
 
 		if err == gorm.ErrRecordNotFound {
-			// Add to team
+			// Meeting-signup path creates guest team membership by default.
 			now := time.Now()
 			membership = models.TeamMember{
 				UserID:  hankoUserID.String(),
-				TeamID:  call.TeamID.String(),
+				TeamID:  teamID,
 				Email:   email,
 				Name:    name,
-				Role:    "member",
+				Role:    "guest",
 				AddedAt: now,
 			}
 			if err := h.DB.Create(&membership).Error; err != nil {
@@ -300,7 +302,29 @@ func (h *Handler) CompleteSignup(c *gin.Context) {
 				respondError(c, http.StatusInternalServerError, "Failed to add to team")
 				return
 			}
-			slog.Info("added existing user to team", "userId", hankoUserID, "teamId", call.TeamID)
+			slog.Info("added existing user to team as guest", "userId", hankoUserID, "teamId", call.TeamID)
+		} else if err != nil {
+			slog.Error("failed to check existing team membership", "err", err)
+			respondError(c, http.StatusInternalServerError, "Failed to check team membership")
+			return
+		} else {
+			// Keep owner/member as-is; keep guest as-is. Unknown legacy values are preserved.
+			role := strings.ToLower(strings.TrimSpace(membership.Role))
+			switch role {
+			case "owner", "member", "guest":
+				// no-op
+			default:
+				slog.Warn("unexpected team role during complete signup; leaving unchanged",
+					"userId", hankoUserID,
+					"teamId", teamID,
+					"role", membership.Role)
+			}
+		}
+
+		if err := h.setCurrentTeam(hankoUserID.String(), teamID); err != nil {
+			slog.Error("failed to set current team", "err", err, "userId", hankoUserID, "teamId", teamID)
+			respondError(c, http.StatusInternalServerError, "Failed to set active team")
+			return
 		}
 
 		// Add User to Project with "guest" role (for existing users too)
@@ -343,10 +367,10 @@ func (h *Handler) CompleteSignup(c *gin.Context) {
 
 		c.JSON(http.StatusOK, gin.H{
 			"userId":      existingUser.ID,
-			"teamId":      call.TeamID.String(),
+			"teamId":      teamID,
 			"projectSlug": call.ProjectSlug,
 			"role":        "guest",
-			"message":     "Added to team and project successfully",
+			"message":     "Added to team and project with guest access",
 		})
 		return
 	}
@@ -376,13 +400,13 @@ func (h *Handler) CompleteSignup(c *gin.Context) {
 		return
 	}
 
-	// Add User to Team
+	// Add User to Team as guest for meeting-signup flow.
 	membership := models.TeamMember{
 		UserID:  hankoUserID.String(),
-		TeamID:  call.TeamID.String(),
+		TeamID:  teamID,
 		Email:   email,
 		Name:    name,
-		Role:    "member",
+		Role:    "guest",
 		AddedAt: now,
 	}
 
@@ -392,7 +416,13 @@ func (h *Handler) CompleteSignup(c *gin.Context) {
 		return
 	}
 
-	slog.Info("added new user to team", "userId", hankoUserID, "teamId", call.TeamID)
+	if err := h.setCurrentTeam(hankoUserID.String(), teamID); err != nil {
+		slog.Error("failed to set current team", "err", err, "userId", hankoUserID, "teamId", teamID)
+		respondError(c, http.StatusInternalServerError, "Failed to set active team")
+		return
+	}
+
+	slog.Info("added new user to team as guest", "userId", hankoUserID, "teamId", call.TeamID)
 
 	// Add User to Project with "guest" role
 	if call.ProjectSlug != "" {
@@ -468,9 +498,22 @@ func (h *Handler) CompleteSignup(c *gin.Context) {
 	// Success Response
 	c.JSON(http.StatusCreated, gin.H{
 		"userId":      user.ID,
-		"teamId":      call.TeamID.String(),
+		"teamId":      teamID,
 		"projectSlug": call.ProjectSlug,
 		"role":        "guest",
-		"message":     "Account created and joined team and project successfully",
+		"message":     "Account created with guest access to team and project",
 	})
+}
+
+func (h *Handler) setCurrentTeam(userID, teamID string) error {
+	rec := models.UserCurrentTeam{
+		UserID:    userID,
+		TeamID:    teamID,
+		UpdatedAt: time.Now().UTC(),
+	}
+
+	return h.DB.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "user_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"team_id", "updated_at"}),
+	}).Create(&rec).Error
 }

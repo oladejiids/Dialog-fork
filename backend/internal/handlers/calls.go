@@ -2263,8 +2263,8 @@ func (h *Handler) CreateRSVPsForCall(callID uuid.UUID, userIDs []string) error {
 }
 
 // GetTeamInviteCodeByMeetingCode godoc
-// @Summary Get team invite code for a meeting
-// @Description Returns the 4-digit team invite code for the organization that owns the meeting
+// @Summary Get guest invite code for a meeting
+// @Description Returns/creates a 4-digit guest-intent team invite code for the organization that owns the meeting
 // @Tags calls
 // @Produce json
 // @Param meetingCode path string true "Meeting code (e.g., 123-456-789)"
@@ -2311,7 +2311,7 @@ func (h *Handler) GetTeamInviteCodeByMeetingCode(c *gin.Context) {
 	}
 
 	var invite models.TeamInvite
-	err := h.DB.Where("team_id = ? AND expires_at > ?", teamID, time.Now().UTC()).
+	err := h.DB.Where("team_id = ? AND expires_at > ? AND role = ?", teamID, time.Now().UTC(), "guest").
 		Order("created_at DESC").
 		First(&invite).Error
 
@@ -2323,7 +2323,7 @@ func (h *Handler) GetTeamInviteCodeByMeetingCode(c *gin.Context) {
 				TeamID:    teamID,
 				Token:     token,
 				Email:     "",
-				Role:      "",
+				Role:      "guest",
 				InvitedBy: nil,
 				CreatedAt: time.Now().UTC(),
 				ExpiresAt: time.Now().UTC().Add(24 * time.Hour),

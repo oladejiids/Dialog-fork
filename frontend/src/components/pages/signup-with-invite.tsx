@@ -1,56 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiUrl } from '@/lib/api';
-import { useGuestOnboarding, type GuestOnboardingData } from '@/hooks/useGuestOnboarding';
 
 export function SignupWithInvitePage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const meetingCode = searchParams.get('invite');
   const isGuest = searchParams.get('guest') === 'true';
-  const { save } = useGuestOnboarding();
-  const [teamInviteCode, setTeamInviteCode] = useState<string | null>(null);
-  const [projectSlug, setProjectSlug] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!meetingCode) return;
-
-    fetch(apiUrl(`calls/team-invite-code/${encodeURIComponent(meetingCode)}`), {
-      credentials: 'include',
-    })
-      .then(async res => {
-        if (res.ok) {
-          return res.json();
-        }
-        
-        const errorData = await res.json().catch(() => ({ error: { message: 'Unknown error' } }));
-        const errorMessage = errorData.error?.message || errorData.message || 'Failed to fetch team invite code';
-        
-        if (res.status === 400) {
-          throw new Error(errorMessage || 'This meeting is not associated with a team. Please contact the meeting organizer.');
-        } else if (res.status === 404) {
-          throw new Error('Meeting not found. Please check the meeting code and try again.');
-        } else {
-          throw new Error(errorMessage);
-        }
-      })
-      .then(data => {
-        if (data.teamInviteCode) {
-          setTeamInviteCode(data.teamInviteCode);
-          localStorage.setItem('guest_team_invite_code', data.teamInviteCode);
-        }
-        
-        if (data.projectSlug) {
-          setProjectSlug(data.projectSlug);
-        }
-      })
-      .catch(err => {
-        toast.error(err.message || 'Failed to load invite information');
-      });
-  }, [meetingCode]);
+  const returnTo = searchParams.get('returnTo');
 
   useEffect(() => {
     const hankoApi = import.meta.env.VITE_HANKO_API_URL;
@@ -84,45 +44,6 @@ export function SignupWithInvitePage() {
             return;
           }
 
-          let finalTeamInviteCode = teamInviteCode;
-          let finalProjectSlug = projectSlug;
-          
-          if (!finalTeamInviteCode) {
-            const backupCode = localStorage.getItem('guest_team_invite_code');
-            
-            if (backupCode) {
-              finalTeamInviteCode = backupCode;
-            } else {
-              try {
-                const inviteRes = await fetch(apiUrl(`calls/team-invite-code/${encodeURIComponent(meetingCode)}`), {
-                  credentials: 'include',
-                });
-                
-                if (inviteRes.ok) {
-                  const inviteData = await inviteRes.json();
-                  finalTeamInviteCode = inviteData.teamInviteCode;
-                  finalProjectSlug = inviteData.projectSlug || finalProjectSlug;
-                  
-                  if (!finalTeamInviteCode) {
-                    throw new Error('Team invite code not found in response');
-                  }
-                } else {
-                  const errorData = await inviteRes.json().catch(() => ({ error: { message: 'Unknown error' } }));
-                  const errorMessage = errorData.error?.message || errorData.message || 'Failed to fetch team invite code';
-                  throw new Error(errorMessage);
-                }
-              } catch (err) {
-                toast.error(err instanceof Error ? err.message : 'Failed to fetch team invite code. Please contact the meeting organizer.');
-                return;
-              }
-            }
-          }
-          
-          if (!finalTeamInviteCode || finalTeamInviteCode.length !== 4) {
-            toast.error('Team invite code is invalid. Please contact the meeting organizer.');
-            return;
-          }
-
           const guestSession = localStorage.getItem('guest_session');
           const guestSessionId = guestSession 
             ? JSON.parse(guestSession).guestId 
@@ -141,31 +62,10 @@ export function SignupWithInvitePage() {
             });
 
             if (response.ok) {
-              const data = await response.json();
+              await response.json();
 
               if (guestSessionId) {
                 localStorage.removeItem('guest_session');
-              }
-
-              finalProjectSlug = data.projectSlug || finalProjectSlug;
-              
-              if (!finalTeamInviteCode) {
-                finalTeamInviteCode = localStorage.getItem('guest_team_invite_code');
-              }
-              
-              if (isGuest && meetingCode) {
-                if (!finalTeamInviteCode) {
-                  toast.error('Failed to get team invite code. Please contact the meeting organizer.');
-                  return;
-                }
-                
-                const guestDataToSave: Partial<GuestOnboardingData> = {
-                  meetingCode,
-                  teamInviteCode: finalTeamInviteCode,
-                  projectSlug: finalProjectSlug || '',
-                  isGuest: true,
-                };
-                save(guestDataToSave);
               }
 
               localStorage.removeItem('guest_team_invite_code');
@@ -173,7 +73,8 @@ export function SignupWithInvitePage() {
               localStorage.removeItem('onboarding_meeting_code');
 
               setTimeout(() => {
-                navigate('/onboarding?guest=true', { replace: true })
+                const destination = returnTo || `/live-call/${meetingCode}`;
+                navigate(destination, { replace: true });
               }, 100)
             } else {
               const error = await response.json();
@@ -183,19 +84,6 @@ export function SignupWithInvitePage() {
               } else {
                 const errorMessage = error.error?.message || error.message || 'Failed to complete signup';
                 toast.error(errorMessage);
-                
-                if (isGuest && meetingCode) {
-                  const fallbackData: Partial<GuestOnboardingData> = {
-                    meetingCode,
-                    teamInviteCode: teamInviteCode || undefined,
-                    projectSlug: projectSlug || '',
-                    isGuest: true,
-                  };
-                  save(fallbackData);
-                  setTimeout(() => {
-                    navigate('/onboarding?guest=true', { replace: true });
-                  }, 100);
-                }
               }
             }
           } catch {
@@ -211,7 +99,7 @@ export function SignupWithInvitePage() {
     return () => {
       unsubscribe?.();
     };
-  }, [meetingCode, teamInviteCode, isGuest, navigate, projectSlug, save]);
+  }, [meetingCode, isGuest, navigate, returnTo]);
 
   if (!meetingCode) {
     return (

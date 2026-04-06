@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
@@ -241,6 +242,124 @@ func TestGenerateInviteCode_ReusesActiveToken(t *testing.T) {
 	}
 	if count != 1 {
 		t.Fatalf("expected single invite, got %d", count)
+	}
+
+	var inv models.TeamInvite
+	if err := h.DB.First(&inv, "team_id = ? AND token = ?", teamID, first.Code).Error; err != nil {
+		t.Fatalf("load invite: %v", err)
+	}
+	if inv.Role != "member" {
+		t.Fatalf("expected invite role member, got %q", inv.Role)
+	}
+}
+
+func TestJoinTeam_UpgradesGuestToMemberViaMemberInvite(t *testing.T) {
+	db, h, r := setupFullHandlersTest(t)
+	teamID := "team-upgrade"
+	userID := "user-guest"
+
+	if err := db.Create(&models.Team{ID: teamID, Name: "Upgrade Team"}).Error; err != nil {
+		t.Fatalf("seed team: %v", err)
+	}
+	if err := db.Create(&models.TeamMember{
+		TeamID:  teamID,
+		UserID:  userID,
+		Email:   "guest@example.com",
+		Name:    "Guest User",
+		Role:    "guest",
+		AddedAt: time.Now().UTC(),
+	}).Error; err != nil {
+		t.Fatalf("seed team member: %v", err)
+	}
+	if err := db.Create(&models.TeamInvite{
+		ID:        "invite-member-upgrade",
+		TeamID:    teamID,
+		Email:     "",
+		Role:      "member",
+		Token:     "1234",
+		CreatedAt: time.Now().UTC(),
+		ExpiresAt: time.Now().UTC().Add(2 * time.Hour),
+	}).Error; err != nil {
+		t.Fatalf("seed team invite: %v", err)
+	}
+
+	r.Use(func(c *gin.Context) {
+		c.Set("user.subject", userID)
+		c.Set("user.email", "guest@example.com")
+		c.Set("user.name", "Guest User")
+		c.Next()
+	})
+	r.POST("/teams/join/:code", h.JoinTeam)
+
+	req := httptest.NewRequest(http.MethodPost, "/teams/join/1234", bytes.NewReader([]byte(`{}`)))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+
+	var member models.TeamMember
+	if err := db.First(&member, "team_id = ? AND user_id = ?", teamID, userID).Error; err != nil {
+		t.Fatalf("load member: %v", err)
+	}
+	if member.Role != "member" {
+		t.Fatalf("expected upgraded role member, got %q", member.Role)
+	}
+}
+
+func TestJoinTeam_BlankInviteRoleDefaultsToMember(t *testing.T) {
+	db, h, r := setupFullHandlersTest(t)
+	teamID := "team-legacy-invite"
+	userID := "new-user"
+
+	if err := db.Create(&models.Team{ID: teamID, Name: "Legacy Team"}).Error; err != nil {
+		t.Fatalf("seed team: %v", err)
+	}
+	if err := db.Create(&models.TeamInvite{
+		ID:        "invite-legacy-blank-role",
+		TeamID:    teamID,
+		Email:     "",
+		Role:      "",
+		Token:     "5678",
+		CreatedAt: time.Now().UTC(),
+		ExpiresAt: time.Now().UTC().Add(2 * time.Hour),
+	}).Error; err != nil {
+		t.Fatalf("seed team invite: %v", err)
+	}
+
+	r.Use(func(c *gin.Context) {
+		c.Set("user.subject", userID)
+		c.Set("user.email", "newuser@example.com")
+		c.Set("user.name", "New User")
+		c.Next()
+	})
+	r.POST("/teams/join/:code", h.JoinTeam)
+
+	req := httptest.NewRequest(http.MethodPost, "/teams/join/5678", bytes.NewReader([]byte(`{}`)))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+
+	var member models.TeamMember
+	if err := db.First(&member, "team_id = ? AND user_id = ?", teamID, userID).Error; err != nil {
+		t.Fatalf("load member: %v", err)
+	}
+	if member.Role != "member" {
+		t.Fatalf("expected member role for legacy blank invite, got %q", member.Role)
+	}
+
+	var invite models.TeamInvite
+	if err := db.First(&invite, "id = ?", "invite-legacy-blank-role").Error; err != nil {
+		t.Fatalf("reload invite: %v", err)
+	}
+	if invite.Role != "member" {
+		t.Fatalf("expected normalized invite role member, got %q", invite.Role)
 	}
 }
 
