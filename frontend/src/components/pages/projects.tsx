@@ -21,6 +21,7 @@ import {
   Check,
   PenTool,
   ArrowRightLeft,
+  FileText,
 } from "lucide-react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "@/context/AuthContext";
@@ -918,6 +919,12 @@ export default function ProjectsIndexPage() {
                             >
                               <Users className="size-4 text-muted-foreground" />
                               <span>Members</span>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onClick={() => navigate(`/projects/${p.slug}/spec`)}
+                            >
+                              <FileText className="size-4 text-muted-foreground" />
+                              <span>Spec workspace</span>
                             </DropdownMenuItem>
                             {isProjectOwner(p) && (
                               <>

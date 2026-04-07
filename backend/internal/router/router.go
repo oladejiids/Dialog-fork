@@ -196,6 +196,8 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.POST("/files", h.CreateFile)
 	protected.GET("/files", h.ListFiles)
 	protected.GET("/files/:id", h.GetFile)
+	protected.DELETE("/files/:id", h.DeleteFile)
+	protected.GET("/files/:id/links", h.GetFileLinks)
 	protected.GET("/files/:id/download", h.DownloadFile)
 	protected.GET("/files/:id/preview", h.PreviewFile)
 	protected.POST("/files/:id/uploads/multipart/initiate", h.InitiateFileMultipart)

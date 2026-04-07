@@ -43,6 +43,17 @@ export type ContextFileItem = {
   file: FileAsset;
 };
 
+export type FileOriginLink = {
+  id: string;
+  contextType: FileContextType;
+  contextId: string;
+  caption?: string | null;
+  createdAt: string;
+  viewPath?: string;
+  viewLabel?: string;
+  projectSlug?: string | null;
+};
+
 type MultipartPartRequest = {
   uploadId: string;
   parts: number[];
@@ -167,6 +178,28 @@ export function getFileDownloadUrl(fileId: string): string {
 
 export function getFilePreviewUrl(fileId: string): string {
   return apiUrl(`files/${fileId}/preview`);
+}
+
+export async function deleteFileAsset(fileId: string): Promise<void> {
+  const response = await fetch(apiUrl(`files/${fileId}`), {
+    method: "DELETE",
+    credentials: "include",
+  });
+  if (!response.ok) {
+    await throwApiError(response, "Failed to delete file");
+  }
+}
+
+export async function listFileOrigins(fileId: string): Promise<FileOriginLink[]> {
+  const response = await fetch(apiUrl(`files/${fileId}/links`), {
+    credentials: "include",
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    await throwApiError(response, "Failed to load file origins");
+  }
+  const data = await readJson<{ items?: FileOriginLink[] }>(response);
+  return Array.isArray(data.items) ? data.items : [];
 }
 
 export async function listFilesHub(filters: FileListFilters = {}): Promise<{

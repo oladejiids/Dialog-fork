@@ -29,19 +29,19 @@ const (
 )
 
 var blockedFileExtensions = map[string]bool{
-	".bat": true,
-	".cmd": true,
-	".com": true,
-	".cpl": true,
-	".exe": true,
-	".js":  true,
-	".jse": true,
-	".msi": true,
-	".ps1": true,
+	".bat":  true,
+	".cmd":  true,
+	".com":  true,
+	".cpl":  true,
+	".exe":  true,
+	".js":   true,
+	".jse":  true,
+	".msi":  true,
+	".ps1":  true,
 	".psm1": true,
-	".scr": true,
-	".sh":  true,
-	".vbs": true,
+	".scr":  true,
+	".sh":   true,
+	".vbs":  true,
 }
 
 func isPreviewableMime(m string) bool {
@@ -83,11 +83,11 @@ func validateAttachmentInput(name, mimeType string, size int64) error {
 
 func (h *Handler) CreateFile(c *gin.Context) {
 	var req struct {
-		Name       string  `json:"name"`
-		MimeType   string  `json:"mimeType"`
-		SizeBytes  int64   `json:"sizeBytes"`
+		Name        string  `json:"name"`
+		MimeType    string  `json:"mimeType"`
+		SizeBytes   int64   `json:"sizeBytes"`
 		ProjectSlug *string `json:"projectSlug"`
-		Checksum   *string `json:"checksum"`
+		Checksum    *string `json:"checksum"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		respondError(c, http.StatusBadRequest, "invalid request")
@@ -135,11 +135,11 @@ func (h *Handler) CreateFile(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusCreated, gin.H{
-		"id":         file.ID,
-		"name":       file.Name,
-		"mimeType":   file.MimeType,
-		"sizeBytes":  file.SizeBytes,
-		"state":      file.State,
+		"id":          file.ID,
+		"name":        file.Name,
+		"mimeType":    file.MimeType,
+		"sizeBytes":   file.SizeBytes,
+		"state":       file.State,
 		"previewable": file.Previewable,
 		"upload": gin.H{
 			"type":        "multipart",
@@ -246,9 +246,27 @@ func (h *Handler) ListFiles(c *gin.Context) {
 	offset := parseOffset(c)
 	projectSlug := strings.TrimSpace(c.Query("project"))
 	contextType := strings.TrimSpace(c.Query("contextType"))
+	contextID := strings.TrimSpace(c.Query("contextId"))
 	uploader := strings.TrimSpace(c.Query("uploader"))
 	mimeType := strings.TrimSpace(c.Query("mime"))
 	q := strings.TrimSpace(c.Query("q"))
+	dateFrom := strings.TrimSpace(c.Query("dateFrom"))
+	dateTo := strings.TrimSpace(c.Query("dateTo"))
+	parseDate := func(value string, endOfDay bool) (time.Time, bool) {
+		if value == "" {
+			return time.Time{}, false
+		}
+		if parsed, err := time.Parse(time.RFC3339, value); err == nil {
+			return parsed.UTC(), true
+		}
+		if parsed, err := time.Parse("2006-01-02", value); err == nil {
+			if endOfDay {
+				parsed = parsed.Add(23*time.Hour + 59*time.Minute + 59*time.Second)
+			}
+			return parsed.UTC(), true
+		}
+		return time.Time{}, false
+	}
 
 	tx := h.DB.Model(&models.FileAsset{}).Where("team_id = ?", teamID).Order("created_at DESC")
 	if projectSlug != "" {
@@ -266,11 +284,21 @@ func (h *Handler) ListFiles(c *gin.Context) {
 	if q != "" {
 		tx = tx.Where("LOWER(name) LIKE ?", "%"+strings.ToLower(q)+"%")
 	}
-	if contextType != "" {
-		tx = tx.Joins("JOIN file_links fl ON fl.file_id = file_assets.id AND fl.context_type = ?", contextType).Distinct()
-		if contextID := strings.TrimSpace(c.Query("contextId")); contextID != "" {
+	if from, ok := parseDate(dateFrom, false); ok {
+		tx = tx.Where("created_at >= ?", from)
+	}
+	if to, ok := parseDate(dateTo, true); ok {
+		tx = tx.Where("created_at <= ?", to)
+	}
+	if contextType != "" || contextID != "" {
+		tx = tx.Joins("JOIN file_links fl ON fl.file_id = file_assets.id")
+		if contextType != "" {
+			tx = tx.Where("fl.context_type = ?", contextType)
+		}
+		if contextID != "" {
 			tx = tx.Where("fl.context_id = ?", contextID)
 		}
+		tx = tx.Distinct()
 	}
 
 	var total int64
@@ -285,6 +313,107 @@ func (h *Handler) ListFiles(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"items": files, "total": total, "limit": limit, "offset": offset})
+}
+
+func (h *Handler) DeleteFile(c *gin.Context) {
+	file, ok := h.ensureFileWritePermission(c, c.Param("id"))
+	if !ok {
+		return
+	}
+
+	if err := h.Store.Delete(c.Request.Context(), file.StorageKey); err != nil {
+		// Keep going so metadata does not remain orphaned if object already missing.
+	}
+
+	if err := h.DB.Where("id = ? AND team_id = ?", file.ID, c.GetString("team.id")).Delete(&models.FileAsset{}).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "failed to delete file")
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (h *Handler) GetFileLinks(c *gin.Context) {
+	file, ok := h.ensureFileReadPermission(c, c.Param("id"))
+	if !ok {
+		return
+	}
+	type linkDetail struct {
+		ID          string    `json:"id"`
+		ContextType string    `json:"contextType"`
+		ContextID   string    `json:"contextId"`
+		Caption     *string   `json:"caption,omitempty"`
+		CreatedAt   time.Time `json:"createdAt"`
+		ViewPath    string    `json:"viewPath,omitempty"`
+		ViewLabel   string    `json:"viewLabel,omitempty"`
+		ProjectSlug *string   `json:"projectSlug,omitempty"`
+	}
+
+	var links []models.FileLink
+	if err := h.DB.Where("file_id = ?", file.ID).Order("created_at DESC").Find(&links).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "failed to load file links")
+		return
+	}
+
+	out := make([]linkDetail, 0, len(links))
+	for _, link := range links {
+		detail := linkDetail{
+			ID:          link.ID,
+			ContextType: link.ContextType,
+			ContextID:   link.ContextID,
+			Caption:     link.Caption,
+			CreatedAt:   link.CreatedAt,
+		}
+
+		switch link.ContextType {
+		case "project":
+			detail.ViewPath = "/projects/" + link.ContextID
+			detail.ViewLabel = "Project"
+			detail.ProjectSlug = &link.ContextID
+		case "project_spec":
+			detail.ViewPath = "/projects/" + link.ContextID + "/spec"
+			detail.ViewLabel = "Spec Workspace"
+			detail.ProjectSlug = &link.ContextID
+		case "task":
+			var task models.Task
+			if err := h.DB.Select("project_slug, number").First(&task, "id = ? AND team_id = ?", link.ContextID, c.GetString("team.id")).Error; err == nil {
+				num := strconv.FormatInt(task.Number, 10)
+				detail.ViewPath = "/tasks/" + task.ProjectSlug + "/" + num
+				detail.ViewLabel = "Task"
+				detail.ProjectSlug = &task.ProjectSlug
+			}
+		case "task_comment":
+			var activity models.TaskActivity
+			if err := h.DB.Select("task_id").First(&activity, "id = ?", link.ContextID).Error; err == nil {
+				var task models.Task
+				if err := h.DB.Select("project_slug, number").First(&task, "id = ? AND team_id = ?", activity.TaskID, c.GetString("team.id")).Error; err == nil {
+					num := strconv.FormatInt(task.Number, 10)
+					detail.ViewPath = "/tasks/" + task.ProjectSlug + "/" + num
+					detail.ViewLabel = "Task Comment"
+					detail.ProjectSlug = &task.ProjectSlug
+				}
+			}
+		case "broadcast":
+			detail.ViewPath = "/"
+			detail.ViewLabel = "Broadcast"
+		case "broadcast_reply":
+			detail.ViewPath = "/"
+			detail.ViewLabel = "Broadcast Reply"
+		case "call", "meeting", "call_chat":
+			detail.ViewPath = "/live-call/" + link.ContextID
+			detail.ViewLabel = "Meeting"
+		case "video":
+			var video models.Video
+			if err := h.DB.Select("id, project_slug").First(&video, "id = ? AND team_id = ?", link.ContextID, c.GetString("team.id")).Error; err == nil {
+				detail.ViewPath = "/projects/" + video.ProjectSlug + "/" + video.ID
+				detail.ViewLabel = "Video"
+				detail.ProjectSlug = &video.ProjectSlug
+			}
+		}
+
+		out = append(out, detail)
+	}
+
+	c.JSON(http.StatusOK, gin.H{"items": out})
 }
 
 func (h *Handler) GetFile(c *gin.Context) {

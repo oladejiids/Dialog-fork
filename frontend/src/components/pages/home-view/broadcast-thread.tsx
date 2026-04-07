@@ -184,7 +184,7 @@ export function BroadcastThread({
               renderText={() => <p>{message.content}</p>}
             />
             <div className="mt-2">
-              <AttachmentList items={messageFiles} compact emptyText="No files attached." />
+              <AttachmentList items={messageFiles} compact showEmptyState={false} />
             </div>
           </div>
 
@@ -224,7 +224,7 @@ export function BroadcastThread({
                   <AttachmentList
                     items={replyFilesById[reply.id] ?? []}
                     compact
-                    emptyText="No files attached."
+                    showEmptyState={false}
                   />
                 </div>
               </div>

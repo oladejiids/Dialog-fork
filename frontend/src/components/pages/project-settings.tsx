@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams, Link } from 'react-router-dom'
+import { useNavigate, useParams, Link, useLocation } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from '@/components/ui/card'
 import {
@@ -78,6 +78,7 @@ const ensureValidIcon = (key: string | undefined): ProjectIconKey => {
 export default function ProjectSettingsPage() {
   const { slug } = useParams<{ slug: string }>()
   const navigate = useNavigate()
+  const { pathname, hash } = useLocation()
 
   // Require authentication - will redirect to home if not authenticated
   useRequireAuth()
@@ -111,6 +112,7 @@ export default function ProjectSettingsPage() {
   const [specVersions, setSpecVersions] = useState<ProjectSpecVersion[]>([])
   const [specAttachments, setSpecAttachments] = useState<FileAsset[]>([])
   const [specPendingFiles, setSpecPendingFiles] = useState<FileAsset[]>([])
+  const specCardRef = useRef<HTMLDivElement | null>(null)
 
   // Set page title when project loads
   useEffect(() => {
@@ -270,6 +272,15 @@ export default function ProjectSettingsPage() {
       cancelled = true
     }
   }, [project?.slug])
+
+  useEffect(() => {
+    const shouldFocusSpec = pathname.endsWith('/spec') || hash === '#spec'
+    if (!shouldFocusSpec) return
+    const timer = window.setTimeout(() => {
+      specCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 80)
+    return () => window.clearTimeout(timer)
+  }, [pathname, hash, specLoading])
 
   const clearStatus = useCallback(() => {
     setFormMessage(null)
@@ -945,7 +956,7 @@ export default function ProjectSettingsPage() {
             </Card>
           </div>
         </div>
-        <Card>
+        <Card id="spec-workspace" ref={specCardRef}>
           <CardHeader>
             <CardTitle>Project Spec Workspace</CardTitle>
             <CardDescription>

@@ -227,6 +227,10 @@ function App() {
                 element={<ProjectSettingsPage />}
               />
               <Route
+                path="/projects/:slug/spec"
+                element={<ProjectSettingsPage />}
+              />
+              <Route
                 path="/projects/:slug/members"
                 element={<ProjectsIndexPage />}
               />

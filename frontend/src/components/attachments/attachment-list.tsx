@@ -27,12 +27,14 @@ export function AttachmentList({
   title,
   emptyText = "No attachments yet.",
   compact = false,
+  showEmptyState = true,
   onRemove,
 }: {
   items: AttachmentListItem[];
   title?: string;
   emptyText?: string;
   compact?: boolean;
+  showEmptyState?: boolean;
   onRemove?: (fileId: string) => void | Promise<void>;
 }) {
   return (
@@ -44,9 +46,11 @@ export function AttachmentList({
         </div>
       ) : null}
       {items.length === 0 ? (
+        showEmptyState ? (
         <div className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
           {emptyText}
         </div>
+        ) : null
       ) : (
         <div className="space-y-2">
           {items.map((item) => (

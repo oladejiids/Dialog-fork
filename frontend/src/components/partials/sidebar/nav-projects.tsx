@@ -52,6 +52,7 @@ import {
   Beaker,
   Building2,
   Calculator,
+  FileText,
   type LucideIcon,
 } from "lucide-react"
 import { Link, useLocation, useNavigate } from 'react-router-dom'
@@ -259,6 +260,10 @@ export function NavProjects() {
                     <DropdownMenuItem onClick={() => navigate(item.url + '/members')}>
                       <Users className="text-muted-foreground" />
                       <span>Members</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => navigate(item.url + '/spec')}>
+                      <FileText className="text-muted-foreground" />
+                      <span>Spec workspace</span>
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>

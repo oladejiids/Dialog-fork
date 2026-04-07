@@ -163,7 +163,7 @@ function CommentThread({
                 <AttachmentList
                   items={attachmentsByCommentId[comment.id] ?? []}
                   compact
-                  emptyText="No files attached."
+                  showEmptyState={false}
                 />
               </div>
               {!readOnly && (

@@ -600,7 +600,7 @@ export function ActivityTimeline({
                             <AttachmentList
                               items={attachmentsByActivityId[activity.id] ?? []}
                               compact
-                              emptyText="No files attached."
+                              showEmptyState={false}
                             />
                           </div>
                         )}

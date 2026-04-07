@@ -549,6 +549,7 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                             fileIds: pendingAttachments.map((file) => file.id),
                             caption: comment.id,
                         });
+                        await refreshContextFiles();
                     }
                     // Update the optimistic message with the actual comment data
                     setMessages(prev => prev.map(msg => 
@@ -758,7 +759,7 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                                         <AttachmentList
                                             items={filesByCaptionId[msg.id] ?? []}
                                             compact
-                                            emptyText="No files attached."
+                                            showEmptyState={false}
                                         />
                                     </div>
                                 </div>
@@ -769,6 +770,35 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                     </div>
                 ) : (
                     <div className="space-y-3">
+                        <div className="rounded-md border bg-muted/20 p-3 space-y-3">
+                            <p className="text-xs text-muted-foreground">
+                                Upload files here to share with everyone in the meeting.
+                            </p>
+                            <AttachmentPicker value={pendingAttachments} onChange={setPendingAttachments} />
+                            <Button
+                                className="w-full"
+                                disabled={pendingAttachments.length === 0 || !meetingCode}
+                                onClick={async () => {
+                                    if (!meetingCode || pendingAttachments.length === 0) return;
+                                    try {
+                                        await attachFilesToContext({
+                                            contextType: 'call_chat',
+                                            contextId: meetingCode,
+                                            fileIds: pendingAttachments.map((file) => file.id),
+                                        });
+                                        setPendingAttachments([]);
+                                        await refreshContextFiles();
+                                        toast.success("Files shared to meeting");
+                                    } catch (error) {
+                                        toast.error(
+                                            error instanceof Error ? error.message : "Failed to share files",
+                                        );
+                                    }
+                                }}
+                            >
+                                Upload To Meeting Files
+                            </Button>
+                        </div>
                         <div className="flex items-center justify-between">
                             <p className="text-xs text-muted-foreground">
                                 Meeting files shared in this call.
@@ -791,7 +821,7 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                 )}
             </div>
 
-            {!isRecordingBot && (
+            {!isRecordingBot && activeTab === 'chat' && (
                 <div
                     className={cn(
                         "border-t border-border mt-auto shrink-0 bg-background",
@@ -799,9 +829,8 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                     )}
                     onClick={(e) => e.stopPropagation()}
                 >
-                    {activeTab === 'chat' ? (
-                        <>
-                            {replyingTo && (
+                    <>
+                        {replyingTo && (
                                 <div className={cn(
                                     "flex items-center justify-between bg-muted/30 rounded border-l-4 border-primary text-xs mb-2",
                                     isMobile ? "p-1.5" : "p-2"
@@ -822,9 +851,9 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                                         <X className={cn(isMobile ? "size-3.5" : "size-3")} />
                                     </Button>
                                 </div>
-                            )}
+                        )}
 
-                            <form onSubmit={handleSendMessage} className={cn("flex gap-2", isMobile && "gap-2")}>
+                        <form onSubmit={handleSendMessage} className={cn("flex gap-2", isMobile && "gap-2")}>
                                 <div className="relative flex-1 space-y-2">
                                     <Input
                                         ref={inputRef}
@@ -923,35 +952,7 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                                     )}
                                 </Button>
                             </form>
-                        </>
-                    ) : (
-                        <div className="space-y-3">
-                            <AttachmentPicker value={pendingAttachments} onChange={setPendingAttachments} />
-                            <Button
-                                className="w-full"
-                                disabled={pendingAttachments.length === 0 || !meetingCode}
-                                onClick={async () => {
-                                    if (!meetingCode || pendingAttachments.length === 0) return;
-                                    try {
-                                        await attachFilesToContext({
-                                            contextType: 'call_chat',
-                                            contextId: meetingCode,
-                                            fileIds: pendingAttachments.map((file) => file.id),
-                                        });
-                                        setPendingAttachments([]);
-                                        await refreshContextFiles();
-                                        toast.success("Files shared to meeting");
-                                    } catch (error) {
-                                        toast.error(
-                                            error instanceof Error ? error.message : "Failed to share files",
-                                        );
-                                    }
-                                }}
-                            >
-                                Share Files To Meeting
-                            </Button>
-                        </div>
-                    )}
+                    </>
                 </div>
             )}
         </div>
