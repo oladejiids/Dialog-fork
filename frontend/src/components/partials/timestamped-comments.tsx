@@ -9,19 +9,32 @@ import remarkGfm from 'remark-gfm'
 import { commentMarkdownComponents } from '@/lib/markdown-components'
 import { RichTextWithPreviews } from '@/components/link-previews/rich-text-with-previews'
 import type { Comment } from '@/hooks/use-video-detail'
+import { AttachmentPicker } from '@/components/attachments/attachment-picker'
+import { AttachmentList } from '@/components/attachments/attachment-list'
+import {
+  listContextFiles,
+  type FileAsset,
+} from '@/lib/files-api'
 
 interface TimestampedCommentsPanelProps {
   comments: Comment[]
   currentTime: number
   currentUserId: string | null
   onSeek: (time: number) => void
-  onAddComment: (text: string, timestampSec?: number, parentCommentId?: string) => Promise<boolean>
+  onAddComment: (
+    text: string,
+    timestampSec?: number,
+    parentCommentId?: string,
+    attachmentFileIds?: string[],
+  ) => Promise<boolean>
   onDeleteComment: (id: string) => void
   readOnly?: boolean
   hideHeader?: boolean
   className?: string
   highlightedCommentId?: string | null | undefined
   storageKey?: string
+  videoContextId?: string
+  projectSlug?: string
   mentionableUsers?: Array<{ id: string; name: string; email?: string; avatarUrl?: string }>
 }
 
@@ -45,6 +58,7 @@ function CommentThread({
   readOnly,
   storagePrefix,
   forceOpenIds,
+  attachmentsByCommentId,
 }: {
   comment: Comment
   currentTime: number
@@ -58,6 +72,7 @@ function CommentThread({
   readOnly: boolean
   storagePrefix: string
   forceOpenIds: Set<string>
+  attachmentsByCommentId: Record<string, FileAsset[]>
 }) {
   const isActive = activeCommentId === comment.id
   const isHighlighted = highlightedCommentId === comment.id
@@ -144,6 +159,13 @@ function CommentThread({
                   </div>
                 )}
               />
+              <div className="mt-2">
+                <AttachmentList
+                  items={attachmentsByCommentId[comment.id] ?? []}
+                  compact
+                  emptyText="No files attached."
+                />
+              </div>
               {!readOnly && (
                 <button
                   onClick={() => onReplyClick(comment.id)}
@@ -216,6 +238,7 @@ function CommentThread({
               readOnly={readOnly}
               storagePrefix={storagePrefix}
               forceOpenIds={forceOpenIds}
+              attachmentsByCommentId={attachmentsByCommentId}
             />
           ))}
         </div>
@@ -236,6 +259,8 @@ export function TimestampedCommentsPanel({
   className,
   highlightedCommentId,
   storageKey,
+  videoContextId,
+  projectSlug,
   mentionableUsers = [],
 }: TimestampedCommentsPanelProps) {
   const [newComment, setNewComment] = useState('')
@@ -250,6 +275,8 @@ export function TimestampedCommentsPanel({
   const [mentionQuery, setMentionQuery] = useState<string | null>(null)
   const [mentionTriggerIndex, setMentionTriggerIndex] = useState<number | null>(null)
   const [mentionIndex, setMentionIndex] = useState(0)
+  const [commentAttachments, setCommentAttachments] = useState<FileAsset[]>([])
+  const [attachmentsByCommentId, setAttachmentsByCommentId] = useState<Record<string, FileAsset[]>>({})
 
   const storagePrefix = useMemo(() => {
     if (storageKey) return `commentsCollapse:${storageKey}`
@@ -276,6 +303,34 @@ export function TimestampedCommentsPanel({
     if (!replyingToId) return null
     return allComments.find((c) => c.id === replyingToId) ?? null
   }, [allComments, replyingToId])
+
+  useEffect(() => {
+    let active = true
+    const loadAttachmentMap = async () => {
+      if (!videoContextId) {
+        if (active) setAttachmentsByCommentId({})
+        return
+      }
+      try {
+        const items = await listContextFiles('video', videoContextId)
+        if (!active) return
+        const map: Record<string, FileAsset[]> = {}
+        for (const item of items) {
+          const commentId = item.caption?.trim()
+          if (!commentId) continue
+          if (!map[commentId]) map[commentId] = []
+          map[commentId].push(item.file)
+        }
+        setAttachmentsByCommentId(map)
+      } catch {
+        if (active) setAttachmentsByCommentId({})
+      }
+    }
+    void loadAttachmentMap()
+    return () => {
+      active = false
+    }
+  }, [videoContextId, comments])
 
   const mentionSuggestions = useMemo(() => {
     if (mentionQuery === null) return []
@@ -420,10 +475,16 @@ export function TimestampedCommentsPanel({
     setIsSubmitting(true)
     try {
       const timestamp = addAtTimestamp && !replyingToId ? currentTime : undefined
-      const success = await onAddComment(text, timestamp, replyingToId ?? undefined)
+      const success = await onAddComment(
+        text,
+        timestamp,
+        replyingToId ?? undefined,
+        commentAttachments.map((file) => file.id),
+      )
       if (success) {
         setNewComment('')
         setReplyingToId(null)
+        setCommentAttachments([])
         setMentionQuery(null)
         setMentionTriggerIndex(null)
         setMentionIndex(0)
@@ -431,7 +492,7 @@ export function TimestampedCommentsPanel({
     } finally {
       setIsSubmitting(false)
     }
-  }, [newComment, isSubmitting, addAtTimestamp, currentTime, onAddComment, replyingToId])
+  }, [newComment, isSubmitting, addAtTimestamp, currentTime, onAddComment, replyingToId, commentAttachments])
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (mentionQuery !== null && mentionSuggestions.length > 0) {
@@ -565,6 +626,14 @@ export function TimestampedCommentsPanel({
               </div>
             )}
           </div>
+          {videoContextId && (
+            <AttachmentPicker
+              value={commentAttachments}
+              onChange={setCommentAttachments}
+              projectSlug={projectSlug}
+              disabled={isSubmitting}
+            />
+          )}
           <div className="mt-2 flex items-center justify-between gap-2">
             {!replyingToId && (
               <button
@@ -631,6 +700,7 @@ export function TimestampedCommentsPanel({
               readOnly={readOnly}
               storagePrefix={storagePrefix}
               forceOpenIds={forceOpenIds}
+              attachmentsByCommentId={attachmentsByCommentId}
             />
           ))
         )}

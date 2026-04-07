@@ -218,7 +218,7 @@ export async function addTaskComment(
   projectSlug: string,
   number: number,
   comment: string
-): Promise<void> {
+): Promise<TaskActivity> {
   const response = await fetch(
     apiUrl(`projects/${projectSlug}/tasks/${number}/comments`),
     {
@@ -231,6 +231,7 @@ export async function addTaskComment(
   if (!response.ok) {
     await throwApiError(response, "Failed to add comment");
   }
+  return parseJSON<TaskActivity>(response);
 }
 
 export async function fetchProjects(): Promise<{

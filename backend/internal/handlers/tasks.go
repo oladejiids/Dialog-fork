@@ -1657,7 +1657,7 @@ func (h *Handler) AddTaskComment(c *gin.Context) {
 		h.asyncEnrichTaskActivityLinkPreviews(activity.ID, body.Comment, activity.LinkPreviews)
 	}
 
-	c.Status(http.StatusCreated)
+	c.JSON(http.StatusCreated, activity)
 }
 
 // GetTaskReflectionVideos returns reflection videos for sessions associated with the task.

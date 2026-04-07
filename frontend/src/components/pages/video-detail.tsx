@@ -1658,6 +1658,8 @@ export default function VideoDetailPage() {
                 hideHeader={true}
                 className="max-h-[600px]"
                 storageKey={video?.id}
+                videoContextId={video?.id}
+                projectSlug={video?.projectSlug}
                 mentionableUsers={teamMembers}
               />
               {activeTab === 'tasks' && isReflectionVideo && (
@@ -1962,6 +1964,8 @@ export default function VideoDetailPage() {
               highlightedCommentId={highlightedCommentId}
               className="h-[calc(100vh-12rem)] max-h-[calc(100vh-12rem)]"
               storageKey={video?.id}
+              videoContextId={video?.id}
+              projectSlug={video?.projectSlug}
               mentionableUsers={teamMembers}
             />
           ) : (

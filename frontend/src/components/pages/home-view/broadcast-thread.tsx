@@ -10,6 +10,11 @@ import { Button } from "@/components/ui/button";
 import { ArrowLeft, Check, List, Send } from "lucide-react";
 import type { BroadcastMessage } from "./types";
 import { RichTextWithPreviews } from "@/components/link-previews/rich-text-with-previews";
+import type { FileAsset } from "@/lib/files-api";
+import { listContextFiles } from "@/lib/files-api";
+import { AttachmentList } from "@/components/attachments/attachment-list";
+import { AttachmentPicker } from "@/components/attachments/attachment-picker";
+import { useEffect } from "react";
 
 function getInitials(name: string): string {
   return name
@@ -42,17 +47,49 @@ export function BroadcastThread({
   open: boolean;
   onClose: () => void;
   message: BroadcastMessage;
-  onReply?: (content: string) => void;
+  onReply?: (content: string, files: FileAsset[]) => void;
 }) {
   const [replyText, setReplyText] = useState("");
+  const [replyFiles, setReplyFiles] = useState<FileAsset[]>([]);
+  const [messageFiles, setMessageFiles] = useState<FileAsset[]>([]);
+  const [replyFilesById, setReplyFilesById] = useState<Record<string, FileAsset[]>>({});
 
   const handleSubmit = () => {
     if (!replyText.trim()) return;
-    onReply?.(replyText.trim());
+    onReply?.(replyText.trim(), replyFiles);
     setReplyText("");
+    setReplyFiles([]);
   };
 
   const replies = message.replies ?? [];
+
+  useEffect(() => {
+    let active = true;
+    const loadFiles = async () => {
+      try {
+        const [messageContextFiles, ...replyContextFiles] = await Promise.all([
+          listContextFiles("broadcast", message.id),
+          ...replies.map((reply) => listContextFiles("broadcast_reply", reply.id)),
+        ]);
+        if (!active) return;
+        setMessageFiles(messageContextFiles.map((item) => item.file));
+        const next: Record<string, FileAsset[]> = {};
+        replies.forEach((reply, idx) => {
+          next[reply.id] = (replyContextFiles[idx] ?? []).map((item) => item.file);
+        });
+        setReplyFilesById(next);
+      } catch {
+        if (active) {
+          setMessageFiles([]);
+          setReplyFilesById({});
+        }
+      }
+    };
+    void loadFiles();
+    return () => {
+      active = false;
+    };
+  }, [message.id, replies]);
 
   // Collect unique participants
   const participants = new Map<
@@ -146,6 +183,9 @@ export function BroadcastThread({
               previewClassName="mt-2 space-y-2"
               renderText={() => <p>{message.content}</p>}
             />
+            <div className="mt-2">
+              <AttachmentList items={messageFiles} compact emptyText="No files attached." />
+            </div>
           </div>
 
           {/* Replies */}
@@ -180,6 +220,13 @@ export function BroadcastThread({
                   previewClassName="mt-2 space-y-2"
                   renderText={() => <p>{reply.content}</p>}
                 />
+                <div className="mt-2">
+                  <AttachmentList
+                    items={replyFilesById[reply.id] ?? []}
+                    compact
+                    emptyText="No files attached."
+                  />
+                </div>
               </div>
             </div>
           ))}
@@ -189,14 +236,17 @@ export function BroadcastThread({
         {!message.isClosed && (
           <div className="pt-3 border-t -mx-6 px-6">
             <div className="flex items-center gap-2 rounded-lg border bg-muted/20 px-3 py-2">
-              <input
-                type="text"
-                value={replyText}
-                onChange={(e) => setReplyText(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
-                placeholder="Reply to this broadcast..."
-                className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-              />
+              <div className="flex-1 space-y-2">
+                <input
+                  type="text"
+                  value={replyText}
+                  onChange={(e) => setReplyText(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
+                  placeholder="Reply to this broadcast..."
+                  className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+                />
+                <AttachmentPicker value={replyFiles} onChange={setReplyFiles} />
+              </div>
               <Button
                 size="icon"
                 variant="ghost"

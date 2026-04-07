@@ -127,6 +127,11 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.POST("/projects/:slug/tasks/:number/comments", h.AddTaskComment)
 	protected.GET("/projects/:slug/tasks/states", h.ListTaskStates)
 	protected.PUT("/projects/:slug/tasks/states", h.UpsertTaskStates)
+	// Project spec workspace
+	protected.GET("/projects/:slug/spec", h.GetProjectSpec)
+	protected.PUT("/projects/:slug/spec", h.UpsertProjectSpec)
+	protected.GET("/projects/:slug/spec/versions", h.ListProjectSpecVersions)
+	protected.POST("/projects/:slug/spec/versions/:versionId/restore", h.RestoreProjectSpecVersion)
 
 	// Project members
 	protected.GET("/projects/:slug/members", h.ListMembers)
@@ -187,6 +192,19 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.POST("/videos/:id/uploads/multipart/abort", h.AbortMultipart)
 	protected.PUT("/uploads/parts/:uploadId/:partNumber", h.UploadPart)
 	protected.GET("/uploads/parts/:uploadId/:partNumber", h.GetPart)
+	// Files / attachments
+	protected.POST("/files", h.CreateFile)
+	protected.GET("/files", h.ListFiles)
+	protected.GET("/files/:id", h.GetFile)
+	protected.GET("/files/:id/download", h.DownloadFile)
+	protected.GET("/files/:id/preview", h.PreviewFile)
+	protected.POST("/files/:id/uploads/multipart/initiate", h.InitiateFileMultipart)
+	protected.POST("/files/:id/uploads/multipart/parts", h.FileMultipartParts)
+	protected.POST("/files/:id/uploads/multipart/complete", h.CompleteFileMultipart)
+	protected.POST("/files/:id/uploads/multipart/abort", h.AbortFileMultipart)
+	protected.POST("/contexts/:type/:id/files", h.AddContextFiles)
+	protected.GET("/contexts/:type/:id/files", h.ListContextFiles)
+	protected.DELETE("/contexts/:type/:id/files/:fileId", h.RemoveContextFile)
 
 	// Status
 	protected.GET("/videos/:id/status", h.VideoStatus)
@@ -266,6 +284,7 @@ func New(db *gorm.DB) *gin.Engine {
 	// Anonymous watch tracking via share links
 	api.POST("/share/:id/watch-segments", h.ShareTrackWatchSegments)
 	api.POST("/share/:id/watch-session", h.ShareTrackSession)
+	api.GET("/share/:id/files/:fileId", h.ShareFileAccess)
 
 	// LiveKit Calls
 	protected.GET("/calls/active", h.GetActiveCalls)

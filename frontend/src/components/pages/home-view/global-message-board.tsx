@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { ExternalLink } from "lucide-react";
 import type { BroadcastMessage, BroadcastMessageType } from "./types";
+import type { FileAsset } from "@/lib/files-api";
 import { GlobalMessagesModal } from "./global-messages-modal";
 import { BroadcastThread } from "./broadcast-thread";
 import { BroadcastComposer } from "./broadcast-composer";
@@ -103,8 +104,8 @@ export function GlobalMessageBoard({
   onOpenThread,
 }: {
   messages: BroadcastMessage[];
-  onBroadcast?: (content: string, type: BroadcastMessageType) => void;
-  onReply?: (messageId: string, content: string) => void;
+  onBroadcast?: (content: string, type: BroadcastMessageType, files: FileAsset[]) => void;
+  onReply?: (messageId: string, content: string, files: FileAsset[]) => void;
   onOpenThread?: (messageId: string) => void;
 }) {
   const [showModal, setShowModal] = useState(false);
@@ -180,8 +181,8 @@ export function GlobalMessageBoard({
           open={!!selectedThread}
           onClose={() => setSelectedThreadId(null)}
           message={selectedThread}
-          onReply={(content) => {
-            onReply?.(selectedThread.id, content);
+          onReply={(content, files) => {
+            onReply?.(selectedThread.id, content, files);
           }}
         />
       )}
@@ -190,8 +191,8 @@ export function GlobalMessageBoard({
       <BroadcastComposer
         open={showComposer}
         onClose={() => setShowComposer(false)}
-        onSend={(content, type) => {
-          onBroadcast?.(content, type);
+        onSend={(content, type, files) => {
+          onBroadcast?.(content, type, files);
           setShowComposer(false);
         }}
       />

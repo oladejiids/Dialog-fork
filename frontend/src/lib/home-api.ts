@@ -6,6 +6,7 @@ import type {
   OrgPulseStats,
   ReflectionDay,
   BroadcastMessage,
+  BroadcastReply,
   BroadcastMessageType,
   TaskItem,
   LiveActivity,
@@ -176,9 +177,10 @@ export async function fetchBroadcastThread(
 export async function addBroadcastReply(
   broadcastId: string,
   content: string,
-): Promise<void> {
+): Promise<BroadcastReply> {
   const r = await post(`broadcasts/${broadcastId}/replies`, { content });
   if (!r.ok) await throwApiError(r, "Failed to add reply");
+  return json<BroadcastReply>(r);
 }
 
 export async function closeBroadcast(

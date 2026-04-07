@@ -30,6 +30,7 @@ import {
   addBroadcastReply,
   fetchBroadcastThread,
 } from "@/lib/home-api";
+import { attachFilesToContext, type FileAsset } from "@/lib/files-api";
 
 export default function HomeView() {
   const navigate = useNavigate();
@@ -118,9 +119,16 @@ export default function HomeView() {
   }, [selectedProject]);
 
   const handleBroadcast = useCallback(
-    async (content: string, type: BroadcastMessageType) => {
+    async (content: string, type: BroadcastMessageType, files: FileAsset[]) => {
       try {
         const newMsg = await createBroadcast(content, type);
+        if (files.length > 0) {
+          await attachFilesToContext({
+            contextType: "broadcast",
+            contextId: newMsg.id,
+            fileIds: files.map((file) => file.id),
+          });
+        }
         setMessages((prev) => [newMsg, ...prev]);
       } catch (err) {
         console.error("Failed to create broadcast:", err);
@@ -130,9 +138,16 @@ export default function HomeView() {
   );
 
   const handleReply = useCallback(
-    async (messageId: string, content: string) => {
+    async (messageId: string, content: string, files: FileAsset[]) => {
       try {
-        await addBroadcastReply(messageId, content);
+        const reply = await addBroadcastReply(messageId, content);
+        if (files.length > 0) {
+          await attachFilesToContext({
+            contextType: "broadcast_reply",
+            contextId: reply.id,
+            fileIds: files.map((file) => file.id),
+          });
+        }
         // Refresh the broadcast thread to get updated reply count + replies
         const updated = await fetchBroadcastThread(messageId);
         setMessages((prev) =>

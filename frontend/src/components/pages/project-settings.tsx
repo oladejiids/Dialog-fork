@@ -16,9 +16,30 @@ import { useAuth } from '@/context/AuthContext'
 import { useRequireAuth } from '@/hooks/use-require-auth'
 import NotFound from '@/components/pages/not-found'
 import { apiUrl, coerceArrayResponse } from '@/lib/api'
+import {
+  getProjectSpec,
+  updateProjectSpec,
+  listProjectSpecVersions,
+  restoreProjectSpecVersion,
+  listContextFiles,
+  attachFilesToContext,
+  type FileAsset,
+  type ProjectSpecContent,
+  type ProjectSpecVersion,
+} from '@/lib/files-api'
+import { AttachmentPicker } from '@/components/attachments/attachment-picker'
+import { AttachmentList } from '@/components/attachments/attachment-list'
 
 const iconOptions = projectIconOptions
 const PROJECT_DESCRIPTION_LIMIT = 280
+const EMPTY_SPEC_CONTENT: ProjectSpecContent = {
+  goals: '',
+  features: '',
+  systems: '',
+  assets: '',
+  testing: '',
+  releaseNotes: '',
+}
 
 type ProjectDetail = {
   name: string
@@ -83,6 +104,13 @@ export default function ProjectSettingsPage() {
   const [saving, setSaving] = useState(false)
   const [membersCount, setMembersCount] = useState<number | null>(null)
   const [membersLoading, setMembersLoading] = useState(false)
+  const [specLoading, setSpecLoading] = useState(false)
+  const [specSaving, setSpecSaving] = useState(false)
+  const [specSummary, setSpecSummary] = useState('')
+  const [specContent, setSpecContent] = useState<ProjectSpecContent>(EMPTY_SPEC_CONTENT)
+  const [specVersions, setSpecVersions] = useState<ProjectSpecVersion[]>([])
+  const [specAttachments, setSpecAttachments] = useState<FileAsset[]>([])
+  const [specPendingFiles, setSpecPendingFiles] = useState<FileAsset[]>([])
 
   // Set page title when project loads
   useEffect(() => {
@@ -203,6 +231,41 @@ export default function ProjectSettingsPage() {
 
     loadMembersCount()
 
+    return () => {
+      cancelled = true
+    }
+  }, [project?.slug])
+
+  useEffect(() => {
+    let cancelled = false
+    const loadSpecWorkspace = async () => {
+      if (!project?.slug) return
+      setSpecLoading(true)
+      try {
+        const [spec, versions, links] = await Promise.all([
+          getProjectSpec(project.slug),
+          listProjectSpecVersions(project.slug),
+          listContextFiles('project_spec', project.slug),
+        ])
+        if (cancelled) return
+        setSpecContent({
+          ...EMPTY_SPEC_CONTENT,
+          ...(spec.content || {}),
+        })
+        setSpecVersions(versions)
+        setSpecAttachments(links.map((item) => item.file))
+      } catch (err) {
+        console.warn('Failed to load spec workspace:', err)
+        if (!cancelled) {
+          setSpecContent(EMPTY_SPEC_CONTENT)
+          setSpecVersions([])
+          setSpecAttachments([])
+        }
+      } finally {
+        if (!cancelled) setSpecLoading(false)
+      }
+    }
+    void loadSpecWorkspace()
     return () => {
       cancelled = true
     }
@@ -424,6 +487,62 @@ export default function ProjectSettingsPage() {
     }
   }, [iconKey, navigate, profile?.id, profile?.isSuperAdmin, project, saving, thumbnailFile, thumbnailRemoved, uploadProjectThumbnail, validateForm])
 
+  const handleSaveSpec = useCallback(async () => {
+    if (!project?.slug || specSaving) return
+    setSpecSaving(true)
+    try {
+      await updateProjectSpec({
+        projectSlug: project.slug,
+        content: specContent,
+        summary: specSummary.trim() || undefined,
+      })
+      if (specPendingFiles.length > 0) {
+        await attachFilesToContext({
+          contextType: 'project_spec',
+          contextId: project.slug,
+          fileIds: specPendingFiles.map((file) => file.id),
+        })
+        setSpecPendingFiles([])
+      }
+      const [versions, links] = await Promise.all([
+        listProjectSpecVersions(project.slug),
+        listContextFiles('project_spec', project.slug),
+      ])
+      setSpecVersions(versions)
+      setSpecAttachments(links.map((item) => item.file))
+      setFormMessage({ kind: 'success', text: 'Project spec saved.' })
+    } catch (err) {
+      setFormMessage({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Failed to save project spec',
+      })
+    } finally {
+      setSpecSaving(false)
+    }
+  }, [project?.slug, specSaving, specContent, specSummary, specPendingFiles])
+
+  const handleRestoreSpecVersion = useCallback(async (versionId: string) => {
+    if (!project?.slug) return
+    try {
+      const restored = await restoreProjectSpecVersion({
+        projectSlug: project.slug,
+        versionId,
+      })
+      setSpecContent({
+        ...EMPTY_SPEC_CONTENT,
+        ...(restored.content || {}),
+      })
+      const versions = await listProjectSpecVersions(project.slug)
+      setSpecVersions(versions)
+      setFormMessage({ kind: 'success', text: 'Spec restored successfully.' })
+    } catch (err) {
+      setFormMessage({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Failed to restore spec version',
+      })
+    }
+  }, [project?.slug])
+
   const slugPreview = useMemo(() => {
     const trimmed = name.trim()
     return trimmed ? slugify(trimmed) : ''
@@ -560,6 +679,7 @@ export default function ProjectSettingsPage() {
           </div>
         </div>
       ) : project ? (
+        <>
         <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
           <Card>
             <CardHeader>
@@ -825,6 +945,113 @@ export default function ProjectSettingsPage() {
             </Card>
           </div>
         </div>
+        <Card>
+          <CardHeader>
+            <CardTitle>Project Spec Workspace</CardTitle>
+            <CardDescription>
+              Draft goals, systems, and release notes. Attach supporting files and track versions.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {specLoading ? (
+              <p className="text-sm text-muted-foreground">Loading spec workspace...</p>
+            ) : (
+              <>
+                <div className="grid gap-3 md:grid-cols-2">
+                  {[
+                    ['goals', 'Goals'],
+                    ['features', 'Features'],
+                    ['systems', 'Systems'],
+                    ['assets', 'Assets'],
+                    ['testing', 'Testing'],
+                    ['releaseNotes', 'Release notes'],
+                  ].map(([key, label]) => (
+                    <div key={key as string} className="grid gap-1">
+                      <label className="text-xs text-muted-foreground">{label}</label>
+                      <textarea
+                        className="min-h-24 w-full rounded-md border bg-background px-2 py-1.5 text-sm"
+                        value={specContent[key as keyof ProjectSpecContent] || ''}
+                        onChange={(event) =>
+                          setSpecContent((prev) => ({
+                            ...prev,
+                            [key]: event.target.value,
+                          }))
+                        }
+                        disabled={isReadOnly}
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid gap-1">
+                  <label className="text-xs text-muted-foreground">
+                    Version summary (optional)
+                  </label>
+                  <input
+                    className="w-full rounded-md border bg-background px-2 py-1.5 text-sm"
+                    placeholder="What changed in this version?"
+                    value={specSummary}
+                    onChange={(event) => setSpecSummary(event.target.value)}
+                    disabled={isReadOnly}
+                  />
+                </div>
+
+                <AttachmentPicker
+                  value={specPendingFiles}
+                  onChange={setSpecPendingFiles}
+                  projectSlug={project.slug}
+                  disabled={isReadOnly}
+                />
+                <AttachmentList
+                  items={specAttachments}
+                  emptyText="No spec files attached yet."
+                />
+
+                <div className="flex justify-end">
+                  <Button
+                    onClick={() => void handleSaveSpec()}
+                    disabled={isReadOnly || specSaving}
+                  >
+                    {specSaving ? 'Saving spec...' : 'Save Spec'}
+                  </Button>
+                </div>
+
+                <div className="space-y-2">
+                  <h3 className="text-sm font-semibold">Version history</h3>
+                  {specVersions.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">No saved versions yet.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {specVersions.map((version) => (
+                        <div
+                          key={version.id}
+                          className="flex items-center justify-between rounded-md border px-3 py-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium">Version {version.version}</p>
+                            <p className="truncate text-xs text-muted-foreground">
+                              {version.summary || 'No summary'} ·{' '}
+                              {new Date(version.createdAt).toLocaleString()}
+                            </p>
+                          </div>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => void handleRestoreSpecVersion(version.id)}
+                            disabled={isReadOnly}
+                          >
+                            Restore
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
+        </>
       ) : (
         <div className="rounded-md border border-destructive/60 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           We couldn't load this project. Try refreshing the page.

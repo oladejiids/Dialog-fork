@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { apiUrl, getApiBase } from '@/lib/api'
 import type { LinkPreview } from '@/types/link-previews'
+import { attachFilesToContext } from '@/lib/files-api'
 
 export interface VideoDetail {
   id: string
@@ -900,7 +901,12 @@ export function useVideoDetail(videoId: string) {
     }
   }, [computedProcessing, computedTranscoding, fetchVideoDetail])
 
-  const addComment = async (text: string, timestampSec?: number, parentCommentId?: string): Promise<boolean> => {
+  const addComment = async (
+    text: string,
+    timestampSec?: number,
+    parentCommentId?: string,
+    attachmentFileIds: string[] = [],
+  ): Promise<boolean> => {
     if (!videoId) return false
 
     try {
@@ -925,6 +931,14 @@ export function useVideoDetail(videoId: string) {
       const newCommentData = await response.json()
       const normalizedComment = normalizeCommentRecord(newCommentData)
       if (normalizedComment) {
+        if (attachmentFileIds.length > 0) {
+          await attachFilesToContext({
+            contextType: "video",
+            contextId: videoId,
+            fileIds: attachmentFileIds,
+            caption: normalizedComment.id,
+          })
+        }
         setComments(prev => {
           if (parentCommentId) {
             // Helper function to recursively find and add reply to the parent comment
