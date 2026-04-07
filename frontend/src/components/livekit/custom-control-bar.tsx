@@ -124,7 +124,6 @@ export function CustomControlBar({
     isRecordingLoading,
     isOrganizer: _isOrganizer,
     canRecord,
-    onDisconnect,
     captionsEnabled = true,
     onToggleCaptions,
 }: CustomControlBarProps) {
@@ -466,13 +465,6 @@ export function CustomControlBar({
         setShowStopRecordingDialog(false);
         if (onToggleRecording) {
             await onToggleRecording();
-            // Since stopping recording ends the meeting, we bypass the "End Call?" dialog
-            // by using onDisconnect if available, otherwise fallback (which might show dialog)
-            if (onDisconnect) {
-                onDisconnect();
-            } else {
-                onLeave();
-            }
         }
     };
 
