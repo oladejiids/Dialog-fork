@@ -244,7 +244,7 @@ func (h *Handler) ListFiles(c *gin.Context) {
 	teamID := c.GetString("team.id")
 	limit := parseLimit(c, 50, 200)
 	offset := parseOffset(c)
-	projectSlug := strings.TrimSpace(c.Query("project"))
+	projectFilterRaw := strings.TrimSpace(c.Query("project"))
 	contextType := strings.TrimSpace(c.Query("contextType"))
 	contextID := strings.TrimSpace(c.Query("contextId"))
 	uploader := strings.TrimSpace(c.Query("uploader"))
@@ -268,13 +268,55 @@ func (h *Handler) ListFiles(c *gin.Context) {
 		return time.Time{}, false
 	}
 
-	tx := h.DB.Model(&models.FileAsset{}).Where("team_id = ?", teamID).Order("created_at DESC")
-	if projectSlug != "" {
-		if _, ok := h.ensureProjectPermission(c, projectSlug, false); !ok {
-			return
+	parseCSV := func(value string) []string {
+		if value == "" {
+			return nil
 		}
-		tx = tx.Where("project_slug = ?", projectSlug)
+		seen := make(map[string]struct{})
+		out := make([]string, 0, 8)
+		for _, part := range strings.Split(value, ",") {
+			trimmed := strings.TrimSpace(part)
+			if trimmed == "" {
+				continue
+			}
+			if _, exists := seen[trimmed]; exists {
+				continue
+			}
+			seen[trimmed] = struct{}{}
+			out = append(out, trimmed)
+		}
+		return out
 	}
+
+	accessibleSlugs, _, err := h.getUserAccessibleProjectSlugs(c)
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "permission check failed")
+		return
+	}
+	accessibleSet := make(map[string]struct{}, len(accessibleSlugs))
+	for _, slug := range accessibleSlugs {
+		accessibleSet[slug] = struct{}{}
+	}
+	requestedProjects := parseCSV(projectFilterRaw)
+	effectiveProjects := requestedProjects
+	if len(effectiveProjects) == 0 {
+		effectiveProjects = accessibleSlugs
+	} else {
+		for _, slug := range effectiveProjects {
+			if _, ok := accessibleSet[slug]; !ok {
+				respondError(c, http.StatusForbidden, "not a project member")
+				return
+			}
+		}
+	}
+
+	if len(effectiveProjects) == 0 {
+		c.JSON(http.StatusOK, gin.H{"items": []models.FileAsset{}, "total": 0, "limit": limit, "offset": offset})
+		return
+	}
+
+	tx := h.DB.Model(&models.FileAsset{}).Where("team_id = ?", teamID).Order("created_at DESC")
+	tx = tx.Where("project_slug IN ?", effectiveProjects)
 	if uploader != "" {
 		tx = tx.Where("uploaded_by = ?", uploader)
 	}

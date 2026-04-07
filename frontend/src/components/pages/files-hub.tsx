@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { useAuth } from "@/context/AuthContext";
+import { apiUrl, coerceArrayResponse } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -21,7 +23,7 @@ import {
   type FileContextType,
   type FileOriginLink,
 } from "@/lib/files-api";
-import { Download, Eye, Trash2 } from "lucide-react";
+import { Download, Eye, Plus, Trash2, X } from "lucide-react";
 
 const CONTEXT_OPTIONS: Array<{ label: string; value: "all" | FileContextType }> = [
   { label: "All contexts", value: "all" },
@@ -44,6 +46,17 @@ const MIME_PRESETS: Array<{ label: string; value: string }> = [
   { label: "Video", value: "video" },
   { label: "Code", value: "code" },
 ];
+
+type ProjectFilterOption = {
+  slug: string;
+  name: string;
+};
+
+type TeamMemberOption = {
+  userId: string;
+  name: string;
+  email: string;
+};
 
 function formatBytes(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return "0 B";
@@ -91,14 +104,22 @@ function toIsoDateRangeEnd(value: string): string | undefined {
 }
 
 export default function FilesHubPage() {
+  const { profile } = useAuth();
+  const projectsInitializedRef = useRef(false);
+
   const [items, setItems] = useState<FileAsset[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const [search, setSearch] = useState("");
-  const [project, setProject] = useState("");
+  const [joinedProjects, setJoinedProjects] = useState<ProjectFilterOption[]>([]);
+  const [selectedProjects, setSelectedProjects] = useState<string[]>([]);
+  const [projectInput, setProjectInput] = useState("");
+  const [projectSuggestOpen, setProjectSuggestOpen] = useState(false);
   const [contextType, setContextType] = useState<"all" | FileContextType>("all");
-  const [uploader, setUploader] = useState("");
+  const [teamMembers, setTeamMembers] = useState<TeamMemberOption[]>([]);
+  const [uploaderQuery, setUploaderQuery] = useState("");
+  const [uploaderSuggestOpen, setUploaderSuggestOpen] = useState(false);
   const [mimeExact, setMimeExact] = useState("");
   const [mimePreset, setMimePreset] = useState("all");
   const [dateFrom, setDateFrom] = useState("");
@@ -109,15 +130,33 @@ export default function FilesHubPage() {
   const [originsLoading, setOriginsLoading] = useState(false);
   const [deletingFileId, setDeletingFileId] = useState<string | null>(null);
 
+  const projectFilterString = useMemo(
+    () => selectedProjects.join(","),
+    [selectedProjects],
+  );
+
+  const resolvedUploaderFilter = useMemo(() => {
+    const query = uploaderQuery.trim();
+    if (!query) return "";
+    const lower = query.toLowerCase();
+    const exact = teamMembers.find(
+      (member) =>
+        member.userId === query ||
+        member.email.toLowerCase() === lower ||
+        member.name.toLowerCase() === lower,
+    );
+    return exact ? exact.userId : query;
+  }, [teamMembers, uploaderQuery]);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const data = await listFilesHub({
         q: search || undefined,
-        project: project || undefined,
+        project: projectFilterString || undefined,
         contextType: contextType === "all" ? undefined : contextType,
-        uploader: uploader || undefined,
+        uploader: resolvedUploaderFilter || undefined,
         mime: mimeExact || undefined,
         dateFrom: toIsoDateRangeStart(dateFrom),
         dateTo: toIsoDateRangeEnd(dateTo),
@@ -137,15 +176,73 @@ export default function FilesHubPage() {
     dateFrom,
     dateTo,
     mimeExact,
-    project,
+    projectFilterString,
+    resolvedUploaderFilter,
     search,
     selectedFileId,
-    uploader,
   ]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadFilterOptions = async () => {
+      try {
+        const [projectsRes, membersRes] = await Promise.all([
+          fetch(apiUrl("me/projects"), { credentials: "include" }),
+          profile?.team?.id
+            ? fetch(apiUrl(`teams/${profile.team.id}/members`), {
+                credentials: "include",
+              })
+            : Promise.resolve(null),
+        ]);
+
+        if (projectsRes.ok) {
+          const payload = await projectsRes.json();
+          const projects = coerceArrayResponse<{ slug: string; name: string }>(
+            payload,
+          ).map((item) => ({
+            slug: item.slug,
+            name: item.name || item.slug,
+          }));
+          if (!cancelled) {
+            setJoinedProjects(projects);
+            if (!projectsInitializedRef.current) {
+              projectsInitializedRef.current = true;
+              setSelectedProjects(projects.map((project) => project.slug));
+            }
+          }
+        }
+
+        if (membersRes && membersRes.ok) {
+          const payload = await membersRes.json();
+          const members = coerceArrayResponse<{
+            userId: string;
+            name?: string;
+            email?: string;
+          }>(payload).map((member) => ({
+            userId: member.userId,
+            name: member.name || member.userId,
+            email: member.email || "",
+          }));
+          if (!cancelled) {
+            setTeamMembers(members);
+          }
+        }
+      } catch {
+        if (!cancelled) {
+          setJoinedProjects([]);
+          setTeamMembers([]);
+        }
+      }
+    };
+    void loadFilterOptions();
+    return () => {
+      cancelled = true;
+    };
+  }, [profile?.team?.id]);
 
   const filtered = useMemo(
     () => items.filter((item) => matchesMimePreset(item, mimePreset)),
@@ -156,6 +253,42 @@ export default function FilesHubPage() {
     () => filtered.find((item) => item.id === selectedFileId) ?? null,
     [filtered, selectedFileId],
   );
+
+  const projectNameBySlug = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const project of joinedProjects) {
+      map.set(project.slug, project.name);
+    }
+    return map;
+  }, [joinedProjects]);
+
+  const projectSuggestions = useMemo(() => {
+    const query = projectInput.trim().toLowerCase();
+    return joinedProjects
+      .filter((project) => !selectedProjects.includes(project.slug))
+      .filter((project) => {
+        if (!query) return true;
+        return (
+          project.slug.toLowerCase().includes(query) ||
+          project.name.toLowerCase().includes(query)
+        );
+      })
+      .slice(0, 8);
+  }, [joinedProjects, projectInput, selectedProjects]);
+
+  const uploaderSuggestions = useMemo(() => {
+    const query = uploaderQuery.trim().toLowerCase();
+    return teamMembers
+      .filter((member) => {
+        if (!query) return true;
+        return (
+          member.userId.toLowerCase().includes(query) ||
+          member.name.toLowerCase().includes(query) ||
+          member.email.toLowerCase().includes(query)
+        );
+      })
+      .slice(0, 8);
+  }, [teamMembers, uploaderQuery]);
 
   useEffect(() => {
     if (filtered.length === 0) {
@@ -196,6 +329,20 @@ export default function FilesHubPage() {
     };
   }, [selectedFileId]);
 
+  const addProjectFilter = (slug: string) => {
+    const trimmed = slug.trim();
+    if (!trimmed) return;
+    setSelectedProjects((prev) =>
+      prev.includes(trimmed) ? prev : [...prev, trimmed],
+    );
+    setProjectInput("");
+    setProjectSuggestOpen(false);
+  };
+
+  const removeProjectFilter = (slug: string) => {
+    setSelectedProjects((prev) => prev.filter((value) => value !== slug));
+  };
+
   const handleDelete = async (file: FileAsset) => {
     const shouldDelete = window.confirm(
       `Delete "${file.name}" from storage and all contexts?`,
@@ -210,8 +357,10 @@ export default function FilesHubPage() {
         setSelectedFileId(null);
         setSelectedOrigins([]);
       }
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to delete file");
+    } catch (deleteError) {
+      toast.error(
+        deleteError instanceof Error ? deleteError.message : "Failed to delete file",
+      );
     } finally {
       setDeletingFileId(null);
     }
@@ -233,17 +382,118 @@ export default function FilesHubPage() {
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by file name..."
           />
-          <Input
-            value={project}
-            onChange={(e) => setProject(e.target.value)}
-            placeholder="Project slug (e.g. mobile-app)"
-          />
-          <Input
-            value={uploader}
-            onChange={(e) => setUploader(e.target.value)}
-            placeholder="Uploader user ID"
-          />
+
+          <div className="relative">
+            <div className="flex gap-2">
+              <Input
+                value={projectInput}
+                onChange={(e) => setProjectInput(e.target.value)}
+                onFocus={() => setProjectSuggestOpen(true)}
+                onBlur={() => window.setTimeout(() => setProjectSuggestOpen(false), 120)}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter") return;
+                  event.preventDefault();
+                  if (projectSuggestions.length > 0) {
+                    addProjectFilter(projectSuggestions[0].slug);
+                    return;
+                  }
+                  const exactMatch = joinedProjects.find(
+                    (project) => project.slug === projectInput.trim(),
+                  );
+                  if (exactMatch) {
+                    addProjectFilter(exactMatch.slug);
+                  }
+                }}
+                placeholder="Add project filter..."
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                onClick={() => {
+                  if (projectSuggestions.length > 0) {
+                    addProjectFilter(projectSuggestions[0].slug);
+                  }
+                }}
+                disabled={projectSuggestions.length === 0}
+                title="Add project filter"
+              >
+                <Plus className="size-3.5" />
+              </Button>
+            </div>
+            {projectSuggestOpen && projectSuggestions.length > 0 ? (
+              <div className="absolute z-20 mt-1 w-full rounded-md border bg-popover p-1 shadow-md">
+                {projectSuggestions.map((project) => (
+                  <button
+                    key={project.slug}
+                    type="button"
+                    className="w-full rounded px-2 py-1.5 text-left text-xs hover:bg-muted"
+                    onClick={() => addProjectFilter(project.slug)}
+                  >
+                    <p className="font-medium">{project.name}</p>
+                    <p className="text-muted-foreground">{project.slug}</p>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+
+          <div className="relative">
+            <Input
+              value={uploaderQuery}
+              onChange={(e) => setUploaderQuery(e.target.value)}
+              onFocus={() => setUploaderSuggestOpen(true)}
+              onBlur={() => window.setTimeout(() => setUploaderSuggestOpen(false), 120)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter") return;
+                event.preventDefault();
+                if (uploaderSuggestions.length > 0) {
+                  setUploaderQuery(uploaderSuggestions[0].userId);
+                }
+              }}
+              placeholder="Uploader (type name, email, or user id)"
+            />
+            {uploaderSuggestOpen && uploaderSuggestions.length > 0 ? (
+              <div className="absolute z-20 mt-1 w-full rounded-md border bg-popover p-1 shadow-md">
+                {uploaderSuggestions.map((member) => (
+                  <button
+                    key={member.userId}
+                    type="button"
+                    className="w-full rounded px-2 py-1.5 text-left text-xs hover:bg-muted"
+                    onClick={() => setUploaderQuery(member.userId)}
+                  >
+                    <p className="font-medium">{member.name}</p>
+                    <p className="text-muted-foreground">
+                      {member.email || member.userId}
+                    </p>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
         </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-xs text-muted-foreground">Projects:</span>
+          {selectedProjects.length === 0 ? (
+            <span className="text-xs text-muted-foreground">None selected</span>
+          ) : (
+            selectedProjects.map((slug) => (
+              <Badge key={slug} variant="secondary" className="gap-1">
+                <span>{projectNameBySlug.get(slug) || slug}</span>
+                <button
+                  type="button"
+                  className="rounded hover:bg-black/10 dark:hover:bg-white/10"
+                  onClick={() => removeProjectFilter(slug)}
+                  title={`Remove ${slug}`}
+                >
+                  <X className="size-3" />
+                </button>
+              </Badge>
+            ))
+          )}
+        </div>
+
         <div className="grid gap-2 md:grid-cols-4">
           <Select
             value={contextType}
@@ -286,21 +536,34 @@ export default function FilesHubPage() {
             <Button
               variant="outline"
               onClick={async () => {
+                const defaultProjects = joinedProjects.map((project) => project.slug);
                 setSearch("");
-                setProject("");
+                setSelectedProjects(defaultProjects);
+                setProjectInput("");
                 setContextType("all");
-                setUploader("");
+                setUploaderQuery("");
                 setMimeExact("");
                 setMimePreset("all");
                 setDateFrom("");
                 setDateTo("");
+
                 setLoading(true);
                 setError(null);
                 try {
-                  const data = await listFilesHub({ limit: 200 });
+                  const data = await listFilesHub({
+                    project:
+                      defaultProjects.length > 0
+                        ? defaultProjects.join(",")
+                        : undefined,
+                    limit: 200,
+                  });
                   setItems(data.items);
-                } catch (e) {
-                  setError(e instanceof Error ? e.message : "Failed to load files");
+                } catch (loadError) {
+                  setError(
+                    loadError instanceof Error
+                      ? loadError.message
+                      : "Failed to load files",
+                  );
                 } finally {
                   setLoading(false);
                 }
@@ -310,6 +573,7 @@ export default function FilesHubPage() {
             </Button>
           </div>
         </div>
+
         <div className="grid gap-2 md:grid-cols-2">
           <Input
             type="date"
@@ -444,7 +708,11 @@ export default function FilesHubPage() {
                       className="max-h-72 w-full rounded object-contain"
                     />
                   ) : selectedFile.mimeType?.startsWith("video/") ? (
-                    <video src={getFilePreviewUrl(selectedFile.id)} controls className="w-full rounded" />
+                    <video
+                      src={getFilePreviewUrl(selectedFile.id)}
+                      controls
+                      className="w-full rounded"
+                    />
                   ) : selectedFile.mimeType?.startsWith("audio/") ? (
                     <audio src={getFilePreviewUrl(selectedFile.id)} controls className="w-full" />
                   ) : (
@@ -485,7 +753,10 @@ export default function FilesHubPage() {
                           </span>
                         </div>
                         {origin.viewPath ? (
-                          <Link to={origin.viewPath} className="mt-1 inline-block text-primary hover:underline">
+                          <Link
+                            to={origin.viewPath}
+                            className="mt-1 inline-block text-primary hover:underline"
+                          >
                             Open {origin.viewLabel || "source"}
                           </Link>
                         ) : (
