@@ -35,6 +35,6 @@ type TaskActivity struct {
 	OldValue     string           `gorm:"type:text" json:"oldValue,omitempty"`
 	NewValue     string           `gorm:"type:text" json:"newValue,omitempty"`
 	CommentBody  string           `gorm:"type:text" json:"commentBody,omitempty"`
-	LinkPreviews []LinkPreview    `gorm:"type:json;serializer:json" json:"linkPreviews,omitempty"`
+	LinkPreviews LinkPreviews     `gorm:"type:json" json:"linkPreviews,omitempty"`
 	CreatedAt    time.Time        `gorm:"autoCreateTime;index" json:"createdAt"`
 }

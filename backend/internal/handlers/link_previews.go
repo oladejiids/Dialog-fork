@@ -2,6 +2,8 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -13,7 +15,7 @@ import (
 
 const defaultMaxLinkPreviewsPerMessage = 3
 
-func (h *Handler) resolveLinkPreviewsFromCache(ctx context.Context, text string) ([]models.LinkPreview, bool) {
+func (h *Handler) resolveLinkPreviewsFromCache(ctx context.Context, text string) (models.LinkPreviews, bool) {
 	if !h.LinkPreviewsEnabled || h.LinkPreviewService == nil {
 		return nil, false
 	}
@@ -22,10 +24,10 @@ func (h *Handler) resolveLinkPreviewsFromCache(ctx context.Context, text string)
 		slog.Warn("link preview cache resolve failed", "error", err)
 		return nil, false
 	}
-	return previews, hasMissing
+	return models.LinkPreviews(previews), hasMissing
 }
 
-func (h *Handler) asyncEnrichCommentLinkPreviews(commentID string, text string, existing []models.LinkPreview) {
+func (h *Handler) asyncEnrichCommentLinkPreviews(commentID string, text string, existing models.LinkPreviews) {
 	if !h.LinkPreviewsEnabled || h.LinkPreviewService == nil || strings.TrimSpace(text) == "" || strings.TrimSpace(commentID) == "" {
 		return
 	}
@@ -38,20 +40,18 @@ func (h *Handler) asyncEnrichCommentLinkPreviews(commentID string, text string, 
 			return
 		}
 
-		merged := mergeLinkPreviews(existing, fresh, defaultMaxLinkPreviewsPerMessage)
+		merged := mergeLinkPreviews(existing, models.LinkPreviews(fresh), defaultMaxLinkPreviewsPerMessage)
 		if linkPreviewsEqual(existing, merged) {
 			return
 		}
 
-		if err := h.DB.Model(&models.Comment{}).
-			Where("id = ?", commentID).
-			Update("link_previews", merged).Error; err != nil {
+		if err := h.persistLinkPreviewsSnapshot(&models.Comment{}, "id = ?", commentID, merged); err != nil {
 			slog.Debug("failed to update comment link previews", "comment_id", commentID, "error", err)
 		}
 	}()
 }
 
-func (h *Handler) asyncEnrichTaskActivityLinkPreviews(activityID uint, text string, existing []models.LinkPreview) {
+func (h *Handler) asyncEnrichTaskActivityLinkPreviews(activityID uint, text string, existing models.LinkPreviews) {
 	if !h.LinkPreviewsEnabled || h.LinkPreviewService == nil || strings.TrimSpace(text) == "" || activityID == 0 {
 		return
 	}
@@ -64,20 +64,18 @@ func (h *Handler) asyncEnrichTaskActivityLinkPreviews(activityID uint, text stri
 			return
 		}
 
-		merged := mergeLinkPreviews(existing, fresh, defaultMaxLinkPreviewsPerMessage)
+		merged := mergeLinkPreviews(existing, models.LinkPreviews(fresh), defaultMaxLinkPreviewsPerMessage)
 		if linkPreviewsEqual(existing, merged) {
 			return
 		}
 
-		if err := h.DB.Model(&models.TaskActivity{}).
-			Where("id = ?", activityID).
-			Update("link_previews", merged).Error; err != nil {
+		if err := h.persistLinkPreviewsSnapshot(&models.TaskActivity{}, "id = ?", activityID, merged); err != nil {
 			slog.Debug("failed to update task activity link previews", "activity_id", activityID, "error", err)
 		}
 	}()
 }
 
-func (h *Handler) asyncEnrichBroadcastMessageLinkPreviews(messageID string, text string, existing []models.LinkPreview) {
+func (h *Handler) asyncEnrichBroadcastMessageLinkPreviews(messageID string, text string, existing models.LinkPreviews) {
 	if !h.LinkPreviewsEnabled || h.LinkPreviewService == nil || strings.TrimSpace(text) == "" || strings.TrimSpace(messageID) == "" {
 		return
 	}
@@ -90,20 +88,18 @@ func (h *Handler) asyncEnrichBroadcastMessageLinkPreviews(messageID string, text
 			return
 		}
 
-		merged := mergeLinkPreviews(existing, fresh, defaultMaxLinkPreviewsPerMessage)
+		merged := mergeLinkPreviews(existing, models.LinkPreviews(fresh), defaultMaxLinkPreviewsPerMessage)
 		if linkPreviewsEqual(existing, merged) {
 			return
 		}
 
-		if err := h.DB.Model(&models.BroadcastMessage{}).
-			Where("id = ?", messageID).
-			Update("link_previews", merged).Error; err != nil {
+		if err := h.persistLinkPreviewsSnapshot(&models.BroadcastMessage{}, "id = ?", messageID, merged); err != nil {
 			slog.Debug("failed to update broadcast link previews", "broadcast_id", messageID, "error", err)
 		}
 	}()
 }
 
-func (h *Handler) asyncEnrichBroadcastReplyLinkPreviews(replyID string, text string, existing []models.LinkPreview) {
+func (h *Handler) asyncEnrichBroadcastReplyLinkPreviews(replyID string, text string, existing models.LinkPreviews) {
 	if !h.LinkPreviewsEnabled || h.LinkPreviewService == nil || strings.TrimSpace(text) == "" || strings.TrimSpace(replyID) == "" {
 		return
 	}
@@ -116,20 +112,34 @@ func (h *Handler) asyncEnrichBroadcastReplyLinkPreviews(replyID string, text str
 			return
 		}
 
-		merged := mergeLinkPreviews(existing, fresh, defaultMaxLinkPreviewsPerMessage)
+		merged := mergeLinkPreviews(existing, models.LinkPreviews(fresh), defaultMaxLinkPreviewsPerMessage)
 		if linkPreviewsEqual(existing, merged) {
 			return
 		}
 
-		if err := h.DB.Model(&models.BroadcastReply{}).
-			Where("id = ?", replyID).
-			Update("link_previews", merged).Error; err != nil {
+		if err := h.persistLinkPreviewsSnapshot(&models.BroadcastReply{}, "id = ?", replyID, merged); err != nil {
 			slog.Debug("failed to update broadcast reply link previews", "reply_id", replyID, "error", err)
 		}
 	}()
 }
 
-func mergeLinkPreviews(existing []models.LinkPreview, fresh []models.LinkPreview, max int) []models.LinkPreview {
+func (h *Handler) persistLinkPreviewsSnapshot(model any, whereClause string, whereArg any, previews models.LinkPreviews) error {
+	payload, err := marshalLinkPreviewsArray(previews)
+	if err != nil {
+		return fmt.Errorf("marshal link previews: %w", err)
+	}
+	return h.DB.Model(model).Where(whereClause, whereArg).UpdateColumn("link_previews", string(payload)).Error
+}
+
+func marshalLinkPreviewsArray(previews models.LinkPreviews) ([]byte, error) {
+	normalized := previews
+	if normalized == nil {
+		normalized = models.LinkPreviews{}
+	}
+	return json.Marshal([]models.LinkPreview(normalized))
+}
+
+func mergeLinkPreviews(existing models.LinkPreviews, fresh models.LinkPreviews, max int) models.LinkPreviews {
 	if max <= 0 {
 		return nil
 	}
@@ -137,7 +147,7 @@ func mergeLinkPreviews(existing []models.LinkPreview, fresh []models.LinkPreview
 		return nil
 	}
 
-	out := make([]models.LinkPreview, 0, max)
+	out := make(models.LinkPreviews, 0, max)
 	seen := make(map[string]struct{}, max)
 
 	appendPreview := func(preview models.LinkPreview) {
@@ -167,7 +177,7 @@ func mergeLinkPreviews(existing []models.LinkPreview, fresh []models.LinkPreview
 	return out
 }
 
-func linkPreviewsEqual(a []models.LinkPreview, b []models.LinkPreview) bool {
+func linkPreviewsEqual(a models.LinkPreviews, b models.LinkPreviews) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -226,7 +236,7 @@ func (h *Handler) ResolveLinkPreviews(c *gin.Context) {
 		return
 	}
 
-	var all []models.LinkPreview
+	var all models.LinkPreviews
 
 	if strings.TrimSpace(req.Text) != "" {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 6*time.Second)

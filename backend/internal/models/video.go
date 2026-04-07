@@ -86,7 +86,7 @@ type Comment struct {
 	AuthorID            string             `gorm:"type:char(36);index;not null" json:"authorId"`
 	Author              User               `gorm:"foreignKey:AuthorID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"author"`
 	Text                string             `gorm:"type:text;not null" json:"text"`
-	LinkPreviews        []LinkPreview      `gorm:"type:json;serializer:json" json:"linkPreviews,omitempty"`
+	LinkPreviews        LinkPreviews       `gorm:"type:json" json:"linkPreviews,omitempty"`
 	TimestampSec        *float64           `gorm:"type:decimal(10,3)" json:"timestampSec,omitempty"`
 	ParentCommentID     *string            `gorm:"type:char(36);index" json:"parentCommentId,omitempty"`
 	ParentComment       *Comment           `gorm:"foreignKey:ParentCommentID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`

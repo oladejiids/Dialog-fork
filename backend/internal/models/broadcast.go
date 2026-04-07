@@ -23,7 +23,7 @@ type BroadcastMessage struct {
 	AuthorName      string               `gorm:"size:255" json:"authorName"`
 	AuthorAvatarUrl string               `gorm:"size:1024" json:"authorAvatarUrl"`
 	Content         string               `gorm:"type:text;not null" json:"content"`
-	LinkPreviews    []LinkPreview        `gorm:"type:json;serializer:json" json:"linkPreviews,omitempty"`
+	LinkPreviews    LinkPreviews         `gorm:"type:json" json:"linkPreviews,omitempty"`
 	Type            BroadcastMessageType `gorm:"size:20;not null" json:"type"`
 	RelatedItem     string               `gorm:"size:255" json:"relatedItem"`
 	RelatedItemIcon string               `gorm:"size:50" json:"relatedItemIcon"`
@@ -43,14 +43,14 @@ func (b *BroadcastMessage) BeforeCreate(tx *gorm.DB) error {
 }
 
 type BroadcastReply struct {
-	ID              uuid.UUID     `gorm:"type:char(36);primary_key" json:"id"`
-	BroadcastID     uuid.UUID     `gorm:"type:char(36);not null;index" json:"broadcastId"`
-	AuthorID        string        `gorm:"type:char(36);not null" json:"authorId"`
-	AuthorName      string        `gorm:"size:255" json:"authorName"`
-	AuthorAvatarUrl string        `gorm:"size:1024" json:"authorAvatarUrl"`
-	Content         string        `gorm:"type:text;not null" json:"content"`
-	LinkPreviews    []LinkPreview `gorm:"type:json;serializer:json" json:"linkPreviews,omitempty"`
-	CreatedAt       time.Time     `gorm:"autoCreateTime" json:"createdAt"`
+	ID              uuid.UUID    `gorm:"type:char(36);primary_key" json:"id"`
+	BroadcastID     uuid.UUID    `gorm:"type:char(36);not null;index" json:"broadcastId"`
+	AuthorID        string       `gorm:"type:char(36);not null" json:"authorId"`
+	AuthorName      string       `gorm:"size:255" json:"authorName"`
+	AuthorAvatarUrl string       `gorm:"size:1024" json:"authorAvatarUrl"`
+	Content         string       `gorm:"type:text;not null" json:"content"`
+	LinkPreviews    LinkPreviews `gorm:"type:json" json:"linkPreviews,omitempty"`
+	CreatedAt       time.Time    `gorm:"autoCreateTime" json:"createdAt"`
 }
 
 func (r *BroadcastReply) BeforeCreate(tx *gorm.DB) error {

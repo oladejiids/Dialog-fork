@@ -167,6 +167,10 @@ func main() {
 		os.Exit(1)
 	}
 
+	if _, err := jobs.NormalizeLegacyLinkPreviewSnapshots(dbase); err != nil {
+		slog.Warn("link preview normalization failed", "err", err)
+	}
+
 	// Create context for graceful shutdown
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
