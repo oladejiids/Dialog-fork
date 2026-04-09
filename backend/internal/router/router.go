@@ -153,6 +153,8 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.GET("/teams/invitecode/:teamId", h.GenerateInviteCode)
 	protected.POST("/teams/join/:code", h.JoinTeam)
 	protected.GET("/teams/:teamId/members", h.ListTeamMembers)
+	protected.PATCH("/teams/:teamId/members/:userId/work-mode", h.UpdateTeamMemberWorkMode)
+	protected.GET("/teams/:teamId/compensation/weekly", h.GetWeeklyCompensation)
 	protected.GET("/teams/:teamId/activity", h.GetTeamActivity)
 	protected.GET("/users/:userId/activity", h.GetUserActivityDetail)
 	protected.GET("/users/:userId/stats", h.GetUserStats)
@@ -173,6 +175,7 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.PATCH("/sessions/:id/update", h.UpdateSession)
 	protected.POST("/sessions/:id/end", h.EndSession)
 	protected.POST("/sessions/:id/reflect", h.ReflectSession)
+	protected.POST("/sessions/:id/review", h.ReviewSession)
 	// Reflection video tasks
 	protected.GET("/videos/:id/reflection-tasks", h.GetReflectionTasks)
 	protected.POST("/videos/:id/reflection-tasks", h.AddReflectionTask)

@@ -26,6 +26,15 @@ const (
 	BlockerStatusOther        BlockerStatus = "other"
 )
 
+type SessionReviewStatus string
+
+const (
+	SessionReviewStatusPending            SessionReviewStatus = "pending"
+	SessionReviewStatusApproved           SessionReviewStatus = "approved"
+	SessionReviewStatusChangesRequested   SessionReviewStatus = "changes_requested"
+	SessionReviewStatusDiscussionRequired SessionReviewStatus = "discussion_required"
+)
+
 type Session struct {
 	ID               uuid.UUID     `gorm:"type:char(36);primary_key" json:"id"`
 	UserID           string        `gorm:"type:char(36);not null;index" json:"userId"`
@@ -80,16 +89,20 @@ type SessionUpdate struct {
 }
 
 type SessionReflection struct {
-	SessionID          uuid.UUID      `gorm:"type:char(36);primaryKey" json:"sessionId"`
-	VideoID            *string        `gorm:"size:36" json:"videoId,omitempty"`
-	AudioURL           *string        `gorm:"size:1024" json:"audioUrl,omitempty"`
-	TextSummary        *string        `gorm:"type:text" json:"textSummary,omitempty"`
-	Collaborators      datatypes.JSON `gorm:"type:json" json:"collaborators,omitempty"`
-	Blocker            BlockerStatus  `gorm:"size:50;not null;default:'none'" json:"blocker"`
-	BlockerDescription *string        `gorm:"type:text" json:"blockerDescription,omitempty"`
-	WaitingOnMemberID  *string        `gorm:"size:36" json:"waitingOnMemberId,omitempty"`
-	MeetingLink        *string        `gorm:"size:1024" json:"meetingLink,omitempty"`
-	CreatedAt          time.Time      `json:"createdAt"`
+	SessionID          uuid.UUID           `gorm:"type:char(36);primaryKey" json:"sessionId"`
+	VideoID            *string             `gorm:"size:36" json:"videoId,omitempty"`
+	AudioURL           *string             `gorm:"size:1024" json:"audioUrl,omitempty"`
+	TextSummary        *string             `gorm:"type:text" json:"textSummary,omitempty"`
+	Collaborators      datatypes.JSON      `gorm:"type:json" json:"collaborators,omitempty"`
+	Blocker            BlockerStatus       `gorm:"size:50;not null;default:'none'" json:"blocker"`
+	BlockerDescription *string             `gorm:"type:text" json:"blockerDescription,omitempty"`
+	WaitingOnMemberID  *string             `gorm:"size:36" json:"waitingOnMemberId,omitempty"`
+	MeetingLink        *string             `gorm:"size:1024" json:"meetingLink,omitempty"`
+	ReviewStatus       SessionReviewStatus `gorm:"size:30;not null;default:'pending'" json:"reviewStatus"`
+	ReviewedByID       *string             `gorm:"size:36" json:"reviewedById,omitempty"`
+	ReviewedAt         *time.Time          `json:"reviewedAt,omitempty"`
+	HardBlock          bool                `gorm:"not null;default:false" json:"hardBlock"`
+	CreatedAt          time.Time           `json:"createdAt"`
 
 	CollaboratorDetails    []User `gorm:"-" json:"collaboratorDetails,omitempty"`
 	WaitingOnMemberDetails *User  `gorm:"-" json:"waitingOnMemberDetails,omitempty"`

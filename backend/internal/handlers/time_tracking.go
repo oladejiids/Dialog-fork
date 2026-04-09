@@ -132,92 +132,133 @@ func (h *Handler) StartSession(c *gin.Context) {
 		return
 	}
 
-	// Midnight Continuity: Check for an active day first
-	var stats models.DayStats
-	activeDayErr := h.DB.Where("user_id = ? AND end_of_day_at IS NULL", userID).Order("good_morning_at desc").First(&stats).Error
+	errAlreadyActive := errors.New("already active session")
+	errPendingReflection := errors.New("pending reflection")
+	errRequestedTaskNotFound := errors.New("requested task not found")
 
-	if activeDayErr == nil {
-		// Check if it's stale (started > 24h ago)
-		if time.Since(stats.GoodMorningAt) > 24*time.Hour {
-			// Use transaction to end stale day and sessions
-			if err := h.DB.Transaction(func(tx *gorm.DB) error {
-				return h.cleanupStaleDays(userID, tx)
-			}); err == nil {
-				activeDayErr = gorm.ErrRecordNotFound
+	var session models.Session
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		var active models.Session
+		if err := tx.Where("user_id = ? AND status IN ?", userID, []string{
+			string(models.SessionStatusActive),
+			string(models.SessionStatusPaused),
+		}).First(&active).Error; err == nil {
+			return errAlreadyActive
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+
+		var unresolvedCount int64
+		if err := tx.Model(&models.Session{}).
+			Joins("LEFT JOIN session_reflections ON session_reflections.session_id = sessions.id").
+			Where("sessions.user_id = ? AND sessions.team_id = ? AND sessions.status = ? AND session_reflections.session_id IS NULL",
+				userID, teamID, string(models.SessionStatusEnded)).
+			Count(&unresolvedCount).Error; err != nil {
+			return err
+		}
+		if unresolvedCount > 0 {
+			return errPendingReflection
+		}
+
+		now := time.Now()
+		var openDays []models.DayStats
+		if err := tx.Where("user_id = ? AND end_of_day_at IS NULL", userID).Find(&openDays).Error; err != nil {
+			return err
+		}
+		for i := range openDays {
+			if openDays[i].LocalDate != req.LocalDate {
+				openDays[i].EndOfDayAt = &now
+				if err := tx.Save(&openDays[i]).Error; err != nil {
+					return err
+				}
 			}
 		}
-	}
 
-	effectiveLocalDate := req.LocalDate
-	if activeDayErr == nil {
-		effectiveLocalDate = stats.LocalDate
-	} else {
-		// Ensure requested day is started if we couldn't find/use an active one
-		if err := h.DB.Where("user_id = ? AND local_date = ?", userID, req.LocalDate).First(&stats).Error; err != nil {
-			respondError(c, http.StatusBadRequest, "day not started")
-			return
+		var stats models.DayStats
+		if err := tx.Where("user_id = ? AND local_date = ?", userID, req.LocalDate).First(&stats).Error; err != nil {
+			if !errors.Is(err, gorm.ErrRecordNotFound) {
+				return err
+			}
+			stats = models.DayStats{
+				UserID:        userID,
+				LocalDate:     req.LocalDate,
+				GoodMorningAt: now,
+			}
+			if err := tx.Create(&stats).Error; err != nil {
+				return err
+			}
+		} else if stats.EndOfDayAt != nil {
+			stats.EndOfDayAt = nil
+			if err := tx.Save(&stats).Error; err != nil {
+				return err
+			}
 		}
-	}
 
-	// Check for active session
-	var active models.Session
-	if err := h.DB.Where("user_id = ? AND status IN ?", userID, []string{string(models.SessionStatusActive), string(models.SessionStatusPaused)}).First(&active).Error; err == nil {
-		respondError(c, http.StatusBadRequest, "already have an active or paused session")
-		return
-	}
+		var maxSessionNumber int
+		if err := tx.Model(&models.Session{}).
+			Where("user_id = ? AND local_date = ?", userID, req.LocalDate).
+			Select("COALESCE(MAX(session_number), 0)").
+			Scan(&maxSessionNumber).Error; err != nil {
+			return err
+		}
+		sessionNumber := maxSessionNumber + 1
 
-	sessionNumber := stats.TotalSessions + 1
-	now := time.Now()
-
-	session := models.Session{
-		UserID:        userID,
-		TeamID:        teamID,
-		StartTime:     now,
-		LastActiveAt:  now,
-		Status:        models.SessionStatusActive,
-		LocationName:  req.LocationName,
-		LocationLat:   req.Lat,
-		LocationLng:   req.Lng,
-		Timezone:      req.Timezone,
-		SessionNumber: sessionNumber,
-		LocalDate:     effectiveLocalDate,
-	}
-
-	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		session = models.Session{
+			UserID:        userID,
+			TeamID:        teamID,
+			StartTime:     now,
+			LastActiveAt:  now,
+			Status:        models.SessionStatusActive,
+			LocationName:  req.LocationName,
+			LocationLat:   req.Lat,
+			LocationLng:   req.Lng,
+			Timezone:      req.Timezone,
+			SessionNumber: sessionNumber,
+			LocalDate:     req.LocalDate,
+		}
 		if err := tx.Create(&session).Error; err != nil {
 			return err
 		}
 
 		if req.TaskID != 0 {
 			var task models.Task
-			if err := tx.Select("title", "progress", "state").First(&task, req.TaskID).Error; err == nil {
-				st := models.SessionTask{
-					SessionID:   session.ID,
-					TaskID:      req.TaskID,
-					ProjectSlug: req.ProjectSlug,
-					TaskNumber:  req.TaskNumber,
-					TaskTitle:   task.Title,
-					Progress:    task.Progress,
-					State:       task.State,
-					UserName:    h.getUserName(userID),
+			if err := tx.Select("title", "progress", "state").First(&task, req.TaskID).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return errRequestedTaskNotFound
 				}
-				if err := tx.Create(&st).Error; err != nil {
-					return err
-				}
+				return err
+			}
+
+			st := models.SessionTask{
+				SessionID:   session.ID,
+				TaskID:      req.TaskID,
+				ProjectSlug: req.ProjectSlug,
+				TaskNumber:  req.TaskNumber,
+				TaskTitle:   task.Title,
+				Progress:    task.Progress,
+				State:       task.State,
+				UserName:    h.getUserName(userID),
+			}
+			if err := tx.Create(&st).Error; err != nil {
+				return err
 			}
 		}
 
-		// Update day stats
 		stats.TotalSessions = sessionNumber
-		if err := tx.Save(&stats).Error; err != nil {
-			return err
-		}
-
-		return nil
+		return tx.Save(&stats).Error
 	})
 
 	if err != nil {
-		respondError(c, http.StatusInternalServerError, "could not start session")
+		switch {
+		case errors.Is(err, errAlreadyActive):
+			respondError(c, http.StatusBadRequest, "already have an active or paused session")
+		case errors.Is(err, errPendingReflection):
+			respondError(c, http.StatusBadRequest, "pending reflection must be completed before starting a new session")
+		case errors.Is(err, errRequestedTaskNotFound):
+			respondError(c, http.StatusBadRequest, "selected task was not found")
+		default:
+			respondError(c, http.StatusInternalServerError, "could not start session")
+		}
 		return
 	}
 
@@ -351,6 +392,8 @@ func (h *Handler) UpdateSession(c *gin.Context) {
 	}
 
 	errSessionTaskNotFound := errors.New("session task not found")
+	errNoTaskToUpdate := errors.New("session has no task to update")
+	errNewTaskNotFound := errors.New("new task not found")
 
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
 		now := time.Now()
@@ -388,61 +431,64 @@ func (h *Handler) UpdateSession(c *gin.Context) {
 		// 1. Update progress and state if provided
 		if req.Progress != nil || req.State != "" {
 			if !hasTargetTask {
-				return errSessionTaskNotFound
-			}
-
-			oldProgress := targetTask.Progress
-			oldState := targetTask.State
-			taskUpdates := make(map[string]interface{})
-			if req.Progress != nil {
-				targetTask.Progress = normalizeProgress(*req.Progress)
-				taskUpdates["progress"] = targetTask.Progress
-			}
-			if req.State != "" {
-				targetTask.State = req.State
-				taskUpdates["state"] = req.State
-			}
-
-			if len(taskUpdates) > 0 {
-				// Update the overall task
-				if err := tx.Model(&models.Task{}).Where("id = ?", targetTask.TaskID).Updates(taskUpdates).Error; err != nil {
-					return err
+				// Allow a switch payload to proceed even if there is no current task yet.
+				if req.NewTaskID == 0 {
+					return errNoTaskToUpdate
 				}
-				if err := tx.Save(&targetTask).Error; err != nil {
-					return err
+			} else {
+				oldProgress := targetTask.Progress
+				oldState := targetTask.State
+				taskUpdates := make(map[string]interface{})
+				if req.Progress != nil {
+					targetTask.Progress = normalizeProgress(*req.Progress)
+					taskUpdates["progress"] = targetTask.Progress
+				}
+				if req.State != "" {
+					targetTask.State = req.State
+					taskUpdates["state"] = req.State
 				}
 
-				if req.Progress != nil && targetTask.Progress != oldProgress {
-					if err := h.logTaskActivity(
-						tx,
-						targetTask.TaskID,
-						userID,
-						actorName,
-						actorEmail,
-						actorAvatar,
-						models.TaskActivityTypeProgressUpdated,
-						fmt.Sprintf("%d%%", oldProgress),
-						fmt.Sprintf("%d%%", targetTask.Progress),
-						"",
-					); err != nil {
+				if len(taskUpdates) > 0 {
+					// Update the overall task
+					if err := tx.Model(&models.Task{}).Where("id = ?", targetTask.TaskID).Updates(taskUpdates).Error; err != nil {
 						return err
 					}
-				}
-
-				if req.State != "" && targetTask.State != oldState {
-					if err := h.logTaskActivity(
-						tx,
-						targetTask.TaskID,
-						userID,
-						actorName,
-						actorEmail,
-						actorAvatar,
-						models.TaskActivityTypeStateChanged,
-						oldState,
-						targetTask.State,
-						"",
-					); err != nil {
+					if err := tx.Save(&targetTask).Error; err != nil {
 						return err
+					}
+
+					if req.Progress != nil && targetTask.Progress != oldProgress {
+						if err := h.logTaskActivity(
+							tx,
+							targetTask.TaskID,
+							userID,
+							actorName,
+							actorEmail,
+							actorAvatar,
+							models.TaskActivityTypeProgressUpdated,
+							fmt.Sprintf("%d%%", oldProgress),
+							fmt.Sprintf("%d%%", targetTask.Progress),
+							"",
+						); err != nil {
+							return err
+						}
+					}
+
+					if req.State != "" && targetTask.State != oldState {
+						if err := h.logTaskActivity(
+							tx,
+							targetTask.TaskID,
+							userID,
+							actorName,
+							actorEmail,
+							actorAvatar,
+							models.TaskActivityTypeStateChanged,
+							oldState,
+							targetTask.State,
+							"",
+						); err != nil {
+							return err
+						}
 					}
 				}
 			}
@@ -466,20 +512,25 @@ func (h *Handler) UpdateSession(c *gin.Context) {
 		// 3. Create new task if switching
 		if req.NewTaskID != 0 {
 			var task models.Task
-			if err := tx.Select("title", "progress", "state").First(&task, req.NewTaskID).Error; err == nil {
-				st := models.SessionTask{
-					SessionID:   session.ID,
-					TaskID:      req.NewTaskID,
-					ProjectSlug: req.ProjectSlug,
-					TaskNumber:  req.TaskNumber,
-					TaskTitle:   task.Title,
-					Progress:    task.Progress,
-					State:       task.State,
-					UserName:    h.getUserName(userID),
+			if err := tx.Select("id", "title", "progress", "state").First(&task, req.NewTaskID).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return errNewTaskNotFound
 				}
-				if err := tx.Create(&st).Error; err != nil {
-					return err
-				}
+				return err
+			}
+
+			st := models.SessionTask{
+				SessionID:   session.ID,
+				TaskID:      req.NewTaskID,
+				ProjectSlug: req.ProjectSlug,
+				TaskNumber:  req.TaskNumber,
+				TaskTitle:   task.Title,
+				Progress:    task.Progress,
+				State:       task.State,
+				UserName:    h.getUserName(userID),
+			}
+			if err := tx.Create(&st).Error; err != nil {
+				return err
 			}
 		}
 
@@ -496,6 +547,14 @@ func (h *Handler) UpdateSession(c *gin.Context) {
 	if err != nil {
 		if errors.Is(err, errSessionTaskNotFound) {
 			respondError(c, http.StatusNotFound, "session task not found")
+			return
+		}
+		if errors.Is(err, errNoTaskToUpdate) {
+			respondError(c, http.StatusBadRequest, "session has no current task; switch to or add a task first")
+			return
+		}
+		if errors.Is(err, errNewTaskNotFound) {
+			respondError(c, http.StatusBadRequest, "selected task was not found")
 			return
 		}
 		respondError(c, http.StatusInternalServerError, "could not update session")
@@ -523,18 +582,6 @@ func (h *Handler) EndSession(c *gin.Context) {
 	}
 
 	now := time.Now()
-	var duration int64
-	if session.Status == models.SessionStatusActive {
-		duration = int64(now.Sub(session.LastActiveAt).Seconds())
-	}
-
-	// Enforce minimum session duration of 2 hours
-	totalDuration := session.TotalDurationSec + duration
-	const minDurationSec = 2 * 3600
-	if totalDuration < minDurationSec {
-		respondError(c, http.StatusBadRequest, "session must be at least 2 hours long before ending")
-		return
-	}
 
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
 		return h.endSessionInternal(tx, &session, now)
@@ -580,17 +627,45 @@ func (h *Handler) ReflectSession(c *gin.Context) {
 		respondError(c, http.StatusNotFound, "session not found")
 		return
 	}
+	if session.Status != models.SessionStatusEnded {
+		respondError(c, http.StatusBadRequest, "session must be ended before reflection")
+		return
+	}
+
+	var existing models.SessionReflection
+	if err := h.DB.Where("session_id = ?", session.ID).First(&existing).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		respondError(c, http.StatusInternalServerError, "could not load reflection")
+		return
+	}
+
+	videoID := req.VideoID
+	if (videoID == nil || *videoID == "") && existing.VideoID != nil && *existing.VideoID != "" {
+		videoID = existing.VideoID
+	}
+	if videoID == nil || *videoID == "" {
+		respondError(c, http.StatusBadRequest, "reflection video is required")
+		return
+	}
+
+	blocker := models.BlockerStatus(req.Blocker)
+	if blocker == "" {
+		blocker = models.BlockerStatusNone
+	}
 
 	reflection := models.SessionReflection{
 		SessionID:          session.ID,
-		VideoID:            req.VideoID,
+		VideoID:            videoID,
 		AudioURL:           req.AudioURL,
 		TextSummary:        req.TextSummary,
 		Collaborators:      req.Collaborators,
-		Blocker:            models.BlockerStatus(req.Blocker),
+		Blocker:            blocker,
 		BlockerDescription: req.BlockerDescription,
 		WaitingOnMemberID:  req.WaitingOnMemberID,
 		MeetingLink:        req.MeetingLink,
+		ReviewStatus:       models.SessionReviewStatusPending,
+		ReviewedByID:       nil,
+		ReviewedAt:         nil,
+		HardBlock:          false,
 	}
 
 	if err := h.DB.Save(&reflection).Error; err != nil {
@@ -614,24 +689,25 @@ func (h *Handler) GetMyDayStats(c *gin.Context) {
 	var stats models.DayStats
 	if err := h.DB.Where("user_id = ? AND local_date = ?", userID, date).First(&stats).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			// Midnight continuity: if requesting "today" but no stats, look for an active "yesterday"
-			activeDayErr := h.DB.Where("user_id = ? AND end_of_day_at IS NULL", userID).Order("good_morning_at desc").First(&stats).Error
-			if activeDayErr == nil {
-				if time.Since(stats.GoodMorningAt) < 24*time.Hour {
-					// Use this active day
-					date = stats.LocalDate
-				} else {
-					// Stale day detected during stats fetch, auto-end it
-					h.DB.Transaction(func(tx *gorm.DB) error {
-						return h.cleanupStaleDays(userID, tx)
-					})
-					c.JSON(http.StatusOK, nil)
-					return
-				}
-			} else {
-				c.JSON(http.StatusOK, nil)
+			var pendingReflections []models.Session
+			if err := h.DB.Preload("Tasks").Preload("Updates").Preload("Reflection").
+				Joins("LEFT JOIN session_reflections ON session_reflections.session_id = sessions.id").
+				Where("sessions.user_id = ? AND sessions.status = ? AND session_reflections.session_id IS NULL",
+					userID, string(models.SessionStatusEnded)).
+				Order("sessions.start_time DESC").
+				Limit(1).
+				Find(&pendingReflections).Error; err != nil {
+				respondError(c, http.StatusInternalServerError, "db error fetching pending reflections")
 				return
 			}
+
+			h.enrichSessionsWithCollaborators(pendingReflections)
+			c.JSON(http.StatusOK, gin.H{
+				"stats":              nil,
+				"sessions":           []models.Session{},
+				"pendingReflections": pendingReflections,
+			})
+			return
 		} else {
 			respondError(c, http.StatusInternalServerError, "db error")
 			return

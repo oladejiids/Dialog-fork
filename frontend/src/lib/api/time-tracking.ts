@@ -52,6 +52,43 @@ export interface SessionReflection {
   blockerDescription?: string;
   waitingOnMemberId?: string;
   meetingLink?: string;
+  reviewStatus?: SessionReviewStatus;
+  reviewedById?: string;
+  reviewedAt?: string;
+  hardBlock?: boolean;
+}
+
+export type SessionReviewStatus =
+  | "pending"
+  | "approved"
+  | "changes_requested"
+  | "discussion_required";
+
+export type TeamWorkMode = "part_time" | "full_time";
+
+export interface TeamCompensationMember {
+  userId: string;
+  name: string;
+  email: string;
+  role: string;
+  workMode?: TeamWorkMode;
+  status: "eligible" | "excluded_work_mode_unset";
+  targetHours?: number;
+  approvedHours?: number;
+  payoutRatio?: number;
+}
+
+export interface TeamWeeklyCompensation {
+  teamId: string;
+  weekStart: string;
+  weekEnd: string;
+  members: TeamCompensationMember[];
+  summary: {
+    eligibleUsers: number;
+    excludedUsers: number;
+    totalTargetHours: number;
+    totalApprovedHours: number;
+  };
 }
 
 export interface Session {
@@ -150,7 +187,7 @@ export const timeTrackingApi = {
 
   getDayStats: (date: string) =>
     apiRequest<{
-      stats: DayStats;
+      stats: DayStats | null;
       sessions: Session[];
       pendingReflections: Session[];
     }>(`/me/day-stats?date=${date}`),
@@ -210,6 +247,30 @@ export const timeTrackingApi = {
       method: "POST",
       body: JSON.stringify(data),
     }),
+
+  reviewSession: (
+    sessionId: string,
+    data: { status: SessionReviewStatus; hardBlock?: boolean },
+  ) =>
+    apiRequest<SessionReflection>(`/sessions/${sessionId}/review`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  updateTeamMemberWorkMode: (
+    teamId: string,
+    userId: string,
+    workMode?: TeamWorkMode,
+  ) =>
+    apiRequest(`/teams/${teamId}/members/${userId}/work-mode`, {
+      method: "PATCH",
+      body: JSON.stringify({ workMode }),
+    }),
+
+  getWeeklyCompensation: (teamId: string, weekStart: string) =>
+    apiRequest<TeamWeeklyCompensation>(
+      `/teams/${teamId}/compensation/weekly?weekStart=${weekStart}`,
+    ),
 
   getTeamActivity: (
     teamId: string,
