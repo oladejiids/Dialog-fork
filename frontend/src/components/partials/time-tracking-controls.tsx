@@ -42,6 +42,8 @@ import markerIcon from "leaflet/dist/images/marker-icon.png";
 import markerIconRetina from "leaflet/dist/images/marker-icon-2x.png";
 import markerShadow from "leaflet/dist/images/marker-shadow.png";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
+import { extractErrorMessage } from "@/lib/error-handler";
 
 const DefaultIcon = L.icon({
   iconUrl: markerIcon,
@@ -72,10 +74,13 @@ export function TimeTrackingControls() {
   const [activeSession, setActiveSession] = useState<Session | null>(null);
   const [lastSession, setLastSession] = useState<Session | null>(null);
   const [daySessions, setDaySessions] = useState<Session[]>([]);
+  const [pendingReflections, setPendingReflections] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
   const [_, setWiping] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [showReflection, setShowReflection] = useState<Session | null>(null);
+  const [selectedPendingReflectionId, setSelectedPendingReflectionId] =
+    useState<string | null>(null);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const [showTimeTrackingControls, setShowTimeTrackingControls] =
     useState(false);
@@ -89,12 +94,16 @@ export function TimeTrackingControls() {
         setDaySessions([]);
         setActiveSession(null);
         setLastSession(null);
+        setPendingReflections([]);
+        setSelectedPendingReflectionId(null);
         setShowReflection(null);
         return;
       }
 
       setStats(data.stats);
       setDaySessions(data.sessions);
+      const pending = data.pendingReflections ?? [];
+      setPendingReflections(pending);
       const active = data.sessions.find(
         (s) => s.status === "active" || s.status === "paused",
       );
@@ -108,9 +117,18 @@ export function TimeTrackingControls() {
         );
       setLastSession(endedSessions[0] || null);
 
-      if (!active && data.pendingReflections?.length > 0) {
-        setShowReflection(data.pendingReflections[0]);
+      if (!active && pending.length > 0) {
+        const preferred =
+          selectedPendingReflectionId != null
+            ? pending.find((s) => s.id === selectedPendingReflectionId)
+            : undefined;
+        const nextReflection = preferred || pending[0];
+        setShowReflection(nextReflection);
+        setSelectedPendingReflectionId(nextReflection.id);
       } else {
+        if (pending.length === 0) {
+          setSelectedPendingReflectionId(null);
+        }
         setShowReflection(null);
       }
     } catch (error) {
@@ -233,6 +251,16 @@ export function TimeTrackingControls() {
     }
   };
 
+  const handleJumpToPendingReflection = (pendingSession: Session) => {
+    setSelectedPendingReflectionId(pendingSession.id);
+    setShowReflection(pendingSession);
+    if (pendingSession.localDate && pendingSession.localDate !== localDate) {
+      setLocalDate(pendingSession.localDate);
+      return;
+    }
+    void fetchStats(localDate);
+  };
+
   return (
     <div className="flex items-center gap-2">
       <Popover
@@ -287,21 +315,32 @@ export function TimeTrackingControls() {
               align="end"
             >
               {showReflection ? (
-                <ReflectSessionPopover
-                  session={showReflection}
-                  onComplete={(takeBreak) => {
-                    setShowReflection(null);
-                    fetchStats();
-                    if (takeBreak) setShowTimeTrackingControls(false);
-                  }}
-                  onUpdate={async () => {
-                    await fetchStats();
-                  }}
-                />
+                <>
+                  <PendingReflectionsStrip
+                    pendingReflections={pendingReflections}
+                    activeReflectionID={showReflection.id}
+                    onJump={handleJumpToPendingReflection}
+                  />
+                  <ReflectSessionPopover
+                    session={showReflection}
+                    onComplete={(takeBreak) => {
+                      setShowReflection(null);
+                      setSelectedPendingReflectionId(null);
+                      fetchStats();
+                      if (takeBreak) setShowTimeTrackingControls(false);
+                    }}
+                    onUpdate={async () => {
+                      await fetchStats();
+                    }}
+                  />
+                </>
               ) : activeSession ? (
                 <ActiveSessionView
                   session={activeSession}
-                  onEnd={(s) => setShowReflection(s)}
+                  onEnd={(s) => {
+                    setShowReflection(s);
+                    setSelectedPendingReflectionId(s.id);
+                  }}
                   onClose={() => setShowTimeTrackingControls(false)}
                   onPauseResume={handlePauseResume}
                   elapsed={elapsed}
@@ -328,6 +367,56 @@ export function TimeTrackingControls() {
               )}
             </PopoverContent>
       </Popover>
+    </div>
+  );
+}
+
+function PendingReflectionsStrip({
+  pendingReflections,
+  activeReflectionID,
+  onJump,
+}: {
+  pendingReflections: Session[];
+  activeReflectionID: string;
+  onJump: (session: Session) => void;
+}) {
+  if (pendingReflections.length === 0) return null;
+
+  const ordered = [...pendingReflections].sort(
+    (a, b) => new Date(b.startTime).getTime() - new Date(a.startTime).getTime(),
+  );
+
+  return (
+    <div className="px-4 py-3 border-b border-white/10 bg-[#0B0B0B]">
+      <div className="flex items-center justify-between gap-3 mb-2">
+        <p className="text-[11px] uppercase tracking-wide text-white/50">
+          Pending reflections ({ordered.length})
+        </p>
+        <p className="text-[11px] text-white/35">Jump to unresolved session</p>
+      </div>
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        {ordered.map((pending) => {
+          const isActive = pending.id === activeReflectionID;
+          return (
+            <button
+              key={pending.id}
+              type="button"
+              onClick={() => onJump(pending)}
+              className={cn(
+                "min-w-[120px] rounded-lg border px-3 py-2 text-left transition-colors",
+                isActive
+                  ? "border-white/40 bg-white/10 text-white"
+                  : "border-white/10 bg-transparent text-white/80 hover:border-white/25 hover:bg-white/5",
+              )}
+            >
+              <div className="text-[11px] text-white/55">{pending.localDate}</div>
+              <div className="text-[12px] font-medium">
+                Session {pending.sessionNumber}
+              </div>
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -505,6 +594,8 @@ function StartSessionView({
       await onStart();
     } catch (error) {
       console.error("Failed to start session:", error);
+      toast.error(extractErrorMessage(error) || "Failed to start session");
+      await onStart();
     } finally {
       setStarting(false);
     }

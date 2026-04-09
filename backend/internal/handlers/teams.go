@@ -91,6 +91,10 @@ func (h *Handler) ListTeamMembers(c *gin.Context) {
 			AvatarURL:  gravatarURL(m.Email),
 			VideoCount: countMap[m.UserID],
 		}
+		if m.WorkMode != nil {
+			workMode := string(*m.WorkMode)
+			item.WorkMode = &workMode
+		}
 		if lastSeen := lastSeenMap[m.UserID]; lastSeen != nil {
 			formatted := lastSeen.Format(time.RFC3339)
 			item.LastSeenAt = &formatted
@@ -798,6 +802,116 @@ func normalizeInviteRole(raw string) string {
 	default:
 		return "member"
 	}
+}
+
+func normalizeTeamMemberRole(raw string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "member":
+		return "member", true
+	case "admin":
+		return "admin", true
+	default:
+		return "", false
+	}
+}
+
+// UpdateTeamMemberRole godoc
+//
+//	@Summary	Update a team member role
+//	@Tags		teams
+//	@Accept		json
+//	@Produce	json
+//	@Param		teamId	path		string	true	"Team ID"
+//	@Param		userId	path		string	true	"User ID"
+//	@Param		request	body		object	true	"Role update payload"
+//	@Success	200		{object}	TeamMemberItem
+//	@Failure	400		{object}	ErrorEnvelope
+//	@Failure	403		{object}	ErrorEnvelope
+//	@Failure	404		{object}	ErrorEnvelope
+//	@Failure	500		{object}	ErrorEnvelope
+//	@Router		/teams/{teamId}/members/{userId}/role [patch]
+func (h *Handler) UpdateTeamMemberRole(c *gin.Context) {
+	teamID := strings.TrimSpace(c.Param("teamId"))
+	targetUserID := strings.TrimSpace(c.Param("userId"))
+	if teamID == "" || targetUserID == "" {
+		respondError(c, http.StatusBadRequest, "invalid request")
+		return
+	}
+
+	uid := currentUserID(c)
+	if uid == "" {
+		respondError(c, http.StatusUnauthorized, "missing user")
+		return
+	}
+
+	emailAny, _ := c.Get("user.email")
+	email, _ := emailAny.(string)
+	var cnt int64
+	q := h.DB.Model(&models.TeamMember{}).Where("team_id = ? AND role = 'owner'", teamID)
+	if email != "" {
+		q = q.Where("(user_id = ? OR email = ?)", uid, email)
+	} else {
+		q = q.Where("user_id = ?", uid)
+	}
+	if err := q.Count(&cnt).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+	if cnt == 0 {
+		respondError(c, http.StatusForbidden, "forbidden")
+		return
+	}
+
+	var body struct {
+		Role string `json:"role"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		respondError(c, http.StatusBadRequest, "invalid request")
+		return
+	}
+	nextRole, ok := normalizeTeamMemberRole(body.Role)
+	if !ok {
+		respondError(c, http.StatusBadRequest, "invalid role")
+		return
+	}
+
+	var member models.TeamMember
+	if err := h.DB.Where("team_id = ? AND user_id = ?", teamID, targetUserID).First(&member).Error; err != nil {
+		if err == gorm.ErrRecordNotFound {
+			respondError(c, http.StatusNotFound, "member not found")
+			return
+		}
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	if strings.EqualFold(member.Role, "owner") {
+		respondError(c, http.StatusBadRequest, "cannot change owner role")
+		return
+	}
+
+	if err := h.DB.Model(&models.TeamMember{}).
+		Where("team_id = ? AND user_id = ?", teamID, targetUserID).
+		Update("role", nextRole).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+	member.Role = nextRole
+
+	item := TeamMemberItem{
+		UserID:     member.UserID,
+		Email:      member.Email,
+		Name:       member.Name,
+		Role:       member.Role,
+		AvatarURL:  gravatarURL(member.Email),
+		VideoCount: 0,
+	}
+	if member.WorkMode != nil {
+		workMode := string(*member.WorkMode)
+		item.WorkMode = &workMode
+	}
+
+	c.JSON(http.StatusOK, item)
 }
 
 // @Summary	Remove a member from a team

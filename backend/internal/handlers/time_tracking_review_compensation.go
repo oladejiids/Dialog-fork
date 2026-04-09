@@ -3,6 +3,7 @@ package handlers
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -182,12 +183,14 @@ func (h *Handler) UpdateTeamMemberWorkMode(c *gin.Context) {
 		return
 	}
 
-	member.WorkMode = mode
-	if err := h.DB.Save(&member).Error; err != nil {
+	if err := h.DB.Model(&models.TeamMember{}).
+		Where("team_id = ? AND user_id = ?", teamID, userID).
+		Update("work_mode", mode).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "could not update work mode")
 		return
 	}
 
+	member.WorkMode = mode
 	c.JSON(http.StatusOK, member)
 }
 
@@ -320,5 +323,124 @@ func (h *Handler) GetWeeklyCompensation(c *gin.Context) {
 			"totalTargetHours":   totalTargetHours,
 			"totalApprovedHours": totalApprovedHours,
 		},
+	})
+}
+
+// GetReflectionReviewQueue returns team reflections for owner/admin review workflows.
+// GET /teams/:teamId/reflections/review-queue?scope=needs_review|all&limit=50&offset=0
+func (h *Handler) GetReflectionReviewQueue(c *gin.Context) {
+	teamID := c.Param("teamId")
+	selectedTeamID := c.GetString("team.id")
+	if selectedTeamID != "" && selectedTeamID != teamID {
+		respondError(c, http.StatusForbidden, "forbidden")
+		return
+	}
+	if !h.requireTeamOwnerOrAdmin(c, teamID) {
+		return
+	}
+
+	scope := strings.ToLower(strings.TrimSpace(c.DefaultQuery("scope", "needs_review")))
+	if scope == "" {
+		scope = "needs_review"
+	}
+	if scope != "needs_review" && scope != "all" {
+		respondError(c, http.StatusBadRequest, "invalid scope")
+		return
+	}
+
+	limit := 50
+	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed <= 0 {
+			respondError(c, http.StatusBadRequest, "invalid limit")
+			return
+		}
+		limit = parsed
+	}
+	if limit > 200 {
+		limit = 200
+	}
+
+	offset := 0
+	if raw := strings.TrimSpace(c.Query("offset")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 0 {
+			respondError(c, http.StatusBadRequest, "invalid offset")
+			return
+		}
+		offset = parsed
+	}
+
+	type reviewQueueItem struct {
+		SessionID            string     `json:"sessionId"`
+		UserID               string     `json:"userId"`
+		UserName             string     `json:"userName"`
+		UserAvatarURL        *string    `json:"userAvatarUrl,omitempty"`
+		LocalDate            string     `json:"localDate"`
+		SessionNumber        int        `json:"sessionNumber"`
+		StartTime            time.Time  `json:"startTime"`
+		EndTime              *time.Time `json:"endTime,omitempty"`
+		TotalDurationSeconds int64      `json:"totalDurationSeconds"`
+		VideoID              *string    `json:"videoId,omitempty"`
+		ReviewStatus         string     `json:"reviewStatus"`
+		HardBlock            bool       `json:"hardBlock"`
+	}
+
+	buildQuery := func() *gorm.DB {
+		return h.DB.Table("session_reflections").
+			Select(`
+				sessions.id AS session_id,
+				sessions.user_id AS user_id,
+				COALESCE(NULLIF(team_members.name, ''), NULLIF(users.name, ''), team_members.email, sessions.user_id) AS user_name,
+				users.avatar_url AS user_avatar_url,
+				sessions.local_date AS local_date,
+				sessions.session_number AS session_number,
+				sessions.start_time AS start_time,
+				sessions.end_time AS end_time,
+				sessions.total_duration_sec AS total_duration_seconds,
+				session_reflections.video_id AS video_id,
+				session_reflections.review_status AS review_status,
+				session_reflections.hard_block AS hard_block
+			`).
+			Joins("JOIN sessions ON sessions.id = session_reflections.session_id").
+			Joins("LEFT JOIN team_members ON team_members.team_id = sessions.team_id AND team_members.user_id = sessions.user_id").
+			Joins("LEFT JOIN users ON users.id = sessions.user_id").
+			Where("sessions.team_id = ?", teamID)
+	}
+
+	applyScope := func(q *gorm.DB) *gorm.DB {
+		if scope == "needs_review" {
+			return q.Where("session_reflections.review_status IN ?", []string{
+				string(models.SessionReviewStatusPending),
+				string(models.SessionReviewStatusChangesRequested),
+				string(models.SessionReviewStatusDiscussionRequired),
+			})
+		}
+		return q
+	}
+
+	var total int64
+	if err := applyScope(buildQuery()).Count(&total).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	items := make([]reviewQueueItem, 0)
+	if err := applyScope(buildQuery()).
+		Order("sessions.local_date DESC").
+		Order("sessions.session_number DESC").
+		Order("sessions.start_time DESC").
+		Limit(limit).
+		Offset(offset).
+		Scan(&items).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"items":  items,
+		"total":  total,
+		"limit":  limit,
+		"offset": offset,
 	})
 }

@@ -148,6 +148,7 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.DELETE("/teams/:teamId", h.DeleteTeam)
 	protected.POST("/teams/:teamId/members", h.InviteTeamMembers)
 	protected.DELETE("/teams/:teamId/members/:userId", h.RemoveTeamMember)
+	protected.PATCH("/teams/:teamId/members/:userId/role", h.UpdateTeamMemberRole)
 	protected.POST("/teams/switch", h.SwitchTeam)
 	protected.GET("/teams/info/:code", h.GetTeamInfoByCode)
 	protected.GET("/teams/invitecode/:teamId", h.GenerateInviteCode)
@@ -155,8 +156,10 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.GET("/teams/:teamId/members", h.ListTeamMembers)
 	protected.PATCH("/teams/:teamId/members/:userId/work-mode", h.UpdateTeamMemberWorkMode)
 	protected.GET("/teams/:teamId/compensation/weekly", h.GetWeeklyCompensation)
+	protected.GET("/teams/:teamId/reflections/review-queue", h.GetReflectionReviewQueue)
 	protected.GET("/teams/:teamId/activity", h.GetTeamActivity)
 	protected.GET("/users/:userId/activity", h.GetUserActivityDetail)
+	protected.GET("/users/:userId/reflection-days", h.GetUserReflectionDays)
 	protected.GET("/users/:userId/stats", h.GetUserStats)
 
 	// Videos

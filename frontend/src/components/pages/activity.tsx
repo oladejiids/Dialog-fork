@@ -144,6 +144,9 @@ export default function ActivityPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" asChild className="bg-card shadow-sm">
+            <Link to="/activity/feed">Review & Compensation</Link>
+          </Button>
           <Button
             variant="outline"
             size="sm"

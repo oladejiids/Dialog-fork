@@ -36,6 +36,7 @@ import Progress from "@/components/ui/progress";
 import { useAuth } from "@/context/AuthContext";
 import { videoStorage } from "@/lib/video-storage";
 import { toast } from "sonner";
+import { extractErrorMessage } from "@/lib/error-handler";
 
 interface ReflectSessionPopoverProps {
   session: Session;
@@ -160,6 +161,12 @@ export function ReflectSessionPopover({
   }, [localProgress, session.id, onUpdate, session.tasks]);
 
   const handleSave = async (takeBreak: boolean) => {
+    const hasVideoInput = Boolean(uploadedVideoId || recordedBlob);
+    if (!hasVideoInput) {
+      toast.error("Please record or upload a reflection video before saving.");
+      return;
+    }
+
     setSaving(true);
     try {
       let videoId = uploadedVideoId;
@@ -198,9 +205,11 @@ export function ReflectSessionPopover({
       });
       localStorage.removeItem(`reflection_draft_${session.id}`);
       await videoStorage.clearVideo();
+      toast.success("Reflection saved");
       onComplete(takeBreak);
     } catch (error) {
       console.error("Failed to save reflection:", error);
+      toast.error(extractErrorMessage(error) || "Failed to save reflection");
     } finally {
       setSaving(false);
     }
@@ -326,6 +335,8 @@ export function ReflectSessionPopover({
             Session Reflection
           </h2>
           <p className="text-xs text-muted-foreground flex items-center gap-1.5 mt-0.5">
+            {session.localDate}
+            <span className="text-white/20">•</span>
             {formatTime(session.startTime)} -{" "}
             {session.endTime ? formatTime(session.endTime) : "Now"}
             <span className="text-white/20">•</span>({durationHours}h{" "}
@@ -878,6 +889,11 @@ export function ReflectSessionPopover({
               ? "Saving..."
               : "Save reflection & continue"}
         </Button>
+        {!uploadedVideoId && !recordedBlob && !isUploading && (
+          <p className="col-span-2 text-[11px] text-amber-300/90 mt-1">
+            Reflection video is required before saving.
+          </p>
+        )}
       </div>
 
       <ScreenRecorder

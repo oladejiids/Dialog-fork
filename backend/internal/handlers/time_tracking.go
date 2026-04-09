@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
@@ -136,8 +137,40 @@ func (h *Handler) StartSession(c *gin.Context) {
 	errPendingReflection := errors.New("pending reflection")
 	errRequestedTaskNotFound := errors.New("requested task not found")
 
+	// Normalize cross-day rollover first so stale active/paused sessions from
+	// previous dates are not left invisible to today's day-stats view.
+	if err := h.DB.Transaction(func(tx *gorm.DB) error {
+		var active models.Session
+		if err := tx.Where("user_id = ? AND status IN ?", userID, []string{
+			string(models.SessionStatusActive),
+			string(models.SessionStatusPaused),
+		}).Order("start_time DESC").First(&active).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			}
+			return err
+		}
+
+		shouldAutoCloseForRollover := active.LocalDate != "" && req.LocalDate != "" && req.LocalDate > active.LocalDate
+		if !shouldAutoCloseForRollover {
+			return errAlreadyActive
+		}
+
+		return h.endSessionInternal(tx, &active, time.Now())
+	}); err != nil {
+		switch {
+		case errors.Is(err, errAlreadyActive):
+			respondError(c, http.StatusBadRequest, "already have an active or paused session")
+		default:
+			respondError(c, http.StatusInternalServerError, "could not start session")
+		}
+		return
+	}
+
 	var session models.Session
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		now := time.Now()
+
 		var active models.Session
 		if err := tx.Where("user_id = ? AND status IN ?", userID, []string{
 			string(models.SessionStatusActive),
@@ -160,7 +193,6 @@ func (h *Handler) StartSession(c *gin.Context) {
 			return errPendingReflection
 		}
 
-		now := time.Now()
 		var openDays []models.DayStats
 		if err := tx.Where("user_id = ? AND end_of_day_at IS NULL", userID).Find(&openDays).Error; err != nil {
 			return err
@@ -686,17 +718,23 @@ func (h *Handler) GetMyDayStats(c *gin.Context) {
 		return
 	}
 
+	loadPendingReflections := func() ([]models.Session, error) {
+		var pending []models.Session
+		err := h.DB.Preload("Tasks").Preload("Updates").Preload("Reflection").
+			Joins("LEFT JOIN session_reflections ON session_reflections.session_id = sessions.id").
+			Where("sessions.user_id = ? AND sessions.status = ? AND session_reflections.session_id IS NULL",
+				userID, string(models.SessionStatusEnded)).
+			Order("sessions.start_time DESC").
+			Limit(100).
+			Find(&pending).Error
+		return pending, err
+	}
+
 	var stats models.DayStats
 	if err := h.DB.Where("user_id = ? AND local_date = ?", userID, date).First(&stats).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			var pendingReflections []models.Session
-			if err := h.DB.Preload("Tasks").Preload("Updates").Preload("Reflection").
-				Joins("LEFT JOIN session_reflections ON session_reflections.session_id = sessions.id").
-				Where("sessions.user_id = ? AND sessions.status = ? AND session_reflections.session_id IS NULL",
-					userID, string(models.SessionStatusEnded)).
-				Order("sessions.start_time DESC").
-				Limit(1).
-				Find(&pendingReflections).Error; err != nil {
+			pendingReflections, err := loadPendingReflections()
+			if err != nil {
 				respondError(c, http.StatusInternalServerError, "db error fetching pending reflections")
 				return
 			}
@@ -724,26 +762,12 @@ func (h *Handler) GetMyDayStats(c *gin.Context) {
 
 	h.enrichSessionsWithCollaborators(sessions)
 
-	var pendingReflections []models.Session
-	for _, s := range sessions {
-		if s.Status == models.SessionStatusEnded && s.Reflection == nil {
-			pendingReflections = append(pendingReflections, s)
-		}
+	pendingReflections, err := loadPendingReflections()
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "db error fetching pending reflections")
+		return
 	}
-	// If the requested day has no pending reflections, surface the latest unresolved
-	// ended session from previous days so users don't lose short sessions overnight.
-	if len(pendingReflections) == 0 {
-		var carryOver []models.Session
-		if err := h.DB.Preload("Tasks").Preload("Updates").Preload("Reflection").
-			Joins("LEFT JOIN session_reflections ON session_reflections.session_id = sessions.id").
-			Where("sessions.user_id = ? AND sessions.status = ? AND sessions.local_date <> ? AND session_reflections.session_id IS NULL",
-				userID, string(models.SessionStatusEnded), date).
-			Order("sessions.start_time DESC").
-			Limit(1).
-			Find(&carryOver).Error; err == nil {
-			pendingReflections = append(pendingReflections, carryOver...)
-		}
-	}
+	h.enrichSessionsWithCollaborators(pendingReflections)
 
 	c.JSON(http.StatusOK, gin.H{
 		"stats":              stats,
@@ -820,6 +844,47 @@ func (h *Handler) GetUserActivityDetail(c *gin.Context) {
 	h.enrichSessionsWithCollaborators(sessions)
 
 	c.JSON(http.StatusOK, sessions)
+}
+
+// GetUserReflectionDays returns recent dates where a user has saved reflections.
+// GET /users/:userId/reflection-days
+func (h *Handler) GetUserReflectionDays(c *gin.Context) {
+	userID := c.Param("userId")
+	limit := 180
+	if raw := c.Query("limit"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil {
+			respondError(c, http.StatusBadRequest, "invalid limit")
+			return
+		}
+		if parsed > 0 {
+			limit = parsed
+		}
+	}
+	if limit > 365 {
+		limit = 365
+	}
+
+	type reflectionDay struct {
+		LocalDate       string `json:"localDate"`
+		ReflectionCount int64  `json:"reflectionCount"`
+		SessionCount    int64  `json:"sessionCount"`
+	}
+
+	var days []reflectionDay
+	if err := h.DB.Table("sessions").
+		Select("sessions.local_date, COUNT(session_reflections.session_id) as reflection_count, COUNT(DISTINCT sessions.id) as session_count").
+		Joins("JOIN session_reflections ON session_reflections.session_id = sessions.id").
+		Where("sessions.user_id = ? AND sessions.status = ?", userID, string(models.SessionStatusEnded)).
+		Group("sessions.local_date").
+		Order("sessions.local_date DESC").
+		Limit(limit).
+		Scan(&days).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"days": days})
 }
 
 func (h *Handler) enrichSessionsWithCollaborators(sessions []models.Session) {

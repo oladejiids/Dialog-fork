@@ -311,6 +311,7 @@ type TeamMemberItem struct {
 	Email      string  `json:"email" example:"user@example.com"`
 	Name       string  `json:"name" example:"John Doe"`
 	Role       string  `json:"role" example:"member"`
+	WorkMode   *string `json:"workMode,omitempty" example:"part_time"`
 	AvatarURL  *string `json:"avatarUrl,omitempty" example:"https://www.gravatar.com/avatar/205e460b479e2e5b48aec07710c08d50"`
 	VideoCount int     `json:"videoCount" example:"15"`
 	LastSeenAt *string `json:"lastSeenAt,omitempty" example:"2025-01-01T12:30:00Z"`
