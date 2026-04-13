@@ -44,6 +44,9 @@ const ProjectSettingsPage = lazy(
 const CalendarPage = lazy(() => import("@/components/pages/calendar"));
 const TasksPage = lazy(() => import("@/components/pages/tasks"));
 const TaskDetail = lazy(() => import("@/components/pages/task-detail"));
+const ProjectPmStatePage = lazy(
+  () => import("@/components/pages/project-pm-state"),
+);
 const UsersPage = lazy(() => import("@/components/pages/users"));
 const UserVideosPage = lazy(() => import("@/components/pages/user-videos"));
 const ActivityPage = lazy(() => import("./components/pages/activity"));
@@ -247,6 +250,10 @@ function App() {
               <Route
                 path="/tasks/:projectSlug/:taskNumber"
                 element={<TaskDetail />}
+              />
+              <Route
+                path="/projects/:slug/pm-state"
+                element={<ProjectPmStatePage />}
               />
               {/* Users routes */}
               <Route path="/users" element={<UsersPage />} />

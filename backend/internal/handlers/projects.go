@@ -100,7 +100,16 @@ func (h *Handler) ListProjects(c *gin.Context) {
 			for _, m := range projectMembers {
 				if m.Role == "owner" {
 					item.OwnerID = m.UserID
-					item.OwnerName = m.Name
+					ownerName := strings.TrimSpace(m.Name)
+					if ownerName == "" || strings.EqualFold(ownerName, m.Email) {
+						if resolved := strings.TrimSpace(h.getUserName(m.UserID)); resolved != "" {
+							ownerName = resolved
+						}
+					}
+					if ownerName == "" {
+						ownerName = strings.TrimSpace(m.Email)
+					}
+					item.OwnerName = ownerName
 					break
 				}
 			}
