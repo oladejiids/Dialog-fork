@@ -176,6 +176,87 @@ func TestProcessVideo_TranscriptFailureDoesNotBlockReady(t *testing.T) {
 	t.Fatalf("expected video state to reach ready despite transcript failure, got %s", updated.State)
 }
 
+func TestProcessVideo_ReleasesProcessingSlotBeforeTranscode(t *testing.T) {
+	db := newTestDB(t)
+	if err := db.AutoMigrate(&models.Video{}); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("TRANSCRIPT_PROVIDER", "skip")
+	t.Setenv("SUMMARY_PROVIDER", "skip")
+	t.Setenv("VIDEO_WORKER_SKIP_INFO", "true")
+	t.Setenv("TRANSCODE_PROVIDER", "ffmpeg")
+	t.Setenv("TRANSCODE_TARGET_RESOLUTIONS", "720p")
+	t.Setenv("MAX_CONCURRENT_VIDEO_PROCESSING", "1")
+	t.Setenv("MAX_CONCURRENT_TRANSCODES", "1")
+
+	oldRunner := runFFmpegTranscode
+	oldPackager := runFFmpegCMAFPackager
+	t.Cleanup(func() {
+		runFFmpegTranscode = oldRunner
+		runFFmpegCMAFPackager = oldPackager
+	})
+
+	storageRoot := t.TempDir()
+	store := buckets.LocalStore{Root: storageRoot}
+	worker := NewVideoWorker(db, &store)
+
+	slotUsageAtTranscode := make(chan int, 1)
+	runFFmpegTranscode = func(ctx context.Context, job ffmpegJob) error {
+		select {
+		case slotUsageAtTranscode <- len(worker.processingSlots):
+		default:
+		}
+		return os.WriteFile(job.OutputPath, []byte("fake mp4 data"), 0o644)
+	}
+	runFFmpegCMAFPackager = func(ctx context.Context, qualities, inputPaths []string, outputDir string) error {
+		if err := os.MkdirAll(outputDir, 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(outputDir, "master.m3u8"), []byte("#EXTM3U\n"), 0o644); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(outputDir, "stream.mpd"), []byte("<MPD></MPD>"), 0o644); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(outputDir, "chunk_720p_00001.m4s"), []byte("seg"), 0o644); err != nil {
+			return err
+		}
+		return nil
+	}
+
+	videoID := "slot-release-before-transcode"
+	teamID := "team-slot"
+	video := models.Video{
+		ID:     videoID,
+		TeamID: teamID,
+		State:  models.VideoStateProcessing,
+		Title:  "Slot Release Test",
+	}
+	if err := db.Create(&video).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	videoFilePath := filepath.Join(storageRoot, "videos", teamID, videoID)
+	if err := os.MkdirAll(filepath.Dir(videoFilePath), 0o755); err != nil {
+		t.Fatalf("failed to create video directory: %v", err)
+	}
+	if err := os.WriteFile(videoFilePath, []byte("dummy video content"), 0o644); err != nil {
+		t.Fatalf("failed to seed video file: %v", err)
+	}
+
+	worker.ProcessVideo(videoID, teamID)
+
+	select {
+	case used := <-slotUsageAtTranscode:
+		if used != 0 {
+			t.Fatalf("expected processing slot to be released before transcoding, used=%d", used)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for transcode stage")
+	}
+}
+
 func TestProcessTranscodeOnlyMockProvider(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping transcode test in short mode")

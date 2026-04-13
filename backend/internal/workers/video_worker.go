@@ -251,6 +251,12 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 
 		// Acquire a processing slot with timeout (non-blocking)
 		slotAcquired := false
+		releaseProcessingSlot := func() {
+			if slotAcquired {
+				<-w.processingSlots
+				slotAcquired = false
+			}
+		}
 		select {
 		case w.processingSlots <- struct{}{}:
 			slotAcquired = true
@@ -261,9 +267,7 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 
 		// Ensure slot is always released, even on panic
 		defer func() {
-			if slotAcquired {
-				<-w.processingSlots
-			}
+			releaseProcessingSlot()
 			if r := recover(); r != nil {
 				logger.Error("Panic in video processing, slot released", "panic", r)
 			}
@@ -397,6 +401,10 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 			logger.Info("Video processing cancelled after summary generation", "reason", ctx.Err())
 			return
 		}
+
+		// Free preprocessing capacity before entering the transcode queue.
+		// Transcode concurrency is controlled separately by transcodeSlots.
+		releaseProcessingSlot()
 
 		// Step 4: Transcode video to multiple qualities
 		// Update state to transcoding before starting
