@@ -32,6 +32,7 @@ type VideoWorker struct {
 	db                         *gorm.DB
 	store                      buckets.ObjectStore
 	openAIAPIKey               string
+	openAIBaseURL              string
 	openAIClient               *openai.Client // Reusable HTTP client to prevent connection pool multiplication
 	transcriptProvider         string
 	summaryProvider            string
@@ -50,6 +51,8 @@ type VideoWorker struct {
 	transcodeSlots             chan struct{}                 // Semaphore to limit concurrent transcode jobs
 	cancelFuncs                map[string]context.CancelFunc // Map of videoID to cancel functions
 	cancelMutex                sync.RWMutex                  // Protects cancelFuncs map
+	generateTranscriptFn       func(context.Context, string, string, string, string) error
+	generateSummaryFn          func(context.Context, string, string, string, string) error
 }
 
 // NewVideoWorker creates a new video worker instance
@@ -163,7 +166,8 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 
 	// Initialize OpenAI client once to reuse HTTP connection pool
 	var openAIClient *openai.Client
-	apiKey := os.Getenv("OPENAI_API_KEY")
+	apiKey := strings.TrimSpace(os.Getenv("OPENAI_API_KEY"))
+	openAIBaseURL := strings.TrimSpace(os.Getenv("OPENAI_BASE_URL"))
 	if apiKey != "" {
 		// Create HTTP client with explicit TLS 1.2+ configuration
 		// This fixes "tls: protocol version not supported" errors
@@ -175,8 +179,7 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 			},
 		}
 
-		config := openai.DefaultConfig(apiKey)
-		config.HTTPClient = httpClient
+		config := buildOpenAIClientConfig(apiKey, openAIBaseURL, httpClient)
 		openAIClient = openai.NewClientWithConfig(config)
 	}
 
@@ -189,12 +192,14 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 		"transcode_target_resolutions", transcodeTargetResolutions,
 		"transcode_poll_interval", transcodePollInterval,
 		"transcode_max_retries", transcodeMaxRetries,
-		"transcode_location", transcodeLocation)
+		"transcode_location", transcodeLocation,
+		"openai_base_url", openAIBaseURL)
 
-	return &VideoWorker{
+	worker := &VideoWorker{
 		db:                         db,
 		store:                      store,
 		openAIAPIKey:               apiKey,
+		openAIBaseURL:              openAIBaseURL,
 		openAIClient:               openAIClient,
 		transcriptProvider:         provider,
 		summaryProvider:            summaryProvider,
@@ -213,6 +218,20 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 		transcodeSlots:             make(chan struct{}, maxConcurrentTranscodes),
 		cancelFuncs:                make(map[string]context.CancelFunc),
 	}
+	worker.generateTranscriptFn = worker.generateTranscript
+	worker.generateSummaryFn = worker.generateSummary
+	return worker
+}
+
+func buildOpenAIClientConfig(apiKey, baseURL string, httpClient *http.Client) openai.ClientConfig {
+	config := openai.DefaultConfig(apiKey)
+	if trimmedBaseURL := strings.TrimRight(strings.TrimSpace(baseURL), "/"); trimmedBaseURL != "" {
+		config.BaseURL = trimmedBaseURL
+	}
+	if httpClient != nil {
+		config.HTTPClient = httpClient
+	}
+	return config
 }
 
 // ProcessVideo starts processing a video in a goroutine
@@ -346,11 +365,15 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 		}
 
 		// Step 2: Generate transcript
-		if err := w.generateTranscript(ctx, videoID, teamID, videoPath, tmpDir); err != nil {
-			logger.Error("Failed to generate transcript", "error", err)
-			return
+		transcriptGenerator := w.generateTranscriptFn
+		if transcriptGenerator == nil {
+			transcriptGenerator = w.generateTranscript
 		}
-		logger.Info("Transcript generation completed")
+		if err := transcriptGenerator(ctx, videoID, teamID, videoPath, tmpDir); err != nil {
+			logger.Error("Failed to generate transcript", "error", err)
+		} else {
+			logger.Info("Transcript generation completed")
+		}
 
 		// Check if context was cancelled
 		if ctx.Err() != nil {
@@ -359,7 +382,11 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 		}
 
 		// Step 3: Generate summary
-		if err := w.generateSummary(ctx, videoID, teamID, videoPath, tmpDir); err != nil {
+		summaryGenerator := w.generateSummaryFn
+		if summaryGenerator == nil {
+			summaryGenerator = w.generateSummary
+		}
+		if err := summaryGenerator(ctx, videoID, teamID, videoPath, tmpDir); err != nil {
 			logger.Error("Failed to generate summary", "error", err)
 		} else {
 			logger.Info("Summary generation completed")

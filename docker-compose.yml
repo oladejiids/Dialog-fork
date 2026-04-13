@@ -91,7 +91,9 @@ services:
       # Agent identity (same for all instances to enable load balancing)
       - TRANSCRIPTION_AGENT_NAME=${TRANSCRIPTION_AGENT_NAME:-transcription-agent}
       # STT Provider configuration (can be overridden via .env file)
-      - STT_PROVIDER=${STT_PROVIDER:-deepgram}
+      - STT_PROVIDER=${STT_PROVIDER:-faster_whisper}
+      - FASTER_WHISPER_URL=${FASTER_WHISPER_URL:-http://host.docker.internal:8080}
+      - FASTER_WHISPER_API_KEY=${FASTER_WHISPER_API_KEY:-}
       - DEEPGRAM_API_KEY=${DEEPGRAM_API_KEY:-}
       # Override any values from .env if needed via environment section
       # Environment section takes precedence over env_file

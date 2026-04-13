@@ -2,6 +2,8 @@ package workers
 
 import (
 	"context"
+	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +17,19 @@ import (
 	"gorm.io/gorm"
 )
 
+func TestBuildOpenAIClientConfig_UsesBaseURL(t *testing.T) {
+	httpClient := &http.Client{}
+	cfg := buildOpenAIClientConfig("test-key", "http://ai-gateway.internal:8080/v1/", httpClient)
+
+	if cfg.BaseURL != "http://ai-gateway.internal:8080/v1" {
+		t.Fatalf("expected base URL to be normalized, got %q", cfg.BaseURL)
+	}
+
+	if cfg.HTTPClient != httpClient {
+		t.Fatal("expected custom HTTP client to be preserved in OpenAI config")
+	}
+}
+
 func newTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	dbPath := filepath.Join(t.TempDir(), "test.db")
@@ -22,6 +37,13 @@ func newTestDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatalf("failed to open test database: %v", err)
 	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatalf("failed to get sql.DB handle: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = sqlDB.Close()
+	})
 	return db
 }
 
@@ -93,6 +115,65 @@ func TestVideoWorker(t *testing.T) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+}
+
+func TestProcessVideo_TranscriptFailureDoesNotBlockReady(t *testing.T) {
+	db := newTestDB(t)
+	if err := db.AutoMigrate(&models.Video{}); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("TRANSCRIPT_PROVIDER", "skip")
+	t.Setenv("SUMMARY_PROVIDER", "skip")
+	t.Setenv("VIDEO_WORKER_SKIP_INFO", "true")
+	t.Setenv("TRANSCODE_PROVIDER", "mock")
+
+	storageRoot := t.TempDir()
+	store := buckets.LocalStore{Root: storageRoot}
+	worker := NewVideoWorker(db, &store)
+	worker.generateTranscriptFn = func(ctx context.Context, videoID, teamID, videoPath, tmpDir string) error {
+		return fmt.Errorf("forced transcript failure")
+	}
+
+	videoID := "transcript-failure-non-blocking"
+	teamID := "team"
+	video := models.Video{
+		ID:     videoID,
+		TeamID: teamID,
+		State:  models.VideoStateProcessing,
+		Title:  "Transcript Failure Test",
+	}
+	if err := db.Create(&video).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	videoFilePath := filepath.Join(storageRoot, "videos", teamID, videoID)
+	if err := os.MkdirAll(filepath.Dir(videoFilePath), 0o755); err != nil {
+		t.Fatalf("failed to create video directory: %v", err)
+	}
+	if err := os.WriteFile(videoFilePath, []byte("dummy video content"), 0o644); err != nil {
+		t.Fatalf("failed to seed video file: %v", err)
+	}
+
+	worker.ProcessVideo(videoID, teamID)
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		var updated models.Video
+		if err := db.First(&updated, "id = ? AND team_id = ?", videoID, teamID).Error; err != nil {
+			t.Fatalf("failed to fetch video: %v", err)
+		}
+		if updated.State == models.VideoStateReady {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	var updated models.Video
+	if err := db.First(&updated, "id = ? AND team_id = ?", videoID, teamID).Error; err != nil {
+		t.Fatalf("failed to fetch final video state: %v", err)
+	}
+	t.Fatalf("expected video state to reach ready despite transcript failure, got %s", updated.State)
 }
 
 func TestProcessTranscodeOnlyMockProvider(t *testing.T) {

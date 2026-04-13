@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -130,6 +131,18 @@ func ValidateConfig() error {
 		// Skip is valid for testing
 	default:
 		errs = append(errs, ValidationError{"SUMMARY_PROVIDER", fmt.Sprintf("invalid value '%s' (must be: openai or skip)", summaryProvider)})
+	}
+
+	// Validate optional OpenAI-compatible base URL.
+	// Used to route transcript/summary requests to a self-hosted gateway.
+	if baseURL := strings.TrimSpace(os.Getenv("OPENAI_BASE_URL")); baseURL != "" {
+		parsed, err := url.Parse(baseURL)
+		if err != nil || !parsed.IsAbs() {
+			errs = append(errs, ValidationError{
+				"OPENAI_BASE_URL",
+				"must be a valid absolute URL (e.g., https://api.openai.com/v1 or http://ai-gateway:8080/v1)",
+			})
+		}
 	}
 
 	// Validate transcode provider

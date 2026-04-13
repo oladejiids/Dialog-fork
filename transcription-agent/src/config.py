@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     backend_webhook_url: str
     
     # Optional environment variables
-    stt_provider: str = "deepgram"
+    stt_provider: str = "faster_whisper"
     deepgram_api_key: Optional[str] = None
     speechmatics_api_key: Optional[str] = None
     assemblyai_api_key: Optional[str] = None
