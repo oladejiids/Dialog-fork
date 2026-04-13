@@ -132,6 +132,13 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.PUT("/projects/:slug/spec", h.UpsertProjectSpec)
 	protected.GET("/projects/:slug/spec/versions", h.ListProjectSpecVersions)
 	protected.POST("/projects/:slug/spec/versions/:versionId/restore", h.RestoreProjectSpecVersion)
+	protected.GET("/projects/:slug/milestones", h.ListProjectMilestones)
+	protected.PUT("/projects/:slug/milestones", h.UpsertProjectMilestones)
+	protected.GET("/projects/:slug/workstreams", h.ListProjectWorkstreams)
+	protected.PUT("/projects/:slug/workstreams", h.UpsertProjectWorkstreams)
+	protected.POST("/projects/progress-snapshots", h.GetProjectProgressSnapshots)
+	protected.POST("/projects/:slug/vertical-states/confirm", h.ConfirmProjectVerticalState)
+	protected.GET("/projects/:slug/vertical-states/history", h.ListProjectVerticalStateHistory)
 
 	// Project members
 	protected.GET("/projects/:slug/members", h.ListMembers)

@@ -15,6 +15,7 @@ import {
 export function TaskDescription({
   task,
   allTasks,
+  workstreamOptions,
   projectMembers,
   onUpdate,
   onNavigate,
@@ -22,6 +23,7 @@ export function TaskDescription({
 }: {
   task: TaskView;
   allTasks: TaskView[];
+  workstreamOptions: string[];
   projectMembers: Record<string, ProjectMember[]>;
   onUpdate: (task: TaskView, payload: any) => Promise<void>;
   onNavigate: (id: number) => void;
@@ -200,6 +202,7 @@ export function TaskDescription({
       <DescriptionProperties
         task={task}
         allTasks={allTasks}
+        workstreamOptions={workstreamOptions}
         projectMembers={projectMembers}
         onUpdate={onUpdate}
         onNavigate={onNavigate}

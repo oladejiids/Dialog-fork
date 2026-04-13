@@ -7,6 +7,7 @@ import type { ProjectMember, TaskView } from "@/types/tasks";
 import { useParams, useNavigate } from "react-router-dom";
 import {
   fetchProjectMembers,
+  listProjectWorkstreams,
   fetchTaskByNumber,
   fetchTasks,
   updateTask,
@@ -27,6 +28,9 @@ export default function TaskDetail() {
   const [projectMembers, setProjectMembers] = useState<
     Record<string, ProjectMember[]>
   >({});
+  const [workstreamOptionsByProject, setWorkstreamOptionsByProject] = useState<
+    Record<string, string[]>
+  >({});
   const [allTasks, setAllTasks] = useState<TaskView[]>([]);
   const [activityRefreshNonce, setActivityRefreshNonce] = useState(0);
 
@@ -36,9 +40,18 @@ export default function TaskDetail() {
     if (!silent) setLoading(true);
     try {
       const apiTask = await fetchTaskByNumber(projectSlug, taskNumber);
-      const members = await fetchProjectMembers(projectSlug);
+      const [members, workstreamsResponse] = await Promise.all([
+        fetchProjectMembers(projectSlug),
+        listProjectWorkstreams(projectSlug),
+      ]);
 
       setProjectMembers({ [projectSlug]: members });
+      setWorkstreamOptionsByProject({
+        [projectSlug]: (workstreamsResponse.items || [])
+          .map((item) => item.name?.trim())
+          .filter((value): value is string => Boolean(value))
+          .sort((a, b) => a.localeCompare(b)),
+      });
 
       const taskView = buildTaskView(apiTask, projectSlug, {
         [projectSlug]: members,
@@ -188,6 +201,7 @@ export default function TaskDetail() {
             <TaskDescription
               task={task}
               allTasks={allTasks}
+              workstreamOptions={workstreamOptionsByProject[task.projectSlug] || []}
               projectMembers={projectMembers}
               onUpdate={handleUpdateTask}
               onNavigate={handleNavigate}

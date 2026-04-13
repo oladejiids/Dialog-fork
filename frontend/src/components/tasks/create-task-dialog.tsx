@@ -61,6 +61,8 @@ export function TaskDialog({
   onSubmit,
   projectOptions,
   ensureMembers,
+  ensureWorkstreams,
+  workstreamOptionsByProject,
   projectMembers,
   tasks,
   initialDefaults,
@@ -70,12 +72,15 @@ export function TaskDialog({
   onSubmit: (payload: any) => void;
   projectOptions: ProjectOption[];
   ensureMembers: (slug: string) => Promise<void>;
+  ensureWorkstreams: (slug: string) => Promise<void>;
+  workstreamOptionsByProject: Record<string, string[]>;
   projectMembers: Record<string, any[]>;
   tasks: TaskView[];
   initialDefaults?: Partial<TaskFormState>;
 }) {
   const [form, setForm] = useState<TaskFormState>({
     projectSlug: initialDefaults?.projectSlug || projectOptions[0]?.slug || "",
+    subproject: initialDefaults?.subproject || "",
     title: initialDefaults?.title || "",
     description: initialDefaults?.description || "",
     state: initialDefaults?.state || "Todo",
@@ -104,6 +109,7 @@ export function TaskDialog({
       setForm({
         projectSlug:
           initialDefaults?.projectSlug || projectOptions[0]?.slug || "",
+        subproject: initialDefaults?.subproject || "",
         title: initialDefaults?.title || "",
         description: initialDefaults?.description || "",
         state: initialDefaults?.state || "Todo",
@@ -138,8 +144,17 @@ export function TaskDialog({
   useEffect(() => {
     if (open && form.projectSlug) {
       void ensureMembers(form.projectSlug);
+      void ensureWorkstreams(form.projectSlug);
     }
-  }, [open, form.projectSlug, ensureMembers]);
+  }, [open, form.projectSlug, ensureMembers, ensureWorkstreams]);
+
+  const subprojectOptions = workstreamOptionsByProject[form.projectSlug] || [];
+
+  useEffect(() => {
+    if (!form.subproject) return;
+    if (subprojectOptions.includes(form.subproject)) return;
+    setForm((f) => ({ ...f, subproject: "" }));
+  }, [form.subproject, subprojectOptions]);
 
   const members = projectMembers[form.projectSlug] || [];
 
@@ -208,6 +223,32 @@ export function TaskDialog({
               placeholder="Add description"
               className="w-full bg-transparent border-none outline-none text-[15px] placeholder:text-[#707171] text-slate-400 resize-none min-h-[160px] leading-relaxed"
             />
+
+            <div className="grid gap-1.5">
+              <label className="text-[11px] font-semibold uppercase tracking-wide text-[#8B8C9E]">
+                Workstream
+              </label>
+              <select
+                value={form.subproject}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, subproject: e.target.value }))
+                }
+                disabled={subprojectOptions.length === 0}
+                className="h-8 w-full rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 text-[13px] text-slate-200 outline-none transition-colors focus:border-white/20 disabled:opacity-60"
+              >
+                <option value="">No workstream</option>
+                {subprojectOptions.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+              {subprojectOptions.length === 0 ? (
+                <p className="text-[11px] text-[#8B8C9E]">
+                  Define workstreams in Project Settings first.
+                </p>
+              ) : null}
+            </div>
 
             {/* Action Row */}
             <div className="flex flex-wrap items-center gap-2 pt-2">

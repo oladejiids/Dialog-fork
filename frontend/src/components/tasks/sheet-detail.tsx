@@ -32,6 +32,7 @@ export function PropertyRow({
 export function TaskSheetDetail({
   taskId,
   tasks: allTasks,
+  workstreamOptionsByProject,
   projectMembers,
   activityRefreshNonce,
   onClose,
@@ -42,6 +43,7 @@ export function TaskSheetDetail({
 }: {
   taskId: number | null;
   tasks: TaskView[];
+  workstreamOptionsByProject: Record<string, string[]>;
   projectMembers: Record<string, ProjectMember[]>;
   activityRefreshNonce: number;
   onClose: () => void;
@@ -166,6 +168,9 @@ export function TaskSheetDetail({
               <TaskDescription
                 task={task}
                 allTasks={allTasks}
+                workstreamOptions={
+                  workstreamOptionsByProject[task.projectSlug] || []
+                }
                 projectMembers={projectMembers}
                 onUpdate={onUpdate}
                 onNavigate={onNavigate}

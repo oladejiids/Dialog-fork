@@ -52,12 +52,14 @@ import { cn } from "@/lib/utils";
 export function DescriptionProperties({
   task,
   allTasks,
+  workstreamOptions,
   projectMembers,
   onUpdate,
   onNavigate,
 }: {
   task: TaskView;
   allTasks: TaskView[];
+  workstreamOptions: string[];
   projectMembers: Record<string, ProjectMember[]>;
   onUpdate: (task: TaskView, payload: any) => Promise<void>;
   onNavigate: (id: number) => void;
@@ -75,6 +77,12 @@ export function DescriptionProperties({
   }, [task.progress]);
 
   const isProgressChanged = tempProgress !== task.progress;
+  const trimmedCurrentWorkstream = (task.raw.subproject || "").trim();
+  const hasLegacyWorkstream =
+    trimmedCurrentWorkstream !== "" &&
+    !workstreamOptions.includes(trimmedCurrentWorkstream);
+  const selectedWorkstreamValue =
+    trimmedCurrentWorkstream === "" ? "__none__" : trimmedCurrentWorkstream;
 
   const handleConfirmProgress = async () => {
     try {
@@ -367,6 +375,40 @@ export function DescriptionProperties({
           <span className="text-[13px] font-medium text-[#EEEFFC]">
             {task.projectSlug.toUpperCase()}
           </span>
+        </PropertyRow>
+
+        <PropertyRow label="Workstream">
+          <Select
+            value={selectedWorkstreamValue}
+            onValueChange={(value) =>
+              onUpdate(task, {
+                subproject: value === "__none__" ? null : value,
+              })
+            }
+            disabled={workstreamOptions.length === 0}
+          >
+            <SelectTrigger className="h-8 w-[240px] rounded-md border border-white/10 bg-white/5 px-2 text-[13px] text-[#EEEFFC] focus:ring-0">
+              <span>
+                {task.raw.subproject ||
+                  (workstreamOptions.length === 0
+                    ? "No workstreams configured"
+                    : "No workstream")}
+              </span>
+            </SelectTrigger>
+            <SelectContent className="bg-[#1A1B1E] border-white/10 text-slate-200">
+              <SelectItem value="__none__">No workstream</SelectItem>
+              {hasLegacyWorkstream ? (
+                <SelectItem value={trimmedCurrentWorkstream}>
+                  {trimmedCurrentWorkstream} (legacy)
+                </SelectItem>
+              ) : null}
+              {workstreamOptions.map((option) => (
+                <SelectItem key={option} value={option}>
+                  {option}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </PropertyRow>
 
         {task.parentTaskId && (

@@ -29,6 +29,15 @@ import {
 } from '@/lib/files-api'
 import { AttachmentPicker } from '@/components/attachments/attachment-picker'
 import { AttachmentList } from '@/components/attachments/attachment-list'
+import {
+  fetchTasks,
+  listProjectMilestones,
+  listProjectWorkstreams,
+  upsertProjectMilestones,
+  upsertProjectWorkstreams,
+} from '@/lib/tasks-api'
+import type { ProjectMilestoneSummary, ProjectWorkstream } from '@/types/tasks'
+import type { ApiTask } from '@/types/tasks'
 
 const iconOptions = projectIconOptions
 const PROJECT_DESCRIPTION_LIMIT = 280
@@ -71,8 +80,41 @@ type FormMessage = {
   text: string
 }
 
+type MilestoneDraft = {
+  id?: number
+  name: string
+  description: string
+  requiredTaskNumbers: number[]
+}
+
+type WorkstreamDraft = {
+  id?: number
+  name: string
+}
+
+type ProjectSettingsMember = {
+  userId: string
+  name?: string
+  email?: string
+  role?: string
+}
+
 const ensureValidIcon = (key: string | undefined): ProjectIconKey => {
   return iconOptions.some(opt => opt.key === key) ? (key as ProjectIconKey) : 'folder'
+}
+
+const flattenTaskTree = (items: ApiTask[]): ApiTask[] => {
+  const out: ApiTask[] = []
+  const seen = new Set<number>()
+  const walk = (task: ApiTask) => {
+    if (!seen.has(task.id)) {
+      seen.add(task.id)
+      out.push(task)
+    }
+    ;(task.children || []).forEach(walk)
+  }
+  items.forEach(walk)
+  return out
 }
 
 export default function ProjectSettingsPage() {
@@ -112,6 +154,15 @@ export default function ProjectSettingsPage() {
   const [specVersions, setSpecVersions] = useState<ProjectSpecVersion[]>([])
   const [specAttachments, setSpecAttachments] = useState<FileAsset[]>([])
   const [specPendingFiles, setSpecPendingFiles] = useState<FileAsset[]>([])
+  const [milestonesLoading, setMilestonesLoading] = useState(false)
+  const [milestonesSaving, setMilestonesSaving] = useState(false)
+  const [milestoneDrafts, setMilestoneDrafts] = useState<MilestoneDraft[]>([])
+  const [workstreamsLoading, setWorkstreamsLoading] = useState(false)
+  const [workstreamsSaving, setWorkstreamsSaving] = useState(false)
+  const [workstreamDrafts, setWorkstreamDrafts] = useState<WorkstreamDraft[]>([])
+  const [projectTasks, setProjectTasks] = useState<ApiTask[]>([])
+  const [projectTasksLoading, setProjectTasksLoading] = useState(false)
+  const [milestoneTaskSearch, setMilestoneTaskSearch] = useState<Record<number, string>>({})
   const specCardRef = useRef<HTMLDivElement | null>(null)
 
   // Set page title when project loads
@@ -215,9 +266,33 @@ export default function ProjectSettingsPage() {
         if (!response.ok) {
           throw new Error('Failed to load members')
         }
-        const data: Array<{ userId: string }> = await response.json()
+        const data: ProjectSettingsMember[] = await response.json()
         if (!cancelled) {
           setMembersCount(data.length)
+          const owner = data.find((member) => String(member.role || '').toLowerCase() === 'owner')
+          const ownerNameFromMember = (owner?.name || '').trim()
+          const ownerEmail = (owner?.email || '').trim()
+          const fallbackProfileName =
+            owner?.userId && owner.userId === profile?.id
+              ? (profile?.displayName || profile?.name || profile?.email || '').trim()
+              : ''
+          const resolvedOwnerName = ownerNameFromMember || ownerEmail || fallbackProfileName
+
+          setProject((prev) => {
+            if (!prev) return prev
+            const currentName = (prev.ownerName || '').trim()
+            const needsOwnerName = currentName === '' || /^unknown owner$/i.test(currentName)
+            const nextOwnerName = needsOwnerName ? (resolvedOwnerName || prev.ownerName) : prev.ownerName
+            const nextOwnerId = prev.ownerId || owner?.userId
+            if (nextOwnerName === prev.ownerName && nextOwnerId === prev.ownerId) {
+              return prev
+            }
+            return {
+              ...prev,
+              ownerName: nextOwnerName,
+              ownerId: nextOwnerId,
+            }
+          })
         }
       } catch (error) {
         console.warn('Failed to load project members count:', error)
@@ -268,6 +343,92 @@ export default function ProjectSettingsPage() {
       }
     }
     void loadSpecWorkspace()
+    return () => {
+      cancelled = true
+    }
+  }, [project?.slug, profile?.displayName, profile?.email, profile?.id, profile?.name])
+
+  useEffect(() => {
+    let cancelled = false
+    const loadMilestones = async () => {
+      if (!project?.slug) return
+      setMilestonesLoading(true)
+      try {
+        const response = await listProjectMilestones(project.slug)
+        if (cancelled) return
+        const drafts = (response.items || []).map((milestone: ProjectMilestoneSummary) => ({
+          id: milestone.id,
+          name: milestone.name || '',
+          description: milestone.description || '',
+          requiredTaskNumbers: (milestone.requiredTasks || []).map((task) => task.taskNumber),
+        }))
+        setMilestoneDrafts(drafts)
+      } catch (err) {
+        console.warn('Failed to load milestones:', err)
+        if (!cancelled) {
+          setMilestoneDrafts([])
+        }
+      } finally {
+        if (!cancelled) setMilestonesLoading(false)
+      }
+    }
+    void loadMilestones()
+    return () => {
+      cancelled = true
+    }
+  }, [project?.slug])
+
+  useEffect(() => {
+    let cancelled = false
+    const loadWorkstreams = async () => {
+      if (!project?.slug) return
+      setWorkstreamsLoading(true)
+      try {
+        const response = await listProjectWorkstreams(project.slug)
+        if (cancelled) return
+        const drafts = (response.items || []).map((item: ProjectWorkstream) => ({
+          id: item.id,
+          name: item.name || '',
+        }))
+        setWorkstreamDrafts(drafts)
+      } catch (err) {
+        console.warn('Failed to load workstreams:', err)
+        if (!cancelled) {
+          setWorkstreamDrafts([])
+        }
+      } finally {
+        if (!cancelled) setWorkstreamsLoading(false)
+      }
+    }
+    void loadWorkstreams()
+    return () => {
+      cancelled = true
+    }
+  }, [project?.slug])
+
+  useEffect(() => {
+    let cancelled = false
+    const loadProjectTasks = async () => {
+      if (!project?.slug) return
+      setProjectTasksLoading(true)
+      try {
+        const response = await fetchTasks({
+          projectSlug: project.slug,
+          includeChildren: true,
+          limit: 500,
+        })
+        if (cancelled) return
+        const flattened = flattenTaskTree(response.items || [])
+        flattened.sort((a, b) => a.number - b.number)
+        setProjectTasks(flattened)
+      } catch (err) {
+        console.warn('Failed to load project tasks for milestones:', err)
+        if (!cancelled) setProjectTasks([])
+      } finally {
+        if (!cancelled) setProjectTasksLoading(false)
+      }
+    }
+    void loadProjectTasks()
     return () => {
       cancelled = true
     }
@@ -554,6 +715,84 @@ export default function ProjectSettingsPage() {
     }
   }, [project?.slug])
 
+  const handleSaveWorkstreams = useCallback(async () => {
+    const effectiveReadOnly = profile?.isSuperAdmin ? false : Boolean(project?.ownerId && project.ownerId !== profile?.id)
+    if (!project?.slug || workstreamsSaving || effectiveReadOnly) return
+    setWorkstreamsSaving(true)
+    try {
+      const items = workstreamDrafts
+        .map((draft, index) => {
+          const name = draft.name.trim()
+          if (!name) return null
+          return {
+            name,
+            orderIndex: index + 1,
+          }
+        })
+        .filter(Boolean) as Array<{
+          name: string
+          orderIndex: number
+        }>
+
+      const response = await upsertProjectWorkstreams(project.slug, items)
+      setWorkstreamDrafts((response.items || []).map((item) => ({ id: item.id, name: item.name || '' })))
+      setFormMessage({ kind: 'success', text: 'Workstreams saved.' })
+    } catch (err) {
+      setFormMessage({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Failed to save workstreams',
+      })
+    } finally {
+      setWorkstreamsSaving(false)
+    }
+  }, [project?.slug, project?.ownerId, profile?.id, profile?.isSuperAdmin, workstreamDrafts, workstreamsSaving])
+
+  const handleSaveMilestones = useCallback(async () => {
+    const effectiveReadOnly = profile?.isSuperAdmin ? false : Boolean(project?.ownerId && project.ownerId !== profile?.id)
+    if (!project?.slug || milestonesSaving || effectiveReadOnly) return
+    setMilestonesSaving(true)
+    try {
+      const items = milestoneDrafts
+        .map((draft, index) => {
+          const name = draft.name.trim()
+          if (!name) return null
+          const uniqueNumbers = Array.from(
+            new Set((draft.requiredTaskNumbers || []).filter((value) => Number.isFinite(value) && value > 0)),
+          )
+          return {
+            name,
+            description: draft.description.trim(),
+            orderIndex: index + 1,
+            requiredTaskNumbers: uniqueNumbers,
+          }
+        })
+        .filter(Boolean) as Array<{
+        name: string
+        description?: string
+        orderIndex: number
+        requiredTaskNumbers: number[]
+      }>
+
+      const response = await upsertProjectMilestones(project.slug, items)
+      setMilestoneDrafts(
+        (response.items || []).map((milestone) => ({
+          id: milestone.id,
+          name: milestone.name || '',
+          description: milestone.description || '',
+          requiredTaskNumbers: (milestone.requiredTasks || []).map((task) => task.taskNumber),
+        })),
+      )
+      setFormMessage({ kind: 'success', text: 'Milestones saved.' })
+    } catch (err) {
+      setFormMessage({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Failed to save milestones',
+      })
+    } finally {
+      setMilestonesSaving(false)
+    }
+  }, [project?.slug, project?.ownerId, milestonesSaving, milestoneDrafts, profile?.id, profile?.isSuperAdmin])
+
   const slugPreview = useMemo(() => {
     const trimmed = name.trim()
     return trimmed ? slugify(trimmed) : ''
@@ -568,6 +807,14 @@ export default function ProjectSettingsPage() {
     if (profile?.isSuperAdmin) return false
     return Boolean(project?.ownerId && project.ownerId !== profile?.id)
   }, [project?.ownerId, profile?.id, profile?.isSuperAdmin])
+
+  const projectTaskByNumber = useMemo(() => {
+    const lookup = new Map<number, ApiTask>()
+    projectTasks.forEach((task) => {
+      lookup.set(task.number, task)
+    })
+    return lookup
+  }, [projectTasks])
 
   const hasChanges = useMemo(() => {
     if (!project) return false
@@ -584,6 +831,18 @@ export default function ProjectSettingsPage() {
 
     return nameChanged || descriptionChanged || iconChanged || thumbnailAdded || thumbnailDeleted
   }, [description, iconKey, name, project, thumbnailFile, thumbnailRemoved])
+
+  const ownerDisplayName = useMemo(() => {
+    const byProject = (project?.ownerName || '').trim()
+    if (byProject && !/^unknown owner$/i.test(byProject)) {
+      return byProject
+    }
+    if (project?.ownerId && project.ownerId === profile?.id) {
+      const mine = (profile?.displayName || profile?.name || profile?.email || '').trim()
+      if (mine) return mine
+    }
+    return byProject || 'Unknown owner'
+  }, [project?.ownerId, project?.ownerName, profile?.displayName, profile?.email, profile?.id, profile?.name])
 
   if (!slug || fetchError === 'not-found') {
     return <NotFound />
@@ -905,7 +1164,7 @@ export default function ProjectSettingsPage() {
               <CardContent className="space-y-4 text-sm">
                 <div className="grid gap-1">
                   <span className="text-xs text-muted-foreground">Owner</span>
-                  <span className="font-medium">{project.ownerName || 'Unknown owner'}</span>
+                  <span className="font-medium">{ownerDisplayName}</span>
                 </div>
                 <div className="grid gap-1">
                   <span className="text-xs text-muted-foreground">Current slug</span>
@@ -918,6 +1177,11 @@ export default function ProjectSettingsPage() {
                 <div className="grid gap-1">
                   <span className="text-xs text-muted-foreground">Last updated</span>
                   <span>{project.updatedAt ? new Date(project.updatedAt).toLocaleString() : '—'}</span>
+                </div>
+                <div className="pt-1">
+                  <Button asChild variant="outline" size="sm">
+                    <Link to={`/projects/${project.slug}/pm-state`}>Open PM State</Link>
+                  </Button>
                 </div>
               </CardContent>
             </Card>
@@ -1057,6 +1321,296 @@ export default function ProjectSettingsPage() {
                       ))}
                     </div>
                   )}
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Workstreams</CardTitle>
+            <CardDescription>
+              Define your project workstreams (for example: Development, UI, Map Design, Audio). Tasks can only choose from this list.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {workstreamsLoading ? (
+              <p className="text-sm text-muted-foreground">Loading workstreams...</p>
+            ) : (
+              <>
+                {workstreamDrafts.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    No workstreams yet. Add at least one to standardize task assignment.
+                  </p>
+                ) : null}
+                <div className="space-y-2">
+                  {workstreamDrafts.map((draft, index) => (
+                    <div key={`workstream-${index}`} className="flex items-center gap-2">
+                      <div className="w-6 shrink-0 text-center text-xs text-muted-foreground">
+                        {index + 1}
+                      </div>
+                      <input
+                        className="h-9 flex-1 rounded-md border bg-background px-2 text-sm"
+                        value={draft.name}
+                        onChange={(event) =>
+                          setWorkstreamDrafts((prev) =>
+                            prev.map((item, itemIndex) =>
+                              itemIndex === index ? { ...item, name: event.target.value } : item,
+                            ),
+                          )
+                        }
+                        disabled={isReadOnly}
+                        placeholder="Workstream name"
+                      />
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={isReadOnly}
+                        onClick={() =>
+                          setWorkstreamDrafts((prev) => prev.filter((_, itemIndex) => itemIndex !== index))
+                        }
+                      >
+                        Remove
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button
+                    variant="outline"
+                    disabled={isReadOnly}
+                    onClick={() => setWorkstreamDrafts((prev) => [...prev, { name: '' }])}
+                  >
+                    Add workstream
+                  </Button>
+                  <Button onClick={() => void handleSaveWorkstreams()} disabled={isReadOnly || workstreamsSaving}>
+                    {workstreamsSaving ? 'Saving workstreams...' : 'Save workstreams'}
+                  </Button>
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Milestone Tracking</CardTitle>
+            <CardDescription>
+              Define launch milestones and pick required tasks directly by title/ID for smart progress tracking.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {milestonesLoading ? (
+              <p className="text-sm text-muted-foreground">Loading milestones...</p>
+            ) : (
+              <>
+                {milestoneDrafts.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No milestones yet. Add one to start tracking launch progress.</p>
+                ) : null}
+
+                {milestoneDrafts.map((draft, index) => {
+                  const query = (milestoneTaskSearch[index] || '').trim().toLowerCase()
+                  const filteredTasks = projectTasks.filter((task) => {
+                    if (!query) return true
+                    return task.title.toLowerCase().includes(query) || String(task.number).includes(query)
+                  })
+                  const filteredTaskNumbers = filteredTasks.map((task) => task.number)
+
+                  return (
+                    <div key={`milestone-${index}`} className="rounded-md border p-3 space-y-2">
+                      <div className="grid gap-1">
+                        <label className="text-xs text-muted-foreground">Milestone name</label>
+                        <input
+                          className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                          value={draft.name}
+                          onChange={(event) =>
+                            setMilestoneDrafts((prev) =>
+                              prev.map((item, itemIndex) =>
+                                itemIndex === index ? { ...item, name: event.target.value } : item,
+                              ),
+                            )
+                          }
+                          disabled={isReadOnly}
+                          placeholder="Milestone name"
+                        />
+                      </div>
+                      <div className="grid gap-1">
+                        <label className="text-xs text-muted-foreground">Description</label>
+                        <input
+                          className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                          value={draft.description}
+                          onChange={(event) =>
+                            setMilestoneDrafts((prev) =>
+                              prev.map((item, itemIndex) =>
+                                itemIndex === index ? { ...item, description: event.target.value } : item,
+                              ),
+                            )
+                          }
+                          disabled={isReadOnly}
+                          placeholder="Optional description"
+                        />
+                      </div>
+                      <div className="grid gap-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-xs text-muted-foreground">
+                            Required tasks ({draft.requiredTaskNumbers.length})
+                          </label>
+                          <div className="flex items-center gap-1">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              disabled={isReadOnly || filteredTaskNumbers.length === 0}
+                              onClick={() =>
+                                setMilestoneDrafts((prev) =>
+                                  prev.map((item, itemIndex) => {
+                                    if (itemIndex !== index) return item
+                                    const next = new Set(item.requiredTaskNumbers)
+                                    filteredTaskNumbers.forEach((number) => next.add(number))
+                                    return { ...item, requiredTaskNumbers: Array.from(next) }
+                                  }),
+                                )
+                              }
+                            >
+                              Select filtered
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              disabled={isReadOnly || draft.requiredTaskNumbers.length === 0}
+                              onClick={() =>
+                                setMilestoneDrafts((prev) =>
+                                  prev.map((item, itemIndex) =>
+                                    itemIndex === index ? { ...item, requiredTaskNumbers: [] } : item,
+                                  ),
+                                )
+                              }
+                            >
+                              Clear
+                            </Button>
+                          </div>
+                        </div>
+                        <input
+                          className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                          value={milestoneTaskSearch[index] || ''}
+                          onChange={(event) =>
+                            setMilestoneTaskSearch((prev) => ({
+                              ...prev,
+                              [index]: event.target.value,
+                            }))
+                          }
+                          disabled={isReadOnly || projectTasksLoading}
+                          placeholder={projectTasksLoading ? 'Loading tasks...' : 'Search by title or #number'}
+                        />
+                        <div className="max-h-48 overflow-y-auto rounded-md border bg-background">
+                          {filteredTasks.slice(0, 100).map((task) => {
+                            const selected = draft.requiredTaskNumbers.includes(task.number)
+                            return (
+                              <button
+                                key={`milestone-${index}-task-${task.id}`}
+                                type="button"
+                                className={`w-full border-b px-2 py-2 text-left text-sm transition-colors last:border-b-0 ${
+                                  selected
+                                    ? 'bg-primary/10 text-foreground'
+                                    : 'text-muted-foreground hover:bg-muted/50'
+                                }`}
+                                onClick={() =>
+                                  setMilestoneDrafts((prev) =>
+                                    prev.map((item, itemIndex) =>
+                                      itemIndex === index
+                                        ? {
+                                            ...item,
+                                            requiredTaskNumbers: selected
+                                              ? item.requiredTaskNumbers.filter((value) => value !== task.number)
+                                              : [...item.requiredTaskNumbers, task.number],
+                                          }
+                                        : item,
+                                    ),
+                                  )
+                                }
+                                disabled={isReadOnly}
+                              >
+                                <span className="mr-2 font-mono text-xs text-muted-foreground">#{task.number}</span>
+                                <span>{task.title}</span>
+                              </button>
+                            )
+                          })}
+                          {!projectTasksLoading && projectTasks.length === 0 ? (
+                            <p className="px-2 py-2 text-xs text-muted-foreground">No tasks found in this project yet.</p>
+                          ) : null}
+                          {!projectTasksLoading && projectTasks.length > 0 && filteredTasks.length === 0 ? (
+                            <p className="px-2 py-2 text-xs text-muted-foreground">No matching tasks for this search.</p>
+                          ) : null}
+                        </div>
+                        {draft.requiredTaskNumbers.length > 0 ? (
+                          <div className="flex flex-wrap gap-1 pt-1">
+                            {draft.requiredTaskNumbers
+                              .slice()
+                              .sort((a, b) => a - b)
+                              .map((number) => {
+                                const task = projectTaskByNumber.get(number)
+                                return (
+                                  <button
+                                    key={`milestone-${index}-selected-${number}`}
+                                    type="button"
+                                    className="inline-flex max-w-full items-center rounded-full border px-2 py-0.5 text-xs text-muted-foreground hover:border-foreground/40 hover:text-foreground"
+                                    onClick={() =>
+                                      setMilestoneDrafts((prev) =>
+                                        prev.map((item, itemIndex) =>
+                                          itemIndex === index
+                                            ? {
+                                                ...item,
+                                                requiredTaskNumbers: item.requiredTaskNumbers.filter((value) => value !== number),
+                                              }
+                                            : item,
+                                        ),
+                                      )
+                                    }
+                                    disabled={isReadOnly}
+                                    title={task?.title || `Task #${number}`}
+                                  >
+                                    <span className="font-mono">#{number}</span>
+                                    {task?.title ? <span className="ml-1 truncate">{task.title}</span> : null}
+                                  </button>
+                                )
+                              })}
+                          </div>
+                        ) : (
+                          <p className="text-xs text-muted-foreground">No required tasks selected yet.</p>
+                        )}
+                      </div>
+                      <div className="flex justify-end">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={isReadOnly}
+                          onClick={() =>
+                            setMilestoneDrafts((prev) => prev.filter((_, itemIndex) => itemIndex !== index))
+                          }
+                        >
+                          Remove
+                        </Button>
+                      </div>
+                    </div>
+                  )
+                })}
+
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button
+                    variant="outline"
+                    disabled={isReadOnly}
+                    onClick={() =>
+                      setMilestoneDrafts((prev) => [
+                        ...prev,
+                        { name: '', description: '', requiredTaskNumbers: [] },
+                      ])
+                    }
+                  >
+                    Add milestone
+                  </Button>
+                  <Button onClick={() => void handleSaveMilestones()} disabled={isReadOnly || milestonesSaving}>
+                    {milestonesSaving ? 'Saving milestones...' : 'Save milestones'}
+                  </Button>
                 </div>
               </>
             )}
