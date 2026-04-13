@@ -149,12 +149,18 @@ func (w *VideoWorker) generateSummaryOpenAI(ctx context.Context, videoID, teamID
 	startTime := time.Now()
 	slog.Info("Calling OpenAI for summary", "video_id", videoID, "model", model, "transcript_chars", len(inputText), "chat_chars", len(chatLog))
 
-	resp, err := w.openAIClient.CreateChatCompletion(apiCtx, openai.ChatCompletionRequest{
+	req := openai.ChatCompletionRequest{
 		Model:       model,
 		Messages:    messages,
 		Temperature: 0.3,
 		MaxTokens:   1000, // Increased for chat
-	})
+	}
+	if isQwenModel(model) {
+		// Qwen running on vLLM defaults to "thinking" output unless this flag is explicitly disabled.
+		req.ChatTemplateKwargs = map[string]any{"enable_thinking": false}
+	}
+
+	resp, err := w.openAIClient.CreateChatCompletion(apiCtx, req)
 	if err != nil {
 		return fmt.Errorf("openai summary completion failed: %w", err)
 	}
