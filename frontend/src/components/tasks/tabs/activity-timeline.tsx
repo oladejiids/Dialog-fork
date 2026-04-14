@@ -27,6 +27,11 @@ import { Button } from "@/components/ui/button";
 import { PriorityIndicator } from "../priority-indicator";
 import { UserPopover } from "../user-popover";
 import { TaskPopover } from "../task-popover";
+import { RichTextWithPreviews } from "@/components/link-previews/rich-text-with-previews";
+import { AttachmentPicker } from "@/components/attachments/attachment-picker";
+import { AttachmentList } from "@/components/attachments/attachment-list";
+import type { FileAsset } from "@/lib/files-api";
+import { attachFilesToContext, listContextFiles } from "@/lib/files-api";
 
 const ACTIVITY_ICONS: Record<string, any> = {
   task_created: User,
@@ -59,6 +64,10 @@ export function ActivityTimeline({
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [totalActivities, setTotalActivities] = useState(0);
+  const [commentAttachments, setCommentAttachments] = useState<FileAsset[]>([]);
+  const [attachmentsByActivityId, setAttachmentsByActivityId] = useState<
+    Record<string, FileAsset[]>
+  >({});
 
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [mentionTriggerIndex, setMentionTriggerIndex] = useState<number | null>(
@@ -122,6 +131,38 @@ export function ActivityTimeline({
     };
     init();
   }, [task.projectSlug, task.number, nonce]);
+
+  useEffect(() => {
+    let active = true;
+    const loadAttachmentMap = async () => {
+      const commentActivities = activities.filter(
+        (activity) => activity.type === "comment_added",
+      );
+      if (commentActivities.length === 0) {
+        if (active) setAttachmentsByActivityId({});
+        return;
+      }
+      try {
+        const results = await Promise.all(
+          commentActivities.map((activity) =>
+            listContextFiles("task_comment", activity.id),
+          ),
+        );
+        if (!active) return;
+        const next: Record<string, FileAsset[]> = {};
+        commentActivities.forEach((activity, idx) => {
+          next[activity.id] = (results[idx] ?? []).map((item) => item.file);
+        });
+        setAttachmentsByActivityId(next);
+      } catch {
+        if (active) setAttachmentsByActivityId({});
+      }
+    };
+    void loadAttachmentMap();
+    return () => {
+      active = false;
+    };
+  }, [activities]);
 
   const insertMention = useCallback(
     (user: ProjectMember) => {
@@ -187,8 +228,16 @@ export function ActivityTimeline({
   const handlePostComment = async () => {
     if (!commentText.trim()) return;
     try {
-      await addTaskComment(task.projectSlug, task.number, commentText);
+      const created = await addTaskComment(task.projectSlug, task.number, commentText);
+      if (commentAttachments.length > 0) {
+        await attachFilesToContext({
+          contextType: "task_comment",
+          contextId: created.id,
+          fileIds: commentAttachments.map((file) => file.id),
+        });
+      }
       setCommentText("");
+      setCommentAttachments([]);
       setMentionQuery(null);
       setMentionTriggerIndex(null);
       setMentionIndex(0);
@@ -242,7 +291,7 @@ export function ActivityTimeline({
         </div>
       </div>
 
-      <div className="relative pl-1 space-y-0 min-h-[calc(100vh-730px)] max-h-[calc(100vh-730px)] overflow-y-auto custom-scrollbar">
+      <div className="relative pl-1 space-y-0 min-h-[220px] max-h-[360px] sm:max-h-[calc(100vh-520px)] overflow-y-auto custom-scrollbar">
         {isLoading ? (
           <div className="text-xs text-[#858699] animate-pulse py-4">
             Loading activity...
@@ -539,8 +588,20 @@ export function ActivityTimeline({
                       {!isVideoUpdate &&
                         activity.type === "comment_added" &&
                         activity.commentBody && (
-                          <div className="mt-2.5 p-3 bg-white/[0.02] rounded-lg border border-white/[0.04] text-[#EEEFFC] text-[13px] leading-relaxed max-w-2xl">
-                            {renderCommentBody(activity.commentBody)}
+                          <div className="space-y-2">
+                            <RichTextWithPreviews
+                              className="mt-2.5 p-3 bg-white/[0.02] rounded-lg border border-white/[0.04] text-[#EEEFFC] text-[13px] leading-relaxed max-w-2xl"
+                              linkPreviews={activity.linkPreviews}
+                              previewClassName="mt-2 space-y-2"
+                              renderText={() => (
+                                <>{renderCommentBody(activity.commentBody)}</>
+                              )}
+                            />
+                            <AttachmentList
+                              items={attachmentsByActivityId[activity.id] ?? []}
+                              compact
+                              showEmptyState={false}
+                            />
                           </div>
                         )}
                     </div>
@@ -641,13 +702,13 @@ export function ActivityTimeline({
             className="w-full bg-transparent border-none focus:ring-0 text-sm p-0 resize-none min-h-[80px] text-[#EEEFFC]"
           />
           <div className="flex items-center justify-between pt-2 border-t border-white/[0.04]">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8 text-[#858699]"
-            >
-              <LinkIcon className="h-4 w-4" />
-            </Button>
+            <div className="flex-1 mr-3">
+              <AttachmentPicker
+                value={commentAttachments}
+                onChange={setCommentAttachments}
+                projectSlug={task.projectSlug}
+              />
+            </div>
             <Button
               size="sm"
               className="bg-white text-black hover:bg-slate-200 h-8 font-semibold rounded-lg px-4"

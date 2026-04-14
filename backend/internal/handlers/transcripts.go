@@ -457,6 +457,26 @@ func (h *Handler) getTranscriptService() *services.TranscriptService {
 	return services.NewTranscriptService(h.DB)
 }
 
+// resolveLockCallUUID normalizes lock payload call identifiers.
+// Some agents send room_name in call_id; resolve via room_name when needed.
+func (h *Handler) resolveLockCallUUID(callIDRaw, roomName string) (uuid.UUID, error) {
+	if parsed, err := uuid.Parse(callIDRaw); err == nil {
+		var call models.Call
+		if err := h.DB.Select("id").Where("id = ?", parsed).First(&call).Error; err == nil {
+			return call.ID, nil
+		}
+	}
+
+	if strings.TrimSpace(roomName) != "" {
+		var call models.Call
+		if err := h.DB.Select("id").Where("room_name = ?", roomName).First(&call).Error; err == nil {
+			return call.ID, nil
+		}
+	}
+
+	return uuid.Nil, fmt.Errorf("call not found for call_id=%q room_name=%q", callIDRaw, roomName)
+}
+
 // AcquireTranscriptionLock acquires a lock for a transcription agent to prevent duplicates
 // @Summary Acquire transcription agent lock
 // @Description Acquires a distributed lock to prevent multiple transcription agents from working on the same call
@@ -494,11 +514,16 @@ func (h *Handler) AcquireTranscriptionLock(c *gin.Context) {
 		return
 	}
 
-	_, err := uuid.Parse(req.CallID)
+	callUUID, err := h.resolveLockCallUUID(req.CallID, req.RoomName)
 	if err != nil {
-		respondError(c, http.StatusBadRequest, "Invalid call_id format")
+		slog.Warn("Transcription lock acquire call resolution failed",
+			"call_id", req.CallID,
+			"room_name", req.RoomName,
+			"error", err)
+		respondError(c, http.StatusBadRequest, "Invalid call_id or room_name")
 		return
 	}
+	resolvedCallID := callUUID.String()
 
 	// Use Redis lock service if available, otherwise fall back to database
 	if h.RedisLockService != nil {
@@ -513,7 +538,7 @@ func (h *Handler) AcquireTranscriptionLock(c *gin.Context) {
 			if strings.Contains(err.Error(), "lock held by") {
 				existingAgent := strings.TrimPrefix(err.Error(), "lock held by ")
 				slog.Warn("Transcription lock already held",
-					"call_id", req.CallID,
+					"call_id", resolvedCallID,
 					"room_name", req.RoomName,
 					"existing_agent", existingAgent,
 					"requesting_agent", req.AgentIdentity)
@@ -536,7 +561,7 @@ func (h *Handler) AcquireTranscriptionLock(c *gin.Context) {
 		}
 
 		slog.Info("Transcription lock acquired (Redis)",
-			"call_id", req.CallID,
+			"call_id", resolvedCallID,
 			"room_name", req.RoomName,
 			"agent_identity", req.AgentIdentity)
 
@@ -548,7 +573,6 @@ func (h *Handler) AcquireTranscriptionLock(c *gin.Context) {
 	}
 
 	// Fallback to database lock if Redis is unavailable
-	callUUID, _ := uuid.Parse(req.CallID)
 	now := time.Now()
 	if err := h.DB.Where("expires_at < ?", now).Delete(&models.TranscriptionAgentLock{}).Error; err != nil {
 		slog.Warn("Failed to clean up expired locks", "error", err)
@@ -564,7 +588,7 @@ func (h *Handler) AcquireTranscriptionLock(c *gin.Context) {
 		if existingLock.AgentIdentity == req.AgentIdentity {
 			existingLock.ExpiresAt = time.Now().Add(30 * time.Minute)
 			if err := h.DB.Save(&existingLock).Error; err != nil {
-				slog.Error("Failed to extend lock", "error", err, "call_id", req.CallID)
+				slog.Error("Failed to extend lock", "error", err, "call_id", resolvedCallID)
 				respondError(c, http.StatusInternalServerError, "Failed to extend lock")
 				return
 			}
@@ -578,7 +602,7 @@ func (h *Handler) AcquireTranscriptionLock(c *gin.Context) {
 		}
 
 		slog.Warn("Transcription lock already held",
-			"call_id", req.CallID,
+			"call_id", resolvedCallID,
 			"room_name", req.RoomName,
 			"existing_agent", existingLock.AgentIdentity,
 			"requesting_agent", req.AgentIdentity)
@@ -591,7 +615,7 @@ func (h *Handler) AcquireTranscriptionLock(c *gin.Context) {
 	}
 
 	if err != gorm.ErrRecordNotFound {
-		slog.Error("Database error checking lock", "error", err, "call_id", req.CallID)
+		slog.Error("Database error checking lock", "error", err, "call_id", resolvedCallID)
 		respondError(c, http.StatusInternalServerError, "Database error")
 		return
 	}
@@ -605,13 +629,13 @@ func (h *Handler) AcquireTranscriptionLock(c *gin.Context) {
 	}
 
 	if err := h.DB.Create(&lock).Error; err != nil {
-		slog.Error("Failed to create transcription lock", "error", err, "call_id", req.CallID)
+		slog.Error("Failed to create transcription lock", "error", err, "call_id", resolvedCallID)
 		respondError(c, http.StatusInternalServerError, "Failed to acquire lock")
 		return
 	}
 
 	slog.Info("Transcription lock acquired (database fallback)",
-		"call_id", req.CallID,
+		"call_id", resolvedCallID,
 		"room_name", req.RoomName,
 		"agent_identity", req.AgentIdentity,
 		"lock_id", lock.ID.String())
@@ -662,11 +686,16 @@ func (h *Handler) ReleaseTranscriptionLock(c *gin.Context) {
 		return
 	}
 
-	_, err := uuid.Parse(req.CallID)
+	callUUID, err := h.resolveLockCallUUID(req.CallID, req.RoomName)
 	if err != nil {
-		respondError(c, http.StatusBadRequest, "Invalid call_id format")
+		slog.Warn("Transcription lock release call resolution failed",
+			"call_id", req.CallID,
+			"room_name", req.RoomName,
+			"error", err)
+		respondError(c, http.StatusBadRequest, "Invalid call_id or room_name")
 		return
 	}
+	resolvedCallID := callUUID.String()
 
 	// Use Redis lock service if available, otherwise fall back to database
 	if h.RedisLockService != nil {
@@ -679,7 +708,7 @@ func (h *Handler) ReleaseTranscriptionLock(c *gin.Context) {
 		if err != nil {
 			if strings.Contains(err.Error(), "lock not held by this agent") {
 				slog.Warn("Transcription lock not found for release (Redis)",
-					"call_id", req.CallID,
+					"call_id", resolvedCallID,
 					"room_name", req.RoomName,
 					"agent_identity", req.AgentIdentity)
 				c.JSON(http.StatusOK, gin.H{"message": "Lock not found (may already be released)"})
@@ -691,7 +720,7 @@ func (h *Handler) ReleaseTranscriptionLock(c *gin.Context) {
 		}
 
 		slog.Info("Transcription lock released (Redis)",
-			"call_id", req.CallID,
+			"call_id", resolvedCallID,
 			"room_name", req.RoomName,
 			"agent_identity", req.AgentIdentity)
 
@@ -702,7 +731,6 @@ func (h *Handler) ReleaseTranscriptionLock(c *gin.Context) {
 	}
 
 	// Fallback to database lock if Redis is unavailable
-	callUUID, _ := uuid.Parse(req.CallID)
 	var lock models.TranscriptionAgentLock
 	query := h.DB.Where("call_id = ? AND room_name = ? AND agent_identity = ?", callUUID, req.RoomName, req.AgentIdentity)
 
@@ -717,13 +745,13 @@ func (h *Handler) ReleaseTranscriptionLock(c *gin.Context) {
 	if err != nil {
 		if err == gorm.ErrRecordNotFound {
 			slog.Warn("Transcription lock not found for release (database fallback)",
-				"call_id", req.CallID,
+				"call_id", resolvedCallID,
 				"room_name", req.RoomName,
 				"agent_identity", req.AgentIdentity)
 			c.JSON(http.StatusOK, gin.H{"message": "Lock not found (may already be released)"})
 			return
 		}
-		slog.Error("Database error releasing lock", "error", err, "call_id", req.CallID)
+		slog.Error("Database error releasing lock", "error", err, "call_id", resolvedCallID)
 		respondError(c, http.StatusInternalServerError, "Database error")
 		return
 	}
@@ -731,13 +759,13 @@ func (h *Handler) ReleaseTranscriptionLock(c *gin.Context) {
 	now := time.Now()
 	lock.ReleasedAt = &now
 	if err := h.DB.Save(&lock).Error; err != nil {
-		slog.Error("Failed to release transcription lock", "error", err, "call_id", req.CallID)
+		slog.Error("Failed to release transcription lock", "error", err, "call_id", resolvedCallID)
 		respondError(c, http.StatusInternalServerError, "Failed to release lock")
 		return
 	}
 
 	slog.Info("Transcription lock released (database fallback)",
-		"call_id", req.CallID,
+		"call_id", resolvedCallID,
 		"room_name", req.RoomName,
 		"agent_identity", req.AgentIdentity,
 		"lock_id", lock.ID.String())

@@ -90,9 +90,7 @@ services:
       - REDIS_URL=${REDIS_URL:-redis://host.docker.internal:6379}
       # Agent identity (same for all instances to enable load balancing)
       - TRANSCRIPTION_AGENT_NAME=${TRANSCRIPTION_AGENT_NAME:-transcription-agent}
-      # STT Provider configuration (can be overridden via .env file)
-      - STT_PROVIDER=${STT_PROVIDER:-deepgram}
-      - DEEPGRAM_API_KEY=${DEEPGRAM_API_KEY:-}
+      # STT provider configuration should come from transcription-agent/.env (env_file above)
       # Override any values from .env if needed via environment section
       # Environment section takes precedence over env_file
     depends_on:

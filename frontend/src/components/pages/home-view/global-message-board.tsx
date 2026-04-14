@@ -4,9 +4,11 @@ import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { ExternalLink } from "lucide-react";
 import type { BroadcastMessage, BroadcastMessageType } from "./types";
+import type { FileAsset } from "@/lib/files-api";
 import { GlobalMessagesModal } from "./global-messages-modal";
 import { BroadcastThread } from "./broadcast-thread";
 import { BroadcastComposer } from "./broadcast-composer";
+import { RichTextWithPreviews } from "@/components/link-previews/rich-text-with-previews";
 
 function getInitials(name: string): string {
   return name
@@ -16,13 +18,6 @@ function getInitials(name: string): string {
     .toUpperCase()
     .slice(0, 2);
 }
-
-const typeIcons: Record<BroadcastMessageType, string> = {
-  Decision: "\u2714\uFE0F",
-  Request: "\uD83D\uDCE9",
-  Idea: "\uD83D\uDCA1",
-  Question: "\u2753",
-};
 
 function timeAgo(dateStr: string): string {
   const now = new Date();
@@ -69,9 +64,14 @@ function MessagePreview({
           {timeAgo(message.createdAt)}
         </span>
       </div>
-      <p className="text-sm text-muted-foreground line-clamp-2">
-        {message.content}
-      </p>
+      <RichTextWithPreviews
+        className="text-sm text-muted-foreground"
+        linkPreviews={message.linkPreviews}
+        previewClassName="mt-2 space-y-2"
+        renderText={() => (
+          <p className="line-clamp-2">{message.content}</p>
+        )}
+      />
       {message.relatedItem && (
         <div className="text-xs text-muted-foreground flex items-center gap-1">
           {message.relatedItemIcon && (
@@ -104,8 +104,8 @@ export function GlobalMessageBoard({
   onOpenThread,
 }: {
   messages: BroadcastMessage[];
-  onBroadcast?: (content: string, type: BroadcastMessageType) => void;
-  onReply?: (messageId: string, content: string) => void;
+  onBroadcast?: (content: string, type: BroadcastMessageType, files: FileAsset[]) => void;
+  onReply?: (messageId: string, content: string, files: FileAsset[]) => void;
   onOpenThread?: (messageId: string) => void;
 }) {
   const [showModal, setShowModal] = useState(false);
@@ -122,12 +122,12 @@ export function GlobalMessageBoard({
     onOpenThread?.(id);
   };
 
-  const previewMessages = messages.slice(0, 3);
+  const previewMessages = messages.slice(0, 2);
 
   return (
     <>
-      <Card className="h-full py-0 overflow-hidden">
-        <CardContent className="p-4 h-full flex flex-col">
+      <Card className="py-0 overflow-hidden min-h-[170px] lg:h-full">
+        <CardContent className="p-4 flex flex-col lg:h-full">
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-sm font-semibold text-foreground">
               Global message board
@@ -142,13 +142,19 @@ export function GlobalMessageBoard({
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto scrollbar-hide space-y-1 divide-y divide-border/50">
-            {previewMessages.map((msg) => (
-              <MessagePreview
-                key={msg.id}
-                message={msg}
-                onClick={() => openThread(msg.id)}
-              />
-            ))}
+            {previewMessages.length === 0 ? (
+              <div className="flex items-center justify-center h-full text-sm text-muted-foreground">
+                No broadcast messages yet
+              </div>
+            ) : (
+              previewMessages.map((msg) => (
+                <MessagePreview
+                  key={msg.id}
+                  message={msg}
+                  onClick={() => openThread(msg.id)}
+                />
+              ))
+            )}
           </div>
 
           <div className="mt-3 pt-2 border-t">
@@ -181,8 +187,8 @@ export function GlobalMessageBoard({
           open={!!selectedThread}
           onClose={() => setSelectedThreadId(null)}
           message={selectedThread}
-          onReply={(content) => {
-            onReply?.(selectedThread.id, content);
+          onReply={(content, files) => {
+            onReply?.(selectedThread.id, content, files);
           }}
         />
       )}
@@ -191,8 +197,8 @@ export function GlobalMessageBoard({
       <BroadcastComposer
         open={showComposer}
         onClose={() => setShowComposer(false)}
-        onSend={(content, type) => {
-          onBroadcast?.(content, type);
+        onSend={(content, type, files) => {
+          onBroadcast?.(content, type, files);
           setShowComposer(false);
         }}
       />

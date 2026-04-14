@@ -174,6 +174,16 @@ GOOGLE_APPLICATION_CREDENTIALS=gcp.json
 TRANSCRIPT_PROVIDER=openai
 SUMMARY_PROVIDER=openai
 OPENAI_API_KEY=sk-...
+OPENAI_BASE_URL=https://api.openai.com/v1
+SUMMARY_MODEL=gpt-4o-mini
+```
+
+For self-hosted OpenAI-compatible services (vLLM gateway, etc.), set:
+
+```env
+OPENAI_BASE_URL=http://<ai-vm-private-ip>:8080/v1
+OPENAI_API_KEY=<gateway-token>
+SUMMARY_MODEL=Qwen/Qwen3.5-9B
 ```
 
 ## 🛠️ Development

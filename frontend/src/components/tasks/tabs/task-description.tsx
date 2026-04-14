@@ -1,12 +1,21 @@
 import { useState, useEffect } from "react";
 import type { ProjectMember, TaskView } from "@/types/tasks";
-import { ChevronRight, FileText, PlusIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { DescriptionProperties } from "./description-properties";
 import { SubIssuesSection } from "./sub-issues-section";
+import { AttachmentPicker } from "@/components/attachments/attachment-picker";
+import { AttachmentList } from "@/components/attachments/attachment-list";
+import {
+  attachFilesToContext,
+  listContextFiles,
+  removeContextFile,
+  type FileAsset,
+} from "@/lib/files-api";
 
 export function TaskDescription({
   task,
   allTasks,
+  workstreamOptions,
   projectMembers,
   onUpdate,
   onNavigate,
@@ -14,6 +23,7 @@ export function TaskDescription({
 }: {
   task: TaskView;
   allTasks: TaskView[];
+  workstreamOptions: string[];
   projectMembers: Record<string, ProjectMember[]>;
   onUpdate: (task: TaskView, payload: any) => Promise<void>;
   onNavigate: (id: number) => void;
@@ -23,6 +33,11 @@ export function TaskDescription({
   const [localDescription, setLocalDescription] = useState(
     task.description || "",
   );
+  const [taskAttachments, setTaskAttachments] = useState<FileAsset[]>([]);
+  const [taskPendingFiles, setTaskPendingFiles] = useState<FileAsset[]>([]);
+  const [attachmentsLoading, setAttachmentsLoading] = useState(false);
+  const [attachmentsSaving, setAttachmentsSaving] = useState(false);
+  const [attachmentsError, setAttachmentsError] = useState<string | null>(null);
 
   // Sync local state with task prop when it changes (e.g. from external update)
   useEffect(() => {
@@ -51,6 +66,75 @@ export function TaskDescription({
     return () => clearTimeout(timer);
   }, [localDescription, task.description, onUpdate, task]);
 
+  useEffect(() => {
+    let cancelled = false;
+    const loadTaskFiles = async () => {
+      setAttachmentsLoading(true);
+      setAttachmentsError(null);
+      try {
+        const links = await listContextFiles("task", String(task.id));
+        if (!cancelled) {
+          setTaskAttachments(links.map((item) => item.file));
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setTaskAttachments([]);
+          setAttachmentsError(
+            error instanceof Error
+              ? error.message
+              : "Failed to load task attachments.",
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setAttachmentsLoading(false);
+        }
+      }
+    };
+    void loadTaskFiles();
+    return () => {
+      cancelled = true;
+    };
+  }, [task.id]);
+
+  const handleAttachTaskFiles = async () => {
+    if (attachmentsSaving || taskPendingFiles.length === 0) return;
+    setAttachmentsSaving(true);
+    setAttachmentsError(null);
+    try {
+      await attachFilesToContext({
+        contextType: "task",
+        contextId: String(task.id),
+        fileIds: taskPendingFiles.map((file) => file.id),
+      });
+      setTaskPendingFiles([]);
+      const links = await listContextFiles("task", String(task.id));
+      setTaskAttachments(links.map((item) => item.file));
+    } catch (error) {
+      setAttachmentsError(
+        error instanceof Error ? error.message : "Failed to attach files.",
+      );
+    } finally {
+      setAttachmentsSaving(false);
+    }
+  };
+
+  const handleRemoveTaskFile = async (fileId: string) => {
+    setAttachmentsError(null);
+    try {
+      await removeContextFile({
+        contextType: "task",
+        contextId: String(task.id),
+        fileId,
+      });
+      setTaskAttachments((prev) => prev.filter((file) => file.id !== fileId));
+    } catch (error) {
+      setAttachmentsError(
+        error instanceof Error ? error.message : "Failed to remove attachment.",
+      );
+    }
+  };
+
   return (
     <>
       <div className="space-y-4">
@@ -75,44 +159,50 @@ export function TaskDescription({
         />
       </div>
 
-      {/* Mock Attachments */}
+      {/* Task Attachments */}
       <div className="space-y-3 pt-2">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-white/20 flex items-center justify-between">
-          <span>Attachments</span>
-          <span className="text-[10px] bg-white/5 px-2 py-0.5 rounded text-white/20 font-medium normal-case tracking-normal">
-            Coming Soon
-          </span>
-        </h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 opacity-40 pointer-events-none select-none">
-          {[1, 2].map((i) => (
-            <div
-              key={i}
-              className="flex items-center gap-3 p-3 bg-[#4345632C] border border-[#52526F40] rounded-xl transition-colors group"
-            >
-              <div className="h-10 w-10 bg-white/5 rounded-lg flex items-center justify-center">
-                <FileText className="h-5 w-5 text-slate-400" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium text-slate-200 truncate">
-                  Attached{i === 1 ? "" : "2"}.pdf
-                </p>
-                <p className="text-[11px] text-slate-500 font-mono">5.11 MB</p>
-              </div>
-              <ChevronRight className="h-4 w-4 text-slate-600 transition-colors" />
-            </div>
-          ))}
-          <div className="flex items-center gap-2 p-1">
-            <p className="text-xs font-medium text-[#A3A3A3]">Attach file</p>
-            <PlusIcon className="h-4 w-4 text-[#858699]" />
-          </div>
+        <div className="flex items-center justify-between">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-white/40">
+            Attachments
+          </h3>
+          {attachmentsLoading ? (
+            <span className="text-[11px] text-[#858699]">Loading...</span>
+          ) : null}
         </div>
+        <AttachmentPicker
+          value={taskPendingFiles}
+          onChange={setTaskPendingFiles}
+          projectSlug={task.projectSlug}
+        />
+        <div className="flex justify-end">
+          <Button
+            size="sm"
+            variant="secondary"
+            className="h-8"
+            disabled={attachmentsSaving || taskPendingFiles.length === 0}
+            onClick={() => void handleAttachTaskFiles()}
+          >
+            {attachmentsSaving ? "Attaching..." : "Attach to task"}
+          </Button>
+        </div>
+        {attachmentsError ? (
+          <p className="text-xs text-destructive">{attachmentsError}</p>
+        ) : null}
+        <AttachmentList
+          items={taskAttachments}
+          emptyText={
+            attachmentsLoading ? "Loading task attachments..." : "No files attached yet."
+          }
+          onRemove={handleRemoveTaskFile}
+        />
       </div>
 
-      <div className="h-px bg-white/4 -mx-6" />
+      <div className="h-px bg-white/4" />
 
       <DescriptionProperties
         task={task}
         allTasks={allTasks}
+        workstreamOptions={workstreamOptions}
         projectMembers={projectMembers}
         onUpdate={onUpdate}
         onNavigate={onNavigate}

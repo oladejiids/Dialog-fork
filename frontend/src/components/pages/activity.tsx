@@ -123,7 +123,7 @@ export default function ActivityPage() {
           <Skeleton className="h-8 w-48" />
           <Skeleton className="h-10 w-64" />
         </div>
-        <div className="grid gap-10 grid-cols-[repeat(auto-fill,minmax(325px,1fr))]">
+        <div className="grid gap-6 grid-cols-[repeat(auto-fill,minmax(260px,1fr))]">
           {Array.from({ length: 6 }).map((_, i) => (
             <Skeleton key={i} className="h-[200px] w-full rounded-2xl" />
           ))}
@@ -133,7 +133,7 @@ export default function ActivityPage() {
   }
 
   return (
-    <div className="flex flex-1 flex-col gap-6 p-6 bg-background">
+    <div className="flex flex-1 flex-col gap-4 sm:gap-6 p-3 sm:p-4 md:p-6 bg-background overflow-x-hidden">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight">
@@ -143,7 +143,10 @@ export default function ActivityPage() {
             Monitor real-time progress and consistency across your team.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-start sm:justify-end gap-2 w-full sm:w-auto">
+          <Button variant="outline" size="sm" asChild className="bg-card shadow-sm">
+            <Link to="/activity/feed">Review & Compensation</Link>
+          </Button>
           <Button
             variant="outline"
             size="sm"
@@ -217,7 +220,7 @@ export default function ActivityPage() {
         </div>
       </div>
 
-      <div className="grid gap-10 grid-cols-[repeat(auto-fill,minmax(325px,1fr))]">
+      <div className="grid gap-4 sm:gap-6 grid-cols-[repeat(auto-fill,minmax(260px,1fr))]">
         {trackingData?.users.map((user) => (
           <ActivityCard
             key={user.userId}
@@ -280,16 +283,16 @@ function ActivityCard({
       to={`/activity/${user.userId}`}
       className="block transition-transform hover:scale-[1.01] active:scale-[0.99]"
     >
-      <Card className="bg-[#11111199] border-2 border-[#FFFFFF1C] text-white p-4 rounded-[16px] shadow-lg flex flex-col gap-4 min-w-[325px]">
-        <div className="flex justify-between items-start">
+      <Card className="bg-[#11111199] border-2 border-[#FFFFFF1C] text-white p-4 rounded-[16px] shadow-lg flex flex-col gap-4 min-w-0">
+        <div className="flex flex-wrap justify-between items-start gap-3">
           <div className="space-y-1">
-            <h3 className="text-3xl font-medium tracking-tight">{user.name}</h3>
+            <h3 className="text-xl sm:text-2xl lg:text-3xl font-medium tracking-tight break-words">{user.name}</h3>
             <p className="text-gray-300 text-sm font-light">
               {formatLastActive(user.status, user.lastActiveAt)} Local:{" "}
               {displayTime}
             </p>
           </div>
-          <Avatar className="size-16 border-2 border-white/20 mb-4">
+          <Avatar className="size-12 sm:size-14 lg:size-16 border-2 border-white/20 mb-1 sm:mb-4 shrink-0">
             <AvatarImage src={user.avatarUrl} width={40} height={40} />
             <AvatarFallback className="bg-gray-400 text-xl text-white">
               {user.name.slice(0, 1)}
@@ -297,13 +300,13 @@ function ActivityCard({
           </Avatar>
         </div>
 
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <span className="text-[#FFFFFF99] tracking-wider text-xs">GM</span>
             <span className="text-xs text-[#FFFFFF]">{gmTime}</span>
           </div>
 
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {user.inMeeting && (
               <Badge className="bg-[#1a2b3c] text-[#0ea5e9] border-none hover:bg-[#1a2b3c] px-3 py-1 flex items-center gap-1.5 font-normal">
                 <div className="size-1.5 rounded-full bg-[#0ea5e9]" />

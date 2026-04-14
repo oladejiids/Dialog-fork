@@ -159,9 +159,26 @@ func main() {
 		&models.TranscriptionAgentLock{},
 		&models.BroadcastMessage{},
 		&models.BroadcastReply{},
+		&models.FileAsset{},
+		&models.FileLink{},
+		&models.FileShareToken{},
+		&models.ProjectSpec{},
+		&models.ProjectSpecVersion{},
+		&models.ProjectWorkstream{},
+		&models.ProjectMilestone{},
+		&models.ProjectMilestoneTask{},
+		&models.ProjectVerticalState{},
+		&models.ProjectVerticalStateLog{},
+		&models.URLPreviewCache{},
+		&models.APIKey{},
+		&models.APICallLog{},
 	); err != nil {
 		slog.Error("auto migrate", "err", err)
 		os.Exit(1)
+	}
+
+	if _, err := jobs.NormalizeLegacyLinkPreviewSnapshots(dbase); err != nil {
+		slog.Warn("link preview normalization failed", "err", err)
 	}
 
 	// Create context for graceful shutdown

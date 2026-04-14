@@ -30,6 +30,7 @@ import {
   addBroadcastReply,
   fetchBroadcastThread,
 } from "@/lib/home-api";
+import { attachFilesToContext, type FileAsset } from "@/lib/files-api";
 
 export default function HomeView() {
   const navigate = useNavigate();
@@ -118,9 +119,16 @@ export default function HomeView() {
   }, [selectedProject]);
 
   const handleBroadcast = useCallback(
-    async (content: string, type: BroadcastMessageType) => {
+    async (content: string, type: BroadcastMessageType, files: FileAsset[]) => {
       try {
         const newMsg = await createBroadcast(content, type);
+        if (files.length > 0) {
+          await attachFilesToContext({
+            contextType: "broadcast",
+            contextId: newMsg.id,
+            fileIds: files.map((file) => file.id),
+          });
+        }
         setMessages((prev) => [newMsg, ...prev]);
       } catch (err) {
         console.error("Failed to create broadcast:", err);
@@ -130,9 +138,16 @@ export default function HomeView() {
   );
 
   const handleReply = useCallback(
-    async (messageId: string, content: string) => {
+    async (messageId: string, content: string, files: FileAsset[]) => {
       try {
-        await addBroadcastReply(messageId, content);
+        const reply = await addBroadcastReply(messageId, content);
+        if (files.length > 0) {
+          await attachFilesToContext({
+            contextType: "broadcast_reply",
+            contextId: reply.id,
+            fileIds: files.map((file) => file.id),
+          });
+        }
         // Refresh the broadcast thread to get updated reply count + replies
         const updated = await fetchBroadcastThread(messageId);
         setMessages((prev) =>
@@ -158,38 +173,35 @@ export default function HomeView() {
   }, []);
 
   return (
-    <div className="flex flex-1 flex-col gap-4 p-4 min-h-0 h-full overflow-hidden">
+    <div className="flex flex-1 flex-col gap-4 p-3 sm:p-4 min-h-0 h-full overflow-y-auto overflow-x-hidden">
       {/* Top row: Spatial Awareness (left, wide) + Org Pulse + Team Reflections (right) */}
-      <div
-        className="grid grid-cols-1 lg:grid-cols-3 gap-4 shrink-0"
-        style={{ height: "340px" }}
-      >
-        <div className="lg:col-span-2 min-h-0">
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 shrink-0 xl:h-[340px]">
+        <div className="xl:col-span-2 min-h-[260px] sm:min-h-[320px] xl:min-h-0">
           <SpatialAwareness members={members} meetings={meetings} />
         </div>
-        <div className="flex flex-col gap-4 min-h-0">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 gap-4 min-h-0">
           <OrgPulseBar
             stats={pulseStats}
             projects={projects}
             selectedProject={selectedProject}
             onProjectChange={setSelectedProject}
           />
-          <div className="flex-1 min-h-0">
+          <div className="min-h-[150px] xl:min-h-0 xl:flex-1">
             <TeamReflections days={reflectionDays} />
           </div>
         </div>
       </div>
 
       {/* Bottom row: Meetings + Tasks (left), Global Messages (center), Live Activities (right) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 flex-1 min-h-0">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 pb-2 lg:flex-1 lg:min-h-0">
         {/* Left column: Upcoming Meetings + Tasks */}
-        <div className="flex flex-col gap-4 min-h-0 overflow-y-auto scrollbar-hide">
+        <div className="flex flex-col gap-4 min-h-0 lg:overflow-y-auto scrollbar-hide">
           <UpcomingMeetings meetings={meetings} />
           <TasksSection tasks={tasks} />
         </div>
 
         {/* Center column: Global Message Board */}
-        <div className="min-h-0 h-full">
+        <div className="min-h-[140px] lg:min-h-0 lg:h-full">
           <GlobalMessageBoard
             messages={messages}
             onBroadcast={handleBroadcast}
@@ -199,7 +211,7 @@ export default function HomeView() {
         </div>
 
         {/* Right column: Live Activities */}
-        <div className="min-h-0 h-full">
+        <div className="min-h-[180px] lg:min-h-0 lg:h-full">
           <LiveActivities activities={activities} />
         </div>
       </div>

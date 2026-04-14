@@ -18,12 +18,6 @@ function minutesAgo(m: number): string {
 function hoursFromNow(h: number): string {
   return new Date(Date.now() + h * 60 * 60 * 1000).toISOString();
 }
-function minutesFromNow(m: number): string {
-  return new Date(Date.now() + m * 60 * 1000).toISOString();
-}
-function daysAgo(d: number): string {
-  return new Date(Date.now() - d * 24 * 60 * 60 * 1000).toISOString();
-}
 function daysFromNow(d: number): string {
   return new Date(Date.now() + d * 24 * 60 * 60 * 1000).toISOString();
 }

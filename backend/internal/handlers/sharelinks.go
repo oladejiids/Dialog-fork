@@ -585,6 +585,7 @@ func (h *Handler) ShareGetComments(c *gin.Context) {
 		out = append(out, CommentItem{
 			ID:           cm.ID,
 			Text:         cm.Text,
+			LinkPreviews: cm.LinkPreviews,
 			CreatedAt:    cm.CreatedAt.Format(time.RFC3339),
 			TimestampSec: cm.TimestampSec,
 			Author: CommentAuthor{
@@ -667,6 +668,14 @@ func (h *Handler) ShareVideoStream(c *gin.Context) {
 		}
 	}
 	key := fmt.Sprintf("videos/%s/%s", sl.TeamID, v.ID)
+	// Keep parity with authenticated stream/download endpoints:
+	// some recordings are stored as "<id>.mp4" (LiveKit egress) instead of "<id>".
+	if _, err := h.Store.GetObjectSize(c.Request.Context(), key); err != nil {
+		mp4Key := key + ".mp4"
+		if _, err := h.Store.GetObjectSize(c.Request.Context(), mp4Key); err == nil {
+			key = mp4Key
+		}
+	}
 	h.streamStoredVideo(c, key, filename)
 }
 
@@ -728,6 +737,14 @@ func (h *Handler) ShareVideoDownload(c *gin.Context) {
 		}
 	}
 	key := fmt.Sprintf("videos/%s/%s", sl.TeamID, v.ID)
+	// Keep parity with authenticated stream/download endpoints:
+	// some recordings are stored as "<id>.mp4" (LiveKit egress) instead of "<id>".
+	if _, err := h.Store.GetObjectSize(c.Request.Context(), key); err != nil {
+		mp4Key := key + ".mp4"
+		if _, err := h.Store.GetObjectSize(c.Request.Context(), mp4Key); err == nil {
+			key = mp4Key
+		}
+	}
 	h.sendStoredDownload(c, key, filename, "video/mp4")
 }
 

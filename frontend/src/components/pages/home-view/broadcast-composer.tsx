@@ -5,6 +5,8 @@ import {
 } from "@/components/ui/dialog";
 import { ChevronDown, X, ListTodo, CalendarDays, Paperclip } from "lucide-react";
 import type { BroadcastMessageType } from "./types";
+import type { FileAsset } from "@/lib/files-api";
+import { AttachmentPicker } from "@/components/attachments/attachment-picker";
 
 const messageTypes: BroadcastMessageType[] = [
   "Decision",
@@ -22,12 +24,17 @@ export function BroadcastComposer({
 }: {
   open: boolean;
   onClose: () => void;
-  onSend: (content: string, type: BroadcastMessageType) => void;
+  onSend: (
+    content: string,
+    type: BroadcastMessageType,
+    files: FileAsset[],
+  ) => void;
 }) {
   const [content, setContent] = useState("");
   const [type, setType] = useState<BroadcastMessageType | null>(null);
   const [linkContext, setLinkContext] = useState<LinkContext>("None");
   const [showTypeDropdown, setShowTypeDropdown] = useState(false);
+  const [attachments, setAttachments] = useState<FileAsset[]>([]);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -51,10 +58,11 @@ export function BroadcastComposer({
 
   const handleSubmit = () => {
     if (!content.trim()) return;
-    onSend(content.trim(), type ?? "Idea");
+    onSend(content.trim(), type ?? "Idea", attachments);
     setContent("");
     setType(null);
     setLinkContext("None");
+    setAttachments([]);
   };
 
   const handleClose = () => {
@@ -62,6 +70,7 @@ export function BroadcastComposer({
     setContent("");
     setType(null);
     setLinkContext("None");
+    setAttachments([]);
   };
 
   return (
@@ -146,10 +155,16 @@ export function BroadcastComposer({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-t border-[#1a1a1a]">
-          <button className="p-1.5 rounded hover:bg-[#1a1a1a] transition-colors text-[#666] hover:text-[#aaa]">
-            <Paperclip className="size-4" />
-          </button>
+        <div className="px-5 py-3 border-t border-[#1a1a1a] space-y-3">
+          <AttachmentPicker
+            value={attachments}
+            onChange={setAttachments}
+            disabled={!open}
+          />
+          <div className="flex items-center justify-between">
+            <button className="p-1.5 rounded hover:bg-[#1a1a1a] transition-colors text-[#666] hover:text-[#aaa]">
+              <Paperclip className="size-4" />
+            </button>
           <button
             onClick={handleSubmit}
             disabled={!content.trim()}
@@ -157,6 +172,7 @@ export function BroadcastComposer({
           >
             Share as {type?.toLowerCase() ?? "selected type"}
           </button>
+          </div>
         </div>
       </DialogContent>
     </Dialog>

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { format, subDays, addDays, isToday, parseISO } from "date-fns";
 import {
   ChevronLeft,
@@ -8,6 +8,7 @@ import {
   Clock,
   Play,
   Sunrise,
+  Search,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -19,7 +20,11 @@ import {
 } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
-import { timeTrackingApi, type Session } from "@/lib/api/time-tracking";
+import {
+  timeTrackingApi,
+  type Session,
+  type UserReflectionDay,
+} from "@/lib/api/time-tracking";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -37,10 +42,23 @@ import { Maximize2 } from "lucide-react";
 export default function UserActivityPage() {
   const { userId } = useParams<{ userId: string }>();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { profile } = useAuth();
-  const [selectedDate, setSelectedDate] = useState(new Date());
+  const [selectedDate, setSelectedDate] = useState(() => {
+    const dateFromQuery = searchParams.get("date");
+    if (dateFromQuery) {
+      const parsed = parseISO(dateFromQuery);
+      if (!Number.isNaN(parsed.getTime())) {
+        return parsed;
+      }
+    }
+    return new Date();
+  });
   const [stats, setStats] = useState<any>(null);
   const [sessions, setSessions] = useState<Session[]>([]);
+  const [reflectionDays, setReflectionDays] = useState<UserReflectionDay[]>([]);
+  const [reflectionSearch, setReflectionSearch] = useState("");
+  const [reflectionJumpOpen, setReflectionJumpOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [userName, setUserName] = useState("User");
   const [visualViewOpen, setVisualViewOpen] = useState(false);
@@ -86,6 +104,29 @@ export default function UserActivityPage() {
     fetchData();
   }, [fetchData]);
 
+  useEffect(() => {
+    const dateFromQuery = searchParams.get("date");
+    if (!dateFromQuery) return;
+    const parsed = parseISO(dateFromQuery);
+    if (Number.isNaN(parsed.getTime())) return;
+    if (format(selectedDate, "yyyy-MM-dd") === dateFromQuery) return;
+    setSelectedDate(parsed);
+  }, [searchParams, selectedDate]);
+
+  const fetchReflectionDays = useCallback(async () => {
+    if (!userId) return;
+    try {
+      const data = await timeTrackingApi.getUserReflectionDays(userId, 365);
+      setReflectionDays(data.days || []);
+    } catch (error) {
+      console.error("Failed to fetch reflection days:", error);
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    fetchReflectionDays();
+  }, [fetchReflectionDays]);
+
   const formatDuration = (seconds: number) => {
     const h = Math.floor(seconds / 3600);
     const m = Math.floor((seconds % 3600) / 60);
@@ -120,12 +161,19 @@ export default function UserActivityPage() {
     .find((part) => part.type === "timeZoneName")
     ?.value?.replace("GMT", "") || "";
 
+  const filteredReflectionDays = reflectionDays.filter((d) => {
+    if (!reflectionSearch.trim()) return true;
+    const label = format(parseISO(d.localDate), "MMM d, yyyy").toLowerCase();
+    const query = reflectionSearch.toLowerCase();
+    return d.localDate.includes(query) || label.includes(query);
+  });
+
   if (loading && !stats) {
     return <ActivitySkeleton />;
   }
 
   return (
-    <div className="flex flex-1 flex-col gap-4 p-4 bg-[#0a0a0a] text-white min-h-[calc[100vh-120px]]">
+    <div className="flex flex-1 flex-col gap-4 p-3 sm:p-4 bg-[#0a0a0a] text-white min-h-[calc(100vh-120px)] overflow-x-hidden">
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div className="flex items-center gap-2">
@@ -203,7 +251,7 @@ export default function UserActivityPage() {
         </div>
 
         {/* Day Picker */}
-        <div className="flex items-center justify-between py-3 w-full max-w-3xl mx-auto gap-2">
+        <div className="flex items-center justify-between py-3 w-full max-w-3xl mx-auto gap-2 min-w-0">
           <Button
             variant="ghost"
             size="icon"
@@ -213,7 +261,7 @@ export default function UserActivityPage() {
             <ChevronLeft className="size-6 sm:size-8" />
           </Button>
  
-          <div className="flex items-center gap-4 sm:gap-16 overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-4 sm:gap-16 overflow-x-auto no-scrollbar min-w-0">
             {Array.from({ length: 7 }).map((_, i) => {
               // Center the selectedDate; index 3 is selected
               const dayOffset = i - 3;
@@ -244,6 +292,54 @@ export default function UserActivityPage() {
                   onSelect={(date) => date && setSelectedDate(date)}
                   initialFocus
                 />
+              </PopoverContent>
+            </Popover>
+            <Popover open={reflectionJumpOpen} onOpenChange={setReflectionJumpOpen}>
+              <PopoverTrigger asChild>
+                <Button
+                  variant="ghost"
+                  className="bg-[#222] border border-white/5 text-white hover:bg-white/10 rounded-xl h-10 sm:h-12 px-3 text-xs sm:text-sm"
+                >
+                  Jump Reflections
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="w-72 p-3 bg-[#1a1a1a] border-[#FFFFFF1C] text-white">
+                <div className="space-y-3">
+                  <div className="relative">
+                    <Search className="size-3.5 absolute left-2.5 top-2.5 text-white/50" />
+                    <input
+                      value={reflectionSearch}
+                      onChange={(e) => setReflectionSearch(e.target.value)}
+                      placeholder="Search date..."
+                      className="w-full h-8 rounded-md bg-[#111] border border-white/10 pl-8 pr-2 text-xs text-white outline-none focus:border-white/20"
+                    />
+                  </div>
+                  <div className="max-h-72 overflow-y-auto space-y-1">
+                    {filteredReflectionDays.length === 0 && (
+                      <div className="text-xs text-white/50 py-3 text-center">
+                        No reflection days found
+                      </div>
+                    )}
+                    {filteredReflectionDays.map((d) => (
+                      <button
+                        key={d.localDate}
+                        type="button"
+                        onClick={() => {
+                          setSelectedDate(parseISO(d.localDate));
+                          setReflectionJumpOpen(false);
+                        }}
+                        className="w-full text-left px-2.5 py-2 rounded-md bg-white/5 hover:bg-white/10 transition-colors border border-white/10"
+                      >
+                        <div className="text-xs font-medium text-white">
+                          {format(parseISO(d.localDate), "EEE, MMM d, yyyy")}
+                        </div>
+                        <div className="text-[11px] text-white/60">
+                          {d.reflectionCount} reflections
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </PopoverContent>
             </Popover>
             <Button
@@ -361,7 +457,7 @@ export default function UserActivityPage() {
             </Button>
           </div>
         </div>
-          <div className="flex w-full lg:max-w-[calc(100vw-340px)] flex-nowrap overflow-x-auto gap-3 pb-2">
+          <div className="flex w-full lg:max-w-[calc(100vw-340px)] min-w-0 flex-nowrap overflow-x-auto gap-3 pb-2">
             {sessions.map((session, i) => (
               <SessionCard key={session.id} session={session} index={i + 1} />
             ))}

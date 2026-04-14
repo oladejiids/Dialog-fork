@@ -23,6 +23,7 @@ export default function OnboardingPage() {
   // State for fetching invite code if missing
   const [isFetchingInviteCode, setIsFetchingInviteCode] = useState(false)
   const [inviteCodeError, setInviteCodeError] = useState<string | null>(null)
+  const hasEstablishedGuestTeamContext = isGuest && !!meetingCode && !!profile?.team
 
   
   // Project info state
@@ -32,7 +33,7 @@ export default function OnboardingPage() {
   const [loadingProjectInfo, setLoadingProjectInfo] = useState(false)
   
   useEffect(() => {
-    if (isGuest && meetingCode && !teamInviteCode && !isFetchingInviteCode && !inviteCodeError) {
+    if (isGuest && meetingCode && !hasEstablishedGuestTeamContext && !teamInviteCode && !isFetchingInviteCode && !inviteCodeError) {
       setIsFetchingInviteCode(true);
       setInviteCodeError(null);
       
@@ -68,7 +69,7 @@ export default function OnboardingPage() {
           setIsFetchingInviteCode(false);
         });
     }
-  }, [isGuest, meetingCode, teamInviteCode, isFetchingInviteCode, inviteCodeError, guestData, saveGuestData, projectInfo?.name])
+  }, [isGuest, meetingCode, hasEstablishedGuestTeamContext, teamInviteCode, isFetchingInviteCode, inviteCodeError, guestData, saveGuestData, projectInfo?.name])
 
   // Fetch project info if we have projectSlug but no name
   useEffect(() => {
@@ -106,6 +107,12 @@ export default function OnboardingPage() {
       navigate('/')
     }
   }, [profile?.team, isGuest, meetingCode, navigate])
+
+  useEffect(() => {
+    if (hasEstablishedGuestTeamContext && meetingCode) {
+      navigate(`/live-call/${meetingCode}`, { replace: true })
+    }
+  }, [hasEstablishedGuestTeamContext, meetingCode, navigate])
 
   useEffect(() => {
     if (meetingCode && !profile?.team && !isGuest) {

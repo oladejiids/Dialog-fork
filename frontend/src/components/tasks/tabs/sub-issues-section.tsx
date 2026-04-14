@@ -39,7 +39,7 @@ export function SubIssuesSection({
   return (
     <>
       <div className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-3">
             <ChevronRight className="h-4 w-4 text-[#EEEFFC]" />
             <h3 className="text-xs text-[#858699] tracking-tight">
@@ -108,8 +108,9 @@ export function SubIssuesSection({
                 </Button>
               </PopoverTrigger>
               <PopoverContent
-                className="w-80 p-0 bg-[#1A1B1E] border-white/10"
+                className="w-[min(20rem,calc(100vw-1.5rem))] p-0 bg-[#1A1B1E] border-white/10"
                 align="end"
+                collisionPadding={12}
               >
                 <Command className="bg-transparent">
                   <CommandInput
@@ -178,19 +179,19 @@ export function SubIssuesSection({
               onClick={() => onNavigate(child.id)}
               className="w-full flex items-center justify-between px-4 py-2.5 hover:bg-white/3 transition-colors group/sub"
             >
-              <div className="flex items-center gap-3 flex-1 min-w-0">
+              <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0">
                 <TaskStatusIcon
                   stateSlug={toStateSlug(child.state)}
                   className="h-4 w-4"
                 />
-                <span className="text-xs font-mono text-[#858699] w-12 text-left">
+                <span className="text-xs font-mono text-[#858699] w-12 shrink-0 text-left">
                   {child.projectSlug.toUpperCase().slice(0, 2)}-{child.number}
                 </span>
                 <span className="text-[13px] font-medium text-[#EEEFFC] truncate pr-2">
                   {child.title}
                 </span>
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2 sm:gap-3 shrink-0">
                 <Badge
                   variant="outline"
                   className="hidden sm:inline-flex text-[10px] font-bold uppercase py-1 px-2 bg-[#0A0A0A] border-[#404040] text-[#FAFAFA]"

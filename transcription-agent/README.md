@@ -6,7 +6,7 @@ A Python service that provides real-time transcription with speaker diarization 
 
 - Real-time speech-to-text transcription
 - Speaker diarization (identifies who is speaking)
-- Support for multiple STT providers (Deepgram, Speechmatics, AssemblyAI)
+- Support for multiple STT providers (Faster Whisper, Deepgram, Speechmatics, AssemblyAI)
 - Automatic room joining when meetings start
 - Direct integration with Go backend via webhooks
 
@@ -19,7 +19,9 @@ The agent is configured via environment variables in the main `docker-compose.ym
 - `LIVEKIT_URL`: LiveKit server URL
 - `LIVEKIT_API_KEY`: LiveKit API key
 - `LIVEKIT_API_SECRET`: LiveKit API secret
-- `STT_PROVIDER`: Speech-to-text provider (deepgram, speechmatics, assemblyai)
+- `STT_PROVIDER`: Speech-to-text provider (`faster_whisper`, `deepgram`, `speechmatics`, `assemblyai`)
+- `FASTER_WHISPER_URL`: Base URL for self-hosted Faster Whisper gateway (if using `faster_whisper`)
+- `FASTER_WHISPER_API_KEY`: Gateway bearer token (if using `faster_whisper`)
 - `DEEPGRAM_API_KEY`: Deepgram API key (if using Deepgram)
 - `BACKEND_WEBHOOK_URL`: Go backend webhook URL
 - `BACKEND_WEBHOOK_SECRET`: Webhook authentication secret
@@ -45,7 +47,7 @@ docker-compose logs -f transcription-agent
 ## Architecture
 
 ```
-LiveKit Meeting → Python Agent → STT Provider (Deepgram) → Go Backend Webhook → PostgreSQL
+LiveKit Meeting → Python Agent → STT Provider (Faster Whisper / Deepgram / etc.) → Go Backend Webhook → PostgreSQL
 ```
 
 1. Agent automatically joins LiveKit rooms when meetings start
@@ -74,6 +76,7 @@ python -m src.main
 
 ## STT Provider Costs
 
+- **Faster Whisper (self-hosted)**: GPU VM cost only (no per-minute API billing)
 - **Deepgram**: ~$0.0125/hour (recommended)
 - **Speechmatics**: ~$0.03-0.06/hour
 - **AssemblyAI**: ~$0.90/hour

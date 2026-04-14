@@ -43,9 +43,9 @@ export function TaskActivity({ task, nonce }: { task: TaskView; nonce: number })
 
   return (
     <>
-      <div className="space-y-3">
-        <div className="flex items-center justify-between w-full">
-          <div className="flex items-center gap-2 text-[#A3A3A3]">
+      <div className="space-y-3 min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+          <div className="flex flex-wrap items-center gap-2 text-[#A3A3A3]">
             <ChevronRight className="h-4 w-4 rotate-90" />
             <span className="text-xs font-medium uppercase tracking-wider">
               Created from meeting
@@ -62,9 +62,9 @@ export function TaskActivity({ task, nonce }: { task: TaskView; nonce: number })
       </div>
 
       {/* Video updates */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between w-full group/sec">
-          <div className="flex items-center gap-2 text-[#A3A3A3]">
+      <div className="space-y-3 min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 w-full group/sec">
+          <div className="flex flex-wrap items-center gap-2 text-[#A3A3A3]">
             <ChevronRight className="h-4 w-4 rotate-90" />
             <span className="text-xs font-medium uppercase tracking-wider">
               Video updates
@@ -94,7 +94,7 @@ export function TaskActivity({ task, nonce }: { task: TaskView; nonce: number })
               onClick={() =>
                 navigate(`/projects/${video.projectSlug}/${video.id}`)
               }
-              className="flex items-start gap-4 w-full p-4 bg-[#262626] rounded-xl border border-white/[0.04] text-left hover:bg-[#2e2e2e] transition-all group hover:border-white/10"
+              className="flex flex-col sm:flex-row items-start gap-3 sm:gap-4 w-full min-w-0 p-4 bg-[#262626] rounded-xl border border-white/[0.04] text-left hover:bg-[#2e2e2e] transition-all group hover:border-white/10"
             >
               <div className="relative w-20 h-12 rounded-lg bg-[#1a1a1a] overflow-hidden flex-shrink-0 border border-white/5">
                 {video.thumbnailUrl ? (
@@ -125,7 +125,7 @@ export function TaskActivity({ task, nonce }: { task: TaskView; nonce: number })
           ))}
       </div>
 
-      <div className="h-[1px] bg-white/[0.04] -mx-6" />
+      <div className="h-[1px] bg-white/[0.04]" />
 
       {/* Activity Timeline */}
       <ActivityTimeline task={task} nonce={nonce} />

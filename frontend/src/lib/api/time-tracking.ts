@@ -52,6 +52,77 @@ export interface SessionReflection {
   blockerDescription?: string;
   waitingOnMemberId?: string;
   meetingLink?: string;
+  reviewStatus?: SessionReviewStatus;
+  reviewedById?: string;
+  reviewedAt?: string;
+  hardBlock?: boolean;
+}
+
+export type SessionReviewStatus =
+  | "pending"
+  | "approved"
+  | "changes_requested"
+  | "discussion_required";
+
+export type TeamWorkMode = "part_time" | "full_time";
+export type TeamManageRole = "member" | "admin";
+
+export interface TeamMember {
+  userId: string;
+  email: string;
+  name: string;
+  role: string;
+  avatarUrl?: string;
+  videoCount: number;
+  lastSeenAt?: string;
+  workMode?: TeamWorkMode;
+}
+
+export interface ReflectionReviewQueueItem {
+  sessionId: string;
+  userId: string;
+  userName: string;
+  userAvatarUrl?: string;
+  localDate: string;
+  sessionNumber: number;
+  startTime: string;
+  endTime?: string;
+  totalDurationSeconds: number;
+  videoId?: string;
+  reviewStatus: SessionReviewStatus;
+  hardBlock: boolean;
+}
+
+export interface ReflectionReviewQueueResponse {
+  items: ReflectionReviewQueueItem[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface TeamCompensationMember {
+  userId: string;
+  name: string;
+  email: string;
+  role: string;
+  workMode?: TeamWorkMode;
+  status: "eligible" | "excluded_work_mode_unset";
+  targetHours?: number;
+  approvedHours?: number;
+  payoutRatio?: number;
+}
+
+export interface TeamWeeklyCompensation {
+  teamId: string;
+  weekStart: string;
+  weekEnd: string;
+  members: TeamCompensationMember[];
+  summary: {
+    eligibleUsers: number;
+    excludedUsers: number;
+    totalTargetHours: number;
+    totalApprovedHours: number;
+  };
 }
 
 export interface Session {
@@ -135,6 +206,13 @@ export interface UserStats {
   allTime: UserStatsAllTime;
 }
 
+export interface UserReflectionDay {
+  localDate: string;
+  reflectionCount: number;
+  sessionCount: number;
+  latestSessionStart?: string;
+}
+
 export const timeTrackingApi = {
   startDay: (localDate: string) =>
     apiRequest<DayStats>("/me/start-day", {
@@ -150,7 +228,7 @@ export const timeTrackingApi = {
 
   getDayStats: (date: string) =>
     apiRequest<{
-      stats: DayStats;
+      stats: DayStats | null;
       sessions: Session[];
       pendingReflections: Session[];
     }>(`/me/day-stats?date=${date}`),
@@ -188,6 +266,7 @@ export const timeTrackingApi = {
       videoId?: string;
       progress?: number;
       state?: string;
+      sessionTaskID?: number;
       newTaskID?: number;
       removeSessionTaskID?: number;
       projectSlug?: string;
@@ -210,6 +289,59 @@ export const timeTrackingApi = {
       body: JSON.stringify(data),
     }),
 
+  reviewSession: (
+    sessionId: string,
+    data: { status: SessionReviewStatus; hardBlock?: boolean },
+  ) =>
+    apiRequest<SessionReflection>(`/sessions/${sessionId}/review`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  updateTeamMemberWorkMode: (
+    teamId: string,
+    userId: string,
+    workMode?: TeamWorkMode,
+  ) =>
+    apiRequest(`/teams/${teamId}/members/${userId}/work-mode`, {
+      method: "PATCH",
+      body: JSON.stringify({ workMode }),
+    }),
+
+  updateTeamMemberRole: (
+    teamId: string,
+    userId: string,
+    role: TeamManageRole,
+  ) =>
+    apiRequest<TeamMember>(`/teams/${teamId}/members/${userId}/role`, {
+      method: "PATCH",
+      body: JSON.stringify({ role }),
+    }),
+
+  getTeamMembers: (teamId: string) =>
+    apiRequest<TeamMember[]>(`/teams/${teamId}/members`),
+
+  getReflectionReviewQueue: (
+    teamId: string,
+    params?: {
+      scope?: "needs_review" | "all";
+      limit?: number;
+      offset?: number;
+    },
+  ) => {
+    const scope = params?.scope ?? "needs_review";
+    const limit = params?.limit ?? 50;
+    const offset = params?.offset ?? 0;
+    return apiRequest<ReflectionReviewQueueResponse>(
+      `/teams/${teamId}/reflections/review-queue?scope=${scope}&limit=${limit}&offset=${offset}`,
+    );
+  },
+
+  getWeeklyCompensation: (teamId: string, weekStart: string) =>
+    apiRequest<TeamWeeklyCompensation>(
+      `/teams/${teamId}/compensation/weekly?weekStart=${weekStart}`,
+    ),
+
   getTeamActivity: (
     teamId: string,
     period: "day" | "week" | "month" = "day",
@@ -219,6 +351,11 @@ export const timeTrackingApi = {
 
   getUserActivity: (userId: string, date: string) =>
     apiRequest<Session[]>(`/users/${userId}/activity?date=${date}`),
+
+  getUserReflectionDays: (userId: string, limit = 180) =>
+    apiRequest<{ days: UserReflectionDay[] }>(
+      `/users/${userId}/reflection-days?limit=${limit}`,
+    ),
 
   wipeDayActivity: (date: string) =>
     apiRequest<void>(`/me/day-activity?date=${date}`, {

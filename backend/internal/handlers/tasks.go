@@ -517,6 +517,15 @@ func (h *Handler) CreateTask(c *gin.Context) {
 			dueTime = t
 		}
 	}
+	validSubproject, err := h.validateProjectWorkstream(teamID, strings.TrimSpace(body.ProjectSlug), body.Subproject)
+	if err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "unknown workstream") {
+			respondError(c, http.StatusBadRequest, "subproject must match a defined project workstream")
+			return
+		}
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
 
 	var parentNumber *int64
 	if body.ParentTaskNumber != nil {
@@ -586,7 +595,7 @@ func (h *Handler) CreateTask(c *gin.Context) {
 	task := models.Task{
 		TeamID:      teamID,
 		ProjectSlug: strings.TrimSpace(body.ProjectSlug),
-		Subproject:  body.Subproject,
+		Subproject:  validSubproject,
 		Title:       strings.TrimSpace(body.Title),
 		Description: strings.TrimSpace(body.Description),
 		State:       strings.TrimSpace(body.State),
@@ -680,6 +689,10 @@ func (h *Handler) CreateTask(c *gin.Context) {
 	if err := h.DB.Preload("Assignees").First(&task, task.ID).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
+	}
+
+	if err := h.recalculateProjectVerticalStates(teamID, task.ProjectSlug); err != nil {
+		slog.Warn("failed to recalculate vertical states after task creation", "team_id", teamID, "project_slug", task.ProjectSlug, "error", err)
 	}
 
 	c.JSON(http.StatusCreated, h.toTaskPayload(task, parentNumber, nil, nil))
@@ -877,13 +890,21 @@ func (h *Handler) UpdateTaskByNumber(c *gin.Context) {
 		updates["progress"] = task.Progress
 	}
 	if body.Subproject != nil {
-		trimmed := strings.TrimSpace(*body.Subproject)
-		if trimmed == "" {
+		validSubproject, err := h.validateProjectWorkstream(teamID, projectSlug, body.Subproject)
+		if err != nil {
+			if strings.Contains(strings.ToLower(err.Error()), "unknown workstream") {
+				respondError(c, http.StatusBadRequest, "subproject must match a defined project workstream")
+				return
+			}
+			respondError(c, http.StatusInternalServerError, "db error")
+			return
+		}
+		if validSubproject == nil {
 			task.Subproject = nil
 			updates["subproject"] = nil
 		} else {
-			task.Subproject = &trimmed
-			updates["subproject"] = trimmed
+			task.Subproject = validSubproject
+			updates["subproject"] = *validSubproject
 		}
 	}
 
@@ -1211,6 +1232,10 @@ func (h *Handler) UpdateTaskByNumber(c *gin.Context) {
 		}
 	}
 
+	if err := h.recalculateProjectVerticalStates(teamID, projectSlug); err != nil {
+		slog.Warn("failed to recalculate vertical states after task update", "team_id", teamID, "project_slug", projectSlug, "error", err)
+	}
+
 	c.JSON(http.StatusOK, h.toTaskPayload(task, parentNumber, nil, nil))
 }
 
@@ -1265,6 +1290,10 @@ func (h *Handler) DeleteTaskByNumber(c *gin.Context) {
 	if err != nil {
 		respondError(c, http.StatusInternalServerError, "could not delete task")
 		return
+	}
+
+	if err := h.recalculateProjectVerticalStates(teamID, projectSlug); err != nil {
+		slog.Warn("failed to recalculate vertical states after task delete", "team_id", teamID, "project_slug", projectSlug, "error", err)
 	}
 
 	c.Status(http.StatusNoContent)
@@ -1349,6 +1378,7 @@ func (h *Handler) BulkUpdateTasks(c *gin.Context) {
 
 	// Cache project permission checks
 	projectAccess := make(map[string]bool)
+	projectsTouched := make(map[string]bool)
 	updated := make([]TaskPayload, 0, len(body.Items))
 
 	for _, item := range body.Items {
@@ -1361,6 +1391,7 @@ func (h *Handler) BulkUpdateTasks(c *gin.Context) {
 			}
 			projectAccess[item.ProjectSlug] = true
 		}
+		projectsTouched[item.ProjectSlug] = true
 
 		var task models.Task
 		if err := h.DB.Preload("Assignees").First(&task, "team_id = ? AND project_slug = ? AND number = ?", teamID, item.ProjectSlug, item.Number).Error; err != nil {
@@ -1383,13 +1414,21 @@ func (h *Handler) BulkUpdateTasks(c *gin.Context) {
 			updates["progress"] = task.Progress
 		}
 		if body.Subproject != nil {
-			trimmed := strings.TrimSpace(*body.Subproject)
-			if trimmed == "" {
+			validSubproject, err := h.validateProjectWorkstream(teamID, item.ProjectSlug, body.Subproject)
+			if err != nil {
+				if strings.Contains(strings.ToLower(err.Error()), "unknown workstream") {
+					respondError(c, http.StatusBadRequest, "subproject must match a defined project workstream")
+					return
+				}
+				respondError(c, http.StatusInternalServerError, "db error")
+				return
+			}
+			if validSubproject == nil {
 				task.Subproject = nil
 				updates["subproject"] = nil
 			} else {
-				task.Subproject = &trimmed
-				updates["subproject"] = trimmed
+				task.Subproject = validSubproject
+				updates["subproject"] = *validSubproject
 			}
 		}
 		if body.DueDate != nil {
@@ -1457,6 +1496,12 @@ func (h *Handler) BulkUpdateTasks(c *gin.Context) {
 		if err := h.DB.Preload("Assignees").First(&task, task.ID).Error; err == nil {
 			payload := h.toTaskPayload(task, nil, nil, nil)
 			updated = append(updated, payload)
+		}
+	}
+
+	for slug := range projectsTouched {
+		if err := h.recalculateProjectVerticalStates(teamID, slug); err != nil {
+			slog.Warn("failed to recalculate vertical states after bulk task update", "team_id", teamID, "project_slug", slug, "error", err)
 		}
 	}
 
@@ -1610,7 +1655,20 @@ func (h *Handler) AddTaskComment(c *gin.Context) {
 		userAvatar = *user.AvatarURL
 	}
 
-	if err := h.logTaskActivity(nil, task.ID, userID, userName, userEmail, userAvatar, models.TaskActivityTypeCommentAdded, "", "", body.Comment); err != nil {
+	cachedLinkPreviews, hasMissingLinkPreviews := h.resolveLinkPreviewsFromCache(c.Request.Context(), body.Comment)
+
+	activity := models.TaskActivity{
+		TaskID:       task.ID,
+		UserID:       userID,
+		UserName:     userName,
+		UserEmail:    userEmail,
+		UserAvatar:   userAvatar,
+		Type:         models.TaskActivityTypeCommentAdded,
+		CommentBody:  body.Comment,
+		LinkPreviews: cachedLinkPreviews,
+	}
+
+	if err := h.DB.Create(&activity).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "could not add comment")
 		return
 	}
@@ -1640,7 +1698,11 @@ func (h *Handler) AddTaskComment(c *gin.Context) {
 		}
 	}
 
-	c.Status(http.StatusCreated)
+	if hasMissingLinkPreviews {
+		h.asyncEnrichTaskActivityLinkPreviews(activity.ID, body.Comment, activity.LinkPreviews)
+	}
+
+	c.JSON(http.StatusCreated, activity)
 }
 
 // GetTaskReflectionVideos returns reflection videos for sessions associated with the task.

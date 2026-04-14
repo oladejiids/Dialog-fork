@@ -80,7 +80,7 @@ export function LiveActivities({
     : activities;
 
   return (
-    <div className="h-full rounded-xl bg-[#111] overflow-hidden p-4 flex flex-col">
+    <div className="min-h-[210px] lg:h-full rounded-xl bg-[#111] overflow-hidden p-4 flex flex-col">
       <div className="flex items-center justify-between mb-3">
         <h2 className="text-sm font-semibold text-white">Live activities</h2>
         <button

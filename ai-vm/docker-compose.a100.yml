@@ -1,0 +1,113 @@
+services:
+  ai-gateway:
+    build:
+      context: ./gateway
+      dockerfile: Dockerfile
+    container_name: dialog-ai-gateway
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      - AI_GATEWAY_API_KEY=${AI_GATEWAY_API_KEY}
+      - LLM_BASE_URL=http://llm-service:8000
+      - STT_BATCH_BASE_URL=http://stt-batch:8001
+      - STT_LIVE_WS_URL=ws://stt-live:8002/ws/transcribe
+      - PROXY_TIMEOUT_SECONDS=${PROXY_TIMEOUT_SECONDS:-1800}
+    depends_on:
+      llm-service:
+        condition: service_started
+      stt-live:
+        condition: service_started
+      stt-batch:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+
+  llm-service:
+    image: vllm/vllm-openai:latest
+    container_name: dialog-llm-service
+    restart: unless-stopped
+    gpus: all
+    shm_size: "16g"
+    environment:
+      - HUGGING_FACE_HUB_TOKEN=${HUGGING_FACE_HUB_TOKEN}
+      - HF_HUB_DISABLE_XET=1
+    command: >
+      --host 0.0.0.0
+      --port 8000
+      --model ${LLM_MODEL:-Qwen/Qwen3.5-9B}
+      --served-model-name ${LLM_MODEL:-Qwen/Qwen3.5-9B}
+      --max-model-len ${LLM_MAX_MODEL_LEN:-16384}
+      --max-num-seqs ${LLM_MAX_NUM_SEQS:-2}
+      --gpu-memory-utilization ${LLM_GPU_MEMORY_UTILIZATION:-0.80}
+      --api-key ${AI_GATEWAY_API_KEY}
+      --language-model-only
+      --trust-remote-code
+    volumes:
+      - vllm_cache:/root/.cache/huggingface
+
+  stt-live:
+    build:
+      context: ./services/faster-whisper
+      dockerfile: Dockerfile
+    container_name: dialog-stt-live
+    restart: unless-stopped
+    gpus: all
+    command: >
+      python3 -m uvicorn app:app --host 0.0.0.0 --port 8002
+    environment:
+      - STT_MODE=live
+      - STT_MODEL=${STT_LIVE_MODEL:-distil-large-v3}
+      - STT_BEAM_SIZE=${STT_LIVE_BEAM_SIZE:-1}
+      - STT_LANGUAGE=${STT_LANGUAGE:-}
+      - STT_SILENCE_MS=${STT_LIVE_SILENCE_MS:-450}
+      - STT_MIN_SPEECH_MS=${STT_LIVE_MIN_SPEECH_MS:-250}
+      - STT_RMS_THRESHOLD=${STT_LIVE_RMS_THRESHOLD:-450}
+      - STT_MAX_SEGMENT_SECONDS=${STT_LIVE_MAX_SEGMENT_SECONDS:-20}
+      - STT_VAD_FILTER=false
+      - STT_API_KEY=
+      - HF_TOKEN=${HUGGING_FACE_HUB_TOKEN}
+      - HF_HUB_DISABLE_XET=1
+    volumes:
+      - whisper_cache:/root/.cache
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 20
+      start_period: 120s
+
+  stt-batch:
+    build:
+      context: ./services/faster-whisper
+      dockerfile: Dockerfile
+    container_name: dialog-stt-batch
+    restart: unless-stopped
+    gpus: all
+    command: >
+      python3 -m uvicorn app:app --host 0.0.0.0 --port 8001
+    environment:
+      - STT_MODE=batch
+      - STT_MODEL=${STT_BATCH_MODEL:-large-v3}
+      - STT_BEAM_SIZE=${STT_BATCH_BEAM_SIZE:-5}
+      - STT_LANGUAGE=${STT_LANGUAGE:-}
+      - STT_VAD_FILTER=${STT_BATCH_VAD_FILTER:-true}
+      - STT_API_KEY=
+      - HF_TOKEN=${HUGGING_FACE_HUB_TOKEN}
+      - HF_HUB_DISABLE_XET=1
+    volumes:
+      - whisper_cache:/root/.cache
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 20
+      start_period: 120s
+
+volumes:
+  vllm_cache:
+  whisper_cache:

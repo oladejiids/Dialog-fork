@@ -21,8 +21,8 @@ export function OrgPulseBar({
 }) {
   return (
     <Card className="py-0 overflow-hidden">
-      <CardContent className="p-3 flex items-center gap-3">
-        <div className="flex-1 overflow-hidden">
+      <CardContent className="p-3 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+        <div className="flex-1 overflow-hidden min-w-0">
           <div className="flex items-center gap-2 text-xs font-medium whitespace-nowrap overflow-x-auto scrollbar-hide">
             <span className="text-amber-400">
               {stats.tasksCreated} Created
@@ -38,7 +38,7 @@ export function OrgPulseBar({
           </div>
         </div>
         <Select value={selectedProject} onValueChange={onProjectChange}>
-          <SelectTrigger className="w-[120px] h-7 text-xs">
+          <SelectTrigger className="w-full sm:w-[140px] h-7 text-xs">
             <SelectValue placeholder="Project" />
           </SelectTrigger>
           <SelectContent>

@@ -1,3 +1,5 @@
+import type { LinkPreview } from "./link-previews";
+
 export type ApiTaskAssignee = {
   taskId?: number;
   userId: string;
@@ -77,6 +79,7 @@ export interface TaskActivity {
   oldValue?: string;
   newValue?: string;
   commentBody?: string;
+  linkPreviews?: LinkPreview[];
   createdAt: string;
 }
 
@@ -126,10 +129,16 @@ export type ProjectGroup = {
   completed: number;
   blocked: number;
   averageProgress: number;
+  progressMode?: "milestone" | "average";
+  completedRequired?: number;
+  totalRequired?: number;
+  milestones?: ProjectMilestoneSummary[];
+  verticalStates?: ProjectVerticalStateCard[];
 };
 
 export type TaskFormState = {
   projectSlug: string;
+  subproject: string;
   title: string;
   description: string;
   state: string;
@@ -150,4 +159,70 @@ export type LocalSubTask = {
   priority: string;
   label: string;
   assignees: string[];
+};
+
+export type MilestoneTask = {
+  taskId: number;
+  taskNumber: number;
+  title: string;
+  state: string;
+};
+
+export type ProjectMilestoneSummary = {
+  id: number;
+  name: string;
+  description: string;
+  orderIndex: number;
+  requiredTasks: MilestoneTask[];
+  totalRequired: number;
+  completedRequired: number;
+  isCompleted: boolean;
+  progressPercent: number;
+};
+
+export type ProjectWorkstream = {
+  id: number;
+  name: string;
+  orderIndex: number;
+};
+
+export type ProjectVerticalStateCard = {
+  id: number;
+  vertical: string;
+  effectiveState: "On Track" | "At Risk" | "Blocked" | "Done" | string;
+  derivedState: string;
+  confirmedState?: string | null;
+  nextAction?: string;
+  ownerUserId?: string;
+  blockerNote?: string;
+  lastConfirmedAt?: string | null;
+  lastConfirmedBy?: string | null;
+  lastDerivedAt?: string | null;
+  derivedTaskNumber?: number | null;
+  derivedTaskTitle?: string | null;
+  derivedOwnerUserId?: string | null;
+};
+
+export type ProjectVerticalStateHistoryEntry = {
+  id: number;
+  projectSlug: string;
+  vertical: string;
+  source: "auto" | "manual" | string;
+  oldState?: string | null;
+  newState: string;
+  nextTaskNumber?: number | null;
+  note?: string | null;
+  actorUserId?: string | null;
+  createdAt: string;
+};
+
+export type ProjectProgressSnapshot = {
+  projectSlug: string;
+  progressMode: "milestone" | "average";
+  overallProgressPercent: number;
+  completedRequired: number;
+  totalRequired: number;
+  milestones: ProjectMilestoneSummary[];
+  workstreams?: ProjectWorkstream[];
+  verticalStates: ProjectVerticalStateCard[];
 };

@@ -37,10 +37,14 @@ import { cn } from "@/lib/utils";
 import { SearchWidget } from "@/components/tasks/search-widget";
 import { apiUrl } from "@/lib/api";
 import {
+  confirmProjectVerticalState,
   createTask,
   deleteTask,
+  fetchProjectProgressSnapshots,
   fetchProjectMembers,
   fetchTasks,
+  listProjectWorkstreams,
+  listProjectVerticalStateHistory,
   updateTask,
   type CreateTaskPayload,
   type UpdateTaskPayload,
@@ -49,6 +53,8 @@ import type {
   ApiTask,
   ProjectMember,
   ProjectOption,
+  ProjectProgressSnapshot,
+  ProjectVerticalStateHistoryEntry,
   TaskFormState,
   TaskView,
 } from "@/types/tasks";
@@ -60,6 +66,7 @@ import {
   toStateSlug,
 } from "../tasks/util";
 import { PRIORITY_OPTIONS, STATUS_PRESETS } from "@/constants/tasks";
+import { isTerminalTaskStatus } from "@/constants/tasks";
 import { ProjectHeader } from "../tasks/project-header";
 import { StatusGroup } from "../tasks/dnd/status-group";
 import { GridStatusColumn } from "../tasks/dnd/grid-status-column";
@@ -67,6 +74,8 @@ import { TaskStatusIcon } from "../tasks/task-status-icon";
 import { FilterSelect } from "../tasks/filter-select";
 import { TaskDialog } from "../tasks/create-task-dialog";
 import { TaskSheetDetail } from "../tasks/sheet-detail";
+import { VerticalStateCards } from "../tasks/vertical-state-cards";
+import { VerticalStateHistory } from "../tasks/vertical-state-history";
 
 // --- Main Page Component ---
 
@@ -81,7 +90,7 @@ export default function TasksPage() {
 
   const [filters, setFilters] = useState({
     project: "all",
-    status: "all",
+    status: "open",
     priority: "all",
     view: "all" as "all" | "mine",
   });
@@ -126,6 +135,23 @@ export default function TasksPage() {
   const [projectMembers, setProjectMembers] = useState<
     Record<string, ProjectMember[]>
   >({});
+  const [workstreamOptionsByProject, setWorkstreamOptionsByProject] = useState<
+    Record<string, string[]>
+  >({});
+  const [projectProgressSnapshots, setProjectProgressSnapshots] = useState<
+    Record<string, ProjectProgressSnapshot>
+  >({});
+  const [verticalStateHistoryByProject, setVerticalStateHistoryByProject] =
+    useState<
+      Record<
+        string,
+        {
+          items: ProjectVerticalStateHistoryEntry[];
+          total: number;
+          loading: boolean;
+        }
+      >
+    >({});
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchFilters, setSearchFilters] = useState({ project: "all" });
@@ -194,7 +220,10 @@ export default function TasksPage() {
     }
     fetchTasks({
       projectSlug: filters.project !== "all" ? filters.project : undefined,
-      state: filters.status !== "all" ? filters.status : undefined,
+      state:
+        filters.status !== "all" && filters.status !== "open"
+          ? filters.status
+          : undefined,
       includeChildren: true,
       limit: 500,
     })
@@ -260,8 +289,155 @@ export default function TasksPage() {
       filtered = filterMine(filtered);
     }
 
+    if (filters.status === "open") {
+      const filterOpen = (list: TaskView[]): TaskView[] => {
+        return list.reduce((acc: TaskView[], task) => {
+          const childTasks = task.children ? filterOpen(task.children) : [];
+          if (!isTerminalTaskStatus(task.state) || childTasks.length > 0) {
+            acc.push({ ...task, children: childTasks });
+          }
+          return acc;
+        }, []);
+      };
+      filtered = filterOpen(filtered);
+    }
+
     return filtered;
-  }, [allTaskViews, filters.priority, filters.view, profile?.id]);
+  }, [allTaskViews, filters.priority, filters.status, filters.view, profile?.id]);
+
+  const progressProjectSlugs = useMemo(() => {
+    const slugs = new Set<string>();
+    tasks.forEach((task) => {
+      if (task.projectSlug) slugs.add(task.projectSlug);
+    });
+    if (filters.project !== "all") {
+      slugs.add(filters.project);
+    }
+    return Array.from(slugs);
+  }, [tasks, filters.project]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadSnapshots = async () => {
+      if (progressProjectSlugs.length === 0) {
+        setProjectProgressSnapshots({});
+        return;
+      }
+      try {
+        const payload = await fetchProjectProgressSnapshots(progressProjectSlugs);
+        if (cancelled) return;
+        const map: Record<string, ProjectProgressSnapshot> = {};
+        (payload.items || []).forEach((item) => {
+          map[item.projectSlug] = item;
+        });
+        setProjectProgressSnapshots(map);
+      } catch (err) {
+        console.warn("Failed to load progress snapshots", err);
+      }
+    };
+    void loadSnapshots();
+    return () => {
+      cancelled = true;
+    };
+  }, [progressProjectSlugs, refreshNonce]);
+
+  const loadProjectVerticalHistory = useCallback(async (projectSlug: string) => {
+    if (!projectSlug) return;
+    setVerticalStateHistoryByProject((prev) => ({
+      ...prev,
+      [projectSlug]: {
+        items: prev[projectSlug]?.items || [],
+        total: prev[projectSlug]?.total || 0,
+        loading: true,
+      },
+    }));
+    try {
+      const payload = await listProjectVerticalStateHistory(projectSlug, {
+        limit: 50,
+      });
+      setVerticalStateHistoryByProject((prev) => ({
+        ...prev,
+        [projectSlug]: {
+          items: payload.items || [],
+          total: payload.total ?? (payload.items || []).length,
+          loading: false,
+        },
+      }));
+    } catch (err) {
+      console.warn("Failed to load vertical state history", projectSlug, err);
+      setVerticalStateHistoryByProject((prev) => ({
+        ...prev,
+        [projectSlug]: {
+          items: prev[projectSlug]?.items || [],
+          total: prev[projectSlug]?.total || 0,
+          loading: false,
+        },
+      }));
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadAllHistory = async () => {
+      if (progressProjectSlugs.length === 0) {
+        setVerticalStateHistoryByProject({});
+        return;
+      }
+
+      setVerticalStateHistoryByProject((prev) => {
+        const next = { ...prev };
+        progressProjectSlugs.forEach((slug) => {
+          next[slug] = {
+            items: prev[slug]?.items || [],
+            total: prev[slug]?.total || 0,
+            loading: true,
+          };
+        });
+        return next;
+      });
+
+      const results = await Promise.all(
+        progressProjectSlugs.map(async (projectSlug) => {
+          try {
+            const payload = await listProjectVerticalStateHistory(projectSlug, {
+              limit: 50,
+            });
+            return { projectSlug, payload };
+          } catch (err) {
+            console.warn("Failed to load vertical history", projectSlug, err);
+            return { projectSlug, payload: null };
+          }
+        }),
+      );
+
+      if (cancelled) return;
+
+      setVerticalStateHistoryByProject((prev) => {
+        const next = { ...prev };
+        results.forEach(({ projectSlug, payload }) => {
+          if (payload) {
+            next[projectSlug] = {
+              items: payload.items || [],
+              total: payload.total ?? (payload.items || []).length,
+              loading: false,
+            };
+            return;
+          }
+          next[projectSlug] = {
+            items: prev[projectSlug]?.items || [],
+            total: prev[projectSlug]?.total || 0,
+            loading: false,
+          };
+        });
+        return next;
+      });
+    };
+
+    void loadAllHistory();
+    return () => {
+      cancelled = true;
+    };
+  }, [progressProjectSlugs, refreshNonce]);
 
   const handleCollapseAll = useCallback(() => {
     const idsWithChildren = new Set<number>();
@@ -328,10 +504,48 @@ export default function TasksPage() {
         active: total - completed - blocked,
         completed,
         blocked,
-        averageProgress: avg,
+        averageProgress:
+          projectProgressSnapshots[slug]?.overallProgressPercent ?? avg,
+        progressMode: projectProgressSnapshots[slug]?.progressMode,
+        completedRequired: projectProgressSnapshots[slug]?.completedRequired,
+        totalRequired: projectProgressSnapshots[slug]?.totalRequired,
+        milestones: projectProgressSnapshots[slug]?.milestones || [],
+        verticalStates: projectProgressSnapshots[slug]?.verticalStates || [],
+        verticalStateHistory:
+          verticalStateHistoryByProject[slug]?.items || [],
+        verticalStateHistoryTotal:
+          verticalStateHistoryByProject[slug]?.total || 0,
+        verticalStateHistoryLoading:
+          verticalStateHistoryByProject[slug]?.loading || false,
       };
     });
-  }, [taskViews, projectLookup]);
+  }, [taskViews, projectLookup, projectProgressSnapshots, verticalStateHistoryByProject]);
+
+  const handleConfirmVerticalState = async (args: {
+    projectSlug: string;
+    vertical: string;
+    state?: string;
+    nextAction?: string;
+    blockerNote?: string;
+    clearConfirmation?: boolean;
+  }) => {
+    await confirmProjectVerticalState(args.projectSlug, {
+      vertical: args.vertical,
+      state: args.state,
+      nextAction: args.nextAction,
+      blockerNote: args.blockerNote,
+      clearConfirmation: args.clearConfirmation,
+    });
+    const updated = await fetchProjectProgressSnapshots([args.projectSlug]);
+    const next = updated.items?.[0];
+    if (next) {
+      setProjectProgressSnapshots((prev) => ({
+        ...prev,
+        [args.projectSlug]: next,
+      }));
+    }
+    await loadProjectVerticalHistory(args.projectSlug);
+  };
 
   const ensureMembers = useCallback(
     async (slug: string) => {
@@ -346,9 +560,48 @@ export default function TasksPage() {
     [projectMembers],
   );
 
+  const ensureWorkstreams = useCallback(
+    async (slug: string) => {
+      if (!slug) return;
+      let shouldLoad = false;
+      setWorkstreamOptionsByProject((prev) => {
+        if (Object.prototype.hasOwnProperty.call(prev, slug)) {
+          return prev;
+        }
+        shouldLoad = true;
+        return {
+          ...prev,
+          [slug]: [],
+        };
+      });
+      if (!shouldLoad) return;
+      try {
+        const response = await listProjectWorkstreams(slug);
+        const options = (response.items || [])
+          .map((item) => item.name?.trim())
+          .filter((value): value is string => Boolean(value))
+          .sort((a, b) => a.localeCompare(b));
+        setWorkstreamOptionsByProject((prev) => ({
+          ...prev,
+          [slug]: options,
+        }));
+      } catch (e) {
+        console.warn("Workstreams load failed", e);
+        setWorkstreamOptionsByProject((prev) => ({
+          ...prev,
+          [slug]: [],
+        }));
+      }
+    },
+    [],
+  );
+
   useEffect(() => {
-    projects.forEach((p) => ensureMembers(p.slug));
-  }, [projects, ensureMembers]);
+    projects.forEach((p) => {
+      void ensureMembers(p.slug);
+      void ensureWorkstreams(p.slug);
+    });
+  }, [projects, ensureMembers, ensureWorkstreams]);
 
   // Search Results (independent of main task list)
   const [searchResults, setSearchResults] = useState<TaskView[]>([]);
@@ -451,6 +704,7 @@ export default function TasksPage() {
       const payload: CreateTaskPayload = {
         title,
         projectSlug: parentTask.projectSlug,
+        subproject: parentTask.raw.subproject || undefined,
         state: "Todo",
         progress: 0,
         parentTaskNumber: parentTask.number,
@@ -726,7 +980,8 @@ export default function TasksPage() {
                 <FilterSelect
                   value={filters.status}
                   options={[
-                    { value: "all", label: "Status: All" },
+                    { value: "open", label: "Status: Open" },
+                    { value: "all", label: "Status: All statuses" },
                     ...STATUS_PRESETS.map((s) => ({ value: s, label: s })),
                   ]}
                   onValueChange={(v) =>
@@ -800,19 +1055,47 @@ export default function TasksPage() {
                       />
                       {!collapsedProjects.has(group.slug) && (
                         <>
+                          <VerticalStateCards
+                            projectSlug={group.slug}
+                            states={group.verticalStates || []}
+                            onConfirm={handleConfirmVerticalState}
+                          />
+                          <VerticalStateHistory
+                            items={group.verticalStateHistory || []}
+                            total={group.verticalStateHistoryTotal || 0}
+                            loading={group.verticalStateHistoryLoading}
+                            memberNameById={Object.fromEntries(
+                              (projectMembers[group.slug] || []).map((member) => [
+                                member.userId,
+                                member.name ||
+                                  member.userName ||
+                                  member.email ||
+                                  member.userEmail ||
+                                  member.userId,
+                              ]),
+                            )}
+                            onRefresh={() => {
+                              void loadProjectVerticalHistory(group.slug);
+                            }}
+                          />
                           {viewMode === "list" ? (
                             <div className="space-y-6">
-                              {(filters.status !== "all"
+                              {(filters.status !== "all" &&
+                              filters.status !== "open"
                                 ? [filters.status]
-                                : STATUS_PRESETS.filter(
-                                    (s) =>
-                                      ["Todo", "In Progress", "Done"].includes(
-                                        s,
-                                      ) ||
-                                      group.tasks.some(
-                                        (t) => t.stateSlug === toStateSlug(s),
-                                      ),
-                                  )
+                                : STATUS_PRESETS.filter((statusName) => {
+                                    if (
+                                      filters.status === "open" &&
+                                      isTerminalTaskStatus(statusName)
+                                    ) {
+                                      return false;
+                                    }
+                                    return group.tasks.some(
+                                      (task) =>
+                                        task.stateSlug ===
+                                        toStateSlug(statusName),
+                                    );
+                                  })
                               ).map((status) => (
                                 <StatusGroup
                                   key={status}
@@ -841,10 +1124,23 @@ export default function TasksPage() {
                               ))}
                             </div>
                           ) : (
-                            <div className="flex gap-6 overflow-x-auto pb-6 pt-2 custom-scrollbar max-w-[calc(100vw-48px)] lg:max-w-[calc(100vw-370px)]">
-                              {(filters.status !== "all"
+                            <div className="flex gap-6 overflow-x-auto pb-6 pt-2 custom-scrollbar max-w-full lg:max-w-[calc(100vw-370px)]">
+                              {(filters.status !== "all" &&
+                              filters.status !== "open"
                                 ? [filters.status]
-                                : ["Backlog", "Todo", "In Progress", "Done"]
+                                : STATUS_PRESETS.filter((statusName) => {
+                                    if (
+                                      filters.status === "open" &&
+                                      isTerminalTaskStatus(statusName)
+                                    ) {
+                                      return false;
+                                    }
+                                    return group.tasks.some(
+                                      (task) =>
+                                        task.stateSlug ===
+                                        toStateSlug(statusName),
+                                    );
+                                  })
                               ).map((status) => (
                                 <GridStatusColumn
                                   key={status}
@@ -900,6 +1196,7 @@ export default function TasksPage() {
               title: v.title,
               description: v.description,
               projectSlug: v.projectSlug,
+              subproject: v.subproject?.trim() || undefined,
               state: v.state,
               progress: v.progress,
               tags: composeTags(v.label, v.priority, v.otherTags),
@@ -916,6 +1213,7 @@ export default function TasksPage() {
                   title: st.title,
                   description: st.description,
                   projectSlug: v.projectSlug,
+                  subproject: v.subproject?.trim() || undefined,
                   state: "Todo",
                   progress: 0,
                   tags: composeTags(st.label, st.priority, []),
@@ -934,6 +1232,8 @@ export default function TasksPage() {
         }}
         projectOptions={projects}
         ensureMembers={ensureMembers}
+        ensureWorkstreams={ensureWorkstreams}
+        workstreamOptionsByProject={workstreamOptionsByProject}
         projectMembers={projectMembers}
         tasks={allTaskViews}
       />
@@ -941,6 +1241,7 @@ export default function TasksPage() {
       <TaskSheetDetail
         taskId={activeTaskId}
         tasks={[...allTaskViews, ...searchResults]}
+        workstreamOptionsByProject={workstreamOptionsByProject}
         projectMembers={projectMembers}
         activityRefreshNonce={refreshNonce}
         onClose={() => setActiveTaskId(null)}

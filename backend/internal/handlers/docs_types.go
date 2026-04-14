@@ -1,5 +1,7 @@
 package handlers
 
+import "github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
+
 // NOTE: These lightweight structs are for Swagger annotations only.
 // They mirror the runtime JSON shapes returned by handlers.
 
@@ -309,6 +311,7 @@ type TeamMemberItem struct {
 	Email      string  `json:"email" example:"user@example.com"`
 	Name       string  `json:"name" example:"John Doe"`
 	Role       string  `json:"role" example:"member"`
+	WorkMode   *string `json:"workMode,omitempty" example:"part_time"`
 	AvatarURL  *string `json:"avatarUrl,omitempty" example:"https://www.gravatar.com/avatar/205e460b479e2e5b48aec07710c08d50"`
 	VideoCount int     `json:"videoCount" example:"15"`
 	LastSeenAt *string `json:"lastSeenAt,omitempty" example:"2025-01-01T12:30:00Z"`
@@ -452,13 +455,14 @@ type CommentAuthor struct {
 
 // CommentItem represents a comment with author information
 type CommentItem struct {
-	ID              string        `json:"id" example:"comment-uuid"`
-	Text            string        `json:"text" example:"Great video!"`
-	CreatedAt       string        `json:"createdAt" example:"2025-01-01T00:00:00Z"`
-	TimestampSec    *float64      `json:"timestampSec,omitempty" example:"42.5"`
-	ParentCommentID *string       `json:"parentCommentId,omitempty" example:"parent-comment-uuid"`
-	Author          CommentAuthor `json:"author"`
-	Replies         []CommentItem `json:"replies,omitempty"`
+	ID              string               `json:"id" example:"comment-uuid"`
+	Text            string               `json:"text" example:"Great video!"`
+	LinkPreviews    []models.LinkPreview `json:"linkPreviews,omitempty"`
+	CreatedAt       string               `json:"createdAt" example:"2025-01-01T00:00:00Z"`
+	TimestampSec    *float64             `json:"timestampSec,omitempty" example:"42.5"`
+	ParentCommentID *string              `json:"parentCommentId,omitempty" example:"parent-comment-uuid"`
+	Author          CommentAuthor        `json:"author"`
+	Replies         []CommentItem        `json:"replies,omitempty"`
 }
 
 // ListCommentsResponse represents the list of comments

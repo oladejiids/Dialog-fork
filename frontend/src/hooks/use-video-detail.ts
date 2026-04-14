@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { apiUrl, getApiBase } from '@/lib/api'
+import type { LinkPreview } from '@/types/link-previews'
+import { attachFilesToContext } from '@/lib/files-api'
 
 export interface VideoDetail {
   id: string
@@ -36,6 +38,7 @@ export interface Comment {
   author: string
   avatar?: string
   text: string
+  linkPreviews?: LinkPreview[]
   createdAt: string
   timestampSec?: number
   parentCommentId?: string
@@ -320,6 +323,29 @@ const normalizeCommentRecord = (input: unknown): Comment | null => {
   const timestampSec = typeof input.timestampSec === 'number' ? input.timestampSec : undefined
   const parentCommentId = getTrimmedString(input.parentCommentId)
   const commentType = getString(input.commentType) as 'user' | 'chat' | 'system' | undefined
+  const linkPreviews = Array.isArray(input.linkPreviews)
+    ? input.linkPreviews
+        .map((item) => {
+          if (!isJsonRecord(item)) return null
+          const url = getTrimmedString(item.url)
+          const normalizedUrl = getTrimmedString(item.normalizedUrl)
+          if (!url || !normalizedUrl) return null
+          return {
+            url,
+            normalizedUrl,
+            title: getTrimmedString(item.title),
+            description: getTrimmedString(item.description),
+            siteName: getTrimmedString(item.siteName),
+            thumbnailUrl: getTrimmedString(item.thumbnailUrl),
+            faviconUrl: getTrimmedString(item.faviconUrl),
+            contentType: getTrimmedString(item.contentType),
+            provider: getTrimmedString(item.provider),
+            fetchedAt: getTrimmedString(item.fetchedAt),
+            expiresAt: getTrimmedString(item.expiresAt),
+          } as LinkPreview
+        })
+        .filter((preview): preview is LinkPreview => preview !== null)
+    : undefined
 
   // Normalize replies if present
   const replies = Array.isArray(input.replies)
@@ -334,6 +360,7 @@ const normalizeCommentRecord = (input: unknown): Comment | null => {
     author,
     avatar,
     text,
+    linkPreviews,
     createdAt,
     timestampSec,
     parentCommentId,
@@ -874,7 +901,12 @@ export function useVideoDetail(videoId: string) {
     }
   }, [computedProcessing, computedTranscoding, fetchVideoDetail])
 
-  const addComment = async (text: string, timestampSec?: number, parentCommentId?: string): Promise<boolean> => {
+  const addComment = async (
+    text: string,
+    timestampSec?: number,
+    parentCommentId?: string,
+    attachmentFileIds: string[] = [],
+  ): Promise<boolean> => {
     if (!videoId) return false
 
     try {
@@ -899,6 +931,14 @@ export function useVideoDetail(videoId: string) {
       const newCommentData = await response.json()
       const normalizedComment = normalizeCommentRecord(newCommentData)
       if (normalizedComment) {
+        if (attachmentFileIds.length > 0) {
+          await attachFilesToContext({
+            contextType: "video",
+            contextId: videoId,
+            fileIds: attachmentFileIds,
+            caption: normalizedComment.id,
+          })
+        }
         setComments(prev => {
           if (parentCommentId) {
             // Helper function to recursively find and add reply to the parent comment

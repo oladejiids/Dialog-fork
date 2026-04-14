@@ -22,9 +22,13 @@ export function PropertyRow({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between">
-      <div className="text-[13px] font-medium text-[#858699] pr-4">{label}</div>
-      <div className="flex-1 flex justify-end">{children}</div>
+    <div className="flex flex-col sm:flex-row sm:items-start gap-1.5 sm:gap-3">
+      <div className="text-[13px] font-medium text-[#858699] shrink-0 sm:w-24 sm:pt-1">
+        {label}
+      </div>
+      <div className="w-full min-w-0 sm:flex-1 sm:flex sm:justify-end">
+        {children}
+      </div>
     </div>
   );
 }
@@ -32,6 +36,7 @@ export function PropertyRow({
 export function TaskSheetDetail({
   taskId,
   tasks: allTasks,
+  workstreamOptionsByProject,
   projectMembers,
   activityRefreshNonce,
   onClose,
@@ -42,6 +47,7 @@ export function TaskSheetDetail({
 }: {
   taskId: number | null;
   tasks: TaskView[];
+  workstreamOptionsByProject: Record<string, string[]>;
   projectMembers: Record<string, ProjectMember[]>;
   activityRefreshNonce: number;
   onClose: () => void;
@@ -166,6 +172,9 @@ export function TaskSheetDetail({
               <TaskDescription
                 task={task}
                 allTasks={allTasks}
+                workstreamOptions={
+                  workstreamOptionsByProject[task.projectSlug] || []
+                }
                 projectMembers={projectMembers}
                 onUpdate={onUpdate}
                 onNavigate={onNavigate}

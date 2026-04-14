@@ -10,6 +10,17 @@ import { toast } from 'sonner';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { cn } from '@/lib/utils';
 import { playSound } from '@/lib/sounds';
+import { RichTextWithPreviews } from '@/components/link-previews/rich-text-with-previews';
+import { resolveLinkPreviews } from '@/lib/link-previews';
+import type { LinkPreview } from '@/types/link-previews';
+import { AttachmentPicker } from '@/components/attachments/attachment-picker';
+import { AttachmentList } from '@/components/attachments/attachment-list';
+import {
+    attachFilesToContext,
+    listContextFiles,
+    type ContextFileItem,
+    type FileAsset,
+} from '@/lib/files-api';
 
 interface ChatOverlayProps {
     room: Room | null;
@@ -31,6 +42,7 @@ interface ChatMessage {
     timestamp?: number;
     commentType?: string;
     segmentId?: string; // Actual segment ID for deduplication
+    linkPreviews?: LinkPreview[];
 
     replyTo?: {
         senderName: string;
@@ -41,7 +53,35 @@ interface ChatMessage {
     avatarUrl?: string;
 }
 
+const normalizeLinkPreviews = (value: unknown): LinkPreview[] | undefined => {
+    if (!Array.isArray(value)) return undefined;
+    const out = value
+        .map((item) => {
+            if (!item || typeof item !== 'object') return null;
+            const preview = item as Record<string, unknown>;
+            const url = typeof preview.url === 'string' ? preview.url.trim() : '';
+            const normalizedUrl = typeof preview.normalizedUrl === 'string' ? preview.normalizedUrl.trim() : '';
+            if (!url || !normalizedUrl) return null;
+            return {
+                url,
+                normalizedUrl,
+                title: typeof preview.title === 'string' ? preview.title : undefined,
+                description: typeof preview.description === 'string' ? preview.description : undefined,
+                siteName: typeof preview.siteName === 'string' ? preview.siteName : undefined,
+                thumbnailUrl: typeof preview.thumbnailUrl === 'string' ? preview.thumbnailUrl : undefined,
+                faviconUrl: typeof preview.faviconUrl === 'string' ? preview.faviconUrl : undefined,
+                contentType: typeof preview.contentType === 'string' ? preview.contentType : undefined,
+                provider: typeof preview.provider === 'string' ? preview.provider : undefined,
+                fetchedAt: typeof preview.fetchedAt === 'string' ? preview.fetchedAt : undefined,
+                expiresAt: typeof preview.expiresAt === 'string' ? preview.expiresAt : undefined,
+            } as LinkPreview;
+        })
+        .filter((preview): preview is LinkPreview => preview !== null);
+    return out.length > 0 ? out : undefined;
+}
+
 type ChatFilter = 'all' | 'messages' | 'captions';
+type OverlayTab = 'chat' | 'files';
 
 export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isRecordingBot = false }: ChatOverlayProps) {
     const { profile } = useAuth();
@@ -56,6 +96,10 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
     const [mentionTriggerIndex, setMentionTriggerIndex] = useState<number | null>(null);
     const [mentionIndex, setMentionIndex] = useState(0);
     const [filter, setFilter] = useState<ChatFilter>('all');
+    const [activeTab, setActiveTab] = useState<OverlayTab>('chat');
+    const [pendingAttachments, setPendingAttachments] = useState<FileAsset[]>([]);
+    const [contextFiles, setContextFiles] = useState<ContextFileItem[]>([]);
+    const [filesLoading, setFilesLoading] = useState(false);
     const scrollRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
 
@@ -126,6 +170,7 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                             avatarUrl: comment.author?.avatarUrl,
                             commentType: 'transcript',
                             segmentId: segmentId,
+                            linkPreviews: normalizeLinkPreviews(comment.linkPreviews),
                         };
                     }
                     // Handle regular chat messages
@@ -140,6 +185,7 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                         timestamp: comment.timestampSec ? comment.timestampSec * 1000 : undefined,
                     avatarUrl: comment.author?.avatarUrl,
                         commentType: comment.commentType || 'chat',
+                        linkPreviews: normalizeLinkPreviews(comment.linkPreviews),
                     };
                 });
                 
@@ -190,6 +236,10 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                             existingMap.set(key, msg);
                             addedCount++;
                         } else {
+                            const existing = existingMap.get(key);
+                            if (existing && (!existing.linkPreviews || existing.linkPreviews.length === 0) && msg.linkPreviews && msg.linkPreviews.length > 0) {
+                                existingMap.set(key, { ...existing, linkPreviews: msg.linkPreviews });
+                            }
                             skippedCount++;
                         }
                     });
@@ -252,6 +302,35 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
         }
     }, [mentionIndex, mentionSuggestions]);
 
+    const refreshContextFiles = useCallback(async () => {
+        if (!meetingCode) return;
+        setFilesLoading(true);
+        try {
+            const items = await listContextFiles('call_chat', meetingCode);
+            setContextFiles(items);
+        } catch {
+            setContextFiles([]);
+        } finally {
+            setFilesLoading(false);
+        }
+    }, [meetingCode]);
+
+    useEffect(() => {
+        if (!meetingCode) return;
+        void refreshContextFiles();
+    }, [meetingCode, refreshContextFiles, messages.length]);
+
+    const filesByCaptionId = useMemo(() => {
+        const map: Record<string, FileAsset[]> = {};
+        for (const item of contextFiles) {
+            const key = item.caption?.trim();
+            if (!key) continue;
+            if (!map[key]) map[key] = [];
+            map[key].push(item.file);
+        }
+        return map;
+    }, [contextFiles]);
+
     const insertMention = useCallback((user: { id: string; name: string }) => {
         if (mentionTriggerIndex === null || !inputRef.current) return;
         const value = newMessage;
@@ -298,7 +377,8 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                         replyTo: json.replyToSnapshot ? {
                             senderName: json.replyToSnapshot.senderName,
                             text: json.replyToSnapshot.text
-                        } : undefined
+                        } : undefined,
+                        linkPreviews: normalizeLinkPreviews(json.linkPreviews),
                     };
 
                     setMessages(prev => {
@@ -405,11 +485,13 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
             const msgID = crypto.randomUUID(); // Client-side ID for consistency
             const now = new Date();
             const text = newMessage.trim();
+            const resolvedLinkPreviews = await resolveLinkPreviews({ text, timeoutMs: 900 });
 
             const payloadP2P = {
                 type: 'chat',
                 id: msgID,
                 text: text,
+                linkPreviews: resolvedLinkPreviews,
                 timestamp: now.getTime(),
                 createdAt: now.toISOString(),
                 replyToId: replyingTo?.id,
@@ -437,7 +519,8 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                 replyTo: replyingTo ? {
                     senderName: replyingTo.senderName,
                     text: replyingTo.text
-                } : undefined
+                } : undefined,
+                linkPreviews: resolvedLinkPreviews,
             };
 
             setMessages(prev => [...prev, optimisiticMsg]);
@@ -452,20 +535,32 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                 body: JSON.stringify({
                     id: msgID,
                     text: text,
-                    replyToId: replyingTo?.id ? replyingTo.id : undefined
+                    replyToId: replyingTo?.id ? replyingTo.id : undefined,
+                    linkPreviews: resolvedLinkPreviews,
                 })
             })
             .then(async (res) => {
                 if (res.ok) {
                     const comment = await res.json();
+                    if (pendingAttachments.length > 0) {
+                        await attachFilesToContext({
+                            contextType: 'call_chat',
+                            contextId: meetingCode,
+                            fileIds: pendingAttachments.map((file) => file.id),
+                            caption: comment.id,
+                        });
+                        await refreshContextFiles();
+                    }
                     // Update the optimistic message with the actual comment data
                     setMessages(prev => prev.map(msg => 
                         msg.id === msgID ? {
                             ...msg,
                             id: comment.id,
                             timestamp: comment.timestampSec,
+                            linkPreviews: normalizeLinkPreviews(comment.linkPreviews) ?? msg.linkPreviews,
                         } : msg
                     ));
+                    setPendingAttachments([]);
                 }
             })
             .catch(err => console.error("Background save failed:", err));
@@ -496,9 +591,30 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                 "flex items-center justify-between border-b border-border shrink-0",
                 isMobile ? "p-3" : "p-4"
             )}>
-                <h3 className={cn("font-semibold", isMobile ? "text-base" : "text-lg")}>Chat</h3>
+                <div className="flex items-center gap-2">
+                    <button
+                        className={cn(
+                            "text-sm font-semibold px-2 py-1 rounded",
+                            activeTab === 'chat' ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground",
+                        )}
+                        onClick={() => setActiveTab('chat')}
+                    >
+                        Chat
+                    </button>
+                    <button
+                        className={cn(
+                            "text-sm font-semibold px-2 py-1 rounded",
+                            activeTab === 'files' ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground",
+                        )}
+                        onClick={() => setActiveTab('files')}
+                    >
+                        Files
+                    </button>
+                </div>
                 {!isRecordingBot && !isMobile && (
                     <div className="flex items-center gap-1">
+                        {activeTab === 'chat' && (
+                            <>
                         <Button 
                             variant={filter === 'all' ? "secondary" : "ghost"} 
                             size="sm" 
@@ -523,6 +639,8 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                         >
                             CAPS
                         </Button>
+                            </>
+                        )}
                         <Button 
                             variant="ghost" 
                             size="icon" 
@@ -540,31 +658,32 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                 "flex-1 overflow-y-auto",
                 isMobile ? "p-3" : "p-4"
             )}>
-                <div className="space-y-4">
-                    {messages.length === 0 && (
-                        <div className="flex flex-col items-center justify-center h-48 text-muted-foreground text-center">
-                            <p className="text-sm">No messages yet</p>
-                            <p className="text-xs">Start the conversation!</p>
-                        </div>
-                    )}
-                    {messages
-                        .filter(msg => {
-                            if (filter === 'all') return true;
-                            if (filter === 'messages') return msg.commentType !== 'transcript';
-                            if (filter === 'captions') return msg.commentType === 'transcript';
-                            return true;
-                        })
-                        .map((msg) => {
-                        const me = isMe(msg);
-                        return (
-                            <div
-                                key={msg.id}
-                                className={cn(
-                                    "group flex",
-                                    isMobile ? "gap-2" : "gap-3",
-                                    me ? 'flex-row-reverse' : ''
-                                )}
-                            >
+                {activeTab === 'chat' ? (
+                    <div className="space-y-4">
+                        {messages.length === 0 && (
+                            <div className="flex flex-col items-center justify-center h-48 text-muted-foreground text-center">
+                                <p className="text-sm">No messages yet</p>
+                                <p className="text-xs">Start the conversation!</p>
+                            </div>
+                        )}
+                        {messages
+                            .filter(msg => {
+                                if (filter === 'all') return true;
+                                if (filter === 'messages') return msg.commentType !== 'transcript';
+                                if (filter === 'captions') return msg.commentType === 'transcript';
+                                return true;
+                            })
+                            .map((msg) => {
+                            const me = isMe(msg);
+                            return (
+                                <div
+                                    key={msg.id}
+                                    className={cn(
+                                        "group flex",
+                                        isMobile ? "gap-2" : "gap-3",
+                                        me ? 'flex-row-reverse' : ''
+                                    )}
+                                >
                                 <Avatar className={cn(
                                     "mt-1 shrink-0",
                                     isMobile ? "size-7" : "size-8"
@@ -618,26 +737,91 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                                         </div>
                                     )}
 
-                                    <div
-                                        className={cn(
-                                            "rounded-lg",
-                                            isMobile ? "px-2.5 py-1.5 text-sm" : "px-3 py-2 text-sm",
-                                            me
-                                                ? 'bg-primary text-primary-foreground'
-                                                : 'bg-muted'
+                                    <RichTextWithPreviews
+                                        className="w-full"
+                                        linkPreviews={msg.linkPreviews}
+                                        previewClassName="mt-2 space-y-2"
+                                        renderText={() => (
+                                            <div
+                                                className={cn(
+                                                    "rounded-lg",
+                                                    isMobile ? "px-2.5 py-1.5 text-sm" : "px-3 py-2 text-sm",
+                                                    me
+                                                        ? 'bg-primary text-primary-foreground'
+                                                        : 'bg-muted'
+                                                )}
+                                            >
+                                                {msg.text}
+                                            </div>
                                         )}
-                                    >
-                                        {msg.text}
+                                    />
+                                    <div className="mt-2 w-full">
+                                        <AttachmentList
+                                            items={filesByCaptionId[msg.id] ?? []}
+                                            compact
+                                            showEmptyState={false}
+                                        />
                                     </div>
                                 </div>
                             </div>
-                        );
-                    })}
-                    <div ref={scrollRef} />
-                </div>
+                            );
+                        })}
+                        <div ref={scrollRef} />
+                    </div>
+                ) : (
+                    <div className="space-y-3">
+                        <div className="rounded-md border bg-muted/20 p-3 space-y-3">
+                            <p className="text-xs text-muted-foreground">
+                                Upload files here to share with everyone in the meeting.
+                            </p>
+                            <AttachmentPicker value={pendingAttachments} onChange={setPendingAttachments} />
+                            <Button
+                                className="w-full"
+                                disabled={pendingAttachments.length === 0 || !meetingCode}
+                                onClick={async () => {
+                                    if (!meetingCode || pendingAttachments.length === 0) return;
+                                    try {
+                                        await attachFilesToContext({
+                                            contextType: 'call_chat',
+                                            contextId: meetingCode,
+                                            fileIds: pendingAttachments.map((file) => file.id),
+                                        });
+                                        setPendingAttachments([]);
+                                        await refreshContextFiles();
+                                        toast.success("Files shared to meeting");
+                                    } catch (error) {
+                                        toast.error(
+                                            error instanceof Error ? error.message : "Failed to share files",
+                                        );
+                                    }
+                                }}
+                            >
+                                Upload To Meeting Files
+                            </Button>
+                        </div>
+                        <div className="flex items-center justify-between">
+                            <p className="text-xs text-muted-foreground">
+                                Meeting files shared in this call.
+                            </p>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 text-xs"
+                                onClick={() => void refreshContextFiles()}
+                                disabled={filesLoading}
+                            >
+                                {filesLoading ? "Refreshing..." : "Refresh"}
+                            </Button>
+                        </div>
+                        <AttachmentList
+                            items={contextFiles.map((item) => item.file)}
+                            emptyText="No files shared yet."
+                        />
+                    </div>
+                )}
             </div>
 
-            {!isRecordingBot && (
+            {!isRecordingBot && activeTab === 'chat' && (
                 <div
                     className={cn(
                         "border-t border-border mt-auto shrink-0 bg-background",
@@ -645,124 +829,130 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                     )}
                     onClick={(e) => e.stopPropagation()}
                 >
-                    {replyingTo && (
-                        <div className={cn(
-                            "flex items-center justify-between bg-muted/30 rounded border-l-4 border-primary text-xs mb-2",
-                            isMobile ? "p-1.5" : "p-2"
-                        )}>
-                            <div className="flex-1 min-w-0">
-                                <span className="font-bold text-primary">Replying to {replyingTo.senderName}</span>
+                    <>
+                        {replyingTo && (
                                 <div className={cn(
-                                    "text-muted-foreground truncate",
-                                    isMobile ? "max-w-[180px]" : "max-w-[200px]"
-                                )}>{replyingTo.text}</div>
-                            </div>
-                            <Button 
-                                variant="ghost" 
-                                size="icon" 
-                                className={cn(isMobile ? "h-7 w-7 ml-2 shrink-0" : "h-6 w-6")} 
-                                onClick={() => setReplyingTo(null)}
-                            >
-                                <X className={cn(isMobile ? "size-3.5" : "size-3")} />
-                            </Button>
-                        </div>
-                    )}
-
-                    <form onSubmit={handleSendMessage} className={cn("flex gap-2", isMobile && "gap-2")}>
-                        <div className="relative flex-1">
-                            <Input
-                                ref={inputRef}
-                                value={newMessage}
-                                onChange={(e) => {
-                                    const value = e.target.value;
-                                    const caret = e.target.selectionStart ?? value.length;
-                                    const pre = value.slice(0, caret);
-                                    const match = pre.match(/@([\w.\-_]{0,32})$/);
-                                    if (match) {
-                                        setMentionQuery(match[1]);
-                                        setMentionTriggerIndex(caret - match[0].length);
-                                        setMentionIndex(0);
-                                    } else {
-                                        setMentionQuery(null);
-                                        setMentionTriggerIndex(null);
-                                        setMentionIndex(0);
-                                    }
-                                    setNewMessage(value);
-                                }}
-                                onKeyDown={(e) => {
-                                    if (mentionQuery !== null && mentionSuggestions.length > 0) {
-                                        if (e.key === 'ArrowDown') {
-                                            e.preventDefault();
-                                            setMentionIndex(prev => (prev + 1) % mentionSuggestions.length);
-                                            return;
-                                        }
-                                        if (e.key === 'ArrowUp') {
-                                            e.preventDefault();
-                                            setMentionIndex(prev => (prev - 1 + mentionSuggestions.length) % mentionSuggestions.length);
-                                            return;
-                                        }
-                                        if (e.key === 'Enter' && !e.shiftKey) {
-                                            e.preventDefault();
-                                            const selected = mentionSuggestions[mentionIndex] ?? mentionSuggestions[0];
-                                            if (selected) {
-                                                insertMention(selected);
-                                                return;
-                                            }
-                                        }
-                                        if (e.key === 'Escape') {
-                                            setMentionQuery(null);
-                                            setMentionTriggerIndex(null);
-                                            setMentionIndex(0);
-                                            return;
-                                        }
-                                    }
-                                }}
-                                placeholder="Type a message..."
-                                disabled={isSending}
-                                className={cn("flex-1", isMobile && "text-base")}
-                                autoFocus={!isMobile}
-                            />
-                            {mentionQuery !== null && mentionSuggestions.length > 0 && (
-                                <div className="absolute bottom-full left-0 right-0 z-20 mb-1 rounded-md border bg-popover shadow-md max-h-60 overflow-y-auto">
-                                    {mentionSuggestions.map((user, idx) => {
-                                        const isActive = idx === mentionIndex;
-                                        return (
-                                            <button
-                                                key={user.id}
-                                                type="button"
-                                                className={cn(
-                                                    "w-full flex items-center gap-2 px-2 py-1.5 text-left text-sm hover:bg-muted",
-                                                    isActive && "bg-muted"
-                                                )}
-                                                onClick={() => insertMention(user)}
-                                            >
-                                                <Avatar className="h-6 w-6">
-                                                    <AvatarImage src={user.avatarUrl} alt={user.name} />
-                                                    <AvatarFallback>{(user.name?.[0] || 'U').toUpperCase()}</AvatarFallback>
-                                                </Avatar>
-                                                <div className="flex-1 min-w-0">
-                                                    <div className="font-medium truncate">{user.name}</div>
-                                                    {user.email && <div className="text-xs text-muted-foreground truncate">{user.email}</div>}
-                                                </div>
-                                            </button>
-                                        );
-                                    })}
+                                    "flex items-center justify-between bg-muted/30 rounded border-l-4 border-primary text-xs mb-2",
+                                    isMobile ? "p-1.5" : "p-2"
+                                )}>
+                                    <div className="flex-1 min-w-0">
+                                        <span className="font-bold text-primary">Replying to {replyingTo.senderName}</span>
+                                        <div className={cn(
+                                            "text-muted-foreground truncate",
+                                            isMobile ? "max-w-[180px]" : "max-w-[200px]"
+                                        )}>{replyingTo.text}</div>
+                                    </div>
+                                    <Button 
+                                        variant="ghost" 
+                                        size="icon" 
+                                        className={cn(isMobile ? "h-7 w-7 ml-2 shrink-0" : "h-6 w-6")} 
+                                        onClick={() => setReplyingTo(null)}
+                                    >
+                                        <X className={cn(isMobile ? "size-3.5" : "size-3")} />
+                                    </Button>
                                 </div>
-                            )}
-                        </div>
-                        <Button 
-                            type="submit" 
-                            size="icon" 
-                            disabled={!newMessage.trim() || isSending}
-                            className={cn(isMobile && "size-10")}
-                        >
-                            {isSending ? (
-                                <Loader2 className={cn(isMobile ? "size-5" : "size-4", "animate-spin")} />
-                            ) : (
-                                <Send className={cn(isMobile ? "size-5" : "size-4")} />
-                            )}
-                        </Button>
-                    </form>
+                        )}
+
+                        <form onSubmit={handleSendMessage} className={cn("flex gap-2", isMobile && "gap-2")}>
+                                <div className="relative flex-1 space-y-2">
+                                    <Input
+                                        ref={inputRef}
+                                        value={newMessage}
+                                        onChange={(e) => {
+                                            const value = e.target.value;
+                                            const caret = e.target.selectionStart ?? value.length;
+                                            const pre = value.slice(0, caret);
+                                            const match = pre.match(/@([\w.\-_]{0,32})$/);
+                                            if (match) {
+                                                setMentionQuery(match[1]);
+                                                setMentionTriggerIndex(caret - match[0].length);
+                                                setMentionIndex(0);
+                                            } else {
+                                                setMentionQuery(null);
+                                                setMentionTriggerIndex(null);
+                                                setMentionIndex(0);
+                                            }
+                                            setNewMessage(value);
+                                        }}
+                                        onKeyDown={(e) => {
+                                            if (mentionQuery !== null && mentionSuggestions.length > 0) {
+                                                if (e.key === 'ArrowDown') {
+                                                    e.preventDefault();
+                                                    setMentionIndex(prev => (prev + 1) % mentionSuggestions.length);
+                                                    return;
+                                                }
+                                                if (e.key === 'ArrowUp') {
+                                                    e.preventDefault();
+                                                    setMentionIndex(prev => (prev - 1 + mentionSuggestions.length) % mentionSuggestions.length);
+                                                    return;
+                                                }
+                                                if (e.key === 'Enter' && !e.shiftKey) {
+                                                    e.preventDefault();
+                                                    const selected = mentionSuggestions[mentionIndex] ?? mentionSuggestions[0];
+                                                    if (selected) {
+                                                        insertMention(selected);
+                                                        return;
+                                                    }
+                                                }
+                                                if (e.key === 'Escape') {
+                                                    setMentionQuery(null);
+                                                    setMentionTriggerIndex(null);
+                                                    setMentionIndex(0);
+                                                    return;
+                                                }
+                                            }
+                                        }}
+                                        placeholder="Type a message..."
+                                        disabled={isSending}
+                                        className={cn("flex-1", isMobile && "text-base")}
+                                        autoFocus={!isMobile}
+                                    />
+                                    <AttachmentPicker
+                                        value={pendingAttachments}
+                                        onChange={setPendingAttachments}
+                                    />
+                                    {mentionQuery !== null && mentionSuggestions.length > 0 && (
+                                        <div className="absolute bottom-full left-0 right-0 z-20 mb-1 rounded-md border bg-popover shadow-md max-h-60 overflow-y-auto">
+                                            {mentionSuggestions.map((user, idx) => {
+                                                const isActive = idx === mentionIndex;
+                                                return (
+                                                    <button
+                                                        key={user.id}
+                                                        type="button"
+                                                        className={cn(
+                                                            "w-full flex items-center gap-2 px-2 py-1.5 text-left text-sm hover:bg-muted",
+                                                            isActive && "bg-muted"
+                                                        )}
+                                                        onClick={() => insertMention(user)}
+                                                    >
+                                                        <Avatar className="h-6 w-6">
+                                                            <AvatarImage src={user.avatarUrl} alt={user.name} />
+                                                            <AvatarFallback>{(user.name?.[0] || 'U').toUpperCase()}</AvatarFallback>
+                                                        </Avatar>
+                                                        <div className="flex-1 min-w-0">
+                                                            <div className="font-medium truncate">{user.name}</div>
+                                                            {user.email && <div className="text-xs text-muted-foreground truncate">{user.email}</div>}
+                                                        </div>
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+                                </div>
+                                <Button 
+                                    type="submit" 
+                                    size="icon" 
+                                    disabled={!newMessage.trim() || isSending}
+                                    className={cn(isMobile && "size-10")}
+                                >
+                                    {isSending ? (
+                                        <Loader2 className={cn(isMobile ? "size-5" : "size-4", "animate-spin")} />
+                                    ) : (
+                                        <Send className={cn(isMobile ? "size-5" : "size-4")} />
+                                    )}
+                                </Button>
+                            </form>
+                    </>
                 </div>
             )}
         </div>

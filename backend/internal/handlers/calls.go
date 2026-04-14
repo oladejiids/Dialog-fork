@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/services"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/sharelinks"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/utils"
 	"github.com/gin-gonic/gin"
@@ -862,7 +863,7 @@ func (h *Handler) EndCall(c *gin.Context) {
 	}
 
 	// Use terminateCall helper which handles everything
-	if err := h.terminateCall(call, "", ""); err != nil {
+	if err := h.terminateCall(call, "", "", "host_ended"); err != nil {
 		slog.Error("failed to terminate call", "err", err)
 		// We still return success as the user intent is fulfilled (call is marked ended)
 	}
@@ -879,7 +880,7 @@ func (h *Handler) EndCall(c *gin.Context) {
 // @Param request body StartRecordingRequest false "Recording options (optional)"
 // @Success 200 {object} map[string]string
 // @Failure 403 {object} map[string]string "Only members and owners can start recording (guests cannot)"
-// @Failure 409 {object} map[string]string "Recording already exists"
+// @Failure 409 {object} map[string]string "Recording already in progress"
 // @Failure 404 {object} map[string]string
 // @Failure 500 {object} map[string]string
 // @Router /calls/{id}/recording/start [post]
@@ -922,17 +923,12 @@ func (h *Handler) StartRecording(c *gin.Context) {
 	}
 
 	var existingRecording models.CallRecording
-	if err := h.DB.Where("call_id = ? AND status IN (?, ?)", callUUID, "processing", "completed").First(&existingRecording).Error; err == nil {
+	if err := h.DB.Where("call_id = ? AND status = ?", callUUID, "processing").First(&existingRecording).Error; err == nil {
 		c.JSON(http.StatusConflict, gin.H{
-			"error":       "Recording already exists for this call",
+			"error":       "Recording already in progress for this call",
 			"recordingId": existingRecording.ID,
 			"status":      existingRecording.Status,
 		})
-		return
-	}
-
-	if h.LiveKit == nil {
-		respondError(c, http.StatusInternalServerError, "LiveKit service not configured")
 		return
 	}
 
@@ -977,7 +973,7 @@ func (h *Handler) StartRecording(c *gin.Context) {
 		botCallID = call.ID.String()
 	}
 
-	egressID, err := h.LiveKit.StartRecording(call.RoomName, "", botCallID, teamID, videoID)
+	egressID, err := h.startLiveKitRecording(call.RoomName, "", botCallID, teamID, videoID)
 	if err != nil {
 		slog.Error("Failed to start LiveKit recording", "error", err)
 		// Cleanup video record if recording failed to start
@@ -999,21 +995,20 @@ func (h *Handler) StartRecording(c *gin.Context) {
 		return
 	}
 
-	// Broadcast recording started event to all participants
-	if h.LiveKit != nil {
-		recordingMsg := map[string]interface{}{
-			"type":     "recording",
-			"status":   "started",
-			"egressId": egressID,
-		}
-		payload, err := json.Marshal(recordingMsg)
-		if err != nil {
-			slog.Error("failed to marshal recording started message", "err", err)
-			payload = []byte(`{"type": "recording", "status": "started"}`)
-		}
-		if err := h.LiveKit.PublishData(call.RoomName, payload); err != nil {
-			slog.Error("failed to broadcast recording started event", "err", err, "room_name", call.RoomName)
-		}
+	// Broadcast recording starting event to all participants.
+	// "started" is sent later only when egress is actually active.
+	recordingMsg := map[string]interface{}{
+		"type":     "recording",
+		"status":   "starting",
+		"egressId": egressID,
+	}
+	payload, err := json.Marshal(recordingMsg)
+	if err != nil {
+		slog.Error("failed to marshal recording starting message", "err", err)
+		payload = []byte(`{"type": "recording", "status": "starting"}`)
+	}
+	if err := h.publishLiveKitData(call.RoomName, payload); err != nil {
+		slog.Error("failed to broadcast recording starting event", "err", err, "room_name", call.RoomName)
 	}
 
 	c.JSON(http.StatusOK, gin.H{
@@ -1023,7 +1018,7 @@ func (h *Handler) StartRecording(c *gin.Context) {
 	})
 }
 
-// StopRecording stops recording the call
+// StopRecording stops recording for the call but keeps the meeting active
 // @Summary Stop recording a call (members and owners only)
 // @Tags calls
 // @Produce json
@@ -1090,65 +1085,75 @@ func (h *Handler) StopRecording(c *gin.Context) {
 		return
 	}
 
-	if h.LiveKit == nil {
-		respondError(c, http.StatusInternalServerError, "LiveKit service not configured")
+	// Stop recording only; meeting should continue running.
+	if err := h.stopLiveKitRecording(egressID); err != nil {
+		errMsg := strings.ToLower(err.Error())
+		alreadyFinalized := strings.Contains(errMsg, "failed_precondition") ||
+			strings.Contains(errMsg, "cannot be stopped") ||
+			strings.Contains(errMsg, "egress_failed") ||
+			strings.Contains(errMsg, "egress_aborted") ||
+			strings.Contains(errMsg, "egress_complete")
+
+		if !alreadyFinalized {
+			slog.Error("failed to stop recording", "err", err, "call_id", callID, "egress_id", egressID)
+			respondError(c, http.StatusInternalServerError, "Failed to stop recording")
+			return
+		}
+
+		// If egress already finalized, return success so UI is not stuck retrying.
+		// Try to classify final state for persistence.
+		finalStatus := "stopped"
+		if h.LiveKit != nil {
+			if info, statusErr := h.LiveKit.GetEgressStatus(egressID); statusErr == nil && info != nil {
+				if info.Status == livekit.EgressStatus_EGRESS_FAILED || info.Status == livekit.EgressStatus_EGRESS_ABORTED {
+					finalStatus = "failed"
+				}
+			}
+		}
+		recording.Status = finalStatus
+		if saveErr := h.DB.Save(&recording).Error; saveErr != nil {
+			slog.Error("failed to persist finalized recording status", "err", saveErr, "recording_id", recording.ID, "status", finalStatus)
+		}
+
+		slog.Warn("recording already finalized before stop request",
+			"call_id", callID,
+			"egress_id", egressID,
+			"status", finalStatus,
+			"error", err)
+
+		c.JSON(http.StatusOK, gin.H{
+			"message": "Recording already finalized",
+			"status":  finalStatus,
+		})
 		return
 	}
 
-	// Stop recording before terminating call to prevent "meeting ended" screen from being recorded
-	if err := h.LiveKit.StopRecording(egressID); err != nil {
-		slog.Error("failed to stop recording (will attempt to terminate call anyway)", "err", err, "call_id", callID, "egress_id", egressID)
-	} else {
-		recording.Status = "processing"
-		if err := h.DB.Save(&recording).Error; err != nil {
-			slog.Error("failed to update recording status", "err", err)
-		}
-
-		time.Sleep(2 * time.Second)
+	// Mark as stopped immediately so:
+	// 1) GetCall no longer reports recording active
+	// 2) users can start another recording session right away
+	// The egress_ended webhook will later finalize it to completed/failed.
+	recording.Status = "stopped"
+	if err := h.DB.Save(&recording).Error; err != nil {
+		slog.Error("failed to update recording status", "err", err)
 	}
 
-	videoID := ""
-	projectSlug := ""
-	if recording.VideoID != nil && *recording.VideoID != "" {
-		videoID = *recording.VideoID
-		var video models.Video
-		if err := h.DB.First(&video, "id = ?", videoID).Error; err == nil {
-			projectSlug = video.ProjectSlug
-		}
+	recordingMsg := map[string]interface{}{
+		"type":     "recording",
+		"status":   "stopped",
+		"egressId": egressID,
+	}
+	payload, err := json.Marshal(recordingMsg)
+	if err != nil {
+		slog.Error("failed to marshal recording stopped message", "err", err)
+		payload = []byte(`{"type": "recording", "status": "stopped"}`)
+	}
+	if err := h.publishLiveKitData(call.RoomName, payload); err != nil {
+		slog.Error("failed to broadcast recording stopped event", "err", err, "room_name", call.RoomName)
 	}
 
-	// Broadcast recording stopped event so bot can clean up before seeing "meeting ended" screen
-	if h.LiveKit != nil {
-		recordingMsg := map[string]interface{}{
-			"type":     "recording",
-			"status":   "stopped",
-			"egressId": egressID,
-		}
-		payload, err := json.Marshal(recordingMsg)
-		if err != nil {
-			slog.Error("failed to marshal recording stopped message", "err", err)
-			payload = []byte(`{"type": "recording", "status": "stopped"}`)
-		}
-		if err := h.LiveKit.PublishData(call.RoomName, payload); err != nil {
-			slog.Error("failed to broadcast recording stopped event", "err", err, "room_name", call.RoomName)
-		}
-
-		time.Sleep(1 * time.Second)
-	}
-
-	// Terminate call after recording stops - room deletion guarantees recording stops even if API call timed out
-	if err := h.terminateCall(call, videoID, projectSlug); err != nil {
-		slog.Error("failed to terminate call after stopping recording", "err", err)
-	}
-
-	response := gin.H{"message": "Recording stopped and meeting ended"}
-	if videoID != "" {
-		response["videoId"] = videoID
-		if projectSlug != "" {
-			response["projectSlug"] = projectSlug
-		}
-	}
-	c.JSON(http.StatusOK, response)
+	c.JSON(http.StatusOK, gin.H{
+		"message": "Recording stopped; meeting continues",
+	})
 }
 
 // GetCallParticipants retrieves all participants for a call
@@ -1296,8 +1301,7 @@ func (h *Handler) GetActiveCalls(c *gin.Context) {
 
 		humanCount := 0
 		for _, p := range participants {
-			isBot := strings.HasPrefix(p.Identity, "recording-bot-") || strings.HasPrefix(p.Identity, "bot-")
-			if !isBot {
+			if !services.IsAutomatedParticipantIdentity(p.Identity) {
 				humanCount++
 			}
 		}
@@ -1363,8 +1367,7 @@ func (h *Handler) GetActiveCallParticipants(c *gin.Context) {
 
 	var results []ActiveParticipantResponse
 	for _, p := range participants {
-		isBot := strings.HasPrefix(p.Identity, "recording-bot-") || strings.HasPrefix(p.Identity, "bot-")
-		if isBot {
+		if services.IsAutomatedParticipantIdentity(p.Identity) {
 			continue
 		}
 
@@ -1934,7 +1937,7 @@ func (h *Handler) UploadRecordingToProject(c *gin.Context) {
 // 1. Updates DB status to "ended"
 // 2. Deletes the room (kicking all participants) - this effectively stops recordings too
 // 3. Explicitly cleans up recordings in DB/LiveKit for correctness
-func (h *Handler) terminateCall(call *models.Call, videoID string, projectSlug string) error {
+func (h *Handler) terminateCall(call *models.Call, videoID string, projectSlug string, reason string) error {
 	now := time.Now()
 	call.Status = "ended"
 	call.EndedAt = &now
@@ -1953,9 +1956,12 @@ func (h *Handler) terminateCall(call *models.Call, videoID string, projectSlug s
 	if h.LiveKit != nil {
 		// Broadcast "call_ended" event to all participants
 		// Include videoId and projectSlug if available so frontend can navigate to the project
+		if strings.TrimSpace(reason) == "" {
+			reason = "host_ended"
+		}
 		callEndedData := map[string]interface{}{
 			"type":   "call_ended",
-			"reason": "host_ended",
+			"reason": reason,
 		}
 		if videoID != "" {
 			callEndedData["videoId"] = videoID
@@ -1966,7 +1972,7 @@ func (h *Handler) terminateCall(call *models.Call, videoID string, projectSlug s
 		payload, err := json.Marshal(callEndedData)
 		if err != nil {
 			slog.Error("failed to marshal call_ended payload", "err", err)
-			payload = []byte(`{"type": "call_ended", "reason": "host_ended"}`)
+			payload = []byte(fmt.Sprintf(`{"type":"call_ended","reason":"%s"}`, reason))
 		}
 		if err := h.LiveKit.PublishData(call.RoomName, payload); err != nil {
 			slog.Error("failed to broadcast call_ended event", "err", err, "room", call.RoomName)
@@ -2294,8 +2300,8 @@ func (h *Handler) CreateRSVPsForCall(callID uuid.UUID, userIDs []string) error {
 }
 
 // GetTeamInviteCodeByMeetingCode godoc
-// @Summary Get team invite code for a meeting
-// @Description Returns the 4-digit team invite code for the organization that owns the meeting
+// @Summary Get guest invite code for a meeting
+// @Description Returns/creates a 4-digit guest-intent team invite code for the organization that owns the meeting
 // @Tags calls
 // @Produce json
 // @Param meetingCode path string true "Meeting code (e.g., 123-456-789)"
@@ -2342,7 +2348,7 @@ func (h *Handler) GetTeamInviteCodeByMeetingCode(c *gin.Context) {
 	}
 
 	var invite models.TeamInvite
-	err := h.DB.Where("team_id = ? AND expires_at > ?", teamID, time.Now().UTC()).
+	err := h.DB.Where("team_id = ? AND expires_at > ? AND role = ?", teamID, time.Now().UTC(), "guest").
 		Order("created_at DESC").
 		First(&invite).Error
 
@@ -2354,7 +2360,7 @@ func (h *Handler) GetTeamInviteCodeByMeetingCode(c *gin.Context) {
 				TeamID:    teamID,
 				Token:     token,
 				Email:     "",
-				Role:      "",
+				Role:      "guest",
 				InvitedBy: nil,
 				CreatedAt: time.Now().UTC(),
 				ExpiresAt: time.Now().UTC().Add(24 * time.Hour),

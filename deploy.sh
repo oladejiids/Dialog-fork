@@ -20,8 +20,8 @@ set -e  # Exit on any error
 USE_IAP_TUNNEL="${USE_IAP_TUNNEL:-false}"
 
 # Default configuration (can be overridden by args)
-VM_INSTANCE="ascents-dialog"
-VM_ZONE="us-central1-a"
+VM_INSTANCE="${VM_INSTANCE:-dialog-vm}"
+VM_ZONE="${VM_ZONE:-us-central1-a}"
 DEPLOY_DIR="/opt/dialog"
 FORCE_OS=""  # Can be set via --os flag
 STOP_AFTER=""  # Control for step-by-step execution
@@ -95,7 +95,7 @@ create_tarball() {
 
     # Create a temporary directory for the tarball
     TEMP_DIR=$(mktemp -d)
-    TARBALL="$TEMP_DIR/ascents-dialog-deploy.tar.gz"
+    TARBALL="$TEMP_DIR/dialog-deploy.tar.gz"
 
     # If --with-env, prepare .env.prod files as .env in a staging dir
     local env_staging=""
@@ -134,7 +134,7 @@ create_tarball() {
         if [ ${#missing_envs[@]} -gt 0 ]; then
             log_error "Missing .env.prod files: ${missing_envs[*]}"
             log_error "Run with --with-env only after creating .env.prod files."
-            log_error "To pull from VM: gcloud compute scp ascents-dialog:/opt/dialog/.env .env.prod"
+            log_error "To pull from VM: gcloud compute scp ${VM_INSTANCE}:/opt/dialog/.env .env.prod --zone=${VM_ZONE}"
             exit 1
         fi
 
@@ -230,7 +230,7 @@ transfer_files() {
     
     # Transfer tarball to VM (includes .env and livekit/update_ip.sh)
     gcloud compute scp "$tarball" \
-        "${VM_INSTANCE}:/tmp/ascents-dialog-deploy.tar.gz" \
+        "${VM_INSTANCE}:/tmp/dialog-deploy.tar.gz" \
         --zone="$VM_ZONE" \
         --compress \
         $iap_flag
@@ -264,9 +264,9 @@ deploy_on_vm() {
         
         echo '=== Extracting files ==='
         cd $DEPLOY_DIR
-        sudo tar -xzf /tmp/ascents-dialog-deploy.tar.gz --overwrite --no-same-owner --no-same-permissions
+        sudo tar -xzf /tmp/dialog-deploy.tar.gz --overwrite --no-same-owner --no-same-permissions
         sudo chown -R \$(whoami):\$(whoami) $DEPLOY_DIR
-        rm /tmp/ascents-dialog-deploy.tar.gz
+        rm /tmp/dialog-deploy.tar.gz
         
         echo '=== Files extracted ==='
         
@@ -316,6 +316,7 @@ CRONEOF
         find $DEPLOY_DIR -name '*.sh' -exec sed -i 's/\r$//' {} +
         find $DEPLOY_DIR -name 'Makefile' -exec sed -i 's/\r$//' {} +
         find $DEPLOY_DIR -name 'Dockerfile' -exec sed -i 's/\r$//' {} +
+        find $DEPLOY_DIR -name '.env' -exec sed -i 's/\r$//' {} +
 
         echo '=== Substituting environment variables in LiveKit configs ==='
         if [ -f $DEPLOY_DIR/livekit/substitute_env.sh ]; then

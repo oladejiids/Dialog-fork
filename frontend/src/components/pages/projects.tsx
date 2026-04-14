@@ -21,6 +21,7 @@ import {
   Check,
   PenTool,
   ArrowRightLeft,
+  FileText,
 } from "lucide-react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "@/context/AuthContext";
@@ -919,6 +920,12 @@ export default function ProjectsIndexPage() {
                               <Users className="size-4 text-muted-foreground" />
                               <span>Members</span>
                             </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onClick={() => navigate(`/projects/${p.slug}/spec`)}
+                            >
+                              <FileText className="size-4 text-muted-foreground" />
+                              <span>Spec workspace</span>
+                            </DropdownMenuItem>
                             {isProjectOwner(p) && (
                               <>
                                 <DropdownMenuSeparator />
@@ -1364,13 +1371,13 @@ export default function ProjectsIndexPage() {
 
       {/* Members modal */}
       {membersFor && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center">
+        <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-2 sm:p-4">
           <div
             className="absolute inset-0 bg-black/50"
             onClick={closeMembersModal}
           />
-          <div className="relative z-10 w-full max-w-lg rounded-lg border bg-background p-4 shadow-lg">
-            <div className="mb-3 flex items-center justify-between">
+          <div className="relative z-10 w-[calc(100vw-1rem)] sm:w-full max-w-xl rounded-lg border bg-background p-3 sm:p-4 shadow-lg max-h-[calc(100vh-1rem)] overflow-hidden flex flex-col">
+            <div className="mb-3 flex items-center justify-between shrink-0">
               <div className="text-base font-medium">
                 Members — {membersFor!.name}
               </div>
@@ -1397,7 +1404,7 @@ export default function ProjectsIndexPage() {
                 {membersError}
               </div>
             ) : null}
-            <div className="max-h-[50vh] overflow-auto">
+            <div className="max-h-[55vh] overflow-auto pr-1">
               <ul className="divide-y">
                 {membersLoading ? (
                   <li className="py-4 text-center text-sm text-muted-foreground">
@@ -1425,16 +1432,16 @@ export default function ProjectsIndexPage() {
                     return (
                       <li
                         key={m.id || m.email || m.name}
-                        className="flex items-center justify-between gap-3 py-2"
+                        className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 py-2"
                       >
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
                           <img
                             src={m.avatar}
                             alt={m.name}
                             className="h-6 w-6 rounded-full"
                           />
-                          <div className="flex flex-col">
-                            <span className="text-sm">
+                          <div className="flex flex-col min-w-0">
+                            <span className="text-sm truncate">
                               {m.name} {isCurrentUser && "(You)"}
                             </span>
                             <span className="text-xs text-muted-foreground capitalize">
@@ -1442,7 +1449,7 @@ export default function ProjectsIndexPage() {
                             </span>
                           </div>
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2 sm:justify-end">
                           {/* Transfer Ownership button - only for owners viewing other members */}
                           {currentUserIsOwner && !isCurrentUser && (
                             <Button
@@ -1502,7 +1509,7 @@ export default function ProjectsIndexPage() {
                 )}
               </ul>
             </div>
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+            <div className="mt-4 flex flex-col sm:flex-row sm:flex-wrap items-start sm:items-center justify-between gap-2 shrink-0">
               {/* Join/Leave project button */}
               {(() => {
                 const isCurrentUserMember = Boolean(currentUserProjectMember);
@@ -1568,10 +1575,10 @@ export default function ProjectsIndexPage() {
 
               {/* Add other members (only for project owners) */}
               {currentUserCanManageMembers && availableUsersToAdd.length > 0 ? (
-                <div className="flex items-center gap-2 ml-auto">
+                <div className="flex flex-wrap items-center gap-2 sm:ml-auto w-full sm:w-auto">
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                      <Button variant="outline" size="sm" className="h-8">
+                      <Button variant="outline" size="sm" className="h-8 max-w-full">
                         {(() => {
                           const u = availableUsersToAdd.find(
                             (x) => x.id === selectedUserId
@@ -1587,7 +1594,7 @@ export default function ProjectsIndexPage() {
                                   {(u?.name || "U").slice(0, 2).toUpperCase()}
                                 </AvatarFallback>
                               </Avatar>
-                              <span className="text-xs">
+                              <span className="text-xs truncate max-w-[180px]">
                                 {u?.name || "Select user"}
                               </span>
                             </>

@@ -42,6 +42,8 @@ import markerIcon from "leaflet/dist/images/marker-icon.png";
 import markerIconRetina from "leaflet/dist/images/marker-icon-2x.png";
 import markerShadow from "leaflet/dist/images/marker-shadow.png";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
+import { extractErrorMessage } from "@/lib/error-handler";
 
 const DefaultIcon = L.icon({
   iconUrl: markerIcon,
@@ -72,42 +74,62 @@ export function TimeTrackingControls() {
   const [activeSession, setActiveSession] = useState<Session | null>(null);
   const [lastSession, setLastSession] = useState<Session | null>(null);
   const [daySessions, setDaySessions] = useState<Session[]>([]);
+  const [pendingReflections, setPendingReflections] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
   const [_, setWiping] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [showReflection, setShowReflection] = useState<Session | null>(null);
+  const [selectedPendingReflectionId, setSelectedPendingReflectionId] =
+    useState<string | null>(null);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const [showTimeTrackingControls, setShowTimeTrackingControls] =
     useState(false);
+  const [localDate, setLocalDate] = useState(format(new Date(), "yyyy-MM-dd"));
 
-  const localDate = format(new Date(), "yyyy-MM-dd");
-
-  const fetchStats = async () => {
+  const fetchStats = async (date = localDate) => {
     try {
-      const data = await timeTrackingApi.getDayStats(localDate);
-      if (data) {
-        setStats(data.stats);
-        setDaySessions(data.sessions);
-        const active = data.sessions.find(
-          (s) => s.status === "active" || s.status === "paused",
+      const data = await timeTrackingApi.getDayStats(date);
+      if (!data) {
+        setStats(null);
+        setDaySessions([]);
+        setActiveSession(null);
+        setLastSession(null);
+        setPendingReflections([]);
+        setSelectedPendingReflectionId(null);
+        setShowReflection(null);
+        return;
+      }
+
+      setStats(data.stats);
+      setDaySessions(data.sessions);
+      const pending = data.pendingReflections ?? [];
+      setPendingReflections(pending);
+      const active = data.sessions.find(
+        (s) => s.status === "active" || s.status === "paused",
+      );
+      setActiveSession(active || null);
+
+      const endedSessions = data.sessions
+        .filter((s) => s.status === "ended")
+        .sort(
+          (a, b) =>
+            new Date(b.startTime).getTime() - new Date(a.startTime).getTime(),
         );
-        setActiveSession(active || null);
+      setLastSession(endedSessions[0] || null);
 
-        // Find the most recent ended session
-        const endedSessions = data.sessions
-          .filter((s) => s.status === "ended")
-          .sort(
-            (a, b) =>
-              new Date(b.startTime).getTime() - new Date(a.startTime).getTime(),
-          );
-        setLastSession(endedSessions[0] || null);
-
-        // Handle pending reflections - auto prompt if no active session
-        if (!active && data.pendingReflections?.length > 0) {
-          setShowReflection(data.pendingReflections[0]);
-        } else {
-          setShowReflection(null);
+      if (!active && pending.length > 0) {
+        const preferred =
+          selectedPendingReflectionId != null
+            ? pending.find((s) => s.id === selectedPendingReflectionId)
+            : undefined;
+        const nextReflection = preferred || pending[0];
+        setShowReflection(nextReflection);
+        setSelectedPendingReflectionId(nextReflection.id);
+      } else {
+        if (pending.length === 0) {
+          setSelectedPendingReflectionId(null);
         }
+        setShowReflection(null);
       }
     } catch (error) {
       console.error("Failed to fetch day stats:", error);
@@ -117,7 +139,15 @@ export function TimeTrackingControls() {
   };
 
   useEffect(() => {
-    fetchStats();
+    fetchStats(localDate);
+  }, [localDate]);
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      const nextDate = format(new Date(), "yyyy-MM-dd");
+      setLocalDate((prev) => (prev === nextDate ? prev : nextDate));
+    }, 60_000);
+    return () => clearInterval(interval);
   }, []);
 
   useEffect(() => {
@@ -155,15 +185,6 @@ export function TimeTrackingControls() {
     return `${hrs} : ${mins.toString().padStart(2, "0")} : ${secs
       .toString()
       .padStart(2, "0")}`;
-  };
-
-  const handleStartDay = async () => {
-    try {
-      const data = await timeTrackingApi.startDay(localDate);
-      setStats(data);
-    } catch (error) {
-      console.error("Failed to start day:", error);
-    }
   };
 
   const handleWipe = async () => {
@@ -223,11 +244,28 @@ export function TimeTrackingControls() {
     }
   };
 
+  const handlePopoverOpenChange = (open: boolean) => {
+    setShowTimeTrackingControls(open);
+    if (open) {
+      void fetchStats(localDate);
+    }
+  };
+
+  const handleJumpToPendingReflection = (pendingSession: Session) => {
+    setSelectedPendingReflectionId(pendingSession.id);
+    setShowReflection(pendingSession);
+    if (pendingSession.localDate && pendingSession.localDate !== localDate) {
+      setLocalDate(pendingSession.localDate);
+      return;
+    }
+    void fetchStats(localDate);
+  };
+
   return (
     <div className="flex items-center gap-2">
       <Popover
         open={showTimeTrackingControls}
-        onOpenChange={setShowTimeTrackingControls}
+        onOpenChange={handlePopoverOpenChange}
       >
         <Tooltip>
           <TooltipTrigger asChild>
@@ -235,11 +273,10 @@ export function TimeTrackingControls() {
               <Button
                 variant="default"
                 size="default"
-                className="h-9 px-3 rounded-lg bg-white border-muted shadow-sm hover:bg-white flex items-center gap-2 transition-all cursor-pointer"
-                onClick={!stats ? handleStartDay : undefined}
+                className="h-9 max-w-[52vw] sm:max-w-none px-2.5 sm:px-3 rounded-lg bg-white border-muted shadow-sm hover:bg-white flex items-center gap-1.5 sm:gap-2 transition-all cursor-pointer"
               >
                 <Target className="size-[14px] text-black" />
-                <span className="text-sm tracking-tight text-black">
+                <span className="text-xs sm:text-sm tracking-tight text-black truncate">
                   {getButtonLabel()}
                 </span>
                 {activeSession && (
@@ -266,34 +303,44 @@ export function TimeTrackingControls() {
           </TooltipTrigger>
           {!activeSession && (
             <TooltipContent className="bg-[#E5E5E5] text-black border-none shadow-lg py-3 px-4 rounded-xl text-[14px] font-medium">
-              Sessions are 2 hours. After 2 hours you'll be asked to reflect on
-              what you accomplished.
+              Sessions auto-end at 2h15. You can end and reflect at any time.
             </TooltipContent>
           )}
         </Tooltip>
             <PopoverContent
               className={cn(
-                "w-[512px] p-0 bg-[#0A0A0A] border-[#1f1f23] rounded-2xl shadow-2xl mt-2",
-                showReflection && "max-h-[calc(100vh-100px)] overflow-y-auto",
+                "w-[calc(100vw-1rem)] max-w-[512px] p-0 bg-[#0A0A0A] border-[#1f1f23] rounded-2xl shadow-2xl mt-2 max-h-[calc(100vh-80px)] overflow-y-auto",
+                showReflection && "max-h-[calc(100vh-100px)]",
               )}
               align="end"
             >
               {showReflection ? (
-                <ReflectSessionPopover
-                  session={showReflection}
-                  onComplete={(takeBreak) => {
-                    setShowReflection(null);
-                    fetchStats();
-                    if (takeBreak) setShowTimeTrackingControls(false);
-                  }}
-                  onUpdate={async () => {
-                    await fetchStats();
-                  }}
-                />
+                <>
+                  <PendingReflectionsStrip
+                    pendingReflections={pendingReflections}
+                    activeReflectionID={showReflection.id}
+                    onJump={handleJumpToPendingReflection}
+                  />
+                  <ReflectSessionPopover
+                    session={showReflection}
+                    onComplete={(takeBreak) => {
+                      setShowReflection(null);
+                      setSelectedPendingReflectionId(null);
+                      fetchStats();
+                      if (takeBreak) setShowTimeTrackingControls(false);
+                    }}
+                    onUpdate={async () => {
+                      await fetchStats();
+                    }}
+                  />
+                </>
               ) : activeSession ? (
                 <ActiveSessionView
                   session={activeSession}
-                  onEnd={(s) => setShowReflection(s)}
+                  onEnd={(s) => {
+                    setShowReflection(s);
+                    setSelectedPendingReflectionId(s.id);
+                  }}
                   onClose={() => setShowTimeTrackingControls(false)}
                   onPauseResume={handlePauseResume}
                   elapsed={elapsed}
@@ -312,7 +359,6 @@ export function TimeTrackingControls() {
                   onStart={fetchStats}
                   onClose={() => setShowTimeTrackingControls(false)}
                   localDate={localDate}
-                  handleStartDay={handleStartDay}
                   lastSession={lastSession}
                   onWipe={handleWipe}
                   onEndDay={() => handleEndDayAction(localDate)}
@@ -325,11 +371,60 @@ export function TimeTrackingControls() {
   );
 }
 
+function PendingReflectionsStrip({
+  pendingReflections,
+  activeReflectionID,
+  onJump,
+}: {
+  pendingReflections: Session[];
+  activeReflectionID: string;
+  onJump: (session: Session) => void;
+}) {
+  if (pendingReflections.length === 0) return null;
+
+  const ordered = [...pendingReflections].sort(
+    (a, b) => new Date(b.startTime).getTime() - new Date(a.startTime).getTime(),
+  );
+
+  return (
+    <div className="px-4 py-3 border-b border-white/10 bg-[#0B0B0B]">
+      <div className="flex items-center justify-between gap-3 mb-2">
+        <p className="text-[11px] uppercase tracking-wide text-white/50">
+          Pending reflections ({ordered.length})
+        </p>
+        <p className="text-[11px] text-white/35">Jump to unresolved session</p>
+      </div>
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        {ordered.map((pending) => {
+          const isActive = pending.id === activeReflectionID;
+          return (
+            <button
+              key={pending.id}
+              type="button"
+              onClick={() => onJump(pending)}
+              className={cn(
+                "min-w-[120px] rounded-lg border px-3 py-2 text-left transition-colors",
+                isActive
+                  ? "border-white/40 bg-white/10 text-white"
+                  : "border-white/10 bg-transparent text-white/80 hover:border-white/25 hover:bg-white/5",
+              )}
+            >
+              <div className="text-[11px] text-white/55">{pending.localDate}</div>
+              <div className="text-[12px] font-medium">
+                Session {pending.sessionNumber}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function StartSessionView({
   stats,
   onStart,
   localDate,
-  handleStartDay,
   lastSession,
   onWipe,
   onClose,
@@ -339,7 +434,6 @@ function StartSessionView({
   stats: DayStats | null;
   onStart: () => Promise<void>;
   localDate: string;
-  handleStartDay: () => Promise<void>;
   lastSession: Session | null;
   onWipe: () => Promise<void>;
   onClose: () => void;
@@ -455,9 +549,6 @@ function StartSessionView({
 
 
   const handleStart = async () => {
-    if (!stats) {
-      await handleStartDay();
-    }
     setStarting(true);
 
     try {
@@ -503,6 +594,8 @@ function StartSessionView({
       await onStart();
     } catch (error) {
       console.error("Failed to start session:", error);
+      toast.error(extractErrorMessage(error) || "Failed to start session");
+      await onStart();
     } finally {
       setStarting(false);
     }
@@ -510,7 +603,7 @@ function StartSessionView({
 
   if (view === "map") {
     return (
-      <div className="p-0 flex flex-col h-[600px] bg-[#0A0A0A]">
+      <div className="p-0 flex flex-col h-[min(600px,calc(100vh-120px))] bg-[#0A0A0A]">
         {/* Header */}
         <div className="p-6 pb-2 flex items-center justify-between">
           <div>
@@ -1006,7 +1099,6 @@ function ActiveSessionView({
   const [isUpdateOpen, setIsUpdateOpen] = useState(false);
 
   const startTimeObj = new Date(session.startTime);
-  const isReflectionDisabled = elapsed < 7200;
   const isUpdateDisabled = false;
 
   const handlePauseResume = async () => {
@@ -1225,12 +1317,10 @@ function ActiveSessionView({
 
         {/* Hints */}
         <div className="text-xs text-[#A3A3A3] pt-2">
-          {isReflectionDisabled ? (
-            `Reflection available in ${formatTime(7200 - elapsed)}`
-          ) : session.status === "paused" ? (
-            "Session paused. To publish a 2-hour reflection, tap End & Reflect."
+          {session.status === "paused" ? (
+            "Session paused. End and reflect whenever you're ready."
           ) : (
-            "2-hour reflection available after pause"
+            "You can end and reflect anytime. Session auto-ends at 2h15."
           )}
         </div>
       </div>
@@ -1254,15 +1344,13 @@ function ActiveSessionView({
                     variant="outline"
                     className="w-full px-4 py-2 rounded-lg bg-transparent border-white/10 text-white hover:bg-white/5 text-sm font-medium transition-colors"
                     onClick={handleEnd}
-                    disabled={ending || isReflectionDisabled}
+                    disabled={ending}
                   >
-                    {ending ? "Ending..." : "End & reflect session (2h)"}
+                    {ending ? "Ending..." : "End & reflect session"}
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent className="bg-[#E5E5E5] text-black border-none shadow-lg py-2 px-3 rounded-lg text-xs font-medium">
-                  {isReflectionDisabled
-                    ? "2-hour reflection will be available after pause"
-                    : "Session Paused. To create a 2-hour session reflection, tap End & Reflect."}
+                  End the session now and record your reflection.
                 </TooltipContent>
               </Tooltip>
             </div>
@@ -1298,7 +1386,7 @@ function ActiveSessionView({
                 </TooltipContent>
               </Tooltip>
               <PopoverContent
-                className="w-[440px] p-0 bg-transparent border-none shadow-none"
+                className="w-[calc(100vw-1rem)] max-w-[440px] p-0 bg-transparent border-none shadow-none"
                 side="top"
                 align="end"
                 sideOffset={12}
@@ -1351,6 +1439,7 @@ function AddUpdateView({
     title: string;
     projectSlug: string;
   } | null>(null);
+  const hasActiveTask = Boolean(activeTask);
 
   const handleUpdate = async (shouldSwitch: boolean) => {
     setUpdating(true);
@@ -1380,9 +1469,13 @@ function AddUpdateView({
       const updateData: any = {
         updateType: "text",
         content: `Updated ${activeTask?.taskTitle || "task"} - ${progress}% (${taskState})${taskToStart ? `. Switching to ${taskToStart.slug}-${taskToStart.number}` : ""}`,
-        progress,
-        state: taskState,
       };
+
+      if (activeTask?.id) {
+        updateData.progress = progress;
+        updateData.state = taskState;
+        updateData.sessionTaskID = activeTask.id;
+      }
 
       if (shouldSwitch && taskToStart) {
         updateData.newTaskID = taskToStart.id;
@@ -1521,17 +1614,19 @@ function AddUpdateView({
           className="flex-1 px-4 py-2 rounded-lg bg-[#222] text-white hover:bg-[#444] text-sm font-medium transition-colors"
           onClick={() => {
             handleUpdate(false);
-            onClose();
           }}
-          disabled={updating}
+          disabled={updating || !hasActiveTask}
         >
-          {updating ? "Updating..." : "Continue Same Task"}
+          {updating
+            ? "Updating..."
+            : hasActiveTask
+              ? "Continue Same Task"
+              : "No Current Task"}
         </Button>
         <Button
           className="flex-1 px-4 py-2 rounded-lg bg-[#E8E8E8] text-black hover:bg-white text-sm font-medium transition-colors"
           onClick={() => {
             handleUpdate(true);
-            onClose();
           }}
           disabled={updating || (!selectedNextTask && !pendingTask)}
         >

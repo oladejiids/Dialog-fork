@@ -29,6 +29,15 @@ interface CallMetadata {
   activeRecordingEgressId?: string;
 }
 
+interface RecordingStatusResponse {
+  egressId: string;
+  status: string;
+  roomName?: string;
+  startedAt?: number;
+  endedAt?: number;
+  error?: string;
+}
+
 interface CallState {
   meetingCode: string | null;
   callIdUuid: string | null;
@@ -198,9 +207,13 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
 
         if (callData.isRecordingActive) {
-          setIsRecording(true);
           if (callData.activeRecordingEgressId) {
             setEgressId(callData.activeRecordingEgressId);
+            // Resolve true active state from egress status to avoid false "started" UI.
+            setIsRecording(false);
+            setIsRecordingStarting(true);
+          } else {
+            setIsRecording(true);
           }
         }
 
@@ -213,14 +226,18 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       let hasAudioPermission = false;
       let hasVideoPermission = false;
 
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
-        hasAudioPermission = stream.getAudioTracks().length > 0;
-        hasVideoPermission = stream.getVideoTracks().length > 0;
-        stream.getTracks().forEach(track => track.stop());
-      } catch (permErr) {
-        if (permErr instanceof Error && permErr.name !== 'NotAllowedError') {
-          console.warn('Media permission check failed:', permErr);
+      // Recording bots never publish local media. Skipping getUserMedia avoids
+      // headless-browser permission/device delays that can stall web egress startup.
+      if (!isBot) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+          hasAudioPermission = stream.getAudioTracks().length > 0;
+          hasVideoPermission = stream.getVideoTracks().length > 0;
+          stream.getTracks().forEach(track => track.stop());
+        } catch (permErr) {
+          if (permErr instanceof Error && permErr.name !== 'NotAllowedError') {
+            console.warn('Media permission check failed:', permErr);
+          }
         }
       }
 
@@ -576,12 +593,13 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const url = `/calls/${meetingCode}/recording/stop?egressId=${encodeURIComponent(egressId)}`;
         await apiRequest(url, { method: 'POST' });
 
-        // Backend broadcasts the stopped message and terminates the call
-        // Don't try to publishData here - room is being closed by backend
+        // Backend broadcasts the stopped message; the meeting remains active.
+        // Don't publishData from clients - server is source of truth for recording events.
         // Update state optimistically for immediate UI feedback
         setIsRecording(false);
         setEgressId(null);
         recordingStartTimeRef.current = null;
+        toast.success('Recording stopped. Meeting continues.');
         
         console.log('[Recording] ✅ Recording stopped successfully');
       } else {
@@ -603,32 +621,83 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           timestamp: new Date().toISOString()
         });
 
-        // Backend broadcasts the started message to all participants
-        // The dataReceived handler will update state when backend broadcast arrives
-        // We set local state optimistically for immediate UI feedback
+        // Backend broadcasts "starting" first; "started" is set only after egress becomes active.
         setEgressId(response.egressId);
-        setIsRecording(true);
-
-        // After 15 seconds, clear "starting" state
-        setTimeout(() => {
-          console.log('[Recording] ✅ Pipeline fully initialized');
-          setIsRecordingStarting(false);
-        }, 15000);
+        setIsRecording(false);
       }
     } catch (err) {
       console.error('[Recording] ❌ Failed to toggle recording:', err);
       
       // Reset recording starting state on error
-      if (isRecordingStarting) {
-        setIsRecordingStarting(false);
-        recordingStartTimeRef.current = null;
-      }
+      setIsRecordingStarting(false);
+      recordingStartTimeRef.current = null;
       
       throw err;
     } finally {
       isTogglingRecordingRef.current = false;
     }
   }, [room, meetingCode, isRecording, egressId, isRecordingStarting]);
+
+  useEffect(() => {
+    if (!meetingCode || !egressId || !isRecordingStarting) return;
+
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const pollIntervalMs = 2000;
+    const timeoutMs = 60000;
+    const startedPollingAt = Date.now();
+
+    const finalizeFailedStart = (reason: string) => {
+      setIsRecording(false);
+      setIsRecordingStarting(false);
+      setEgressId(null);
+      recordingStartTimeRef.current = null;
+      toast.error(`Recording failed to start (${reason})`);
+    };
+
+    const pollStatus = async () => {
+      if (cancelled) return;
+
+      try {
+        const statusRes = await apiRequest<RecordingStatusResponse>(
+          `/calls/recordings/status?egressId=${encodeURIComponent(egressId)}`
+        );
+
+        if (cancelled) return;
+
+        const status = (statusRes.status || '').toUpperCase();
+
+        if (status === 'EGRESS_ACTIVE') {
+          setIsRecording(true);
+          setIsRecordingStarting(false);
+          return;
+        }
+
+        if (status === 'EGRESS_FAILED' || status === 'EGRESS_ABORTED' || status === 'EGRESS_LIMIT_REACHED') {
+          finalizeFailedStart(status.toLowerCase());
+          return;
+        }
+      } catch (err) {
+        // Keep polling briefly to tolerate transient API/network delays.
+        console.warn('[Recording] Status poll failed (will retry):', err);
+      }
+
+      if (Date.now() - startedPollingAt >= timeoutMs) {
+        setIsRecordingStarting(false);
+        toast.warning('Recording is taking longer than expected to start.');
+        return;
+      }
+
+      timer = setTimeout(pollStatus, pollIntervalMs);
+    };
+
+    timer = setTimeout(pollStatus, 500);
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [meetingCode, egressId, isRecordingStarting]);
 
   useEffect(() => {
     const isOnCallPage = location.pathname.startsWith('/live-call/');
@@ -651,18 +720,25 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const message = JSON.parse(decoder.decode(payload));
 
         if (message.type === 'recording' && message.status) {
-          setIsRecording(message.status === 'started');
-          
-          // Sync egressId across all participants
-          if (message.status === 'started' && message.egressId) {
-            setEgressId(message.egressId);
-            setIsRecordingStarting(false); // Clear starting state when broadcast confirms
-            console.log('[Recording] Synced egressId from broadcast:', message.egressId);
-          } else if (message.status === 'stopped') {
+          if (message.status === 'starting') {
+            setIsRecording(false);
+            setIsRecordingStarting(true);
+            if (message.egressId) {
+              setEgressId(message.egressId);
+            }
+          } else if (message.status === 'started') {
+            setIsRecording(true);
+            setIsRecordingStarting(false);
+            if (message.egressId) {
+              setEgressId(message.egressId);
+            }
+            console.log('[Recording] Synced active recording state:', message.egressId ?? egressId);
+          } else if (message.status === 'stopped' || message.status === 'failed') {
+            setIsRecording(false);
             setEgressId(null);
-            setIsRecordingStarting(false); // Ensure starting state is cleared
+            setIsRecordingStarting(false);
             recordingStartTimeRef.current = null;
-            console.log('[Recording] Cleared egressId from broadcast');
+            console.log('[Recording] Cleared recording state from broadcast');
           }
         } else if (message.type === 'call_ended') {
           if (isNavigatingRef.current) {
@@ -670,7 +746,11 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
             return;
           }
 
-          toast.info('Meeting ended by host', { duration: 3000 });
+          const reason = typeof message.reason === 'string' ? message.reason : '';
+          const endedMessage = reason === 'all_participants_left'
+            ? 'Meeting ended because everyone left'
+            : 'Meeting ended by host';
+          toast.info(endedMessage, { duration: 3000 });
           isNavigatingRef.current = true;
           leaveCall();
 
@@ -694,7 +774,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       room.off('dataReceived', handleDataReceived);
     };
-  }, [room, leaveCall, navigate, isAuthenticated, meetingCode]);
+  }, [room, leaveCall, navigate, isAuthenticated, meetingCode, egressId]);
 
   useEffect(() => {
     if (!room) return;

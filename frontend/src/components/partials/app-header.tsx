@@ -225,16 +225,16 @@ export default function AppHeader() {
   }, [uploadOpen]);
 
   return (
-    <header className="sticky top-0 z-50 flex h-16 shrink-0 items-center gap-2 border-b bg-background/95 px-0 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-      <div className="flex flex-1 items-center gap-2 px-4">
+    <header className="sticky top-0 z-50 flex min-h-16 shrink-0 items-center gap-2 border-b bg-background/95 px-0 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+      <div className="flex flex-1 min-w-0 items-center gap-2 px-3 sm:px-4">
         <SidebarTrigger className="-ml-1" />
         <Separator
           orientation="vertical"
-          className="mr-2 data-[orientation=vertical]:h-4"
+          className="mr-1 sm:mr-2 data-[orientation=vertical]:h-4 hidden sm:block"
         />
         <Link
           to="/"
-          className="flex items-center gap-2 font-semibold text-foreground hover:text-foreground/80 transition-colors"
+          className="flex shrink-0 items-center gap-2 font-semibold text-foreground hover:text-foreground/80 transition-colors"
         >
           <img
             src="/assets/favicon.png"
@@ -245,40 +245,41 @@ export default function AppHeader() {
         </Link>
         <Separator
           orientation="vertical"
-          className="mx-2 data-[orientation=vertical]:h-4"
+          className="mx-1 sm:mx-2 data-[orientation=vertical]:h-4 hidden md:block"
         />
-        <Breadcrumb>
-          <BreadcrumbList>
-            {crumbs.map((c, i) => (
-              <React.Fragment key={c.to}>
-                <BreadcrumbItem
-                  className={i === 0 ? "hidden md:block" : undefined}
-                >
-                  {i < crumbs.length - 1 ? (
-                    <BreadcrumbLink asChild>
-                      <Link to={c.to}>{c.label}</Link>
-                    </BreadcrumbLink>
-                  ) : (
-                    <BreadcrumbPage className="whitespace-nowrap overflow-hidden text-ellipsis max-w-24 md:max-w-none">{c.label}</BreadcrumbPage>
+        <div className="min-w-0 flex-1 overflow-hidden">
+          <Breadcrumb className="min-w-0">
+            <BreadcrumbList className="min-w-0">
+              {crumbs.map((c, i) => (
+                <React.Fragment key={c.to}>
+                  <BreadcrumbItem
+                    className={`${i < crumbs.length - 1 ? "hidden md:inline-flex" : "inline-flex"} min-w-0`}
+                  >
+                    {i < crumbs.length - 1 ? (
+                      <BreadcrumbLink asChild className="max-w-[10rem] truncate">
+                        <Link to={c.to}>{c.label}</Link>
+                      </BreadcrumbLink>
+                    ) : (
+                      <BreadcrumbPage className="max-w-[120px] sm:max-w-[220px] md:max-w-[420px] truncate">
+                        {c.label}
+                      </BreadcrumbPage>
+                    )}
+                  </BreadcrumbItem>
+                  {i < crumbs.length - 1 && (
+                    <BreadcrumbSeparator className="hidden md:flex" />
                   )}
-                </BreadcrumbItem>
-                {i < crumbs.length - 1 && (
-                  <BreadcrumbSeparator
-                    className={i === 0 ? "hidden md:block" : undefined}
-                  />
-                )}
-              </React.Fragment>
-            ))}
-          </BreadcrumbList>
-        </Breadcrumb>
-        {isHome && (
-          <div className="ml-auto">
+                </React.Fragment>
+              ))}
+            </BreadcrumbList>
+          </Breadcrumb>
+        </div>
+        <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+          {isHome && (
             <NewVideoButton onUploadClick={() => setUploadOpen(true)} />
-          </div>
-        )}
-        {!isHome && <div className="ml-auto" />}
-        <TimeTrackingControls />
-        <NotificationTray />
+          )}
+          <TimeTrackingControls />
+          <NotificationTray />
+        </div>
       </div>
       {uploadOpen &&
         createPortal(

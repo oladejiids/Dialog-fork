@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { ChevronLeft, ChevronRight, Circle } from "lucide-react";
+import { Circle } from "lucide-react";
 import type { TaskItem } from "./types";
+import { useAuth } from "@/context/AuthContext";
+import { isTerminalTaskStatus } from "@/constants/tasks";
 
 function formatDueDate(dateStr?: string): {
   label: string;
@@ -11,100 +13,136 @@ function formatDueDate(dateStr?: string): {
   isUrgent: boolean;
 } {
   if (!dateStr)
-    return { label: "No due date", isOverdue: false, isUrgent: false };
+    return { label: "No due", isOverdue: false, isUrgent: false };
   const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) {
+    return { label: "No due", isOverdue: false, isUrgent: false };
+  }
   const now = new Date();
   const diffMs = d.getTime() - now.getTime();
   const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
 
   if (diffDays < 0)
     return {
-      label: `Overdue by ${Math.abs(diffDays)} day${Math.abs(diffDays) !== 1 ? "s" : ""}`,
+      label: `${Math.abs(diffDays)}d overdue`,
       isOverdue: true,
       isUrgent: true,
     };
-  if (diffDays === 0) return { label: "Due today", isOverdue: false, isUrgent: true };
-  if (diffDays === 1) return { label: "Due tomorrow", isOverdue: false, isUrgent: true };
+  if (diffDays === 0) return { label: "Today", isOverdue: false, isUrgent: true };
+  if (diffDays === 1) return { label: "Tomorrow", isOverdue: false, isUrgent: true };
   return {
-    label: `Due in ${diffDays} days`,
+    label: `In ${diffDays}d`,
     isOverdue: false,
     isUrgent: diffDays <= 3,
   };
 }
 
 export function TasksSection({ tasks }: { tasks: TaskItem[] }) {
+  const { profile } = useAuth();
   const navigate = useNavigate();
-  const [page, setPage] = useState(0);
-  const perPage = 1;
 
-  // Sort: overdue first, then by due date
-  const sorted = [...tasks].sort((a, b) => {
-    const aDate = a.dueDate ? new Date(a.dueDate).getTime() : Infinity;
-    const bDate = b.dueDate ? new Date(b.dueDate).getTime() : Infinity;
-    return aDate - bDate;
-  });
-
-  const totalPages = Math.max(1, Math.ceil(sorted.length / perPage));
-  const visible = sorted.slice(page * perPage, page * perPage + perPage);
-
-  const dueTasks = tasks.filter((t) => {
-    if (!t.dueDate) return false;
-    const d = new Date(t.dueDate);
-    const now = new Date();
-    const diffDays = Math.ceil(
-      (d.getTime() - now.getTime()) / (1000 * 60 * 60 * 24),
+  const actionableTasks = useMemo(() => {
+    if (!profile?.id) return [];
+    return tasks.filter(
+      (task) =>
+        (task.assigneeIds?.includes(profile.id) ||
+          task.assigneeId === profile.id) &&
+        !isTerminalTaskStatus(task.status),
     );
-    return diffDays <= 7;
-  });
+  }, [tasks, profile?.id]);
+
+  const rankedTasks = useMemo(() => {
+    const now = Date.now();
+    const taskRank = (task: TaskItem) => {
+      if (!task.dueDate) {
+        return { group: 2 as const, dueAt: Number.POSITIVE_INFINITY };
+      }
+      const dueAt = new Date(task.dueDate).getTime();
+      if (!Number.isFinite(dueAt)) {
+        return { group: 2 as const, dueAt: Number.POSITIVE_INFINITY };
+      }
+      if (dueAt < now) {
+        return { group: 0 as const, dueAt };
+      }
+      return { group: 1 as const, dueAt };
+    };
+
+    return [...actionableTasks].sort((a, b) => {
+      const aRank = taskRank(a);
+      const bRank = taskRank(b);
+      if (aRank.group !== bRank.group) return aRank.group - bRank.group;
+      if (aRank.dueAt !== bRank.dueAt) return aRank.dueAt - bRank.dueAt;
+      return a.title.localeCompare(b.title);
+    });
+  }, [actionableTasks]);
+
+  const topTasks = rankedTasks.slice(0, 3);
+
+  const dueThisWeekCount = useMemo(() => {
+    const now = new Date();
+    return actionableTasks.filter((task) => {
+      if (!task.dueDate) return false;
+      const due = new Date(task.dueDate);
+      if (Number.isNaN(due.getTime())) return false;
+      const diffDays = Math.ceil(
+        (due.getTime() - now.getTime()) / (1000 * 60 * 60 * 24),
+      );
+      return diffDays >= 0 && diffDays <= 7;
+    }).length;
+  }, [actionableTasks]);
 
   return (
-    <Card className="h-full py-0 overflow-hidden">
-      <CardContent className="p-4 h-full flex flex-col">
+    <Card className="py-0 shrink-0">
+      <CardContent className="p-4">
         <div className="flex items-center justify-between mb-3">
           <h2 className="text-sm font-semibold text-foreground">Tasks</h2>
           <span className="text-xs text-muted-foreground">
-            {dueTasks.length} due this week
+            {dueThisWeekCount} due this week
           </span>
         </div>
 
-        <div className="flex-1 min-h-0 space-y-3">
-          {visible.length === 0 ? (
-            <div className="flex items-center justify-center h-full text-sm text-muted-foreground">
-              No tasks assigned
+        <div className="space-y-2">
+          {topTasks.length === 0 ? (
+            <div className="flex items-center justify-center rounded-lg border bg-card/30 py-8 text-sm text-muted-foreground">
+              No open tasks assigned
             </div>
           ) : (
-            visible.map((task) => {
+            topTasks.map((task) => {
               const due = formatDueDate(task.dueDate);
               return (
                 <div
                   key={task.id}
-                  className="p-3 rounded-lg border bg-card/50 space-y-2"
+                  className="rounded-lg border bg-card/50 px-3 py-2.5"
                 >
-                  <div className="flex items-start gap-3">
-                    <Circle className="size-5 text-muted-foreground shrink-0 mt-0.5" />
-                    <div className="flex-1 min-w-0">
-                      <div className="text-sm font-medium">{task.title}</div>
+                  <div className="flex items-start gap-2.5">
+                    <Circle className="size-4 text-muted-foreground shrink-0 mt-0.5" />
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <div className="flex items-start gap-2">
+                        <div className="text-sm font-medium truncate">
+                          {task.title}
+                        </div>
+                        <div
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium leading-none whitespace-nowrap ${
+                            due.isOverdue
+                              ? "bg-destructive/15 text-destructive"
+                              : due.isUrgent
+                                ? "bg-amber-500/15 text-amber-400"
+                                : "bg-muted text-muted-foreground"
+                          }`}
+                        >
+                          {due.label}
+                        </div>
+                      </div>
                       {task.description && (
-                        <p className="text-xs text-muted-foreground line-clamp-2 mt-1">
+                        <p className="text-xs text-muted-foreground line-clamp-1">
                           {task.description}
                         </p>
                       )}
-                      <div
-                        className={`text-xs mt-1 font-medium ${
-                          due.isOverdue
-                            ? "text-destructive"
-                            : due.isUrgent
-                              ? "text-amber-400"
-                              : "text-muted-foreground"
-                        }`}
-                      >
-                        {due.label}
-                      </div>
                     </div>
                     <Button
                       size="sm"
-                      variant="secondary"
-                      className="shrink-0"
+                      variant="ghost"
+                      className="shrink-0 h-7 px-2 text-xs"
                       onClick={() => {
                         if (task.projectSlug && task.taskNumber) {
                           navigate(
@@ -122,34 +160,16 @@ export function TasksSection({ tasks }: { tasks: TaskItem[] }) {
           )}
         </div>
 
-        {totalPages > 1 && (
-          <div className="flex items-center justify-center gap-2 mt-3 pt-2 border-t">
-            <button
-              onClick={() => setPage((p) => Math.max(0, p - 1))}
-              disabled={page === 0}
-              className="p-1 rounded hover:bg-muted disabled:opacity-30"
-            >
-              <ChevronLeft className="size-4" />
-            </button>
-            <div className="flex gap-1">
-              {Array.from({ length: totalPages }).map((_, i) => (
-                <span
-                  key={i}
-                  className={`size-1.5 rounded-full transition-colors ${
-                    i === page ? "bg-foreground" : "bg-muted-foreground/30"
-                  }`}
-                />
-              ))}
-            </div>
-            <button
-              onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
-              disabled={page === totalPages - 1}
-              className="p-1 rounded hover:bg-muted disabled:opacity-30"
-            >
-              <ChevronRight className="size-4" />
-            </button>
-          </div>
-        )}
+        <div className="mt-3 pt-2 border-t">
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full"
+            onClick={() => navigate("/tasks")}
+          >
+            View all tasks
+          </Button>
+        </div>
       </CardContent>
     </Card>
   );

@@ -2,6 +2,13 @@ package models
 
 import "time"
 
+type TeamMemberWorkMode string
+
+const (
+	TeamMemberWorkModePartTime TeamMemberWorkMode = "part_time"
+	TeamMemberWorkModeFullTime TeamMemberWorkMode = "full_time"
+)
+
 type Team struct {
 	ID   string `gorm:"type:char(36);primaryKey" json:"id"`
 	Name string `gorm:"size:255;not null" json:"name"`
@@ -17,10 +24,11 @@ type Team struct {
 }
 
 type TeamMember struct {
-	TeamID  string    `gorm:"uniqueIndex:idx_team_member_team_user;size:36;not null" json:"teamId"`
-	UserID  string    `gorm:"uniqueIndex:idx_team_member_team_user;size:36" json:"userId"`
-	Email   string    `gorm:"size:255" json:"email"`
-	Name    string    `gorm:"size:255" json:"name"`
-	Role    string    `gorm:"size:50" json:"role"`
-	AddedAt time.Time `json:"addedAt"`
+	TeamID   string              `gorm:"uniqueIndex:idx_team_member_team_user;size:36;not null" json:"teamId"`
+	UserID   string              `gorm:"uniqueIndex:idx_team_member_team_user;size:36" json:"userId"`
+	Email    string              `gorm:"size:255" json:"email"`
+	Name     string              `gorm:"size:255" json:"name"`
+	Role     string              `gorm:"size:50" json:"role"`
+	WorkMode *TeamMemberWorkMode `gorm:"size:20" json:"workMode,omitempty"`
+	AddedAt  time.Time           `json:"addedAt"`
 }

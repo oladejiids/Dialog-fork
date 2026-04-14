@@ -45,3 +45,4 @@ changelog.example.txt
 *.run.xml
 *.xdv
 docs/Plan/_minted
+docs/env-backups/

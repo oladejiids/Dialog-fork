@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/config"
@@ -18,10 +19,13 @@ import (
 	"gorm.io/gorm"
 )
 
-func newTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, string) {
+func newTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, string, string) {
 	t.Helper()
-	os.Setenv("HANKO_API_URL", "http://localhost")
-	os.Setenv("API_BASE_URL", "/api/v1/")
+	t.Setenv("HANKO_API_URL", "http://localhost")
+	t.Setenv("API_BASE_URL", "/api/v1/")
+	storageRoot := t.TempDir()
+	t.Setenv("STORAGE_PROVIDER", "")
+	t.Setenv("LOCAL_STORAGE_DIR", storageRoot)
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("db: %v", err)
@@ -48,11 +52,11 @@ func newTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, string) {
 	// ensure handlers are referenced to avoid import pruning
 	_ = handlers.New
 	r := router.New(db)
-	return r, db, sl.ID
+	return r, db, sl.ID, storageRoot
 }
 
 func TestShareResolveVideo_Public(t *testing.T) {
-	r, _, id := newTestRouter(t)
+	r, _, id, _ := newTestRouter(t)
 
 	// Resolve publicly
 	path := config.JoinAPIPath(config.APIBasePath(), "/share/"+id+"/video")
@@ -69,5 +73,53 @@ func TestShareResolveVideo_Public(t *testing.T) {
 	}
 	if resp["id"] != "vid-1" || resp["title"] != "Hello" {
 		t.Fatalf("unexpected resp: %#v", resp)
+	}
+}
+
+func TestShareVideoStream_FallsBackToMP4Key(t *testing.T) {
+	r, _, id, storageRoot := newTestRouter(t)
+
+	videoPath := filepath.Join(storageRoot, "videos", "team-1", "vid-1.mp4")
+	if err := os.MkdirAll(filepath.Dir(videoPath), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(videoPath, []byte("video-bytes"), 0o644); err != nil {
+		t.Fatalf("write video: %v", err)
+	}
+
+	path := config.JoinAPIPath(config.APIBasePath(), "/share/"+id+"/video/stream")
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("stream code: %d body=%s", w.Code, w.Body.String())
+	}
+	if got := w.Body.String(); got != "video-bytes" {
+		t.Fatalf("unexpected stream body: %q", got)
+	}
+}
+
+func TestShareVideoDownload_FallsBackToMP4Key(t *testing.T) {
+	r, _, id, storageRoot := newTestRouter(t)
+
+	videoPath := filepath.Join(storageRoot, "videos", "team-1", "vid-1.mp4")
+	if err := os.MkdirAll(filepath.Dir(videoPath), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(videoPath, []byte("video-download"), 0o644); err != nil {
+		t.Fatalf("write video: %v", err)
+	}
+
+	path := config.JoinAPIPath(config.APIBasePath(), "/share/"+id+"/video/download")
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("download code: %d body=%s", w.Code, w.Body.String())
+	}
+	if got := w.Body.String(); got != "video-download" {
+		t.Fatalf("unexpected download body: %q", got)
 	}
 }

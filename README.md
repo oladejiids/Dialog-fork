@@ -199,6 +199,42 @@ npm run dev
 
 The frontend will start on `http://localhost:5173`
 
+### 3.5 Local Dev with Private AI VM (IAP Tunnel)
+
+If you are using the self-hosted AI stack on GCP (private VM), run local backend/frontend against it through an IAP tunnel.
+
+1. Update `backend/.env`:
+
+```env
+OPENAI_BASE_URL=http://127.0.0.1:18080/v1
+OPENAI_API_KEY=<ai_gateway_token>
+TRANSCRIPT_PROVIDER=openai
+SUMMARY_PROVIDER=openai
+SUMMARY_MODEL=Qwen/Qwen3.5-9B
+```
+
+2. Keep this tunnel running in a separate terminal:
+
+```bash
+gcloud compute start-iap-tunnel <AI_VM_NAME> 8080 \
+  --local-host-port=localhost:18080 \
+  --zone=<AI_VM_ZONE> \
+  --project=<PROJECT_ID>
+```
+
+3. Run local services:
+
+```bash
+make run-backend
+make run-frontend
+```
+
+4. Ensure `frontend/.env` points to local backend API:
+
+```env
+VITE_API_BASE_URL=http://localhost:8080/api/v1/
+```
+
 ### 4. Access the Application
 
 Open your browser and navigate to `http://localhost:5173`
@@ -529,6 +565,11 @@ Automated deployment script for Google Cloud Platform:
 ```bash
 # Deploy to GCP VM (requires gcloud CLI)
 ./deploy.sh
+
+# Deploy through IAP tunnel (recommended for private-only VM access)
+USE_IAP_TUNNEL=true ./deploy.sh --with-env --os linux \
+  --instance <DIALOG_VM_NAME> \
+  --zone <DIALOG_VM_ZONE>
 
 # The script will:
 # - Create tarball with all required files

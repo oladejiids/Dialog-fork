@@ -10,6 +10,16 @@ export const STATUS_PRESETS = [
   "Canceled",
 ];
 
+export const TERMINAL_TASK_STATUSES = ["Done", "Canceled"] as const;
+
+export function isTerminalTaskStatus(status?: string | null): boolean {
+  if (!status) return false;
+  return TERMINAL_TASK_STATUSES.some(
+    (terminalStatus) =>
+      terminalStatus.toLowerCase() === status.trim().toLowerCase(),
+  );
+}
+
 export const PRIORITY_OPTIONS = [
   { value: "high", label: "High", color: "text-rose-500" },
   { value: "medium", label: "Medium", color: "text-amber-500" },

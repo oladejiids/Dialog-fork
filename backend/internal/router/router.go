@@ -60,6 +60,10 @@ func New(db *gorm.DB) *gin.Engine {
 	h := handlers.New(db)
 	h.APIBasePath = apiBase
 
+	// Public metadata responder for external crawlers.
+	r.GET("/share/:id", h.ShareMeta)
+	r.HEAD("/share/:id", h.ShareMeta)
+
 	// Health check endpoint (no auth required)
 	api.GET("/health", HealthCheck)
 
@@ -77,9 +81,9 @@ func New(db *gorm.DB) *gin.Engine {
 		log.Fatalf("HANKO_API_URL not set; cannot start")
 	}
 
-	// Protected routes require valid hanko cookie
+	// Protected routes accept either API key OR Hanko cookie
 	protected := api.Group("")
-	protected.Use(auth.Middleware(validator))
+	protected.Use(middleware.OrAuthMiddleware(validator, db))
 	protected.Use(TeamScopeMiddleware(db, apiBase))
 	protected.Use(ActivityTrackingMiddleware(db)) // Track user activity on all authenticated requests
 
@@ -123,6 +127,18 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.POST("/projects/:slug/tasks/:number/comments", h.AddTaskComment)
 	protected.GET("/projects/:slug/tasks/states", h.ListTaskStates)
 	protected.PUT("/projects/:slug/tasks/states", h.UpsertTaskStates)
+	// Project spec workspace
+	protected.GET("/projects/:slug/spec", h.GetProjectSpec)
+	protected.PUT("/projects/:slug/spec", h.UpsertProjectSpec)
+	protected.GET("/projects/:slug/spec/versions", h.ListProjectSpecVersions)
+	protected.POST("/projects/:slug/spec/versions/:versionId/restore", h.RestoreProjectSpecVersion)
+	protected.GET("/projects/:slug/milestones", h.ListProjectMilestones)
+	protected.PUT("/projects/:slug/milestones", h.UpsertProjectMilestones)
+	protected.GET("/projects/:slug/workstreams", h.ListProjectWorkstreams)
+	protected.PUT("/projects/:slug/workstreams", h.UpsertProjectWorkstreams)
+	protected.POST("/projects/progress-snapshots", h.GetProjectProgressSnapshots)
+	protected.POST("/projects/:slug/vertical-states/confirm", h.ConfirmProjectVerticalState)
+	protected.GET("/projects/:slug/vertical-states/history", h.ListProjectVerticalStateHistory)
 
 	// Project members
 	protected.GET("/projects/:slug/members", h.ListMembers)
@@ -139,13 +155,18 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.DELETE("/teams/:teamId", h.DeleteTeam)
 	protected.POST("/teams/:teamId/members", h.InviteTeamMembers)
 	protected.DELETE("/teams/:teamId/members/:userId", h.RemoveTeamMember)
+	protected.PATCH("/teams/:teamId/members/:userId/role", h.UpdateTeamMemberRole)
 	protected.POST("/teams/switch", h.SwitchTeam)
 	protected.GET("/teams/info/:code", h.GetTeamInfoByCode)
 	protected.GET("/teams/invitecode/:teamId", h.GenerateInviteCode)
 	protected.POST("/teams/join/:code", h.JoinTeam)
 	protected.GET("/teams/:teamId/members", h.ListTeamMembers)
+	protected.PATCH("/teams/:teamId/members/:userId/work-mode", h.UpdateTeamMemberWorkMode)
+	protected.GET("/teams/:teamId/compensation/weekly", h.GetWeeklyCompensation)
+	protected.GET("/teams/:teamId/reflections/review-queue", h.GetReflectionReviewQueue)
 	protected.GET("/teams/:teamId/activity", h.GetTeamActivity)
 	protected.GET("/users/:userId/activity", h.GetUserActivityDetail)
+	protected.GET("/users/:userId/reflection-days", h.GetUserReflectionDays)
 	protected.GET("/users/:userId/stats", h.GetUserStats)
 
 	// Videos
@@ -164,6 +185,7 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.PATCH("/sessions/:id/update", h.UpdateSession)
 	protected.POST("/sessions/:id/end", h.EndSession)
 	protected.POST("/sessions/:id/reflect", h.ReflectSession)
+	protected.POST("/sessions/:id/review", h.ReviewSession)
 	// Reflection video tasks
 	protected.GET("/videos/:id/reflection-tasks", h.GetReflectionTasks)
 	protected.POST("/videos/:id/reflection-tasks", h.AddReflectionTask)
@@ -183,6 +205,21 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.POST("/videos/:id/uploads/multipart/abort", h.AbortMultipart)
 	protected.PUT("/uploads/parts/:uploadId/:partNumber", h.UploadPart)
 	protected.GET("/uploads/parts/:uploadId/:partNumber", h.GetPart)
+	// Files / attachments
+	protected.POST("/files", h.CreateFile)
+	protected.GET("/files", h.ListFiles)
+	protected.GET("/files/:id", h.GetFile)
+	protected.DELETE("/files/:id", h.DeleteFile)
+	protected.GET("/files/:id/links", h.GetFileLinks)
+	protected.GET("/files/:id/download", h.DownloadFile)
+	protected.GET("/files/:id/preview", h.PreviewFile)
+	protected.POST("/files/:id/uploads/multipart/initiate", h.InitiateFileMultipart)
+	protected.POST("/files/:id/uploads/multipart/parts", h.FileMultipartParts)
+	protected.POST("/files/:id/uploads/multipart/complete", h.CompleteFileMultipart)
+	protected.POST("/files/:id/uploads/multipart/abort", h.AbortFileMultipart)
+	protected.POST("/contexts/:type/:id/files", h.AddContextFiles)
+	protected.GET("/contexts/:type/:id/files", h.ListContextFiles)
+	protected.DELETE("/contexts/:type/:id/files/:fileId", h.RemoveContextFile)
 
 	// Status
 	protected.GET("/videos/:id/status", h.VideoStatus)
@@ -237,6 +274,15 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.POST("/broadcasts/:id/replies", h.AddBroadcastReply)
 	protected.PATCH("/broadcasts/:id/close", h.CloseBroadcast)
 
+	// API Keys management
+	protected.POST("/api-keys", h.CreateAPIKey)
+	protected.GET("/api-keys", h.ListAPIKeys)
+	protected.DELETE("/api-keys/:id", h.DeleteAPIKey)
+	protected.GET("/api-keys/:id/logs", h.GetAPIKeyLogs)
+
+	// Link previews
+	protected.POST("/link-previews/resolve", h.ResolveLinkPreviews)
+
 	// Public share links (no auth required)
 	api.GET("/share/:id/info", h.ShareGetInfo)
 	api.GET("/share/:id/video", h.ShareGetVideo)
@@ -253,6 +299,7 @@ func New(db *gorm.DB) *gin.Engine {
 	// Anonymous watch tracking via share links
 	api.POST("/share/:id/watch-segments", h.ShareTrackWatchSegments)
 	api.POST("/share/:id/watch-session", h.ShareTrackSession)
+	api.GET("/share/:id/files/:fileId", h.ShareFileAccess)
 
 	// LiveKit Calls
 	protected.GET("/calls/active", h.GetActiveCalls)
