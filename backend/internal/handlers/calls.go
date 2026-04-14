@@ -1086,8 +1086,44 @@ func (h *Handler) StopRecording(c *gin.Context) {
 
 	// Stop recording only; meeting should continue running.
 	if err := h.stopLiveKitRecording(egressID); err != nil {
-		slog.Error("failed to stop recording", "err", err, "call_id", callID, "egress_id", egressID)
-		respondError(c, http.StatusInternalServerError, "Failed to stop recording")
+		errMsg := strings.ToLower(err.Error())
+		alreadyFinalized := strings.Contains(errMsg, "failed_precondition") ||
+			strings.Contains(errMsg, "cannot be stopped") ||
+			strings.Contains(errMsg, "egress_failed") ||
+			strings.Contains(errMsg, "egress_aborted") ||
+			strings.Contains(errMsg, "egress_complete")
+
+		if !alreadyFinalized {
+			slog.Error("failed to stop recording", "err", err, "call_id", callID, "egress_id", egressID)
+			respondError(c, http.StatusInternalServerError, "Failed to stop recording")
+			return
+		}
+
+		// If egress already finalized, return success so UI is not stuck retrying.
+		// Try to classify final state for persistence.
+		finalStatus := "stopped"
+		if h.LiveKit != nil {
+			if info, statusErr := h.LiveKit.GetEgressStatus(egressID); statusErr == nil && info != nil {
+				if info.Status == livekit.EgressStatus_EGRESS_FAILED || info.Status == livekit.EgressStatus_EGRESS_ABORTED {
+					finalStatus = "failed"
+				}
+			}
+		}
+		recording.Status = finalStatus
+		if saveErr := h.DB.Save(&recording).Error; saveErr != nil {
+			slog.Error("failed to persist finalized recording status", "err", saveErr, "recording_id", recording.ID, "status", finalStatus)
+		}
+
+		slog.Warn("recording already finalized before stop request",
+			"call_id", callID,
+			"egress_id", egressID,
+			"status", finalStatus,
+			"error", err)
+
+		c.JSON(http.StatusOK, gin.H{
+			"message": "Recording already finalized",
+			"status":  finalStatus,
+		})
 		return
 	}
 

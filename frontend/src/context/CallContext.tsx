@@ -213,14 +213,18 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       let hasAudioPermission = false;
       let hasVideoPermission = false;
 
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
-        hasAudioPermission = stream.getAudioTracks().length > 0;
-        hasVideoPermission = stream.getVideoTracks().length > 0;
-        stream.getTracks().forEach(track => track.stop());
-      } catch (permErr) {
-        if (permErr instanceof Error && permErr.name !== 'NotAllowedError') {
-          console.warn('Media permission check failed:', permErr);
+      // Recording bots never publish local media. Skipping getUserMedia avoids
+      // headless-browser permission/device delays that can stall web egress startup.
+      if (!isBot) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+          hasAudioPermission = stream.getAudioTracks().length > 0;
+          hasVideoPermission = stream.getVideoTracks().length > 0;
+          stream.getTracks().forEach(track => track.stop());
+        } catch (permErr) {
+          if (permErr instanceof Error && permErr.name !== 'NotAllowedError') {
+            console.warn('Media permission check failed:', permErr);
+          }
         }
       }
 

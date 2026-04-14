@@ -529,7 +529,7 @@ Auto-provisioned TLS certificates.
 **Target:** Google Cloud Platform VMs
 
 **Script:** `deploy.sh` (520+ lines)
-- Auto-detects Mac vs Linux
+- Auto-detects host OS and applies compatible flags
 - Creates tarball (excludes node_modules, .git, builds)
 - Transfers via `gcloud scp` (IAP tunnel support)
 - Extracts to `/opt/dialog`
@@ -539,7 +539,7 @@ Auto-provisioned TLS certificates.
 
 **Default config:** VM `ascents-dialog` in `us-central1-a`.
 
-**PowerShell variant:** `deploy.ps1` for Windows deployment.
+Windows users should run `deploy.sh` via Git Bash/WSL.
 
 ### 7.6 Local Development
 
@@ -724,8 +724,7 @@ Backend supports pluggable storage via `STORAGE_PROVIDER`:
 |--------|---------|
 | `start_local.sh` | Full local dev environment setup |
 | `sync_git.sh` | Fast-forward all branches to tracking remotes |
-| `deploy.sh` | GCP VM deployment (Mac/Linux) |
-| `deploy.ps1` | GCP VM deployment (Windows) |
+| `deploy.sh` | GCP VM deployment (Git Bash/WSL on Windows, Mac, Linux) |
 | `livekit/substitute_env.sh` | Inject env vars into LiveKit YAML |
 | `livekit/update_ip.sh` | Update TURN server external IP |
 
