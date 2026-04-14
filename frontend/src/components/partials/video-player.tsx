@@ -681,7 +681,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       setIsPaused(true)
       setPlaybackError("Playback didn't start. This format may still be preparing or unsupported on this device.")
       playRequestRef.current = null
-    }, 2200)
+    }, 6000)
   }, [clearPlaybackWatchdog, markPlaybackStarted])
 
   const tryPlay = useCallback(async () => {

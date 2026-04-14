@@ -1149,7 +1149,7 @@ export default function VideoDetailPage() {
       const quality = qualities[qualityKey]
       if (!quality?.downloadUrl) continue
       const codec = (quality.codec ?? '').toLowerCase()
-      if (!codec || codec === 'h264' || codec.includes('avc')) {
+      if (codec === 'h264' || codec.includes('avc')) {
         return quality.downloadUrl
       }
     }

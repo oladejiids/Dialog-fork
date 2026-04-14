@@ -611,9 +611,7 @@ func (h *Handler) GetVideo(c *gin.Context) {
 }
 
 func shouldQueueVideoTranscodeBackfill(video models.Video) bool {
-	switch video.State {
-	case models.VideoStateReady, models.VideoStateTranscoding:
-	default:
+	if video.State != models.VideoStateReady {
 		return false
 	}
 
