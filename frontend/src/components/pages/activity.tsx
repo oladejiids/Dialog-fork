@@ -283,16 +283,18 @@ function ActivityCard({
       to={`/activity/${user.userId}`}
       className="block transition-transform hover:scale-[1.01] active:scale-[0.99]"
     >
-      <Card className="bg-[#11111199] border-2 border-[#FFFFFF1C] text-white p-4 rounded-[16px] shadow-lg flex flex-col gap-4 min-w-0">
-        <div className="flex flex-wrap justify-between items-start gap-3">
-          <div className="space-y-1">
-            <h3 className="text-xl sm:text-2xl lg:text-3xl font-medium tracking-tight break-words">{user.name}</h3>
-            <p className="text-gray-300 text-sm font-light">
+      <Card className="bg-[#11111199] border-2 border-[#FFFFFF1C] text-white p-3 sm:p-4 rounded-[16px] shadow-lg flex flex-col gap-3 min-w-0">
+        <div className="flex items-start gap-3 min-w-0">
+          <div className="space-y-1 min-w-0 flex-1">
+            <h3 className="text-xl sm:text-2xl font-medium tracking-tight truncate">
+              {user.name}
+            </h3>
+            <p className="text-gray-300 text-xs sm:text-sm font-light truncate">
               {formatLastActive(user.status, user.lastActiveAt)} Local:{" "}
               {displayTime}
             </p>
           </div>
-          <Avatar className="size-12 sm:size-14 lg:size-16 border-2 border-white/20 mb-1 sm:mb-4 shrink-0">
+          <Avatar className="size-12 sm:size-14 border-2 border-white/20 shrink-0">
             <AvatarImage src={user.avatarUrl} width={40} height={40} />
             <AvatarFallback className="bg-gray-400 text-xl text-white">
               {user.name.slice(0, 1)}
@@ -334,7 +336,7 @@ function ActivityCard({
           </div>
         </div>
 
-        <div className="flex items-center justify-between h-12 mt-auto">
+        <div className="flex items-center justify-between h-10 mt-auto">
           {days.map((date) => {
             const day = date.getDate();
             const data = user.monthlyStats[day];
