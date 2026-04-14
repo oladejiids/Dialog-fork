@@ -291,7 +291,7 @@ export function ActivityTimeline({
         </div>
       </div>
 
-      <div className="relative pl-1 space-y-0 min-h-[calc(100vh-730px)] max-h-[calc(100vh-730px)] overflow-y-auto custom-scrollbar">
+      <div className="relative pl-1 space-y-0 min-h-[220px] max-h-[360px] sm:max-h-[calc(100vh-520px)] overflow-y-auto custom-scrollbar">
         {isLoading ? (
           <div className="text-xs text-[#858699] animate-pulse py-4">
             Loading activity...

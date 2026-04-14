@@ -49,7 +49,23 @@ export async function fetchPresence(
 ): Promise<TeamMember[]> {
   const r = await get("home/presence", signal);
   if (!r.ok) await throwApiError(r, "Failed to load presence");
-  return json<TeamMember[]>(r);
+  const members = await json<TeamMember[]>(r);
+  return members.map((member) => {
+    const lat = member.latitude;
+    const lng = member.longitude;
+    const hasUsableCoords =
+      Number.isFinite(lat) &&
+      Number.isFinite(lng) &&
+      !(Math.abs(lat ?? 0) < 0.0001 && Math.abs(lng ?? 0) < 0.0001);
+
+    return hasUsableCoords
+      ? member
+      : {
+          ...member,
+          latitude: undefined,
+          longitude: undefined,
+        };
+  });
 }
 
 // ---------- Pulse ----------
@@ -103,7 +119,7 @@ export async function fetchActivities(
 export async function fetchMyTasks(
   signal?: AbortSignal,
 ): Promise<TaskItem[]> {
-  const r = await get("tasks?sort=dueDate&direction=asc&limit=20", signal);
+  const r = await get("tasks?sort=dueDate&direction=asc&limit=100", signal);
   if (!r.ok) await throwApiError(r, "Failed to load tasks");
   const data = await json<{ items: Record<string, unknown>[]; total: number }>(
     r,
@@ -117,6 +133,9 @@ export async function fetchMyTasks(
     projectName: t.projectSlug as string | undefined,
     taskNumber: t.number as number | undefined,
     status: t.state as string | undefined,
+    assigneeIds: ((t.assignees as { userId?: string }[]) || [])
+      .map((assignee) => assignee.userId)
+      .filter((value): value is string => Boolean(value)),
     assigneeId: (t.assignees as { userId?: string }[])?.[0]?.userId,
     assigneeName: (t.assignees as { userName?: string }[])?.[0]?.userName,
   }));

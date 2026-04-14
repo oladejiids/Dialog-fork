@@ -122,12 +122,12 @@ export function GlobalMessageBoard({
     onOpenThread?.(id);
   };
 
-  const previewMessages = messages.slice(0, 3);
+  const previewMessages = messages.slice(0, 2);
 
   return (
     <>
-      <Card className="h-full py-0 overflow-hidden">
-        <CardContent className="p-4 h-full flex flex-col">
+      <Card className="py-0 overflow-hidden min-h-[170px] lg:h-full">
+        <CardContent className="p-4 flex flex-col lg:h-full">
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-sm font-semibold text-foreground">
               Global message board
@@ -142,13 +142,19 @@ export function GlobalMessageBoard({
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto scrollbar-hide space-y-1 divide-y divide-border/50">
-            {previewMessages.map((msg) => (
-              <MessagePreview
-                key={msg.id}
-                message={msg}
-                onClick={() => openThread(msg.id)}
-              />
-            ))}
+            {previewMessages.length === 0 ? (
+              <div className="flex items-center justify-center h-full text-sm text-muted-foreground">
+                No broadcast messages yet
+              </div>
+            ) : (
+              previewMessages.map((msg) => (
+                <MessagePreview
+                  key={msg.id}
+                  message={msg}
+                  onClick={() => openThread(msg.id)}
+                />
+              ))
+            )}
           </div>
 
           <div className="mt-3 pt-2 border-t">

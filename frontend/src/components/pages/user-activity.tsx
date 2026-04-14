@@ -173,7 +173,7 @@ export default function UserActivityPage() {
   }
 
   return (
-    <div className="flex flex-1 flex-col gap-4 p-4 bg-[#0a0a0a] text-white min-h-[calc[100vh-120px]]">
+    <div className="flex flex-1 flex-col gap-4 p-3 sm:p-4 bg-[#0a0a0a] text-white min-h-[calc(100vh-120px)] overflow-x-hidden">
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div className="flex items-center gap-2">
@@ -251,7 +251,7 @@ export default function UserActivityPage() {
         </div>
 
         {/* Day Picker */}
-        <div className="flex items-center justify-between py-3 w-full max-w-3xl mx-auto gap-2">
+        <div className="flex items-center justify-between py-3 w-full max-w-3xl mx-auto gap-2 min-w-0">
           <Button
             variant="ghost"
             size="icon"
@@ -261,7 +261,7 @@ export default function UserActivityPage() {
             <ChevronLeft className="size-6 sm:size-8" />
           </Button>
  
-          <div className="flex items-center gap-4 sm:gap-16 overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-4 sm:gap-16 overflow-x-auto no-scrollbar min-w-0">
             {Array.from({ length: 7 }).map((_, i) => {
               // Center the selectedDate; index 3 is selected
               const dayOffset = i - 3;
@@ -457,7 +457,7 @@ export default function UserActivityPage() {
             </Button>
           </div>
         </div>
-          <div className="flex w-full lg:max-w-[calc(100vw-340px)] flex-nowrap overflow-x-auto gap-3 pb-2">
+          <div className="flex w-full lg:max-w-[calc(100vw-340px)] min-w-0 flex-nowrap overflow-x-auto gap-3 pb-2">
             {sessions.map((session, i) => (
               <SessionCard key={session.id} session={session} index={i + 1} />
             ))}

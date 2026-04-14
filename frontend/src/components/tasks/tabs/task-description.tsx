@@ -197,7 +197,7 @@ export function TaskDescription({
         />
       </div>
 
-      <div className="h-px bg-white/4 -mx-6" />
+      <div className="h-px bg-white/4" />
 
       <DescriptionProperties
         task={task}

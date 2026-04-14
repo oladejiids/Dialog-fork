@@ -509,7 +509,7 @@ export default function SharedVideoPlayer() {
                 </div>
                 {video.summaryGeneratedAt && (
                   <div className="text-xs text-muted-foreground/80">
-                    Generated on {new Date(video.summaryGeneratedAt).toLocaleString()} {video.summaryProvider ? `using ${video.summaryProvider}` : ''}
+                    Generated on {new Date(video.summaryGeneratedAt).toLocaleString()} by AI
                   </div>
                 )}
               </div>

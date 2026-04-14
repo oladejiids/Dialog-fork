@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   Tooltip,
@@ -72,6 +73,7 @@ function ReflectionStack({ day }: { day: ReflectionDay }) {
 }
 
 export function TeamReflections({ days }: { days: ReflectionDay[] }) {
+  const navigate = useNavigate();
   const [selectedDay, setSelectedDay] = useState<ReflectionDay | null>(null);
 
   return (
@@ -81,7 +83,7 @@ export function TeamReflections({ days }: { days: ReflectionDay[] }) {
           Team reflections
         </h2>
         <div className="flex-1 min-h-0 overflow-y-auto scrollbar-hide">
-          <div className="grid grid-cols-7 gap-y-2 gap-x-1">
+          <div className="grid grid-cols-6 sm:grid-cols-7 gap-y-2 gap-x-1">
             {days.map((day) => {
               const count = day.reflections.length;
               const hasReflections = count > 0;
@@ -130,9 +132,16 @@ export function TeamReflections({ days }: { days: ReflectionDay[] }) {
           </DialogHeader>
           <div className="space-y-3 max-h-[60vh] overflow-y-auto">
             {selectedDay?.reflections.map((r) => (
-              <div
+              <button
+                type="button"
                 key={r.id}
-                className="flex items-center gap-3 p-3 rounded-lg border hover:bg-muted/30 transition-colors cursor-pointer"
+                className="w-full flex items-center gap-3 p-3 rounded-lg border hover:bg-muted/30 transition-colors cursor-pointer text-left"
+                onClick={() => {
+                  const date = selectedDay?.date;
+                  if (!date) return;
+                  setSelectedDay(null);
+                  navigate(`/activity/${r.userId}?date=${encodeURIComponent(date)}`);
+                }}
               >
                 <Avatar className="size-9">
                   <AvatarImage src={r.avatarUrl} alt={r.userName} />
@@ -144,7 +153,7 @@ export function TeamReflections({ days }: { days: ReflectionDay[] }) {
                     View reflection
                   </div>
                 </div>
-              </div>
+              </button>
             ))}
           </div>
         </DialogContent>

@@ -849,7 +849,7 @@ export default function ProjectSettingsPage() {
   }
 
   return (
-    <div className="flex flex-1 flex-col gap-6 p-4">
+    <div className="flex flex-1 flex-col gap-6 p-3 sm:p-4 overflow-x-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-col gap-2">
           <Button
@@ -891,7 +891,7 @@ export default function ProjectSettingsPage() {
       )}
 
       {loading ? (
-        <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
+        <div className="grid gap-4 lg:grid-cols-[2fr_1fr] min-w-0">
           <Card>
             <CardHeader>
               <CardTitle>
@@ -950,7 +950,7 @@ export default function ProjectSettingsPage() {
         </div>
       ) : project ? (
         <>
-        <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
+        <div className="grid gap-4 lg:grid-cols-[2fr_1fr] min-w-0">
           <Card>
             <CardHeader>
               <CardTitle>Edit details</CardTitle>
@@ -1625,3 +1625,4 @@ export default function ProjectSettingsPage() {
     </div>
   )
 }
+

@@ -367,7 +367,7 @@ export default function FilesHubPage() {
   };
 
   return (
-    <div className="flex flex-1 flex-col gap-4 p-4">
+    <div className="flex flex-1 flex-col gap-4 p-3 sm:p-4 overflow-x-hidden">
       <div>
         <h1 className="text-xl font-semibold">Files Hub</h1>
         <p className="text-sm text-muted-foreground">
@@ -376,11 +376,12 @@ export default function FilesHubPage() {
       </div>
 
       <div className="rounded-lg border bg-card p-3 space-y-3">
-        <div className="grid gap-2 md:grid-cols-3">
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3 min-w-0">
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by file name..."
+            className="w-full"
           />
 
           <div className="relative">
@@ -405,6 +406,7 @@ export default function FilesHubPage() {
                   }
                 }}
                 placeholder="Add project filter..."
+                className="w-full"
               />
               <Button
                 type="button"
@@ -422,7 +424,7 @@ export default function FilesHubPage() {
               </Button>
             </div>
             {projectSuggestOpen && projectSuggestions.length > 0 ? (
-              <div className="absolute z-20 mt-1 w-full rounded-md border bg-popover p-1 shadow-md">
+              <div className="absolute z-20 mt-1 w-full max-h-56 overflow-auto rounded-md border bg-popover p-1 shadow-md">
                 {projectSuggestions.map((project) => (
                   <button
                     key={project.slug}
@@ -452,9 +454,10 @@ export default function FilesHubPage() {
                 }
               }}
               placeholder="Uploader (type name, email, or user id)"
+              className="w-full"
             />
             {uploaderSuggestOpen && uploaderSuggestions.length > 0 ? (
-              <div className="absolute z-20 mt-1 w-full rounded-md border bg-popover p-1 shadow-md">
+              <div className="absolute z-20 mt-1 w-full max-h-56 overflow-auto rounded-md border bg-popover p-1 shadow-md">
                 {uploaderSuggestions.map((member) => (
                   <button
                     key={member.userId}
@@ -473,7 +476,7 @@ export default function FilesHubPage() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
           <span className="text-xs text-muted-foreground">Projects:</span>
           {selectedProjects.length === 0 ? (
             <span className="text-xs text-muted-foreground">None selected</span>
@@ -494,14 +497,14 @@ export default function FilesHubPage() {
           )}
         </div>
 
-        <div className="grid gap-2 md:grid-cols-4">
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3 min-w-0">
           <Select
             value={contextType}
             onValueChange={(value) =>
               setContextType(value as "all" | FileContextType)
             }
           >
-            <SelectTrigger>
+            <SelectTrigger className="w-full min-w-0">
               <SelectValue placeholder="Context" />
             </SelectTrigger>
             <SelectContent>
@@ -513,7 +516,7 @@ export default function FilesHubPage() {
             </SelectContent>
           </Select>
           <Select value={mimePreset} onValueChange={setMimePreset}>
-            <SelectTrigger>
+            <SelectTrigger className="w-full min-w-0">
               <SelectValue placeholder="MIME preset" />
             </SelectTrigger>
             <SelectContent>
@@ -528,64 +531,69 @@ export default function FilesHubPage() {
             value={mimeExact}
             onChange={(e) => setMimeExact(e.target.value)}
             placeholder="Exact MIME (optional)"
+            className="w-full"
           />
-          <div className="flex items-center gap-2">
-            <Button onClick={() => void load()} disabled={loading} className="flex-1">
-              {loading ? "Loading..." : "Apply Filters"}
-            </Button>
-            <Button
-              variant="outline"
-              onClick={async () => {
-                const defaultProjects = joinedProjects.map((project) => project.slug);
-                setSearch("");
-                setSelectedProjects(defaultProjects);
-                setProjectInput("");
-                setContextType("all");
-                setUploaderQuery("");
-                setMimeExact("");
-                setMimePreset("all");
-                setDateFrom("");
-                setDateTo("");
-
-                setLoading(true);
-                setError(null);
-                try {
-                  const data = await listFilesHub({
-                    project:
-                      defaultProjects.length > 0
-                        ? defaultProjects.join(",")
-                        : undefined,
-                    limit: 200,
-                  });
-                  setItems(data.items);
-                } catch (loadError) {
-                  setError(
-                    loadError instanceof Error
-                      ? loadError.message
-                      : "Failed to load files",
-                  );
-                } finally {
-                  setLoading(false);
-                }
-              }}
-            >
-              Clear
-            </Button>
-          </div>
         </div>
 
-        <div className="grid gap-2 md:grid-cols-2">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+          <Button onClick={() => void load()} disabled={loading} className="w-full sm:flex-1">
+            {loading ? "Loading..." : "Apply Filters"}
+          </Button>
+          <Button
+            variant="outline"
+            className="w-full sm:w-auto"
+            onClick={async () => {
+              const defaultProjects = joinedProjects.map((project) => project.slug);
+              setSearch("");
+              setSelectedProjects(defaultProjects);
+              setProjectInput("");
+              setContextType("all");
+              setUploaderQuery("");
+              setMimeExact("");
+              setMimePreset("all");
+              setDateFrom("");
+              setDateTo("");
+
+              setLoading(true);
+              setError(null);
+              try {
+                const data = await listFilesHub({
+                  project:
+                    defaultProjects.length > 0
+                      ? defaultProjects.join(",")
+                      : undefined,
+                  limit: 200,
+                });
+                setItems(data.items);
+              } catch (loadError) {
+                setError(
+                  loadError instanceof Error
+                    ? loadError.message
+                    : "Failed to load files",
+                );
+              } finally {
+                setLoading(false);
+              }
+            }}
+          >
+            Clear
+          </Button>
+        </div>
+
+        <div className="grid gap-2 sm:grid-cols-2 min-w-0">
           <Input
             type="date"
             value={dateFrom}
             onChange={(e) => setDateFrom(e.target.value)}
             placeholder="From date"
+            className="w-full"
           />
           <Input
             type="date"
             value={dateTo}
             onChange={(e) => setDateTo(e.target.value)}
             placeholder="To date"
+            className="w-full"
           />
         </div>
       </div>
@@ -596,8 +604,8 @@ export default function FilesHubPage() {
         </div>
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
-        <div className="rounded-lg border bg-card">
+      <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr] min-w-0">
+        <div className="rounded-lg border bg-card min-w-0 overflow-hidden">
           <div className="border-b px-3 py-2 text-sm text-muted-foreground">
             {loading ? "Loading files..." : `${filtered.length} file(s)`}
           </div>
@@ -615,7 +623,7 @@ export default function FilesHubPage() {
                     <button
                       key={item.id}
                       type="button"
-                      className={`w-full text-left px-3 py-2 hover:bg-muted/40 ${selected ? "bg-muted/50" : ""}`}
+                      className={`w-full text-left px-3 py-2 hover:bg-muted/40 ${selected ? "bg-muted/50" : ""} min-w-0`}
                       onClick={() => setSelectedFileId(item.id)}
                     >
                       <div className="flex items-start gap-3">
@@ -658,7 +666,7 @@ export default function FilesHubPage() {
           </div>
         </div>
 
-        <div className="rounded-lg border bg-card p-3 space-y-3">
+        <div className="rounded-lg border bg-card p-3 space-y-3 min-w-0 overflow-hidden">
           {selectedFile ? (
             <>
               <div className="space-y-1">
@@ -666,7 +674,7 @@ export default function FilesHubPage() {
                 <p className="text-xs text-muted-foreground">
                   {selectedFile.mimeType || "file"} · {formatBytes(selectedFile.sizeBytes)}
                 </p>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
                   {selectedFile.previewable ? (
                     <Button size="sm" variant="outline" asChild>
                       <a
@@ -699,7 +707,7 @@ export default function FilesHubPage() {
                 </div>
               </div>
 
-              <div className="rounded-md border bg-muted/20 p-2 min-h-36">
+              <div className="rounded-md border bg-muted/20 p-2 min-h-36 min-w-0 overflow-x-auto">
                 {selectedFile.previewable ? (
                   selectedFile.mimeType?.startsWith("image/") ? (
                     <img
@@ -711,15 +719,15 @@ export default function FilesHubPage() {
                     <video
                       src={getFilePreviewUrl(selectedFile.id)}
                       controls
-                      className="w-full rounded"
+                      className="w-full max-w-full rounded"
                     />
                   ) : selectedFile.mimeType?.startsWith("audio/") ? (
-                    <audio src={getFilePreviewUrl(selectedFile.id)} controls className="w-full" />
+                    <audio src={getFilePreviewUrl(selectedFile.id)} controls className="w-full max-w-full" />
                   ) : (
                     <iframe
                       src={getFilePreviewUrl(selectedFile.id)}
                       title={selectedFile.name}
-                      className="h-72 w-full rounded border"
+                      className="h-72 w-full max-w-full rounded border"
                     />
                   )
                 ) : (

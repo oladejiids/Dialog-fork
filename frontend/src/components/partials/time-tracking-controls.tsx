@@ -273,10 +273,10 @@ export function TimeTrackingControls() {
               <Button
                 variant="default"
                 size="default"
-                className="h-9 px-3 rounded-lg bg-white border-muted shadow-sm hover:bg-white flex items-center gap-2 transition-all cursor-pointer"
+                className="h-9 max-w-[52vw] sm:max-w-none px-2.5 sm:px-3 rounded-lg bg-white border-muted shadow-sm hover:bg-white flex items-center gap-1.5 sm:gap-2 transition-all cursor-pointer"
               >
                 <Target className="size-[14px] text-black" />
-                <span className="text-sm tracking-tight text-black">
+                <span className="text-xs sm:text-sm tracking-tight text-black truncate">
                   {getButtonLabel()}
                 </span>
                 {activeSession && (
@@ -309,8 +309,8 @@ export function TimeTrackingControls() {
         </Tooltip>
             <PopoverContent
               className={cn(
-                "w-[512px] p-0 bg-[#0A0A0A] border-[#1f1f23] rounded-2xl shadow-2xl mt-2",
-                showReflection && "max-h-[calc(100vh-100px)] overflow-y-auto",
+                "w-[calc(100vw-1rem)] max-w-[512px] p-0 bg-[#0A0A0A] border-[#1f1f23] rounded-2xl shadow-2xl mt-2 max-h-[calc(100vh-80px)] overflow-y-auto",
+                showReflection && "max-h-[calc(100vh-100px)]",
               )}
               align="end"
             >
@@ -603,7 +603,7 @@ function StartSessionView({
 
   if (view === "map") {
     return (
-      <div className="p-0 flex flex-col h-[600px] bg-[#0A0A0A]">
+      <div className="p-0 flex flex-col h-[min(600px,calc(100vh-120px))] bg-[#0A0A0A]">
         {/* Header */}
         <div className="p-6 pb-2 flex items-center justify-between">
           <div>
@@ -1386,7 +1386,7 @@ function ActiveSessionView({
                 </TooltipContent>
               </Tooltip>
               <PopoverContent
-                className="w-[440px] p-0 bg-transparent border-none shadow-none"
+                className="w-[calc(100vw-1rem)] max-w-[440px] p-0 bg-transparent border-none shadow-none"
                 side="top"
                 align="end"
                 sideOffset={12}

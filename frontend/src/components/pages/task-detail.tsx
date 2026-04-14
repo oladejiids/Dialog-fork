@@ -161,9 +161,9 @@ export default function TaskDetail() {
   }
 
   return (
-    <div className="flex flex-col min-h-[calc(100vh-80px)] bg-[#09090b] text-slate-200 animate-in fade-in duration-300">
+    <div className="flex flex-col min-h-[calc(100vh-80px)] bg-[#09090b] text-slate-200 animate-in fade-in duration-300 overflow-x-hidden">
       {/* Header / Navigation */}
-      <div className="sticky top-0 z-10 flex items-center justify-between px-6 py-3 bg-[#09090b]/80 backdrop-blur-md">
+      <div className="sticky top-0 z-10 flex items-center justify-between px-3 sm:px-6 py-3 bg-[#09090b]/80 backdrop-blur-md">
         <h1 className="text-base font-semibold text-[#FAFAFA]">Task Details</h1>
         <div className="flex items-center gap-2">
           <Button
@@ -194,9 +194,9 @@ export default function TaskDetail() {
 
       {/* Main Content Scrollable Area */}
       <div className="flex-1 overflow-auto pb-4">
-        <div className="px-4 flex flex-col lg:flex-row gap-2 h-full">
+        <div className="px-3 sm:px-4 flex flex-col xl:flex-row items-start gap-3">
           {/* Left Column: Task Info */}
-          <div className="flex-1 space-y-8 h-full bg-[#171717] p-6 rounded-xl border border-[#262626]">
+          <div className="w-full flex-1 min-w-0 space-y-8 bg-[#171717] p-4 sm:p-6 rounded-xl border border-[#262626]">
             {/* Title & Status */}
             <TaskDescription
               task={task}
@@ -210,8 +210,10 @@ export default function TaskDetail() {
           </div>
 
           {/* Right Column: Meta & Sidebar */}
-          <div className="w-[400px] space-y-6 px-4 py-2">
-            <TaskActivity task={task} nonce={activityRefreshNonce} />
+          <div className="w-full xl:w-[400px] min-w-0 px-0 xl:px-2 py-2">
+            <div className="min-w-0 bg-[#171717] p-4 sm:p-6 rounded-xl border border-[#262626]">
+              <TaskActivity task={task} nonce={activityRefreshNonce} />
+            </div>
           </div>
         </div>
       </div>

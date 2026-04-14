@@ -79,8 +79,8 @@ export function UpcomingMeetings({ meetings }: { meetings: Meeting[] }) {
   const visible = upcoming.slice(page * perPage, page * perPage + perPage);
 
   return (
-    <Card className="h-full py-0 overflow-hidden">
-      <CardContent className="p-4 h-full flex flex-col">
+    <Card className="py-0 shrink-0 overflow-hidden">
+      <CardContent className="p-4">
         <div className="flex items-center justify-between mb-3">
           <h2 className="text-sm font-semibold text-foreground">
             Upcoming meetings
@@ -90,9 +90,9 @@ export function UpcomingMeetings({ meetings }: { meetings: Meeting[] }) {
           </span>
         </div>
 
-        <div className="flex-1 min-h-0 space-y-3">
+        <div className="space-y-3">
           {visible.length === 0 ? (
-            <div className="flex items-center justify-center h-full text-sm text-muted-foreground">
+            <div className="flex items-center justify-center rounded-lg border bg-card/30 py-8 text-sm text-muted-foreground">
               No upcoming meetings
             </div>
           ) : (

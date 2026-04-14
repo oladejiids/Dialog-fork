@@ -66,6 +66,7 @@ import {
   toStateSlug,
 } from "../tasks/util";
 import { PRIORITY_OPTIONS, STATUS_PRESETS } from "@/constants/tasks";
+import { isTerminalTaskStatus } from "@/constants/tasks";
 import { ProjectHeader } from "../tasks/project-header";
 import { StatusGroup } from "../tasks/dnd/status-group";
 import { GridStatusColumn } from "../tasks/dnd/grid-status-column";
@@ -89,7 +90,7 @@ export default function TasksPage() {
 
   const [filters, setFilters] = useState({
     project: "all",
-    status: "all",
+    status: "open",
     priority: "all",
     view: "all" as "all" | "mine",
   });
@@ -219,7 +220,10 @@ export default function TasksPage() {
     }
     fetchTasks({
       projectSlug: filters.project !== "all" ? filters.project : undefined,
-      state: filters.status !== "all" ? filters.status : undefined,
+      state:
+        filters.status !== "all" && filters.status !== "open"
+          ? filters.status
+          : undefined,
       includeChildren: true,
       limit: 500,
     })
@@ -285,8 +289,21 @@ export default function TasksPage() {
       filtered = filterMine(filtered);
     }
 
+    if (filters.status === "open") {
+      const filterOpen = (list: TaskView[]): TaskView[] => {
+        return list.reduce((acc: TaskView[], task) => {
+          const childTasks = task.children ? filterOpen(task.children) : [];
+          if (!isTerminalTaskStatus(task.state) || childTasks.length > 0) {
+            acc.push({ ...task, children: childTasks });
+          }
+          return acc;
+        }, []);
+      };
+      filtered = filterOpen(filtered);
+    }
+
     return filtered;
-  }, [allTaskViews, filters.priority, filters.view, profile?.id]);
+  }, [allTaskViews, filters.priority, filters.status, filters.view, profile?.id]);
 
   const progressProjectSlugs = useMemo(() => {
     const slugs = new Set<string>();
@@ -963,7 +980,8 @@ export default function TasksPage() {
                 <FilterSelect
                   value={filters.status}
                   options={[
-                    { value: "all", label: "Status: All" },
+                    { value: "open", label: "Status: Open" },
+                    { value: "all", label: "Status: All statuses" },
                     ...STATUS_PRESETS.map((s) => ({ value: s, label: s })),
                   ]}
                   onValueChange={(v) =>
@@ -1062,17 +1080,22 @@ export default function TasksPage() {
                           />
                           {viewMode === "list" ? (
                             <div className="space-y-6">
-                              {(filters.status !== "all"
+                              {(filters.status !== "all" &&
+                              filters.status !== "open"
                                 ? [filters.status]
-                                : STATUS_PRESETS.filter(
-                                    (s) =>
-                                      ["Todo", "In Progress", "Done"].includes(
-                                        s,
-                                      ) ||
-                                      group.tasks.some(
-                                        (t) => t.stateSlug === toStateSlug(s),
-                                      ),
-                                  )
+                                : STATUS_PRESETS.filter((statusName) => {
+                                    if (
+                                      filters.status === "open" &&
+                                      isTerminalTaskStatus(statusName)
+                                    ) {
+                                      return false;
+                                    }
+                                    return group.tasks.some(
+                                      (task) =>
+                                        task.stateSlug ===
+                                        toStateSlug(statusName),
+                                    );
+                                  })
                               ).map((status) => (
                                 <StatusGroup
                                   key={status}
@@ -1101,10 +1124,23 @@ export default function TasksPage() {
                               ))}
                             </div>
                           ) : (
-                            <div className="flex gap-6 overflow-x-auto pb-6 pt-2 custom-scrollbar max-w-[calc(100vw-48px)] lg:max-w-[calc(100vw-370px)]">
-                              {(filters.status !== "all"
+                            <div className="flex gap-6 overflow-x-auto pb-6 pt-2 custom-scrollbar max-w-full lg:max-w-[calc(100vw-370px)]">
+                              {(filters.status !== "all" &&
+                              filters.status !== "open"
                                 ? [filters.status]
-                                : ["Backlog", "Todo", "In Progress", "Done"]
+                                : STATUS_PRESETS.filter((statusName) => {
+                                    if (
+                                      filters.status === "open" &&
+                                      isTerminalTaskStatus(statusName)
+                                    ) {
+                                      return false;
+                                    }
+                                    return group.tasks.some(
+                                      (task) =>
+                                        task.stateSlug ===
+                                        toStateSlug(statusName),
+                                    );
+                                  })
                               ).map((status) => (
                                 <GridStatusColumn
                                   key={status}

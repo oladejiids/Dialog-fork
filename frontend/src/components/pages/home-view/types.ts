@@ -88,6 +88,7 @@ export type TaskItem = {
   projectSlug?: string;
   projectName?: string;
   assigneeId?: string;
+  assigneeIds?: string[];
   assigneeName?: string;
   assigneeAvatarUrl?: string;
   status?: string;

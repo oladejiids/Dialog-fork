@@ -233,7 +233,7 @@ export function NavProjects() {
   return (
     <SidebarGroup className="group-data-[collapsible=icon]:hidden">
       <SidebarGroupLabel>Projects</SidebarGroupLabel>
-      <div className="max-h-64 overflow-y-auto">
+      <div className="max-h-64 overflow-y-auto overflow-x-hidden overscroll-x-none touch-pan-y">
         <SidebarMenu>
           {projects.map((item) => {
             const active = pathname === item.url || pathname.startsWith(item.url + '/')

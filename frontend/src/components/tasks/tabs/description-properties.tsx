@@ -201,7 +201,7 @@ export function DescriptionProperties({
         <PropertyRow label="Assignees">
           <Popover>
             <PopoverTrigger asChild>
-              <button className="flex items-center gap-2 text-[#EEEFFC] hover:bg-white/5 px-2 -ml-2 py-1 rounded-md transition-colors w-fit max-w-[240px]">
+              <button className="flex items-center gap-2 text-[#EEEFFC] hover:bg-white/5 px-2 sm:-ml-2 py-1 rounded-md transition-colors w-full sm:w-fit sm:max-w-[240px] min-w-0">
                 {task.assignees && task.assignees.length > 0 ? (
                   <div className="flex items-center -space-x-2 overflow-hidden">
                     {task.assignees.map((a) => (
@@ -316,7 +316,7 @@ export function DescriptionProperties({
         </PropertyRow>
 
         <PropertyRow label="Progress">
-          <div className="flex items-center gap-3 w-full max-w-[240px]">
+          <div className="flex items-center gap-3 w-full sm:max-w-[260px]">
             <div className="flex-1 relative h-1.5 flex items-center group/slider">
               {/* Track background */}
               <div className="absolute inset-x-0 h-full bg-white/5 rounded-full overflow-hidden">
@@ -387,8 +387,8 @@ export function DescriptionProperties({
             }
             disabled={workstreamOptions.length === 0}
           >
-            <SelectTrigger className="h-8 w-[240px] rounded-md border border-white/10 bg-white/5 px-2 text-[13px] text-[#EEEFFC] focus:ring-0">
-              <span>
+            <SelectTrigger className="h-8 w-full sm:w-[240px] max-w-full rounded-md border border-white/10 bg-white/5 px-2 text-[13px] text-[#EEEFFC] focus:ring-0">
+              <span className="truncate">
                 {task.raw.subproject ||
                   (workstreamOptions.length === 0
                     ? "No workstreams configured"
@@ -427,8 +427,8 @@ export function DescriptionProperties({
         <PropertyRow label="Due Date">
           <div
             className={cn(
-              "flex items-center gap-2 transition-all",
-              task.dueDate && "mr-5"
+              "flex items-center gap-2 transition-all w-full sm:w-auto min-w-0",
+              task.dueDate && "sm:mr-5"
             )}
           >
             <DateTimePicker
@@ -453,17 +453,17 @@ export function DescriptionProperties({
         </PropertyRow>
 
         <PropertyRow label="Dependencies">
-          <div className="flex flex-col gap-1.5 items-end w-full">
-            <div className="flex flex-wrap gap-1.5 justify-end">
+          <div className="flex flex-col gap-1.5 items-start sm:items-end w-full min-w-0">
+            <div className="flex flex-wrap gap-1.5 justify-start sm:justify-end w-full">
               {task.dependencyTasks?.map((depTask) => {
                 return (
                   <Badge
                     key={depTask.id}
                     variant="outline"
-                    className="flex items-center gap-1.5 bg-white/5 border-white/10 text-slate-300 text-[11px] py-0.5 hover:bg-white/10 transition-colors"
+                    className="inline-flex items-center gap-1.5 min-w-0 max-w-full bg-white/5 border-white/10 text-slate-300 text-[11px] py-0.5 hover:bg-white/10 transition-colors"
                   >
                     <span
-                      className="cursor-pointer hover:text-white"
+                      className="cursor-pointer hover:text-white truncate max-w-[150px] sm:max-w-[190px]"
                       onClick={() => onNavigate(depTask.id)}
                     >
                       {depTask.projectSlug.toUpperCase()}-{depTask.number}
@@ -487,13 +487,14 @@ export function DescriptionProperties({
             </div>
             <Popover>
               <PopoverTrigger asChild>
-                <button className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500 hover:text-slate-300 transition-colors w-fit px-2 py-1 -mr-2">
+                <button className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500 hover:text-slate-300 transition-colors w-fit px-2 py-1 sm:-mr-2 self-start sm:self-end">
                   <Plus className="h-3 w-3" /> Add dependency
                 </button>
               </PopoverTrigger>
               <PopoverContent
-                className="w-80 p-0 bg-[#1A1B1E] border-white/10 shadow-2xl"
+                className="w-[min(20rem,calc(100vw-1.5rem))] p-0 bg-[#1A1B1E] border-white/10 shadow-2xl"
                 align="end"
+                collisionPadding={12}
               >
                 <Command
                   className="bg-transparent"

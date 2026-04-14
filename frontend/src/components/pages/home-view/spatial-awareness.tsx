@@ -23,6 +23,19 @@ function formatDuration(seconds: number): string {
   return `${h}h ${m}m`;
 }
 
+function hasValidCoordinates(member: TeamMember): boolean {
+  if (
+    !Number.isFinite(member.latitude) ||
+    !Number.isFinite(member.longitude)
+  ) {
+    return false;
+  }
+  const lat = member.latitude ?? 0;
+  const lng = member.longitude ?? 0;
+  // Backend returns 0,0 when no location is available; treat that as unknown.
+  return !(Math.abs(lat) < 0.0001 && Math.abs(lng) < 0.0001);
+}
+
 function timeAgo(dateStr: string): string {
   const diffMs = Date.now() - new Date(dateStr).getTime();
   const mins = Math.floor(diffMs / 60000);
@@ -35,12 +48,17 @@ function timeAgo(dateStr: string): string {
 
 // --- Auto-rotate hook ---
 
-function useAutoRotate(mapRef: React.RefObject<MapRef | null>, speed = 0.3) {
+function useAutoRotate(
+  mapRef: React.RefObject<MapRef | null>,
+  speed = 0.3,
+  enabled = true,
+) {
   const isInteracting = useRef(false);
   const resumeTimeout = useRef<ReturnType<typeof setTimeout>>(undefined);
   const animationFrame = useRef<number>(undefined);
 
   useEffect(() => {
+    if (!enabled) return;
     const map = mapRef.current?.getMap();
     if (!map) return;
 
@@ -85,7 +103,55 @@ function useAutoRotate(mapRef: React.RefObject<MapRef | null>, speed = 0.3) {
       map.off("touchend", onInteractionEnd);
       map.off("dragend", onInteractionEnd);
     };
-  }, [mapRef, speed]);
+  }, [mapRef, speed, enabled]);
+}
+
+function useMemberTour(
+  mapRef: React.RefObject<MapRef | null>,
+  members: TeamMember[],
+  enabled: boolean,
+) {
+  const indexRef = useRef(0);
+  const pauseUntilRef = useRef(0);
+
+  useEffect(() => {
+    indexRef.current = 0;
+  }, [members]);
+
+  useEffect(() => {
+    const map = mapRef.current?.getMap();
+    if (!map || !enabled || members.length < 2) return;
+
+    const pauseTour = () => {
+      pauseUntilRef.current = Date.now() + 7000;
+    };
+
+    const timer = setInterval(() => {
+      if (Date.now() < pauseUntilRef.current) return;
+      const target = members[indexRef.current % members.length];
+      indexRef.current += 1;
+      if (!hasValidCoordinates(target)) return;
+      map.easeTo({
+        center: [target.longitude as number, target.latitude as number],
+        zoom: Math.max(map.getZoom(), 2.2),
+        duration: 1700,
+        essential: true,
+      });
+    }, 5500);
+
+    map.on("dragstart", pauseTour);
+    map.on("touchstart", pauseTour);
+    map.on("mousedown", pauseTour);
+    map.on("wheel", pauseTour);
+
+    return () => {
+      clearInterval(timer);
+      map.off("dragstart", pauseTour);
+      map.off("touchstart", pauseTour);
+      map.off("mousedown", pauseTour);
+      map.off("wheel", pauseTour);
+    };
+  }, [enabled, members, mapRef]);
 }
 
 // --- Marker with activity-style hover card ---
@@ -93,22 +159,25 @@ function useAutoRotate(mapRef: React.RefObject<MapRef | null>, speed = 0.3) {
 function MemberMarker({ member }: { member: TeamMember }) {
   const [showPopup, setShowPopup] = useState(false);
 
-  if (member.latitude == null || member.longitude == null) return null;
+  if (!hasValidCoordinates(member)) return null;
 
   const hasWorked = (member.totalWorkedSec ?? 0) > 0;
+  const latitude = member.latitude as number;
+  const longitude = member.longitude as number;
 
   return (
     <Marker
-      longitude={member.longitude}
-      latitude={member.latitude}
+      longitude={longitude}
+      latitude={latitude}
       anchor="bottom"
     >
       <div
-        className="relative cursor-pointer"
+        className="relative cursor-pointer p-1 -m-1"
         onMouseEnter={() => setShowPopup(true)}
         onMouseLeave={() => setShowPopup(false)}
+        onClick={() => setShowPopup((prev) => !prev)}
       >
-        <Avatar className="size-7 border-2 border-white/80 shadow-lg">
+        <Avatar className="size-8 border-2 border-white/85 shadow-lg">
           <AvatarImage src={member.avatarUrl} alt={member.name} />
           <AvatarFallback className="text-[10px] bg-slate-600 text-white">
             {getInitials(member.name)}
@@ -155,14 +224,16 @@ function MemberMarker({ member }: { member: TeamMember }) {
 function GlobeMap({
   members,
   mapRef,
+  isMobile,
 }: {
   members: TeamMember[];
   mapRef: React.RefObject<MapRef | null>;
+  isMobile: boolean;
 }) {
   const [mapLoaded, setMapLoaded] = useState(false);
   const onMapLoad = useCallback(() => setMapLoaded(true), []);
 
-  useAutoRotate(mapRef, 0.3);
+  useAutoRotate(mapRef, isMobile ? 0.55 : 0.3, true);
 
   if (!MAPBOX_TOKEN) {
     return (
@@ -212,21 +283,24 @@ function MeetingCard({
   onJoin: (code: string) => void;
 }) {
   return (
-    <div className="rounded-xl bg-[#1e1e1e]/90 border border-white/10 p-3 backdrop-blur-sm">
-      <div className="text-xs font-medium text-white">
-        {meeting.title}{" "}
-        <span className="text-emerald-400">(Live)</span>
+    <div className="rounded-md border border-slate-600/55 bg-slate-950/55 backdrop-blur-sm px-2.5 py-2 max-w-[240px] shadow-sm">
+      <div className="text-[12px] font-medium text-white truncate">
+        {meeting.title} <span className="text-emerald-400">(Live)</span>
       </div>
-      <div className="text-[11px] text-[#888] mt-0.5">
+      <div className="text-[11px] text-slate-200 mt-1">
         {meeting.participants.length} participants &middot; Started{" "}
         {timeAgo(meeting.scheduledAt)}
       </div>
-      <button
-        onClick={() => meeting.meetingCode && onJoin(meeting.meetingCode)}
-        className="mt-2 w-full py-1.5 rounded-lg bg-white text-[#111] text-xs font-medium hover:bg-[#eee] transition-colors"
-      >
-        Join call
-      </button>
+      {meeting.meetingCode && (
+        <div className="mt-1.5 flex justify-end">
+          <button
+            onClick={() => onJoin(meeting.meetingCode as string)}
+            className="rounded border border-slate-500/70 bg-slate-900/70 px-2 py-0.5 text-[11px] text-slate-100 hover:bg-slate-800 transition-colors"
+          >
+            Join call
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -236,21 +310,27 @@ function MeetingCard({
 function PresenceSidebar({
   locations,
   onlineCount,
+  activeTodayCount,
 }: {
   locations: number;
   onlineCount: number;
+  activeTodayCount: number;
 }) {
+  const teammateLabel = activeTodayCount === 1 ? "teammate" : "teammates";
+  const locationLabel = locations === 1 ? "location" : "locations";
+  const onlineLabel = onlineCount === 1 ? "person" : "people";
+
   return (
-    <>
-      <div className="flex flex-col items-end gap-1 text-right">
-        <span className="text-[11px] text-slate-500">View</span>
-        <span className="text-xs text-slate-300">Presence &middot; Today</span>
-        <span className="text-[11px] text-slate-500 mt-2">Active regions</span>
+    <div className="rounded-md border border-slate-600/55 bg-slate-950/55 backdrop-blur-sm px-2.5 py-2 max-w-[240px] shadow-sm">
+      <div className="text-[13px] leading-none text-white font-medium">
+        Presence &middot; Today
       </div>
-      <div className="text-xs text-slate-400 text-right">
-        {locations} locations &middot; {onlineCount} people online
+      <div className="text-[11px] leading-tight text-slate-200 mt-1.5">
+        {activeTodayCount} {teammateLabel} &middot; {locations} {locationLabel}
+        <span className="text-slate-300"> &middot; </span>
+        {onlineCount} {onlineLabel} online
       </div>
-    </>
+    </div>
   );
 }
 
@@ -273,21 +353,25 @@ function MeetingsSidebar({
   );
 
   const current = activeMeetings[currentIdx];
+  const activeLabel = activeMeetings.length === 1 ? "active" : "active";
+  const participantLabel = totalParticipants === 1 ? "participant" : "participants";
 
   return (
-    <>
-      <div className="flex flex-col items-end gap-1 text-right">
-        <span className="text-[11px] text-slate-500">Live meetings</span>
-        <span className="text-xs text-white font-medium">
-          {activeMeetings.length} active &middot; {totalParticipants}{" "}
-          participants
-        </span>
+    <div className="space-y-1.5 max-w-[240px]">
+      <div className="rounded-md border border-slate-600/55 bg-slate-950/55 backdrop-blur-sm px-2.5 py-2 shadow-sm">
+        <div className="text-[13px] leading-none text-white font-medium">
+          Live meetings
+        </div>
+        <div className="text-[11px] leading-tight text-slate-200 mt-1.5">
+          {activeMeetings.length} {activeLabel} &middot; {totalParticipants}{" "}
+          {participantLabel}
+        </div>
       </div>
 
-      <div className="w-full space-y-2">
-        {current && <MeetingCard meeting={current} onJoin={onJoin} />}
+      {current && <MeetingCard meeting={current} onJoin={onJoin} />}
 
-        {activeMeetings.length > 1 && (
+      {activeMeetings.length > 1 && (
+        <div className="rounded-md border border-slate-600/55 bg-slate-950/55 backdrop-blur-sm px-2 py-1.5 shadow-sm">
           <div className="flex items-center justify-center gap-2">
             <button
               onClick={() =>
@@ -296,7 +380,7 @@ function MeetingsSidebar({
                     activeMeetings.length,
                 )
               }
-              className="p-0.5 text-slate-500 hover:text-white transition-colors"
+              className="p-0.5 text-slate-300 hover:text-white transition-colors"
             >
               <ChevronLeft className="size-3" />
             </button>
@@ -308,7 +392,7 @@ function MeetingsSidebar({
                   className={`rounded-full transition-all ${
                     i === currentIdx
                       ? "w-4 h-1.5 bg-white"
-                      : "size-1.5 bg-slate-600 hover:bg-slate-500"
+                      : "size-1.5 bg-slate-500 hover:bg-slate-400"
                   }`}
                 />
               ))}
@@ -317,14 +401,14 @@ function MeetingsSidebar({
               onClick={() =>
                 onSelectMeeting((currentIdx + 1) % activeMeetings.length)
               }
-              className="p-0.5 text-slate-500 hover:text-white transition-colors"
+              className="p-0.5 text-slate-300 hover:text-white transition-colors"
             >
               <ChevronRight className="size-3" />
             </button>
           </div>
-        )}
-      </div>
-    </>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -339,7 +423,20 @@ export function SpatialAwareness({
 }) {
   const [activeTab, setActiveTab] = useState<SpatialTab>("Presence");
   const [selectedMeetingIdx, setSelectedMeetingIdx] = useState(0);
+  const [isMobile, setIsMobile] = useState(
+    typeof window !== "undefined" &&
+      window.matchMedia("(max-width: 768px)").matches,
+  );
   const mapRef = useRef<MapRef | null>(null);
+  const manualFocusIndexRef = useRef(0);
+
+  useEffect(() => {
+    const mql = window.matchMedia("(max-width: 768px)");
+    const onChange = () => setIsMobile(mql.matches);
+    onChange();
+    mql.addEventListener("change", onChange);
+    return () => mql.removeEventListener("change", onChange);
+  }, []);
 
   const activeMeetings = useMemo(
     () => meetings.filter((m) => m.isActive),
@@ -356,13 +453,38 @@ export function SpatialAwareness({
   }, [members, selectedMeeting]);
 
   const displayMembers = activeTab === "Presence" ? members : meetingMembers;
+  const mappableMembers = useMemo(
+    () => displayMembers.filter(hasValidCoordinates),
+    [displayMembers],
+  );
 
   const onlineCount = members.filter((m) => m.isOnline).length;
-  const locations = new Set(members.map((m) => m.location).filter(Boolean));
+  const locations = new Set(
+    members.map((m) => m.location?.trim()).filter(Boolean),
+  );
+
+  useMemberTour(
+    mapRef,
+    mappableMembers,
+    isMobile && activeTab === "Presence",
+  );
 
   const handleJoinMeeting = (code: string) => {
     window.location.href = `/live-call/${code}`;
   };
+
+  const focusNextMember = useCallback(() => {
+    if (mappableMembers.length === 0) return;
+    const target =
+      mappableMembers[manualFocusIndexRef.current % mappableMembers.length];
+    manualFocusIndexRef.current += 1;
+    mapRef.current?.flyTo({
+      center: [target.longitude as number, target.latitude as number],
+      zoom: 2.4,
+      duration: 1200,
+      essential: true,
+    });
+  }, [mappableMembers]);
 
   // Reset selected meeting index when switching tabs or meetings change
   useEffect(() => {
@@ -373,54 +495,65 @@ export function SpatialAwareness({
     <div className="h-full rounded-xl bg-slate-900 overflow-hidden">
       <div className="relative h-full">
         {/* Title overlay */}
-        <h2 className="absolute top-4 left-5 z-10 text-sm font-semibold text-white">
+        <h2 className="absolute top-3 left-3 sm:top-4 sm:left-5 z-10 text-sm font-semibold text-white">
           Spatial awareness
         </h2>
 
         {/* Globe fills entire card */}
         <div className="h-full rounded-lg overflow-hidden">
-          <GlobeMap members={displayMembers} mapRef={mapRef} />
+          <GlobeMap
+            members={mappableMembers}
+            mapRef={mapRef}
+            isMobile={isMobile}
+          />
         </div>
 
         {/* Right sidebar overlay with gradient fade */}
-        <div
-          className="absolute top-0 right-0 h-full w-52 z-10 flex flex-col items-end justify-between p-4"
-          style={{
-            background:
-              "linear-gradient(to right, transparent 0%, rgb(15 23 42 / 0.6) 30%, rgb(15 23 42 / 0.95) 70%, rgb(15 23 42) 100%)",
-          }}
-        >
+        <div className="absolute inset-x-0 top-0 h-auto md:inset-x-auto md:top-0 md:right-0 md:h-full md:w-56 z-10 flex flex-col items-stretch md:items-end justify-start md:justify-between gap-2 md:gap-3 p-3 pt-11 md:p-4 md:pt-4 pointer-events-none bg-gradient-to-b from-slate-950/42 via-transparent to-transparent md:bg-gradient-to-r md:from-transparent md:via-slate-900/55 md:to-slate-900/85">
           {/* Tab toggle */}
-          <div className="flex gap-0 rounded-lg border border-slate-700 overflow-hidden">
-            {(["Presence", "Meetings"] as const).map((tab) => (
+          <div className="pointer-events-auto space-y-1.5 self-start md:self-auto">
+            <div className="flex gap-0 rounded-lg border border-slate-500/70 bg-slate-950/70 backdrop-blur-md overflow-hidden shadow-lg">
+              {(["Presence", "Meetings"] as const).map((tab) => (
+                <button
+                  key={tab}
+                  onClick={() => setActiveTab(tab)}
+                  className={`px-3 py-1.5 text-xs transition-colors ${
+                    activeTab === tab
+                      ? "bg-slate-100/20 text-white"
+                      : "bg-transparent text-slate-200/80 hover:text-white hover:bg-white/5"
+                  }`}
+                >
+                  {tab}
+                </button>
+              ))}
+            </div>
+            {activeTab === "Presence" && isMobile && mappableMembers.length > 1 && (
               <button
-                key={tab}
-                onClick={() => setActiveTab(tab)}
-                className={`px-3 py-1.5 text-xs transition-colors ${
-                  activeTab === tab
-                    ? "bg-slate-700 text-white"
-                    : "bg-transparent text-slate-400 hover:text-slate-200"
-                }`}
+                onClick={focusNextMember}
+                className="rounded-md border border-slate-500/70 bg-slate-950/70 backdrop-blur-md px-2.5 py-1 text-[11px] text-slate-100 hover:bg-slate-800 transition-colors shadow-lg"
               >
-                {tab}
+                Focus next location
               </button>
-            ))}
+            )}
           </div>
 
           {/* Tab-specific sidebar content */}
-          {activeTab === "Presence" ? (
-            <PresenceSidebar
-              locations={locations.size}
-              onlineCount={onlineCount}
-            />
-          ) : (
-            <MeetingsSidebar
-              activeMeetings={activeMeetings}
-              currentIdx={selectedMeetingIdx}
-              onSelectMeeting={setSelectedMeetingIdx}
-              onJoin={handleJoinMeeting}
-            />
-          )}
+          <div className="pointer-events-auto self-start md:w-full">
+            {activeTab === "Presence" ? (
+              <PresenceSidebar
+                locations={locations.size}
+                onlineCount={onlineCount}
+                activeTodayCount={members.length}
+              />
+            ) : (
+              <MeetingsSidebar
+                activeMeetings={activeMeetings}
+                currentIdx={selectedMeetingIdx}
+                onSelectMeeting={setSelectedMeetingIdx}
+                onJoin={handleJoinMeeting}
+              />
+            )}
+          </div>
         </div>
       </div>
     </div>
