@@ -165,6 +165,7 @@ function CustomControls({
   playerRef,
   isPaused,
   isMuted,
+  onTogglePlay,
   currentTime,
   duration,
   captions,
@@ -180,6 +181,7 @@ function CustomControls({
   playerRef: React.RefObject<MediaPlayerInstance | null>
   isPaused: boolean
   isMuted: boolean
+  onTogglePlay: () => void
   currentTime: number
   duration: number
   captions: Caption[]
@@ -206,12 +208,11 @@ function CustomControls({
         <Button
           size="icon"
           variant="outline"
-          onClick={() => {
-            if (isPaused) {
-              playerRef.current?.play()
-            } else {
-              playerRef.current?.pause()
-            }
+          className="touch-manipulation"
+          onClick={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            onTogglePlay()
           }}
           title={isPaused ? 'Play' : 'Pause'}
           aria-label={isPaused ? 'Play' : 'Pause'}
@@ -444,6 +445,12 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
 
+  const isIOSLike = useMemo(() => {
+    if (typeof navigator === 'undefined') return false
+    const ua = navigator.userAgent || ''
+    return /iPad|iPhone|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  }, [])
+
   // Compute processing and transcoding states
   const hasAdaptiveStreams = Boolean(hlsManifestUrl || dashManifestUrl)
   const hasStreamSource = Boolean(streamUrl || hasAdaptiveStreams)
@@ -493,7 +500,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       if (hlsManifestUrl) {
         return { src: hlsManifestUrl, type: 'application/x-mpegurl' as const }
       }
-      if (dashManifestUrl) {
+      if (dashManifestUrl && !isIOSLike) {
         return { src: dashManifestUrl, type: 'application/dash+xml' as const }
       }
     }
@@ -513,12 +520,12 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     if (hlsManifestUrl) {
       return { src: hlsManifestUrl, type: 'application/x-mpegurl' as const }
     }
-    if (dashManifestUrl) {
+    if (dashManifestUrl && !isIOSLike) {
       return { src: dashManifestUrl, type: 'application/dash+xml' as const }
     }
 
     return undefined
-  }, [isProcessing, selectedQuality, hlsManifestUrl, dashManifestUrl, effectiveQuality, availableQualities, streamUrl])
+  }, [isProcessing, selectedQuality, hlsManifestUrl, dashManifestUrl, effectiveQuality, availableQualities, streamUrl, isIOSLike])
 
   // Log video source for debugging
   useEffect(() => {
@@ -527,6 +534,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       hlsManifestUrl,
       dashManifestUrl,
       videoState,
+      isIOSLike,
       hasAdaptiveStreams,
       isProcessing,
       isTranscoding
@@ -536,7 +544,46 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       console.log('[VideoPlayer] Available qualities:', availableQualities)
       console.log('[VideoPlayer] Selected quality:', selectedQuality)
     }
-  }, [videoSource, availableQualities, selectedQuality, streamUrl, hlsManifestUrl, dashManifestUrl, videoState, hasAdaptiveStreams, isProcessing, isTranscoding])
+  }, [videoSource, availableQualities, selectedQuality, streamUrl, hlsManifestUrl, dashManifestUrl, videoState, isIOSLike, hasAdaptiveStreams, isProcessing, isTranscoding])
+
+  const tryPlay = useCallback(async () => {
+    const player = playerRef.current
+    if (!player) return
+
+    setPlaybackError(null)
+
+    try {
+      await player.play()
+      return
+    } catch (playErr) {
+      console.error('[VideoPlayer] Primary play() failed:', playErr)
+
+      const provider = player.provider
+      if (provider && 'video' in provider) {
+        const nativeVideo = provider.video as HTMLVideoElement
+        try {
+          nativeVideo.playsInline = true
+          await nativeVideo.play()
+          return
+        } catch (nativeErr) {
+          console.error('[VideoPlayer] Native fallback play() failed:', nativeErr)
+        }
+      }
+
+      setPlaybackError("Playback was blocked on this device. Try another quality or use Download.")
+    }
+  }, [])
+
+  const handleTogglePlayback = useCallback(() => {
+    const player = playerRef.current
+    if (!player) return
+
+    if (player.paused) {
+      void tryPlay()
+    } else {
+      player.pause()
+    }
+  }, [tryPlay])
 
   // Enable captions by default if available
   useEffect(() => {
@@ -944,13 +991,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
                   className="flex-1 pointer-events-auto cursor-pointer"
                   onClick={(e) => {
                     e.preventDefault()
-                    if (playerRef.current) {
-                      if (isPaused) {
-                        playerRef.current.play()
-                      } else {
-                        playerRef.current.pause()
-                      }
-                    }
+                    handleTogglePlayback()
                   }}
                 />
 
@@ -1009,6 +1050,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
           playerRef={playerRef}
           isPaused={isPaused}
           isMuted={isMuted}
+          onTogglePlay={handleTogglePlayback}
           currentTime={currentTime}
           duration={duration}
           captions={captions}
