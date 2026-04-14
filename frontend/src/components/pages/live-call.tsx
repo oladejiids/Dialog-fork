@@ -688,11 +688,16 @@ export default function LiveCall() {
         const decoder = new TextDecoder();
         const message = JSON.parse(decoder.decode(payload));
         if (message.type === 'recording' && message.status) {
-          if (message.status === 'started') {
-            toast.info('Recording started');
+          if (message.status === 'starting') {
+            toast.info('Recording is starting...');
+          } else if (message.status === 'started') {
+            toast.success('Recording started');
             playSound('alert');
-          } else {
+          } else if (message.status === 'stopped') {
             toast.info('Recording stopped');
+            playSound('alert');
+          } else if (message.status === 'failed') {
+            toast.error('Recording failed');
             playSound('alert');
           }
         }

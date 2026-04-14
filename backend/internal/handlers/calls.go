@@ -995,19 +995,20 @@ func (h *Handler) StartRecording(c *gin.Context) {
 		return
 	}
 
-	// Broadcast recording started event to all participants
+	// Broadcast recording starting event to all participants.
+	// "started" is sent later only when egress is actually active.
 	recordingMsg := map[string]interface{}{
 		"type":     "recording",
-		"status":   "started",
+		"status":   "starting",
 		"egressId": egressID,
 	}
 	payload, err := json.Marshal(recordingMsg)
 	if err != nil {
-		slog.Error("failed to marshal recording started message", "err", err)
-		payload = []byte(`{"type": "recording", "status": "started"}`)
+		slog.Error("failed to marshal recording starting message", "err", err)
+		payload = []byte(`{"type": "recording", "status": "starting"}`)
 	}
 	if err := h.publishLiveKitData(call.RoomName, payload); err != nil {
-		slog.Error("failed to broadcast recording started event", "err", err, "room_name", call.RoomName)
+		slog.Error("failed to broadcast recording starting event", "err", err, "room_name", call.RoomName)
 	}
 
 	c.JSON(http.StatusOK, gin.H{
