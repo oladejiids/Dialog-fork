@@ -1131,8 +1131,37 @@ export default function VideoDetailPage() {
     URL.revokeObjectURL(url)
   }, [title, video?.summary, transcript.segments, transcript.text])
 
-  // downloadUrl always points to the original video file (not transcoded versions)
-  const downloadUrl = video?.downloadUrl
+  const isMobileDevice = useMemo(() => {
+    if (typeof navigator === 'undefined') return false
+    return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')
+  }, [])
+
+  const downloadUrl = useMemo(() => {
+    if (!video) return undefined
+    if (!isMobileDevice) {
+      return video.downloadUrl
+    }
+
+    const preferredMobileQualities = ['720p', '480p', '1080p', '360p']
+    const qualities = video.availableQualities ?? {}
+
+    for (const qualityKey of preferredMobileQualities) {
+      const quality = qualities[qualityKey]
+      if (!quality?.downloadUrl) continue
+      const codec = (quality.codec ?? '').toLowerCase()
+      if (!codec || codec === 'h264' || codec.includes('avc')) {
+        return quality.downloadUrl
+      }
+    }
+
+    for (const [key, quality] of Object.entries(qualities)) {
+      if (key === 'original') continue
+      if (!quality?.downloadUrl) continue
+      return quality.downloadUrl
+    }
+
+    return video.downloadUrl
+  }, [video, isMobileDevice])
   const posterUrl = video?.thumbnailUrl
 
   if (loading || checkingTeam) {

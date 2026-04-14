@@ -42,6 +42,10 @@ type VideoWorker struct {
 	transcodePollInterval      time.Duration
 	transcodeMaxRetries        int
 	transcodeRetryDelay        time.Duration
+	transcodeBackfillEnabled   bool
+	transcodeBackfillBatchSize int
+	transcodeStaleThreshold    time.Duration
+	transcodeRequeueCooldown   time.Duration
 	transcodeLocation          string
 	gcpBucket                  string
 	gcpCredentialsJSON         []byte
@@ -51,6 +55,8 @@ type VideoWorker struct {
 	transcodeSlots             chan struct{}                 // Semaphore to limit concurrent transcode jobs
 	cancelFuncs                map[string]context.CancelFunc // Map of videoID to cancel functions
 	cancelMutex                sync.RWMutex                  // Protects cancelFuncs map
+	backfillQueueTimes         map[string]time.Time
+	backfillMutex              sync.Mutex
 	generateTranscriptFn       func(context.Context, string, string, string, string) error
 	generateSummaryFn          func(context.Context, string, string, string, string) error
 }
@@ -110,6 +116,37 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 	if v := strings.TrimSpace(os.Getenv("TRANSCODE_RETRY_DELAY_SECONDS")); v != "" {
 		if parsed, err := strconv.Atoi(v); err == nil && parsed >= 0 {
 			transcodeRetryDelay = time.Duration(parsed) * time.Second
+		}
+	}
+
+	transcodeBackfillEnabled := true
+	if v := strings.TrimSpace(os.Getenv("TRANSCODE_BACKFILL_ENABLED")); v != "" {
+		switch strings.ToLower(v) {
+		case "0", "false", "no", "off":
+			transcodeBackfillEnabled = false
+		case "1", "true", "yes", "on":
+			transcodeBackfillEnabled = true
+		}
+	}
+
+	transcodeBackfillBatchSize := 6
+	if v := strings.TrimSpace(os.Getenv("TRANSCODE_BACKFILL_BATCH_SIZE")); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil && parsed > 0 {
+			transcodeBackfillBatchSize = parsed
+		}
+	}
+
+	transcodeStaleThreshold := 60 * time.Minute
+	if v := strings.TrimSpace(os.Getenv("TRANSCODE_STALE_TRANSCODING_THRESHOLD_MINUTES")); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil && parsed > 0 {
+			transcodeStaleThreshold = time.Duration(parsed) * time.Minute
+		}
+	}
+
+	transcodeRequeueCooldown := 15 * time.Minute
+	if v := strings.TrimSpace(os.Getenv("TRANSCODE_BACKFILL_REQUEUE_COOLDOWN_SECONDS")); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil && parsed >= 0 {
+			transcodeRequeueCooldown = time.Duration(parsed) * time.Second
 		}
 	}
 
@@ -192,6 +229,10 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 		"transcode_target_resolutions", transcodeTargetResolutions,
 		"transcode_poll_interval", transcodePollInterval,
 		"transcode_max_retries", transcodeMaxRetries,
+		"transcode_backfill_enabled", transcodeBackfillEnabled,
+		"transcode_backfill_batch_size", transcodeBackfillBatchSize,
+		"transcode_stale_threshold", transcodeStaleThreshold,
+		"transcode_requeue_cooldown", transcodeRequeueCooldown,
 		"transcode_location", transcodeLocation,
 		"openai_base_url", openAIBaseURL)
 
@@ -209,6 +250,10 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 		transcodePollInterval:      transcodePollInterval,
 		transcodeMaxRetries:        transcodeMaxRetries,
 		transcodeRetryDelay:        transcodeRetryDelay,
+		transcodeBackfillEnabled:   transcodeBackfillEnabled,
+		transcodeBackfillBatchSize: transcodeBackfillBatchSize,
+		transcodeStaleThreshold:    transcodeStaleThreshold,
+		transcodeRequeueCooldown:   transcodeRequeueCooldown,
 		transcodeLocation:          transcodeLocation,
 		gcpBucket:                  gcpBucket,
 		gcpCredentialsJSON:         gcpCredentialsJSON,
@@ -217,6 +262,7 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 		processingSlots:            make(chan struct{}, maxConcurrentJobs),
 		transcodeSlots:             make(chan struct{}, maxConcurrentTranscodes),
 		cancelFuncs:                make(map[string]context.CancelFunc),
+		backfillQueueTimes:         make(map[string]time.Time),
 	}
 	worker.generateTranscriptFn = worker.generateTranscript
 	worker.generateSummaryFn = worker.generateSummary
@@ -460,6 +506,14 @@ func (w *VideoWorker) ProcessTranscodeOnly(videoID, teamID string) {
 		logger := slog.With("video_id", videoID, "team_id", teamID)
 		logger.Info("Starting transcode-only job")
 
+		if err := w.db.WithContext(ctx).
+			Model(&models.Video{}).
+			Where("id = ? AND team_id = ?", videoID, teamID).
+			Update("state", models.VideoStateTranscoding).Error; err != nil {
+			logger.Error("Failed to update video state to transcoding", "error", err)
+			return
+		}
+
 		tmpDir, err := os.MkdirTemp("", "video_transcode_"+videoID)
 		if err != nil {
 			logger.Error("Failed to create transcode temp directory", "error", err)
@@ -484,11 +538,25 @@ func (w *VideoWorker) ProcessTranscodeOnly(videoID, teamID string) {
 
 		if err := w.transcodeVideo(ctx, videoID, teamID, videoPath, tmpDir); err != nil {
 			logger.Error("Transcode-only job failed", "error", err)
+			if stateErr := w.db.WithContext(ctx).
+				Model(&models.Video{}).
+				Where("id = ? AND team_id = ?", videoID, teamID).
+				Update("state", models.VideoStateReady).Error; stateErr != nil {
+				logger.Error("Failed to update video state after transcode-only failure", "error", stateErr)
+			}
 			return
 		}
 
 		if ctx.Err() != nil {
 			logger.Info("Transcode-only job cancelled after transcoding", "reason", ctx.Err())
+			return
+		}
+
+		if err := w.db.WithContext(ctx).
+			Model(&models.Video{}).
+			Where("id = ? AND team_id = ?", videoID, teamID).
+			Update("state", models.VideoStateReady).Error; err != nil {
+			logger.Error("Failed to update video state to ready", "error", err)
 			return
 		}
 

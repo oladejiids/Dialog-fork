@@ -25,13 +25,14 @@ const (
 
 // TranscodedVersion represents a single transcoded video quality
 type TranscodedVersion struct {
-	Key           string `json:"key"`           // Storage key/path for this version (progressive MP4 download)
-	Resolution    string `json:"resolution"`    // e.g., "1080p", "720p", "480p"
-	Width         int    `json:"width"`         // Video width in pixels
-	Height        int    `json:"height"`        // Video height in pixels
-	Bitrate       int    `json:"bitrate"`       // Video bitrate in kbps
-	FileSizeBytes int64  `json:"fileSizeBytes"` // File size in bytes
-	CreatedAt     string `json:"createdAt"`     // ISO timestamp when transcode completed
+	Key           string `json:"key"`             // Storage key/path for this version (progressive MP4 download)
+	Resolution    string `json:"resolution"`      // e.g., "1080p", "720p", "480p"
+	Codec         string `json:"codec,omitempty"` // e.g., "h264", "av1", "vp9"
+	Width         int    `json:"width"`           // Video width in pixels
+	Height        int    `json:"height"`          // Video height in pixels
+	Bitrate       int    `json:"bitrate"`         // Video bitrate in kbps
+	FileSizeBytes int64  `json:"fileSizeBytes"`   // File size in bytes
+	CreatedAt     string `json:"createdAt"`       // ISO timestamp when transcode completed
 }
 
 type StreamManifests struct {

@@ -22,7 +22,7 @@ import (
 )
 
 // transcodeVideoGCP submits a job to Google Cloud Transcoder and waits for completion.
-// After GCP produces VP9 MP4 renditions, downloads them locally and packages into CMAF
+// After GCP produces H.264/AAC MP4 renditions, downloads them locally and packages into CMAF
 // format with DASH/HLS manifests using FFmpeg, matching the FFmpeg transcoder output.
 func (w *VideoWorker) transcodeVideoGCP(ctx context.Context, videoID, teamID, videoPath, tmpDir string) error {
 	const provider = "gcp"
@@ -213,6 +213,7 @@ func (w *VideoWorker) collectGCPRenditions(ctx context.Context, teamID, videoID 
 		versions[quality] = models.TranscodedVersion{
 			Key:           key,
 			Resolution:    quality,
+			Codec:         "h264",
 			Width:         width,
 			Height:        height,
 			Bitrate:       bitrate,
@@ -229,7 +230,7 @@ func (w *VideoWorker) collectGCPRenditions(ctx context.Context, teamID, videoID 
 	return versions, total, nil
 }
 
-// downloadGCPRenditions downloads VP9 MP4 renditions from GCS to local tmpDir for CMAF packaging.
+// downloadGCPRenditions downloads H.264 MP4 renditions from GCS to local tmpDir for CMAF packaging.
 // Returns a map of quality -> local file path.
 func (w *VideoWorker) downloadGCPRenditions(ctx context.Context, teamID, videoID string, qualities []string, tmpDir string) (map[string]string, error) {
 	renditionFiles := make(map[string]string, len(qualities))
@@ -347,14 +348,17 @@ func (w *VideoWorker) buildGCPJobConfig(qualities []string) *transcoderpb.JobCon
 				Key: videoKey,
 				ElementaryStream: &transcoderpb.ElementaryStream_VideoStream{
 					VideoStream: &transcoderpb.VideoStream{
-						CodecSettings: &transcoderpb.VideoStream_Vp9{
-							Vp9: &transcoderpb.VideoStream_Vp9CodecSettings{
-								Profile:      "profile0",
-								WidthPixels:  int32(width),
-								HeightPixels: int32(height),
-								FrameRate:    30,
-								BitrateBps:   int32(videoBitrate * 1000),
-								GopMode: &transcoderpb.VideoStream_Vp9CodecSettings_GopDuration{
+						CodecSettings: &transcoderpb.VideoStream_H264{
+							H264: &transcoderpb.VideoStream_H264CodecSettings{
+								Profile:         "high",
+								Preset:          "veryfast",
+								WidthPixels:     int32(width),
+								HeightPixels:    int32(height),
+								FrameRate:       30,
+								BitrateBps:      int32(videoBitrate * 1000),
+								PixelFormat:     "yuv420p",
+								RateControlMode: "vbr",
+								GopMode: &transcoderpb.VideoStream_H264CodecSettings_GopDuration{
 									GopDuration: &durationpb.Duration{Seconds: 2},
 								},
 							},

@@ -432,6 +432,7 @@ type VideoQualityInfo struct {
 	StreamURL     string `json:"streamUrl" example:"https://example.com/stream/1080p"`
 	DownloadURL   string `json:"downloadUrl" example:"https://example.com/download/1080p"`
 	Resolution    string `json:"resolution" example:"1080p"`
+	Codec         string `json:"codec,omitempty" example:"h264"`
 	Width         int    `json:"width" example:"1920"`
 	Height        int    `json:"height" example:"1080"`
 	Bitrate       int    `json:"bitrate" example:"5000"`

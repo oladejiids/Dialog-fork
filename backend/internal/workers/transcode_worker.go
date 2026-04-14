@@ -97,6 +97,7 @@ func (w *VideoWorker) transcodeVideoMock(ctx context.Context, videoID, teamID st
 		versions[quality] = models.TranscodedVersion{
 			Key:           key,
 			Resolution:    quality,
+			Codec:         "h264",
 			Width:         width,
 			Height:        height,
 			Bitrate:       bitrate,
@@ -120,15 +121,15 @@ func (w *VideoWorker) getQualityProfile(quality string) (width int, height int, 
 
 	switch quality {
 	case "1080p":
-		return 1920, 1080, 3500, 128 // 3500 kbps video (30% reduction from 5000 for AV1 efficiency), 128 kbps audio
+		return 1920, 1080, 5000, 128 // Balanced H.264 bitrate profile
 	case "720p":
-		return 1280, 720, 1500, 128 // 1500 kbps video (30% reduction from 2500 for AV1 efficiency), 128 kbps audio
+		return 1280, 720, 2500, 128 // Balanced H.264 bitrate profile
 	case "480p":
-		return 854, 480, 600, 96 // 600 kbps video (30% reduction from 1000 for AV1 efficiency), 96 kbps audio
+		return 854, 480, 1000, 96 // Balanced H.264 bitrate profile
 	case "360p":
-		return 640, 360, 350, 96 // 350 kbps video (30% reduction from 600 for AV1 efficiency), 96 kbps audio
+		return 640, 360, 600, 96 // Balanced H.264 bitrate profile
 	default:
 		// Default to 720p if unknown quality
-		return 1280, 720, 1500, 128
+		return 1280, 720, 2500, 128
 	}
 }

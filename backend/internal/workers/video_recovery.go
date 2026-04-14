@@ -85,6 +85,7 @@ func (s *VideoRecoveryService) recoverVideos(ctx context.Context) {
 	s.findStuckVideos(ctx)
 	s.findFailedVideos(ctx)
 	s.findStuckRecordings(ctx)
+	s.videoWorker.recoverMissingTranscodes(ctx)
 }
 
 func (s *VideoRecoveryService) findStuckVideos(ctx context.Context) {

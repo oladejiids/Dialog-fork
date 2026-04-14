@@ -456,6 +456,12 @@ func (h *Handler) GetVideo(c *gin.Context) {
 		return
 	}
 
+	if h.VideoWorker != nil && shouldQueueVideoTranscodeBackfill(v) {
+		if queued := h.VideoWorker.QueueOnDemandTranscodeBackfill(v); queued {
+			v.State = models.VideoStateTranscoding
+		}
+	}
+
 	uploaderID := ""
 	var uploaderName string
 	var uploaderAvatar *string
@@ -587,6 +593,7 @@ func (h *Handler) GetVideo(c *gin.Context) {
 				StreamURL:     h.apiURL("/videos/" + v.ID + "/stream/" + quality),
 				DownloadURL:   h.apiURL("/videos/" + v.ID + "/download/" + quality),
 				Resolution:    version.Resolution,
+				Codec:         version.Codec,
 				Width:         version.Width,
 				Height:        version.Height,
 				Bitrate:       version.Bitrate,
@@ -601,6 +608,26 @@ func (h *Handler) GetVideo(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, response)
+}
+
+func shouldQueueVideoTranscodeBackfill(video models.Video) bool {
+	switch video.State {
+	case models.VideoStateReady, models.VideoStateTranscoding:
+	default:
+		return false
+	}
+
+	if len(video.TranscodedVersions) == 0 {
+		return true
+	}
+
+	for _, version := range video.TranscodedVersions {
+		codec := strings.ToLower(strings.TrimSpace(version.Codec))
+		if codec == "h264" || strings.Contains(codec, "avc") {
+			return false
+		}
+	}
+	return true
 }
 
 // UpdateVideo godoc

@@ -412,6 +412,7 @@ export default function SharedVideoPlayer() {
             posterUrl={video.thumbnailUrl}
             videoState={video.state}
             captions={captions}
+            downloadUrl={video.sources.downloadUrl}
             availableQualities={video.availableQualities}
             comments={comments}
             onPlay={handlePlay}
