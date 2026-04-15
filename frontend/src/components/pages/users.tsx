@@ -14,9 +14,42 @@ type TeamMember = {
   avatarUrl: string;
   videoCount: number;
   lastSeenAt?: string;
+  isOnline?: boolean;
 };
 
-function formatLastSeen(lastSeenAt?: string): string {
+type PresenceMember = {
+  id: string;
+  isOnline?: boolean;
+};
+
+function toTimestamp(value?: string): number {
+  if (!value) return Number.NEGATIVE_INFINITY;
+  const parsed = new Date(value).getTime();
+  return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
+}
+
+function sortUsers(users: TeamMember[]): TeamMember[] {
+  return [...users].sort((a, b) => {
+    const aOnline = Boolean(a.isOnline);
+    const bOnline = Boolean(b.isOnline);
+
+    if (aOnline !== bOnline) {
+      return aOnline ? -1 : 1;
+    }
+
+    const aLastSeen = toTimestamp(a.lastSeenAt);
+    const bLastSeen = toTimestamp(b.lastSeenAt);
+
+    if (aLastSeen !== bLastSeen) {
+      return bLastSeen - aLastSeen;
+    }
+
+    return a.name.localeCompare(b.name);
+  });
+}
+
+function formatLastSeen(lastSeenAt?: string, isOnline?: boolean): string {
+  if (isOnline) return "Online";
   if (!lastSeenAt) return "Never";
 
   const now = new Date();
@@ -69,7 +102,31 @@ export default function UsersPage() {
         }
 
         const data: TeamMember[] = await response.json();
-        setUsers(data);
+
+        let onlineUserIDs = new Set<string>();
+        try {
+          const presenceResponse = await fetch(apiUrl("home/presence"), {
+            credentials: "include",
+          });
+          if (presenceResponse.ok) {
+            const presenceMembers: PresenceMember[] =
+              await presenceResponse.json();
+            onlineUserIDs = new Set(
+              presenceMembers
+                .filter((member) => member.isOnline)
+                .map((member) => member.id)
+            );
+          }
+        } catch (presenceError) {
+          console.warn("Failed to load presence data:", presenceError);
+        }
+
+        const usersWithPresence = data.map((user) => ({
+          ...user,
+          isOnline: onlineUserIDs.has(user.userId),
+        }));
+
+        setUsers(sortUsers(usersWithPresence));
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to load users");
       } finally {
@@ -124,12 +181,20 @@ export default function UsersPage() {
                 onClick={() => navigate(`/users/${user.userId}`)}
               >
                 <CardContent className="flex flex-col items-center justify-center p-6 gap-3">
-                  <Avatar className="h-20 w-20">
-                    <AvatarImage src={user.avatarUrl} alt={user.name} />
-                    <AvatarFallback className="text-2xl">
-                      {user.name ? user.name.charAt(0).toUpperCase() : "U"}
-                    </AvatarFallback>
-                  </Avatar>
+                  <div className="relative">
+                    <Avatar className="h-20 w-20">
+                      <AvatarImage src={user.avatarUrl} alt={user.name} />
+                      <AvatarFallback className="text-2xl">
+                        {user.name ? user.name.charAt(0).toUpperCase() : "U"}
+                      </AvatarFallback>
+                    </Avatar>
+                    {user.isOnline && (
+                      <span
+                        className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-emerald-500 ring-2 ring-background"
+                        title="Online"
+                      />
+                    )}
+                  </div>
                   <div className="text-center w-full">
                     <h3 className="font-semibold max-w-full overflow-hidden text-ellipsis">
                       {user.name}
@@ -145,7 +210,7 @@ export default function UsersPage() {
                         </div>
                       )}
                       <div className="inline-block text-[10px] text-muted-foreground/60 bg-muted/30 px-2 py-1 rounded ml-1">
-                        {formatLastSeen(user.lastSeenAt)}
+                        {formatLastSeen(user.lastSeenAt, user.isOnline)}
                       </div>
                     </div>
                   </div>
