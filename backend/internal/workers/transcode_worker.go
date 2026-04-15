@@ -107,7 +107,7 @@ func (w *VideoWorker) transcodeVideoMock(ctx context.Context, videoID, teamID st
 		total += fileSize
 	}
 
-	if err := w.persistTranscodeResults(teamID, videoID, versions, total, nil, completedAt); err != nil {
+	if err := w.persistTranscodeResults(ctx, teamID, videoID, versions, total, nil, completedAt); err != nil {
 		return err
 	}
 

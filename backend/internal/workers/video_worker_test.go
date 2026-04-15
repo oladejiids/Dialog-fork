@@ -632,6 +632,7 @@ func TestRecoverMissingTranscodesSchedulesBackfill(t *testing.T) {
 	t.Setenv("VIDEO_WORKER_SKIP_INFO", "true")
 	t.Setenv("TRANSCODE_PROVIDER", "mock")
 	t.Setenv("TRANSCODE_TARGET_RESOLUTIONS", "720p")
+	t.Setenv("TRANSCODE_BACKGROUND_BACKFILL_ENABLED", "true")
 
 	storageRoot := t.TempDir()
 	store := buckets.LocalStore{Root: storageRoot}

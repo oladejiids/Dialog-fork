@@ -120,7 +120,7 @@ func (w *VideoWorker) transcodeVideoFFmpeg(ctx context.Context, videoID, teamID,
 	totalBytes += adaptiveBytes
 
 	completedAt := time.Now().UTC()
-	if err := w.persistTranscodeResults(teamID, videoID, versions, totalBytes, manifests, completedAt); err != nil {
+	if err := w.persistTranscodeResults(ctx, teamID, videoID, versions, totalBytes, manifests, completedAt); err != nil {
 		w.setTranscodeJobStatus(teamID, videoID, jobID, err)
 		return err
 	}
@@ -273,6 +273,11 @@ func defaultFFmpegCMAFPackager(ctx context.Context, qualities, inputPaths []stri
 
 func (w *VideoWorker) uploadCMAFOutputs(ctx context.Context, teamID, videoID, sourceDir string) (*models.StreamManifests, int64, error) {
 	baseKey := path.Join("transcoded_videos", teamID, videoID, "cmaf")
+	if w.transcodeCleanupEnabled {
+		if err := w.store.DeletePrefix(ctx, baseKey); err != nil {
+			slog.Warn("Failed to clear previous CMAF prefix before upload", "video_id", videoID, "team_id", teamID, "prefix", baseKey, "error", err)
+		}
+	}
 	var uploadedBytes int64
 	var hlsFound, dashFound bool
 

@@ -13,7 +13,7 @@ import (
 // recoverMissingTranscodes scans for ready videos that never finished transcoding and
 // queues transcode-only jobs for them in a capped background batch.
 func (w *VideoWorker) recoverMissingTranscodes(ctx context.Context) {
-	if !w.transcodeBackfillEnabled {
+	if !w.transcodeBackfillEnabled || !w.transcodeBackgroundBackfillEnabled {
 		return
 	}
 

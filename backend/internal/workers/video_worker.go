@@ -29,36 +29,38 @@ import (
 
 // VideoWorker handles video processing tasks
 type VideoWorker struct {
-	db                         *gorm.DB
-	store                      buckets.ObjectStore
-	openAIAPIKey               string
-	openAIBaseURL              string
-	openAIClient               *openai.Client // Reusable HTTP client to prevent connection pool multiplication
-	transcriptProvider         string
-	summaryProvider            string
-	summaryModel               string
-	transcodeProvider          string
-	transcodeTargetResolutions []string
-	transcodePollInterval      time.Duration
-	transcodeMaxRetries        int
-	transcodeRetryDelay        time.Duration
-	transcodeBackfillEnabled   bool
-	transcodeBackfillBatchSize int
-	transcodeStaleThreshold    time.Duration
-	transcodeRequeueCooldown   time.Duration
-	transcodeLocation          string
-	gcpBucket                  string
-	gcpCredentialsJSON         []byte
-	gcpTranscoderProject       string
-	skipInfoProcessing         bool
-	processingSlots            chan struct{}                 // Semaphore to limit concurrent video processing
-	transcodeSlots             chan struct{}                 // Semaphore to limit concurrent transcode jobs
-	cancelFuncs                map[string]context.CancelFunc // Map of videoID to cancel functions
-	cancelMutex                sync.RWMutex                  // Protects cancelFuncs map
-	backfillQueueTimes         map[string]time.Time
-	backfillMutex              sync.Mutex
-	generateTranscriptFn       func(context.Context, string, string, string, string) error
-	generateSummaryFn          func(context.Context, string, string, string, string) error
+	db                                 *gorm.DB
+	store                              buckets.ObjectStore
+	openAIAPIKey                       string
+	openAIBaseURL                      string
+	openAIClient                       *openai.Client // Reusable HTTP client to prevent connection pool multiplication
+	transcriptProvider                 string
+	summaryProvider                    string
+	summaryModel                       string
+	transcodeProvider                  string
+	transcodeTargetResolutions         []string
+	transcodePollInterval              time.Duration
+	transcodeMaxRetries                int
+	transcodeRetryDelay                time.Duration
+	transcodeBackfillEnabled           bool
+	transcodeBackgroundBackfillEnabled bool
+	transcodeBackfillBatchSize         int
+	transcodeStaleThreshold            time.Duration
+	transcodeRequeueCooldown           time.Duration
+	transcodeCleanupEnabled            bool
+	transcodeLocation                  string
+	gcpBucket                          string
+	gcpCredentialsJSON                 []byte
+	gcpTranscoderProject               string
+	skipInfoProcessing                 bool
+	processingSlots                    chan struct{}                 // Semaphore to limit concurrent video processing
+	transcodeSlots                     chan struct{}                 // Semaphore to limit concurrent transcode jobs
+	cancelFuncs                        map[string]context.CancelFunc // Map of videoID to cancel functions
+	cancelMutex                        sync.RWMutex                  // Protects cancelFuncs map
+	backfillQueueTimes                 map[string]time.Time
+	backfillMutex                      sync.Mutex
+	generateTranscriptFn               func(context.Context, string, string, string, string) error
+	generateSummaryFn                  func(context.Context, string, string, string, string) error
 }
 
 // NewVideoWorker creates a new video worker instance
@@ -129,10 +131,30 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 		}
 	}
 
+	transcodeBackgroundBackfillEnabled := false
+	if v := strings.TrimSpace(os.Getenv("TRANSCODE_BACKGROUND_BACKFILL_ENABLED")); v != "" {
+		switch strings.ToLower(v) {
+		case "0", "false", "no", "off":
+			transcodeBackgroundBackfillEnabled = false
+		case "1", "true", "yes", "on":
+			transcodeBackgroundBackfillEnabled = true
+		}
+	}
+
 	transcodeBackfillBatchSize := 6
 	if v := strings.TrimSpace(os.Getenv("TRANSCODE_BACKFILL_BATCH_SIZE")); v != "" {
 		if parsed, err := strconv.Atoi(v); err == nil && parsed > 0 {
 			transcodeBackfillBatchSize = parsed
+		}
+	}
+
+	transcodeCleanupEnabled := true
+	if v := strings.TrimSpace(os.Getenv("TRANSCODE_CLEANUP_ENABLED")); v != "" {
+		switch strings.ToLower(v) {
+		case "0", "false", "no", "off":
+			transcodeCleanupEnabled = false
+		case "1", "true", "yes", "on":
+			transcodeCleanupEnabled = true
 		}
 	}
 
@@ -230,39 +252,43 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 		"transcode_poll_interval", transcodePollInterval,
 		"transcode_max_retries", transcodeMaxRetries,
 		"transcode_backfill_enabled", transcodeBackfillEnabled,
+		"transcode_background_backfill_enabled", transcodeBackgroundBackfillEnabled,
 		"transcode_backfill_batch_size", transcodeBackfillBatchSize,
 		"transcode_stale_threshold", transcodeStaleThreshold,
 		"transcode_requeue_cooldown", transcodeRequeueCooldown,
+		"transcode_cleanup_enabled", transcodeCleanupEnabled,
 		"transcode_location", transcodeLocation,
 		"openai_base_url", openAIBaseURL)
 
 	worker := &VideoWorker{
-		db:                         db,
-		store:                      store,
-		openAIAPIKey:               apiKey,
-		openAIBaseURL:              openAIBaseURL,
-		openAIClient:               openAIClient,
-		transcriptProvider:         provider,
-		summaryProvider:            summaryProvider,
-		summaryModel:               summaryModel,
-		transcodeProvider:          transcodeProvider,
-		transcodeTargetResolutions: transcodeTargetResolutions,
-		transcodePollInterval:      transcodePollInterval,
-		transcodeMaxRetries:        transcodeMaxRetries,
-		transcodeRetryDelay:        transcodeRetryDelay,
-		transcodeBackfillEnabled:   transcodeBackfillEnabled,
-		transcodeBackfillBatchSize: transcodeBackfillBatchSize,
-		transcodeStaleThreshold:    transcodeStaleThreshold,
-		transcodeRequeueCooldown:   transcodeRequeueCooldown,
-		transcodeLocation:          transcodeLocation,
-		gcpBucket:                  gcpBucket,
-		gcpCredentialsJSON:         gcpCredentialsJSON,
-		gcpTranscoderProject:       gcpTranscoderProject,
-		skipInfoProcessing:         skipInfo,
-		processingSlots:            make(chan struct{}, maxConcurrentJobs),
-		transcodeSlots:             make(chan struct{}, maxConcurrentTranscodes),
-		cancelFuncs:                make(map[string]context.CancelFunc),
-		backfillQueueTimes:         make(map[string]time.Time),
+		db:                                 db,
+		store:                              store,
+		openAIAPIKey:                       apiKey,
+		openAIBaseURL:                      openAIBaseURL,
+		openAIClient:                       openAIClient,
+		transcriptProvider:                 provider,
+		summaryProvider:                    summaryProvider,
+		summaryModel:                       summaryModel,
+		transcodeProvider:                  transcodeProvider,
+		transcodeTargetResolutions:         transcodeTargetResolutions,
+		transcodePollInterval:              transcodePollInterval,
+		transcodeMaxRetries:                transcodeMaxRetries,
+		transcodeRetryDelay:                transcodeRetryDelay,
+		transcodeBackfillEnabled:           transcodeBackfillEnabled,
+		transcodeBackgroundBackfillEnabled: transcodeBackgroundBackfillEnabled,
+		transcodeBackfillBatchSize:         transcodeBackfillBatchSize,
+		transcodeStaleThreshold:            transcodeStaleThreshold,
+		transcodeRequeueCooldown:           transcodeRequeueCooldown,
+		transcodeCleanupEnabled:            transcodeCleanupEnabled,
+		transcodeLocation:                  transcodeLocation,
+		gcpBucket:                          gcpBucket,
+		gcpCredentialsJSON:                 gcpCredentialsJSON,
+		gcpTranscoderProject:               gcpTranscoderProject,
+		skipInfoProcessing:                 skipInfo,
+		processingSlots:                    make(chan struct{}, maxConcurrentJobs),
+		transcodeSlots:                     make(chan struct{}, maxConcurrentTranscodes),
+		cancelFuncs:                        make(map[string]context.CancelFunc),
+		backfillQueueTimes:                 make(map[string]time.Time),
 	}
 	worker.generateTranscriptFn = worker.generateTranscript
 	worker.generateSummaryFn = worker.generateSummary
