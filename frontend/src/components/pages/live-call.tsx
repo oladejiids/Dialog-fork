@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/dialog";
 import { useSidebar } from '@/components/ui/sidebar';
 import { activityTracker } from '@/lib/activity-tracker';
+import type { TasksPageLocationState } from '@/types/tasks';
 
 import { LiveCallLayout } from '@/components/livekit/live-call-layout';
 import { CustomVideoConference } from '@/components/livekit/custom-video-conference';
@@ -41,8 +42,10 @@ type CallMetadata = {
   id: string;
   title: string;
   description?: string;
+  projectSlug?: string;
   meetingCode?: string;
   status: string;
+  startedAt?: string;
   scheduledStartTime?: string;
   scheduledEndTime?: string;
 };
@@ -599,6 +602,7 @@ export default function LiveCall() {
     isRecording,
     isRecordingStarting,
     isOrganizer,
+    projectRole,
     canRecord,
     isMinimized,
     error: callError,
@@ -659,16 +663,6 @@ export default function LiveCall() {
       navigate(`/signup?invite=${meetingCode}&guest=true&returnTo=${returnTo}`, { replace: true });
     }
   }, [isAuthenticated, authLoading, meetingCode, navigate]);
-
-  // Cleanup on unmount - ensure media sources are released
-  useEffect(() => {
-    return () => {
-      if (hasJoined) {
-        console.log('[LiveCall] Component unmounting, leaving call to release resources');
-        leaveCall();
-      }
-    };
-  }, [hasJoined, leaveCall]);
 
   useEffect(() => {
     if (hasJoined && meetingCode) {
@@ -1166,6 +1160,27 @@ export default function LiveCall() {
     navigate('/');
   };
 
+  const canCreateTaskFromMeeting =
+    !!meetingCode &&
+    !!callInfo?.title &&
+    !!projectRole &&
+    projectRole.toLowerCase() !== "guest";
+
+  const handleCreateTaskFromMeeting = () => {
+    if (!meetingCode || !callInfo?.title) return;
+    const state: TasksPageLocationState = {
+      createFromMeeting: {
+        type: "meeting",
+        meetingCode,
+        meetingTitle: callInfo.title,
+        meetingTimestamp: callInfo.startedAt || callInfo.scheduledStartTime || null,
+        projectSlug: callInfo.projectSlug,
+      },
+    };
+    minimizeCall();
+    navigate('/tasks', { state });
+  };
+
 
   // -- Renders --
 
@@ -1344,6 +1359,9 @@ export default function LiveCall() {
               canRecord={canRecord}
               onDisconnect={handleLeave}
               captionsEnabled={captionsEnabled}
+              onCreateTaskFromMeeting={handleCreateTaskFromMeeting}
+              canCreateTaskFromMeeting={canCreateTaskFromMeeting}
+              createTaskFromMeetingDisabledHint="Members only"
               onToggleCaptions={() => {
                 const newState = !captionsEnabled;
                 setCaptionsEnabled(newState);

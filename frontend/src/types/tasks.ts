@@ -8,6 +8,23 @@ export type ApiTaskAssignee = {
   assignedAt: string;
 };
 
+export type MeetingTaskSource = {
+  type: "meeting";
+  meetingCode: string;
+  meetingTitle: string;
+  meetingTimestamp?: string | null;
+};
+
+export type TaskSource = MeetingTaskSource;
+
+export type TasksPageCreateFromMeetingState = MeetingTaskSource & {
+  projectSlug?: string;
+};
+
+export type TasksPageLocationState = {
+  createFromMeeting?: TasksPageCreateFromMeetingState;
+};
+
 export type ApiTask = {
   id: number;
   teamId: string;
@@ -28,6 +45,7 @@ export type ApiTask = {
   createdBy: string;
   createdByName: string;
   permalink: string;
+  source?: TaskSource | null;
   createdAt: string;
   updatedAt: string;
   children?: ApiTask[];
@@ -112,6 +130,7 @@ export type TaskView = {
   dependencies: number[];
   dependencyTasks: TaskView[];
   updatedAt: string;
+  source: TaskSource | null;
   raw: ApiTask;
   parentTaskId: number | null;
   children: TaskView[];

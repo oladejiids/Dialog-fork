@@ -109,6 +109,7 @@ export function buildTaskView(
     dueDate: task.dueDate || null,
     dependencies: task.dependencies || [],
     updatedAt: task.updatedAt,
+    source: task.source || null,
     raw: task,
     dependencyTasks: (task.dependencyTasks || []).map((dt) =>
       buildTaskView(dt, projectName, membersMap, depth + 1)

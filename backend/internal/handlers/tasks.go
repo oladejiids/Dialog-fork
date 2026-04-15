@@ -37,11 +37,26 @@ type TaskPayload struct {
 	CreatedBy       string                `json:"createdBy"`
 	CreatedByName   string                `json:"createdByName"`
 	Permalink       string                `json:"permalink"`
+	Source          *TaskSourcePayload    `json:"source,omitempty"`
 	CreatedAt       time.Time             `json:"createdAt"`
 	UpdatedAt       time.Time             `json:"updatedAt"`
 	Dependencies    []int64               `json:"dependencies,omitempty"`
 	DependencyTasks []TaskPayload         `json:"dependencyTasks,omitempty"`
 	Children        []TaskPayload         `json:"children,omitempty"`
+}
+
+type TaskSourcePayload struct {
+	Type             string     `json:"type"`
+	MeetingCode      string     `json:"meetingCode,omitempty"`
+	MeetingTitle     string     `json:"meetingTitle,omitempty"`
+	MeetingTimestamp *time.Time `json:"meetingTimestamp,omitempty"`
+}
+
+type TaskSourceCreateRequest struct {
+	Type             string  `json:"type"`
+	MeetingCode      string  `json:"meetingCode"`
+	MeetingTitle     string  `json:"meetingTitle"`
+	MeetingTimestamp *string `json:"meetingTimestamp"`
 }
 
 var defaultTaskStates = []models.TaskStatePreset{
@@ -85,6 +100,7 @@ func (h *Handler) toTaskPayload(task models.Task, parentNumber *int64, depIDsMap
 						Title:       t.Title,
 						State:       t.State,
 						Progress:    t.Progress,
+						Source:      buildTaskSourcePayload(t),
 						CreatedAt:   t.CreatedAt,
 						UpdatedAt:   t.UpdatedAt,
 					})
@@ -115,6 +131,7 @@ func (h *Handler) toTaskPayload(task models.Task, parentNumber *int64, depIDsMap
 		CreatedBy:       task.CreatedBy,
 		CreatedByName:   task.CreatedByName,
 		Permalink:       permalink,
+		Source:          buildTaskSourcePayload(task),
 		CreatedAt:       task.CreatedAt,
 		UpdatedAt:       task.UpdatedAt,
 		Dependencies:    depNumbers,
@@ -142,6 +159,7 @@ func (h *Handler) fetchTaskDependencies(taskID uint) []TaskPayload {
 			Title:       t.Title,
 			State:       t.State,
 			Progress:    t.Progress,
+			Source:      buildTaskSourcePayload(t),
 			CreatedAt:   t.CreatedAt,
 			UpdatedAt:   t.UpdatedAt,
 		})
@@ -202,6 +220,47 @@ func parseDateOnlyOrRFC3339(value string) (*time.Time, error) {
 		return &tt, nil
 	}
 	return nil, errors.New("invalid date")
+}
+
+func parseTaskSourceTimestamp(value *string) (*time.Time, error) {
+	if value == nil {
+		return nil, nil
+	}
+	trimmed := strings.TrimSpace(*value)
+	if trimmed == "" {
+		return nil, nil
+	}
+	if parsed, err := time.Parse(time.RFC3339, trimmed); err == nil {
+		return &parsed, nil
+	}
+	if parsed, err := parseDateOnlyOrRFC3339(trimmed); err == nil {
+		return parsed, nil
+	}
+	return nil, errors.New("invalid source timestamp")
+}
+
+func buildTaskSourcePayload(task models.Task) *TaskSourcePayload {
+	if task.SourceType == nil {
+		return nil
+	}
+	sourceType := strings.ToLower(strings.TrimSpace(*task.SourceType))
+	if sourceType == "" {
+		return nil
+	}
+
+	payload := &TaskSourcePayload{
+		Type: sourceType,
+	}
+	if sourceType == "meeting" {
+		if task.SourceMeetingCode != nil {
+			payload.MeetingCode = *task.SourceMeetingCode
+		}
+		if task.SourceMeetingTitle != nil {
+			payload.MeetingTitle = *task.SourceMeetingTitle
+		}
+		payload.MeetingTimestamp = task.SourceMeetingTimestamp
+	}
+	return payload
 }
 
 // ListTasks returns tasks for the current team with optional filters.
@@ -487,18 +546,19 @@ func (h *Handler) ListProjectTasks(c *gin.Context) {
 // CreateTask creates a new task with per-project numbering.
 func (h *Handler) CreateTask(c *gin.Context) {
 	var body struct {
-		Title            string   `json:"title"`
-		Description      string   `json:"description"`
-		ProjectSlug      string   `json:"projectSlug"`
-		Subproject       *string  `json:"subproject"`
-		State            string   `json:"state"`
-		Progress         int      `json:"progress"`
-		Tags             []string `json:"tags"`
-		DueDate          *string  `json:"dueDate"`
-		Assignees        []string `json:"assignees"`
-		ParentTaskID     *uint    `json:"parentTaskId"`
-		ParentTaskNumber *int64   `json:"parentTaskNumber"`
-		Dependencies     []int64  `json:"dependencies"`
+		Title            string                   `json:"title"`
+		Description      string                   `json:"description"`
+		ProjectSlug      string                   `json:"projectSlug"`
+		Subproject       *string                  `json:"subproject"`
+		State            string                   `json:"state"`
+		Progress         int                      `json:"progress"`
+		Tags             []string                 `json:"tags"`
+		DueDate          *string                  `json:"dueDate"`
+		Assignees        []string                 `json:"assignees"`
+		ParentTaskID     *uint                    `json:"parentTaskId"`
+		ParentTaskNumber *int64                   `json:"parentTaskNumber"`
+		Dependencies     []int64                  `json:"dependencies"`
+		Source           *TaskSourceCreateRequest `json:"source"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil || strings.TrimSpace(body.Title) == "" || strings.TrimSpace(body.ProjectSlug) == "" {
 		respondError(c, http.StatusBadRequest, "invalid request")
@@ -516,6 +576,32 @@ func (h *Handler) CreateTask(c *gin.Context) {
 		if t, err := parseDateOnlyOrRFC3339(*body.DueDate); err == nil {
 			dueTime = t
 		}
+	}
+	var sourceType *string
+	var sourceMeetingCode *string
+	var sourceMeetingTitle *string
+	var sourceMeetingTimestamp *time.Time
+	if body.Source != nil {
+		sourceTypeValue := strings.ToLower(strings.TrimSpace(body.Source.Type))
+		if sourceTypeValue != "meeting" {
+			respondError(c, http.StatusBadRequest, "source type must be meeting")
+			return
+		}
+		meetingCode := strings.TrimSpace(body.Source.MeetingCode)
+		meetingTitle := strings.TrimSpace(body.Source.MeetingTitle)
+		if meetingCode == "" || meetingTitle == "" {
+			respondError(c, http.StatusBadRequest, "meeting source requires meetingCode and meetingTitle")
+			return
+		}
+		parsedSourceTimestamp, err := parseTaskSourceTimestamp(body.Source.MeetingTimestamp)
+		if err != nil {
+			respondError(c, http.StatusBadRequest, "invalid source meetingTimestamp")
+			return
+		}
+		sourceType = &sourceTypeValue
+		sourceMeetingCode = &meetingCode
+		sourceMeetingTitle = &meetingTitle
+		sourceMeetingTimestamp = parsedSourceTimestamp
 	}
 	validSubproject, err := h.validateProjectWorkstream(teamID, strings.TrimSpace(body.ProjectSlug), body.Subproject)
 	if err != nil {
@@ -605,12 +691,16 @@ func (h *Handler) CreateTask(c *gin.Context) {
 			}
 			return normalizeProgress(body.Progress)
 		}(),
-		Tags:           tagsJSON,
-		DueDate:        dueTime,
-		ParentTaskID:   body.ParentTaskID,
-		CreatedBy:      userID,
-		CreatedByName:  createdByName,
-		CreatedByEmail: createdByEmail,
+		Tags:                   tagsJSON,
+		DueDate:                dueTime,
+		ParentTaskID:           body.ParentTaskID,
+		SourceType:             sourceType,
+		SourceMeetingCode:      sourceMeetingCode,
+		SourceMeetingTitle:     sourceMeetingTitle,
+		SourceMeetingTimestamp: sourceMeetingTimestamp,
+		CreatedBy:              userID,
+		CreatedByName:          createdByName,
+		CreatedByEmail:         createdByEmail,
 	}
 
 	err = h.DB.Transaction(func(tx *gorm.DB) error {

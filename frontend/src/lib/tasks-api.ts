@@ -10,6 +10,7 @@ import type {
   ProjectVerticalStateCard,
   ProjectVerticalStateHistoryEntry,
   ProjectWorkstream,
+  TaskSource,
   TaskActivity,
 } from "@/types/tasks";
 
@@ -117,6 +118,7 @@ export type CreateTaskPayload = {
   assignees?: string[];
   dependencies?: number[];
   parentTaskNumber?: number | null;
+  source?: TaskSource | null;
 };
 
 export async function createTask(payload: CreateTaskPayload): Promise<ApiTask> {

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useDialog } from "@/context/DialogContext";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -55,7 +56,9 @@ import type {
   ProjectOption,
   ProjectProgressSnapshot,
   ProjectVerticalStateHistoryEntry,
+  TaskSource,
   TaskFormState,
+  TasksPageLocationState,
   TaskView,
 } from "@/types/tasks";
 import {
@@ -80,6 +83,8 @@ import { VerticalStateHistory } from "../tasks/vertical-state-history";
 // --- Main Page Component ---
 
 export default function TasksPage() {
+  const location = useLocation();
+  const navigate = useNavigate();
   const { confirm } = useDialog();
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
@@ -130,6 +135,9 @@ export default function TasksPage() {
   const [createTaskDefaults, setCreateTaskDefaults] = useState<
     Partial<TaskFormState>
   >({});
+  const [createTaskSource, setCreateTaskSource] = useState<TaskSource | null>(
+    null,
+  );
 
   const [viewMode, setViewMode] = useState<"list" | "grid">("list");
   const [projectMembers, setProjectMembers] = useState<
@@ -178,6 +186,31 @@ export default function TasksPage() {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
+
+  useEffect(() => {
+    const state = location.state as TasksPageLocationState | null;
+    const createFromMeeting = state?.createFromMeeting;
+    if (!createFromMeeting) return;
+
+    const projectSlugFromFilters =
+      filters.project !== "all" ? filters.project : undefined;
+    setCreateTaskDefaults({
+      projectSlug: createFromMeeting.projectSlug || projectSlugFromFilters || "",
+      state: "Todo",
+    });
+    setCreateTaskSource({
+      type: "meeting",
+      meetingCode: createFromMeeting.meetingCode,
+      meetingTitle: createFromMeeting.meetingTitle,
+      meetingTimestamp: createFromMeeting.meetingTimestamp || null,
+    });
+    setIsCreateOpen(true);
+
+    navigate(`${location.pathname}${location.search}`, {
+      replace: true,
+      state: null,
+    });
+  }, [location, navigate, filters.project]);
 
   // Keyboard shortcut for new task
   useEffect(() => {
@@ -691,6 +724,7 @@ export default function TasksPage() {
   };
 
   const handleOpenCreate = (status?: string, projectSlug?: string) => {
+    setCreateTaskSource(null);
     if (status && projectSlug) {
       setCreateTaskDefaults({ state: status, projectSlug });
     } else {
@@ -1188,7 +1222,12 @@ export default function TasksPage() {
       {/* Modals & Sheets (Reusing existing components logic but they will be updated later per user request) */}
       <TaskDialog
         open={isCreateOpen}
-        onOpenChange={setIsCreateOpen}
+        onOpenChange={(open) => {
+          setIsCreateOpen(open);
+          if (!open) {
+            setCreateTaskSource(null);
+          }
+        }}
         initialDefaults={createTaskDefaults}
         onSubmit={async (v: TaskFormState) => {
           try {
@@ -1203,6 +1242,7 @@ export default function TasksPage() {
               dependencies: v.dependencies,
               dueDate: v.dueDate,
               parentTaskNumber: v.parentTaskNumber,
+              source: createTaskSource || undefined,
             };
 
             const parentTask = await createTask(payload);
@@ -1224,6 +1264,7 @@ export default function TasksPage() {
             }
 
             setIsCreateOpen(false);
+            setCreateTaskSource(null);
             setRefreshNonce((n) => n + 1);
             toast.success("Task created");
           } catch (err: any) {

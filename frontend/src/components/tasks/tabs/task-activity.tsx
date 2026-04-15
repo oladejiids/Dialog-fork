@@ -13,6 +13,12 @@ export function TaskActivity({ task, nonce }: { task: TaskView; nonce: number })
   const navigate = useNavigate();
   const [videos, setVideos] = useState<TaskReflectionVideo[]>([]);
   const [loading, setLoading] = useState(false);
+  const meetingSource = task.source?.type === "meeting" ? task.source : null;
+  const sourceTimestamp = meetingSource?.meetingTimestamp
+    ? new Date(meetingSource.meetingTimestamp)
+    : null;
+  const hasValidSourceTimestamp =
+    sourceTimestamp !== null && !Number.isNaN(sourceTimestamp.getTime());
 
   useEffect(() => {
     let mounted = true;
@@ -50,15 +56,23 @@ export function TaskActivity({ task, nonce }: { task: TaskView; nonce: number })
             <span className="text-xs font-medium uppercase tracking-wider">
               Created from meeting
             </span>
-            <span className="text-[10px] bg-white/5 px-2 py-0.5 rounded text-white/20 font-medium normal-case tracking-normal ml-2">
-              Coming Soon
-            </span>
           </div>
         </div>
-        <div className="p-4 bg-[#262626] rounded-xl border border-white/[0.04] space-y-1 opacity-40 pointer-events-none select-none">
-          <p className="text-sm font-medium text-white">Design Review</p>
-          <p className="text-xs text-[#858699]">Dec 12, 11:30am - 12:30pm</p>
-        </div>
+        {meetingSource ? (
+          <div className="p-4 bg-[#262626] rounded-xl border border-white/[0.04] space-y-1">
+            <p className="text-sm font-medium text-white">{meetingSource.meetingTitle}</p>
+            <p className="text-xs text-[#858699]">Meeting code: {meetingSource.meetingCode}</p>
+            {hasValidSourceTimestamp && (
+              <p className="text-xs text-[#858699]">
+                {format(sourceTimestamp as Date, "MMM d, h:mm a")}
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className="p-4 bg-[#262626]/30 rounded-xl border border-white/[0.04] text-center border-dashed">
+            <p className="text-xs text-[#858699]">No meeting source</p>
+          </div>
+        )}
       </div>
 
       {/* Video updates */}
