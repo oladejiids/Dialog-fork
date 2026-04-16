@@ -24,6 +24,13 @@ type Task struct {
 	SourceMeetingCode      *string        `gorm:"size:32" json:"sourceMeetingCode,omitempty"`
 	SourceMeetingTitle     *string        `gorm:"size:255" json:"sourceMeetingTitle,omitempty"`
 	SourceMeetingTimestamp *time.Time     `json:"sourceMeetingTimestamp,omitempty"`
+	SourceChatArea         *string        `gorm:"size:64" json:"sourceChatArea,omitempty"`
+	SourceChatScope        *string        `gorm:"size:32" json:"sourceChatScope,omitempty"`
+	SourceContextID        *string        `gorm:"size:64" json:"sourceContextId,omitempty"`
+	SourceContextTitle     *string        `gorm:"size:255" json:"sourceContextTitle,omitempty"`
+	SourceItemID           *string        `gorm:"size:64" json:"sourceItemId,omitempty"`
+	SourcePreview          *string        `gorm:"size:500" json:"sourcePreview,omitempty"`
+	SourceCapturedAt       *time.Time     `json:"sourceCapturedAt,omitempty"`
 	CreatedBy              string         `gorm:"size:36;index" json:"createdBy"`
 	CreatedByName          string         `gorm:"size:255" json:"createdByName"`
 	CreatedByEmail         string         `gorm:"size:255" json:"createdByEmail"`

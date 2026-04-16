@@ -29,7 +29,8 @@ import {
 } from "@/components/ui/dialog";
 import { useSidebar } from '@/components/ui/sidebar';
 import { activityTracker } from '@/lib/activity-tracker';
-import type { TasksPageLocationState } from '@/types/tasks';
+import type { ChatTaskSource, TasksPageLocationState } from '@/types/tasks';
+import { CreateTaskFromChatDialog } from '@/components/tasks/create-task-from-chat-dialog';
 
 import { LiveCallLayout } from '@/components/livekit/live-call-layout';
 import { CustomVideoConference } from '@/components/livekit/custom-video-conference';
@@ -49,6 +50,12 @@ type CallMetadata = {
   scheduledStartTime?: string;
   scheduledEndTime?: string;
 };
+
+function truncateTaskText(value: string, max: number): string {
+  const trimmed = value.trim();
+  if (trimmed.length <= max) return trimmed;
+  return `${trimmed.slice(0, max - 3)}...`;
+}
 
 // Helper component to handle sidebar collapse on join
 function SidebarHandler({ hasJoined, isMinimized }: { hasJoined: boolean; isMinimized: boolean }) {
@@ -615,6 +622,10 @@ export default function LiveCall() {
 
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const [isCreateChatTaskOpen, setIsCreateChatTaskOpen] = useState(false);
+  const [createChatTaskSource, setCreateChatTaskSource] = useState<ChatTaskSource | null>(null);
+  const [createChatTaskTitle, setCreateChatTaskTitle] = useState("");
+  const [createChatTaskDescription, setCreateChatTaskDescription] = useState("");
   const seenMessageIds = useRef<Set<string>>(new Set());
   
   // Caption configuration
@@ -1165,6 +1176,8 @@ export default function LiveCall() {
     !!callInfo?.title &&
     !!projectRole &&
     projectRole.toLowerCase() !== "guest";
+  const canCreateTaskFromChat =
+    !!projectRole && projectRole.toLowerCase() !== "guest";
 
   const handleCreateTaskFromMeeting = () => {
     if (!meetingCode || !callInfo?.title) return;
@@ -1179,6 +1192,56 @@ export default function LiveCall() {
     };
     minimizeCall();
     navigate('/tasks', { state });
+  };
+
+  const openChatTaskDialog = (source: ChatTaskSource, title: string, description: string) => {
+    setCreateChatTaskSource(source);
+    setCreateChatTaskTitle(title);
+    setCreateChatTaskDescription(description);
+    setIsCreateChatTaskOpen(true);
+  };
+
+  const handleCreateTaskFromChatThread = () => {
+    if (!meetingCode) return;
+    const contextTitle = callInfo?.title || `Meeting ${meetingCode}`;
+    const source: ChatTaskSource = {
+      type: "chat",
+      chatArea: "call_chat",
+      scope: "thread",
+      contextId: meetingCode,
+      contextTitle,
+      preview: "Task created from call chat thread",
+      capturedAt: new Date().toISOString(),
+    };
+    const title = truncateTaskText(`Follow up: ${contextTitle}`, 96);
+    const description = `Chat thread context: ${contextTitle}\n\n> Capture follow-ups from this live call chat thread.`;
+    openChatTaskDialog(source, title, description);
+  };
+
+  const handleCreateTaskFromChatMessage = (message: {
+    id: string;
+    text: string;
+    senderName: string;
+    createdAt: string;
+    commentType?: string;
+  }) => {
+    if (!meetingCode) return;
+    const contextTitle = callInfo?.title || `Meeting ${meetingCode}`;
+    const cleanedText = message.text.trim();
+    const messagePreview = truncateTaskText(cleanedText, 220);
+    const source: ChatTaskSource = {
+      type: "chat",
+      chatArea: "call_chat",
+      scope: "message",
+      contextId: meetingCode,
+      contextTitle,
+      itemId: message.id,
+      preview: messagePreview,
+      capturedAt: message.createdAt || new Date().toISOString(),
+    };
+    const title = truncateTaskText(cleanedText || `Follow up from ${message.senderName}`, 96);
+    const description = `From ${contextTitle}\n\n> ${message.senderName}: ${cleanedText || "(no content)"}`;
+    openChatTaskDialog(source, title, description);
   };
 
 
@@ -1279,6 +1342,10 @@ export default function LiveCall() {
       meetingCode={meetingCode}
       isRecording={isRecording}
       isRecordingStarting={isRecordingStarting}
+      onCreateTaskFromChatThread={handleCreateTaskFromChatThread}
+      onCreateTaskFromChatMessage={handleCreateTaskFromChatMessage}
+      canCreateTaskFromChat={canCreateTaskFromChat}
+      createTaskFromChatDisabledHint="Members only"
     >
       <div className="w-full h-full flex flex-col bg-background">
         <div className={cn(
@@ -1378,6 +1445,23 @@ export default function LiveCall() {
               }}
             />
           </div>
+
+        <CreateTaskFromChatDialog
+          open={isCreateChatTaskOpen}
+          onOpenChange={(open) => {
+            setIsCreateChatTaskOpen(open);
+            if (!open) {
+              setCreateChatTaskSource(null);
+            }
+          }}
+          source={createChatTaskSource}
+          initialTitle={createChatTaskTitle}
+          initialDescription={createChatTaskDescription}
+          initialProjectSlug={callInfo?.projectSlug}
+          knownProjectRole={projectRole}
+          knownRoleProjectSlug={callInfo?.projectSlug || null}
+          membersOnlyHint="Members only"
+        />
 
         <AlertDialog open={showInactivityWarning} onOpenChange={setShowInactivityWarning}>
           <AlertDialogContent>

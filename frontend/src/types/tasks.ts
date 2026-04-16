@@ -15,7 +15,18 @@ export type MeetingTaskSource = {
   meetingTimestamp?: string | null;
 };
 
-export type TaskSource = MeetingTaskSource;
+export type ChatTaskSource = {
+  type: "chat";
+  chatArea: "call_chat" | "broadcast_thread" | "video_comments" | string;
+  scope: "thread" | "message";
+  contextId: string;
+  contextTitle: string;
+  itemId?: string;
+  preview?: string;
+  capturedAt?: string | null;
+};
+
+export type TaskSource = MeetingTaskSource | ChatTaskSource;
 
 export type TasksPageCreateFromMeetingState = MeetingTaskSource & {
   projectSlug?: string;

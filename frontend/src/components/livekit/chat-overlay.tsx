@@ -1,6 +1,6 @@
 import { RemoteParticipant, Room, RoomEvent } from 'livekit-client';
 import { Button } from '@/components/ui/button';
-import { Loader2, X, Send, Reply } from 'lucide-react';
+import { Loader2, X, Send, Reply, ListTodo } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useAuth } from '@/context/AuthContext';
@@ -29,6 +29,16 @@ interface ChatOverlayProps {
     meetingCode?: string;
     displayName?: string;
     isRecordingBot?: boolean;
+    onCreateTaskFromThread?: () => void;
+    onCreateTaskFromMessage?: (message: {
+        id: string;
+        text: string;
+        senderName: string;
+        createdAt: string;
+        commentType?: string;
+    }) => void;
+    canCreateTask?: boolean;
+    createTaskDisabledHint?: string;
 }
 
 interface ChatMessage {
@@ -83,7 +93,18 @@ const normalizeLinkPreviews = (value: unknown): LinkPreview[] | undefined => {
 type ChatFilter = 'all' | 'messages' | 'captions';
 type OverlayTab = 'chat' | 'files';
 
-export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isRecordingBot = false }: ChatOverlayProps) {
+export function ChatOverlay({
+    room,
+    show,
+    onClose,
+    meetingCode,
+    displayName,
+    isRecordingBot = false,
+    onCreateTaskFromThread,
+    onCreateTaskFromMessage,
+    canCreateTask = false,
+    createTaskDisabledHint = 'Members only',
+}: ChatOverlayProps) {
     const { profile } = useAuth();
     const isMobile = useIsMobile();
     const senderName = displayName || profile?.name || 'Guest';
@@ -102,6 +123,9 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
     const [filesLoading, setFilesLoading] = useState(false);
     const scrollRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
+    const showCreateTaskAction = !!onCreateTaskFromThread || !!onCreateTaskFromMessage;
+    const createTaskEnabled = showCreateTaskAction && canCreateTask;
+    const createTaskActionTitle = createTaskEnabled ? 'Create task from chat' : createTaskDisabledHint;
 
     useEffect(() => {
         if (scrollRef.current) {
@@ -611,8 +635,23 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                         Files
                     </button>
                 </div>
-                {!isRecordingBot && !isMobile && (
+                {!isRecordingBot && (
                     <div className="flex items-center gap-1">
+                        {activeTab === 'chat' && showCreateTaskAction && (
+                            <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-8 w-8"
+                                title={createTaskActionTitle}
+                                onClick={() => {
+                                    if (!createTaskEnabled) return;
+                                    onCreateTaskFromThread?.();
+                                }}
+                                disabled={!createTaskEnabled}
+                            >
+                                <ListTodo className="size-4" />
+                            </Button>
+                        )}
                         {activeTab === 'chat' && (
                             <>
                         <Button 
@@ -641,15 +680,17 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                         </Button>
                             </>
                         )}
-                        <Button 
-                            variant="ghost" 
-                            size="icon" 
-                            className="h-8 w-8 ml-1"
-                            onClick={onClose} 
-                            title="Close Chat"
-                        >
-                            <X className="size-4" />
-                        </Button>
+                        {!isMobile && (
+                            <Button 
+                                variant="ghost" 
+                                size="icon" 
+                                className="h-8 w-8 ml-1"
+                                onClick={onClose} 
+                                title="Close Chat"
+                            >
+                                <X className="size-4" />
+                            </Button>
+                        )}
                     </div>
                 )}
             </div>
@@ -724,6 +765,30 @@ export function ChatOverlay({ room, show, onClose, meetingCode, displayName, isR
                                                 title="Reply"
                                             >
                                                 <Reply className="size-3" />
+                                            </Button>
+                                        )}
+                                        {showCreateTaskAction && (
+                                            <Button
+                                                variant="ghost"
+                                                size="icon"
+                                                className={cn(
+                                                    "h-4 w-4 p-0",
+                                                    !isMobile && "opacity-0 group-hover:opacity-100 transition-opacity"
+                                                )}
+                                                title={createTaskActionTitle}
+                                                disabled={!createTaskEnabled}
+                                                onClick={() => {
+                                                    if (!createTaskEnabled) return;
+                                                    onCreateTaskFromMessage?.({
+                                                        id: msg.id,
+                                                        text: msg.text,
+                                                        senderName: msg.senderName,
+                                                        createdAt: msg.createdAt,
+                                                        commentType: msg.commentType,
+                                                    });
+                                                }}
+                                            >
+                                                <ListTodo className="size-3" />
                                             </Button>
                                         )}
                                     </div>

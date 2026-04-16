@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { Clock, MoreHorizontal, Trash2, MessageCircle, ChevronDown, Reply } from 'lucide-react'
+import { Clock, MoreHorizontal, Trash2, MessageCircle, ChevronDown, Reply, ListTodo } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { commentMarkdownComponents } from '@/lib/markdown-components'
@@ -36,6 +36,8 @@ interface TimestampedCommentsPanelProps {
   videoContextId?: string
   projectSlug?: string
   mentionableUsers?: Array<{ id: string; name: string; email?: string; avatarUrl?: string }>
+  onCreateTaskFromComment?: (comment: Comment, rootComment: Comment) => void
+  onCreateTaskFromThread?: (rootComment: Comment) => void
 }
 
 const formatTimestamp = (seconds: number): string => {
@@ -59,6 +61,10 @@ function CommentThread({
   storagePrefix,
   forceOpenIds,
   attachmentsByCommentId,
+  onCreateTaskFromComment,
+  onCreateTaskFromThread,
+  rootComment,
+  depth,
 }: {
   comment: Comment
   currentTime: number
@@ -73,6 +79,10 @@ function CommentThread({
   storagePrefix: string
   forceOpenIds: Set<string>
   attachmentsByCommentId: Record<string, FileAsset[]>
+  onCreateTaskFromComment?: (comment: Comment, rootComment: Comment) => void
+  onCreateTaskFromThread?: (rootComment: Comment) => void
+  rootComment: Comment
+  depth: number
 }) {
   const isActive = activeCommentId === comment.id
   const isHighlighted = highlightedCommentId === comment.id
@@ -143,6 +153,28 @@ function CommentThread({
                     minute: '2-digit'
                   })}
                 </span>
+                {!readOnly && onCreateTaskFromComment && (
+                  <button
+                    type="button"
+                    onClick={() => onCreateTaskFromComment(comment, rootComment)}
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
+                    title="Create task from comment"
+                  >
+                    <ListTodo className="h-2.5 w-2.5" />
+                    Task
+                  </button>
+                )}
+                {!readOnly && depth === 0 && onCreateTaskFromThread && (
+                  <button
+                    type="button"
+                    onClick={() => onCreateTaskFromThread(rootComment)}
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
+                    title="Create task from thread"
+                  >
+                    <ListTodo className="h-2.5 w-2.5" />
+                    Thread
+                  </button>
+                )}
               </div>
               <RichTextWithPreviews
                 className="mt-0.5"
@@ -239,6 +271,10 @@ function CommentThread({
               storagePrefix={storagePrefix}
               forceOpenIds={forceOpenIds}
               attachmentsByCommentId={attachmentsByCommentId}
+              onCreateTaskFromComment={onCreateTaskFromComment}
+              onCreateTaskFromThread={onCreateTaskFromThread}
+              rootComment={rootComment}
+              depth={depth + 1}
             />
           ))}
         </div>
@@ -262,6 +298,8 @@ export function TimestampedCommentsPanel({
   videoContextId,
   projectSlug,
   mentionableUsers = [],
+  onCreateTaskFromComment,
+  onCreateTaskFromThread,
 }: TimestampedCommentsPanelProps) {
   const [newComment, setNewComment] = useState('')
   const [addAtTimestamp, setAddAtTimestamp] = useState(true)
@@ -701,6 +739,10 @@ export function TimestampedCommentsPanel({
               storagePrefix={storagePrefix}
               forceOpenIds={forceOpenIds}
               attachmentsByCommentId={attachmentsByCommentId}
+              onCreateTaskFromComment={onCreateTaskFromComment}
+              onCreateTaskFromThread={onCreateTaskFromThread}
+              rootComment={comment}
+              depth={0}
             />
           ))
         )}

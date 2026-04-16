@@ -23,6 +23,8 @@ import { MoveVideoModal } from "@/components/partials/move-video-modal"
 import { TimestampedCommentsPanel } from "@/components/partials/timestamped-comments"
 import { VideoTasks } from "@/components/partials/video-tasks"
 import { apiUrl } from "@/lib/api"
+import { CreateTaskFromChatDialog } from "@/components/tasks/create-task-from-chat-dialog"
+import type { ChatTaskSource } from "@/types/tasks"
 
 const parseDurationStringToSeconds = (value: string | undefined | null): number | null => {
   if (!value) return null
@@ -70,6 +72,12 @@ const formatSecondsToTimestamp = (value: number): string => {
   return `${minutes}:${seconds.toString().padStart(2, "0")}`
 }
 
+const truncateTaskText = (value: string, max: number): string => {
+  const trimmed = value.trim()
+  if (trimmed.length <= max) return trimmed
+  return `${trimmed.slice(0, max - 3)}...`
+}
+
 
 export default function VideoDetailPage() {
   const { slug = "", id = "" } = useParams()
@@ -89,6 +97,10 @@ export default function VideoDetailPage() {
   const [checkingTeam, setCheckingTeam] = useState(false)
   const [hasAttemptedSwitch, setHasAttemptedSwitch] = useState(false)
   const [activeTab, setActiveTab] = useState<'comments' | 'tasks'>('comments')
+  const [isCreateChatTaskOpen, setIsCreateChatTaskOpen] = useState(false)
+  const [createChatTaskSource, setCreateChatTaskSource] = useState<ChatTaskSource | null>(null)
+  const [createChatTaskTitle, setCreateChatTaskTitle] = useState("")
+  const [createChatTaskDescription, setCreateChatTaskDescription] = useState("")
 
   const isReflectionVideo = video?.projectSlug === 'reflections'
   // Auto-switch to tasks tab if it's a reflection video and we might have tasks? 
@@ -643,6 +655,80 @@ export default function VideoDetailPage() {
     el.currentTime = bounded
     el.focus?.()
   }, [])
+
+  const openCreateTaskFromChat = (
+    source: ChatTaskSource,
+    title: string,
+    description: string,
+  ) => {
+    setCreateChatTaskSource(source)
+    setCreateChatTaskTitle(title)
+    setCreateChatTaskDescription(description)
+    setIsCreateChatTaskOpen(true)
+  }
+
+  const buildVideoThreadDescription = (rootComment: {
+    author: string
+    text: string
+    replies?: Array<{ author: string; text: string }>
+  }) => {
+    const root = `> ${rootComment.author}: ${truncateTaskText(rootComment.text, 220)}`
+    const recentReplies = (rootComment.replies ?? [])
+      .slice(-3)
+      .map((reply) => `> ${reply.author}: ${truncateTaskText(reply.text, 180)}`)
+    return `From video comments\n\n${[root, ...recentReplies].join('\n')}`
+  }
+
+  const handleCreateTaskFromComment = (
+    comment: { id: string; text: string; author: string; createdAt: string },
+    rootComment: {
+      id: string
+      text: string
+      author: string
+      createdAt: string
+      replies?: Array<{ author: string; text: string }>
+    },
+  ) => {
+    if (!video?.id || !video?.title) return
+    const source: ChatTaskSource = {
+      type: "chat",
+      chatArea: "video_comments",
+      scope: "message",
+      contextId: video.id,
+      contextTitle: video.title,
+      itemId: comment.id,
+      preview: truncateTaskText(comment.text, 220),
+      capturedAt: comment.createdAt,
+    }
+    const title = truncateTaskText(comment.text || `Follow up from ${comment.author}`, 96)
+    const rootSummary =
+      rootComment.id !== comment.id
+        ? `\n> Thread root (${rootComment.author}): ${truncateTaskText(rootComment.text, 160)}`
+        : ""
+    const description = `From video comments\n\n> ${comment.author}: ${truncateTaskText(comment.text, 220)}${rootSummary}`
+    openCreateTaskFromChat(source, title, description)
+  }
+
+  const handleCreateTaskFromThread = (rootComment: {
+    id: string
+    text: string
+    author: string
+    createdAt: string
+    replies?: Array<{ author: string; text: string }>
+  }) => {
+    if (!video?.id || !video?.title) return
+    const source: ChatTaskSource = {
+      type: "chat",
+      chatArea: "video_comments",
+      scope: "thread",
+      contextId: video.id,
+      contextTitle: video.title,
+      preview: truncateTaskText(rootComment.text, 220),
+      capturedAt: rootComment.createdAt,
+    }
+    const title = truncateTaskText(rootComment.text || `Follow up: ${video.title}`, 96)
+    openCreateTaskFromChat(source, title, buildVideoThreadDescription(rootComment))
+  }
 
   const handleSegmentClick = useCallback((segment: { start: number; end: number }, event: MouseEvent<HTMLDivElement>) => {
     const el = videoRef.current
@@ -1695,6 +1781,8 @@ export default function VideoDetailPage() {
                 videoContextId={video?.id}
                 projectSlug={video?.projectSlug}
                 mentionableUsers={teamMembers}
+                onCreateTaskFromComment={handleCreateTaskFromComment}
+                onCreateTaskFromThread={handleCreateTaskFromThread}
               />
               {activeTab === 'tasks' && isReflectionVideo && (
                 <div className="p-4 bg-muted/30 rounded-lg mt-2">
@@ -2001,6 +2089,8 @@ export default function VideoDetailPage() {
               videoContextId={video?.id}
               projectSlug={video?.projectSlug}
               mentionableUsers={teamMembers}
+              onCreateTaskFromComment={handleCreateTaskFromComment}
+              onCreateTaskFromThread={handleCreateTaskFromThread}
             />
           ) : (
             <div className="h-[calc(100vh-12rem)] max-h-[calc(100vh-12rem)] overflow-y-auto px-6 custom-scrollbar">
@@ -2015,6 +2105,20 @@ export default function VideoDetailPage() {
           )}
         </div>
       </div>
+
+      <CreateTaskFromChatDialog
+        open={isCreateChatTaskOpen}
+        onOpenChange={(nextOpen) => {
+          setIsCreateChatTaskOpen(nextOpen)
+          if (!nextOpen) {
+            setCreateChatTaskSource(null)
+          }
+        }}
+        source={createChatTaskSource}
+        initialTitle={createChatTaskTitle}
+        initialDescription={createChatTaskDescription}
+        initialProjectSlug={video?.projectSlug}
+      />
 
     </div>
   )
