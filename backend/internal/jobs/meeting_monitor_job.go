@@ -16,6 +16,11 @@ type MeetingMonitorJob struct {
 	OrganizerService *services.OrganizerTransferService
 }
 
+const (
+	emptyRoomAutoEndTimeout    = 15 * time.Minute
+	organizerTransferGraceTime = 5 * time.Minute
+)
+
 func NewMeetingMonitorJob(db *gorm.DB, lk *services.LiveKitService, orgService *services.OrganizerTransferService) *MeetingMonitorJob {
 	return &MeetingMonitorJob{
 		DB:               db,
@@ -40,11 +45,8 @@ func (j *MeetingMonitorJob) runChecks() {
 }
 
 func (j *MeetingMonitorJob) checkEmptyRoomTimeouts() {
-	var calls []models.Call
-	timeout := time.Now().Add(-5 * time.Minute)
-
-	err := j.DB.Where("status = 'active' AND active_participant_count = 0 AND ((last_empty_at IS NOT NULL AND last_empty_at < ?) OR (last_empty_at IS NULL AND created_at < ?))", timeout, timeout).Find(&calls).Error
-
+	timeout := time.Now().Add(-emptyRoomAutoEndTimeout)
+	calls, err := j.findTimedOutEmptyCalls(timeout)
 	if err != nil {
 		slog.Error("Job: Failed to fetch calls for timeout check", "error", err)
 		return
@@ -88,10 +90,9 @@ func (j *MeetingMonitorJob) checkEmptyRoomTimeouts() {
 }
 
 func (j *MeetingMonitorJob) checkOrganizerTransfers() {
-	var calls []models.Call
-	gracePeriod := time.Now().Add(-5 * time.Minute)
-
-	if err := j.DB.Where("status = 'active' AND organizer_user_id IS NOT NULL AND created_at < ?", gracePeriod).Find(&calls).Error; err != nil {
+	gracePeriod := time.Now().Add(-organizerTransferGraceTime)
+	calls, err := j.findCallsPastOrganizerTransferGrace(gracePeriod)
+	if err != nil {
 		slog.Error("Job: Failed to fetch calls for transfer check", "error", err)
 		return
 	}
@@ -110,6 +111,18 @@ func (j *MeetingMonitorJob) checkOrganizerTransfers() {
 			slog.Warn("Job: Failed to transfer organizer", "call_id", call.ID, "error", err)
 		}
 	}
+}
+
+func (j *MeetingMonitorJob) findTimedOutEmptyCalls(timeout time.Time) ([]models.Call, error) {
+	var calls []models.Call
+	err := j.DB.Where("status = 'active' AND active_participant_count = 0 AND ((last_empty_at IS NOT NULL AND last_empty_at < ?) OR (last_empty_at IS NULL AND COALESCE(started_at, created_at) < ?))", timeout, timeout).Find(&calls).Error
+	return calls, err
+}
+
+func (j *MeetingMonitorJob) findCallsPastOrganizerTransferGrace(gracePeriod time.Time) ([]models.Call, error) {
+	var calls []models.Call
+	err := j.DB.Where("status = 'active' AND organizer_user_id IS NOT NULL AND COALESCE(started_at, created_at) < ?", gracePeriod).Find(&calls).Error
+	return calls, err
 }
 
 func (j *MeetingMonitorJob) checkSafetyNets() {

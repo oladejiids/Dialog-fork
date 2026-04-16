@@ -56,9 +56,10 @@ func (a *ScheduledCallActivator) activateDueCalls() {
 			startedAt = *call.ScheduledStartTime
 		}
 
-		if err := a.DB.Model(&call).Select("Status", "StartedAt").Updates(map[string]interface{}{
-			"Status":    "active",
-			"StartedAt": startedAt,
+		if err := a.DB.Model(&call).Select("Status", "StartedAt", "LastEmptyAt").Updates(map[string]interface{}{
+			"Status":      "active",
+			"StartedAt":   startedAt,
+			"LastEmptyAt": startedAt,
 		}).Error; err != nil {
 			slog.Error("Activator: failed to activate call", "call_id", call.ID, "error", err)
 			continue
