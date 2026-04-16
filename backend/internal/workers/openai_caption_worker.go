@@ -27,8 +27,14 @@ func (w *VideoWorker) generateTranscriptOpenAI(ctx context.Context, videoID, tea
 	// Check if video has audio stream first
 	checkCmd := exec.Command("ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_type", "-of", "default=noprint_wrappers=1:nokey=1", videoPath)
 	checkOutput, err := checkCmd.CombinedOutput()
-	if err != nil || strings.TrimSpace(string(checkOutput)) == "" {
-		slog.Info("Video has no audio stream, skipping transcript generation", "video_id", videoID)
+	if err != nil {
+		return fmt.Errorf("failed to probe audio stream with ffprobe: %w (output=%s)", err, strings.TrimSpace(string(checkOutput)))
+	}
+	if strings.TrimSpace(string(checkOutput)) == "" {
+		slog.Info("Video has no audio stream, creating placeholder caption track", "video_id", videoID)
+		if placeholderErr := w.ensureNoAudioCaptionPlaceholder(ctx, videoID, teamID); placeholderErr != nil {
+			return fmt.Errorf("failed to create no-audio caption placeholder: %w", placeholderErr)
+		}
 		return nil
 	}
 

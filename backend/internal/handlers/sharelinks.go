@@ -328,7 +328,7 @@ func (h *Handler) ShareGetVideo(c *gin.Context) {
 		return
 	}
 
-	if h.VideoWorker != nil && shouldQueueVideoTranscodeBackfill(v) {
+	if h.VideoWorker != nil {
 		if queued := h.VideoWorker.QueueOnDemandTranscodeBackfill(v); queued {
 			v.State = models.VideoStateTranscoding
 		}

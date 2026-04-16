@@ -15,8 +15,9 @@ import (
 
 // VideoRecoveryService recovers failed or stuck video processing jobs.
 type VideoRecoveryService struct {
-	db          *gorm.DB
-	videoWorker *VideoWorker
+	db           *gorm.DB
+	videoWorker  *VideoWorker
+	processVideo func(videoID, teamID string)
 }
 
 // deleteVideoIfNotFound deletes a video record if the original file is not found,
@@ -54,6 +55,9 @@ func StartRecoveryService(ctx context.Context, db *gorm.DB) {
 	service := &VideoRecoveryService{
 		db:          db,
 		videoWorker: videoWorker,
+		processVideo: func(videoID, teamID string) {
+			videoWorker.ProcessVideo(videoID, teamID)
+		},
 	}
 
 	go service.loop(ctx)
@@ -109,7 +113,7 @@ func (s *VideoRecoveryService) findStuckVideos(ctx context.Context) {
 				"video_id", video.ID,
 				"team_id", video.TeamID,
 				"minutes_stuck", minutesStuck)
-			s.videoWorker.ProcessVideo(video.ID, video.TeamID)
+			s.queueVideoProcessing(video.ID, video.TeamID)
 		}
 	}
 }
@@ -166,7 +170,7 @@ func (s *VideoRecoveryService) findFailedVideos(ctx context.Context) {
 				"source", video.Source,
 				"key", videoKey)
 
-			s.videoWorker.ProcessVideo(video.ID, video.TeamID)
+			s.queueVideoProcessing(video.ID, video.TeamID)
 			continue
 		}
 
@@ -282,7 +286,7 @@ func (s *VideoRecoveryService) findStuckRecordings(ctx context.Context) {
 				continue
 			}
 
-			s.videoWorker.ProcessVideo(video.ID, video.TeamID)
+			s.queueVideoProcessing(video.ID, video.TeamID)
 			continue
 		}
 
@@ -317,5 +321,15 @@ func (s *VideoRecoveryService) findStuckRecordings(ctx context.Context) {
 					"max_attempts", maxAttempts)
 			}
 		}
+	}
+}
+
+func (s *VideoRecoveryService) queueVideoProcessing(videoID, teamID string) {
+	if s.processVideo != nil {
+		s.processVideo(videoID, teamID)
+		return
+	}
+	if s.videoWorker != nil {
+		s.videoWorker.ProcessVideo(videoID, teamID)
 	}
 }

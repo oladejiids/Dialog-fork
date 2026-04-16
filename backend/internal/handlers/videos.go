@@ -456,7 +456,7 @@ func (h *Handler) GetVideo(c *gin.Context) {
 		return
 	}
 
-	if h.VideoWorker != nil && shouldQueueVideoTranscodeBackfill(v) {
+	if h.VideoWorker != nil {
 		if queued := h.VideoWorker.QueueOnDemandTranscodeBackfill(v); queued {
 			v.State = models.VideoStateTranscoding
 		}
@@ -608,24 +608,6 @@ func (h *Handler) GetVideo(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, response)
-}
-
-func shouldQueueVideoTranscodeBackfill(video models.Video) bool {
-	if video.State != models.VideoStateReady {
-		return false
-	}
-
-	if len(video.TranscodedVersions) == 0 {
-		return true
-	}
-
-	for _, version := range video.TranscodedVersions {
-		codec := strings.ToLower(strings.TrimSpace(version.Codec))
-		if codec == "h264" || strings.Contains(codec, "avc") {
-			return false
-		}
-	}
-	return true
 }
 
 // UpdateVideo godoc

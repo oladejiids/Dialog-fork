@@ -3,7 +3,9 @@ package workers
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"image/jpeg"
@@ -59,6 +61,7 @@ type VideoWorker struct {
 	cancelMutex                        sync.RWMutex                  // Protects cancelFuncs map
 	backfillQueueTimes                 map[string]time.Time
 	backfillMutex                      sync.Mutex
+	updateInfoFn                       func(context.Context, string, string, string, string) error
 	generateTranscriptFn               func(context.Context, string, string, string, string) error
 	generateSummaryFn                  func(context.Context, string, string, string, string) error
 }
@@ -290,6 +293,7 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 		cancelFuncs:                        make(map[string]context.CancelFunc),
 		backfillQueueTimes:                 make(map[string]time.Time),
 	}
+	worker.updateInfoFn = worker.updateInfo
 	worker.generateTranscriptFn = worker.generateTranscript
 	worker.generateSummaryFn = worker.generateSummary
 	return worker
@@ -427,7 +431,27 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 		if w.skipInfoProcessing {
 			logger.Info("Skipping video info update due to configuration", "env", "VIDEO_WORKER_SKIP_INFO")
 		} else {
-			if err := w.updateInfo(ctx, videoID, teamID, videoPath, tmpDir); err != nil {
+			updateInfo := w.updateInfoFn
+			if updateInfo == nil {
+				updateInfo = w.updateInfo
+			}
+
+			if err := updateInfo(ctx, videoID, teamID, videoPath, tmpDir); err != nil {
+				if isTerminalMediaStreamError(err) {
+					fp := errorFingerprint(err)
+					logger.Error("Terminal media validation failure; marking video as failed",
+						"error", err,
+						"error_fingerprint", fp,
+						"terminal", true,
+					)
+					if stateErr := w.updateVideoState(ctx, videoID, teamID, models.VideoStateFailed); stateErr != nil {
+						logger.Error("Failed to mark video as failed after terminal media validation error",
+							"error", stateErr,
+							"error_fingerprint", fp,
+						)
+					}
+					return
+				}
 				logger.Error("Failed to update info", "error", err)
 				return
 			}
@@ -505,6 +529,43 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 		}
 		logger.Info("Video processing completed successfully")
 	}()
+}
+
+func isTerminalMediaStreamError(err error) bool {
+	if err == nil {
+		return false
+	}
+
+	lower := strings.ToLower(strings.TrimSpace(err.Error()))
+	if lower == "" {
+		return false
+	}
+
+	terminalSnippets := []string{
+		"does not contain any stream",
+		"output file #0 does not contain any stream",
+		"failed to generate thumbnail",
+		"cannot find a matching stream",
+	}
+
+	if !strings.Contains(lower, "stream") {
+		return false
+	}
+
+	for _, snippet := range terminalSnippets {
+		if strings.Contains(lower, snippet) {
+			return true
+		}
+	}
+	return false
+}
+
+func errorFingerprint(err error) string {
+	if err == nil {
+		return "none"
+	}
+	sum := sha256.Sum256([]byte(strings.TrimSpace(err.Error())))
+	return hex.EncodeToString(sum[:8])
 }
 
 // ProcessTranscodeOnly re-runs just the transcoding stage for an existing video.

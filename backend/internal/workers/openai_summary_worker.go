@@ -29,12 +29,26 @@ func (w *VideoWorker) generateSummaryOpenAI(ctx context.Context, videoID, teamID
 	transcriptText, err := w.loadTranscriptPlainText(ctx, teamID, videoID)
 	if err != nil {
 		slog.Warn("Skipping summary generation because transcript is unavailable", "video_id", videoID, "team_id", teamID, "error", err)
+		if placeholderErr := w.persistSummaryPlaceholder(videoID, teamID, placeholderSummaryNoTranscript); placeholderErr != nil {
+			return fmt.Errorf("failed to persist transcript-unavailable placeholder summary: %w", placeholderErr)
+		}
 		return nil
 	}
 
 	transcriptText = strings.TrimSpace(transcriptText)
 	if transcriptText == "" {
 		slog.Warn("Transcript empty, skipping summary generation", "video_id", videoID)
+		if placeholderErr := w.persistSummaryPlaceholder(videoID, teamID, placeholderSummaryNoTranscript); placeholderErr != nil {
+			return fmt.Errorf("failed to persist empty-transcript placeholder summary: %w", placeholderErr)
+		}
+		return nil
+	}
+
+	if transcriptLooksLikeNoAudioPlaceholder(transcriptText) {
+		slog.Info("Detected no-audio transcript placeholder, persisting no-audio summary placeholder", "video_id", videoID, "team_id", teamID)
+		if placeholderErr := w.persistSummaryPlaceholder(videoID, teamID, placeholderSummaryNoAudio); placeholderErr != nil {
+			return fmt.Errorf("failed to persist no-audio placeholder summary: %w", placeholderErr)
+		}
 		return nil
 	}
 

@@ -1163,6 +1163,11 @@ export default function VideoDetailPage() {
     return video.downloadUrl
   }, [video, isMobileDevice])
   const posterUrl = video?.thumbnailUrl
+  const isFailedVideo = (video?.state ?? '').toLowerCase() === 'failed'
+  const noStreamMessage = isFailedVideo ? "This upload couldn't be processed." : "Streaming isn't available yet."
+  const noStreamSubMessage = isFailedVideo
+    ? "The uploaded file appears to have invalid or unsupported media streams. Please re-export and upload again."
+    : (downloadUrl ? "You can still download the video while we prepare the streaming version." : undefined)
 
   if (loading || checkingTeam) {
     return (
@@ -1334,8 +1339,8 @@ export default function VideoDetailPage() {
         }}
         processingMessage="Processing video…"
         processingSubMessage="We'll refresh every 5 seconds."
-        noStreamMessage="Streaming isn't available yet."
-        noStreamSubMessage={downloadUrl ? "You can still download the video while we prepare the streaming version." : undefined}
+        noStreamMessage={noStreamMessage}
+        noStreamSubMessage={noStreamSubMessage}
         showTranscodingBanner={true}
       >
         {/* Custom action buttons in controls bar */}

@@ -52,10 +52,34 @@ func (w *VideoWorker) recoverMissingTranscodes(ctx context.Context) {
 
 // QueueOnDemandTranscodeBackfill queues transcode-only recovery for a single video when needed.
 func (w *VideoWorker) QueueOnDemandTranscodeBackfill(video models.Video) bool {
-	if !w.videoNeedsBackfill(video) {
+	if !w.shouldQueueOnDemandTranscodeBackfill(video, time.Now().UTC()) {
 		return false
 	}
 	return w.queueTranscodeOnly(video.ID, video.TeamID, "on-demand-open")
+}
+
+func (w *VideoWorker) shouldQueueOnDemandTranscodeBackfill(video models.Video, now time.Time) bool {
+	if !w.videoNeedsBackfill(video) {
+		return false
+	}
+
+	if video.State == models.VideoStateTranscoding {
+		staleThreshold := w.transcodeStaleThreshold
+		if staleThreshold <= 0 {
+			staleThreshold = 60 * time.Minute
+		}
+		if video.UpdatedAt.After(now.Add(-staleThreshold)) {
+			slog.Debug("Skipping on-demand transcode backfill for active transcoding video",
+				"video_id", video.ID,
+				"team_id", video.TeamID,
+				"updated_at", video.UpdatedAt,
+				"stale_threshold", staleThreshold,
+			)
+			return false
+		}
+	}
+
+	return true
 }
 
 func (w *VideoWorker) queueTranscodeOnly(videoID, teamID, reason string) bool {
