@@ -24,6 +24,11 @@ Set:
 
 - `AI_GATEWAY_API_KEY` to a strong token
 - `HUGGING_FACE_HUB_TOKEN` to your HF token
+- Optional live-caption anti-hallucination tuning:
+  - `STT_LIVE_NO_SPEECH_THRESHOLD`
+  - `STT_LIVE_AVG_LOGPROB_THRESHOLD`
+  - `STT_LIVE_COMPRESSION_RATIO_THRESHOLD`
+  - `STT_LIVE_SUSPICIOUS_SHORT_PHRASES`
 
 ## 3) Start
 

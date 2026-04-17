@@ -29,6 +29,18 @@ STT_SILENCE_MS = int(os.getenv("STT_SILENCE_MS", "450"))
 STT_MIN_SPEECH_MS = int(os.getenv("STT_MIN_SPEECH_MS", "250"))
 STT_RMS_THRESHOLD = int(os.getenv("STT_RMS_THRESHOLD", "450"))
 STT_MAX_SEGMENT_SECONDS = int(os.getenv("STT_MAX_SEGMENT_SECONDS", "20"))
+STT_LIVE_NO_SPEECH_THRESHOLD = float(os.getenv("STT_LIVE_NO_SPEECH_THRESHOLD", "0.60"))
+STT_LIVE_AVG_LOGPROB_THRESHOLD = float(os.getenv("STT_LIVE_AVG_LOGPROB_THRESHOLD", "-1.20"))
+STT_LIVE_COMPRESSION_RATIO_THRESHOLD = float(os.getenv("STT_LIVE_COMPRESSION_RATIO_THRESHOLD", "2.40"))
+STT_LIVE_MIN_TEXT_CHARS = int(os.getenv("STT_LIVE_MIN_TEXT_CHARS", "3"))
+STT_LIVE_SUSPICIOUS_SHORT_PHRASES = {
+    phrase.strip().lower()
+    for phrase in os.getenv(
+        "STT_LIVE_SUSPICIOUS_SHORT_PHRASES",
+        "thank you,thanks,bye,bye bye,ok,okay",
+    ).split(",")
+    if phrase.strip()
+}
 TARGET_SAMPLE_RATE = 16000
 
 if HF_TOKEN:
@@ -56,6 +68,83 @@ def _build_segment_response(segments: List[Dict[str, Any]]) -> Dict[str, Any]:
         "words": [],
         "text": text,
     }
+
+
+def _safe_float(value: Any, default: float = 0.0) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _estimate_confidence(avg_logprob: float, no_speech_prob: float) -> float:
+    base = math.exp(max(min(avg_logprob, 0.0), -5.0))
+    adjusted = base * (1.0 - max(0.0, min(no_speech_prob, 1.0)))
+    return max(0.0, min(adjusted, 1.0))
+
+
+def _compute_live_metrics(transcript: Dict[str, Any]) -> Dict[str, float]:
+    segments = transcript.get("segments", []) or []
+    if not segments:
+        return {
+            "avg_logprob": -5.0,
+            "compression_ratio": 0.0,
+            "no_speech_prob": 1.0,
+            "duration_sec": 0.0,
+            "confidence": 0.0,
+        }
+
+    avg_logprob_values = [_safe_float(seg.get("avg_logprob"), -5.0) for seg in segments]
+    compression_values = [_safe_float(seg.get("compression_ratio"), 0.0) for seg in segments]
+    no_speech_values = [_safe_float(seg.get("no_speech_prob"), 1.0) for seg in segments]
+    starts = [_safe_float(seg.get("start"), 0.0) for seg in segments]
+    ends = [_safe_float(seg.get("end"), 0.0) for seg in segments]
+
+    avg_logprob = sum(avg_logprob_values) / max(len(avg_logprob_values), 1)
+    compression_ratio = max(compression_values) if compression_values else 0.0
+    no_speech_prob = max(no_speech_values) if no_speech_values else 1.0
+    duration_sec = max(0.0, max(ends, default=0.0) - min(starts, default=0.0))
+    confidence = _estimate_confidence(avg_logprob, no_speech_prob)
+
+    return {
+        "avg_logprob": avg_logprob,
+        "compression_ratio": compression_ratio,
+        "no_speech_prob": no_speech_prob,
+        "duration_sec": duration_sec,
+        "confidence": confidence,
+    }
+
+
+def _normalize_text(text: str) -> str:
+    lowered = (text or "").lower()
+    lowered = "".join(ch if (ch.isalnum() or ch.isspace()) else " " for ch in lowered)
+    return " ".join(lowered.split()).strip()
+
+
+def _should_emit_live_transcript(text: str, metrics: Dict[str, float]) -> bool:
+    normalized = _normalize_text(text)
+    if len(normalized) < STT_LIVE_MIN_TEXT_CHARS:
+        return False
+
+    words = normalized.split()
+    word_count = len(words)
+    if word_count == 0:
+        return False
+
+    if metrics["avg_logprob"] <= STT_LIVE_AVG_LOGPROB_THRESHOLD and word_count <= 10:
+        return False
+    if metrics["compression_ratio"] >= STT_LIVE_COMPRESSION_RATIO_THRESHOLD and word_count <= 10:
+        return False
+    if metrics["no_speech_prob"] >= STT_LIVE_NO_SPEECH_THRESHOLD and word_count <= 5:
+        return False
+    if metrics["duration_sec"] <= 0.30 and word_count <= 2:
+        return False
+
+    if word_count <= 3 and normalized in STT_LIVE_SUSPICIOUS_SHORT_PHRASES:
+        if metrics["no_speech_prob"] >= 0.35 or metrics["avg_logprob"] <= -0.80:
+            return False
+
+    return True
 
 
 def _format_timestamp(seconds: float, for_srt: bool) -> str:
@@ -142,9 +231,9 @@ def _transcribe_audio_input(
                 "text": text,
                 "tokens": [],
                 "temperature": 0,
-                "avg_logprob": 0,
-                "compression_ratio": 0,
-                "no_speech_prob": 0,
+                "avg_logprob": _safe_float(getattr(segment, "avg_logprob", None), -5.0),
+                "compression_ratio": _safe_float(getattr(segment, "compression_ratio", None), 0.0),
+                "no_speech_prob": _safe_float(getattr(segment, "no_speech_prob", None), 1.0),
                 "transient": False,
                 "language": language_out,
             }
@@ -330,11 +419,20 @@ async def ws_transcribe(websocket: WebSocket) -> None:
         if not text:
             return
 
+        metrics = _compute_live_metrics(transcript)
+        if not _should_emit_live_transcript(text, metrics):
+            return
+
         await websocket.send_json(
             {
                 "text": text,
                 "language": transcript.get("language", language or "en"),
                 "language_probability": 0.9,
+                "confidence": metrics["confidence"],
+                "avg_logprob": metrics["avg_logprob"],
+                "compression_ratio": metrics["compression_ratio"],
+                "no_speech_prob": metrics["no_speech_prob"],
+                "duration_sec": metrics["duration_sec"],
             }
         )
 

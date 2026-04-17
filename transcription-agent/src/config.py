@@ -28,6 +28,14 @@ class Settings(BaseSettings):
     # Faster Whisper (self-hosted) configuration
     faster_whisper_url: Optional[str] = None  # e.g. http://<VM_IP>/stt
     faster_whisper_api_key: Optional[str] = None
+
+    # Live caption anti-hallucination / dedupe controls
+    live_caption_confidence_threshold: float = 0.35
+    live_caption_duplicate_window_ms: int = 5000
+    live_caption_global_duplicate_window_ms: int = 3000
+    live_caption_max_words_for_global_dedupe: int = 8
+    live_caption_suspicious_short_phrases: str = "thank you,thanks,bye,bye bye,okay,ok"
+    live_caption_short_phrase_block_window_ms: int = 8000
     
     class Config:
         env_file = [".env.local", ".env"]

@@ -4,7 +4,7 @@ import os
 import re
 import socket
 import uuid
-from typing import Optional, Dict
+from typing import Optional, Dict, Set, Tuple
 from datetime import datetime
 from urllib.parse import urljoin
 
@@ -43,6 +43,20 @@ class TranscriptionAgent:
         self.agent_identity: Optional[str] = None  # Consistent identity for this agent
         self.lock_id: Optional[str] = None  # Lock ID from backend
         self.instance_id: str = get_agent_instance_id()  # Unique instance identifier
+        self.recent_participant_transcripts: Dict[Tuple[str, str], int] = {}
+        self.recent_global_transcripts: Dict[str, int] = {}
+        self.short_phrase_last_seen: Dict[str, int] = {}
+        self.suspicious_short_phrases: Set[str] = self._parse_short_phrase_blocklist(
+            settings.live_caption_suspicious_short_phrases
+        )
+
+    def _parse_short_phrase_blocklist(self, raw: str) -> Set[str]:
+        phrases = set()
+        for phrase in (raw or "").split(","):
+            normalized = self._normalize_transcript_text(phrase)
+            if normalized:
+                phrases.add(normalized)
+        return phrases
     
     def _shutdown_transcriptions(self):
         """Immediately cancel all active transcriptions"""
@@ -329,7 +343,14 @@ class TranscriptionAgent:
                 # Store track to participant mapping
                 self.track_to_participant[track.sid] = participant.identity
                 # Start transcription task concurrently
-                task = asyncio.create_task(self._transcribe_track(track, stt, participant.identity))
+                task = asyncio.create_task(
+                    self._transcribe_track(
+                        track,
+                        stt,
+                        participant.identity,
+                        participant.name or participant.identity,
+                    )
+                )
                 self.active_transcriptions.add(task)
                 task.add_done_callback(self.active_transcriptions.discard)
         
@@ -344,7 +365,14 @@ class TranscriptionAgent:
                     # Store track to participant mapping
                     self.track_to_participant[track.sid] = participant.identity
                     # Start transcription task concurrently
-                    task = asyncio.create_task(self._transcribe_track(track, stt, participant.identity))
+                    task = asyncio.create_task(
+                        self._transcribe_track(
+                            track,
+                            stt,
+                            participant.identity,
+                            participant.name or participant.identity,
+                        )
+                    )
                     self.active_transcriptions.add(task)
                     task.add_done_callback(self.active_transcriptions.discard)
         
@@ -407,7 +435,13 @@ class TranscriptionAgent:
                 except (asyncio.TimeoutError, Exception):
                     pass  # Ignore errors, just continue shutdown
     
-    async def _transcribe_track(self, track: rtc.AudioTrack, stt, participant_identity: str):
+    async def _transcribe_track(
+        self,
+        track: rtc.AudioTrack,
+        stt,
+        participant_identity: str,
+        participant_name: str,
+    ):
         """Transcribe a single audio track"""
         
         logger.info(f"Transcribing track: {track.sid} for participant {participant_identity}")
@@ -424,7 +458,7 @@ class TranscriptionAgent:
                 async for event in stt_stream:
                     if self.is_shutting_down:
                         break
-                    await self._handle_transcript_event(event, track, participant_identity)
+                    await self._handle_transcript_event(event, track, participant_identity, participant_name)
             except asyncio.CancelledError:
                 logger.debug(f"STT event handler cancelled for track {track.sid}")
                 raise
@@ -479,8 +513,10 @@ class TranscriptionAgent:
     
     def _is_valid_transcript(self, text: str, alternative) -> bool:
         """Validate transcript quality before sending"""
-        # Default confidence threshold (can be overridden via ENV)
-        confidence_threshold = settings.deepgram_confidence_threshold or 0.3
+        if settings.stt_provider == "faster_whisper":
+            confidence_threshold = settings.live_caption_confidence_threshold
+        else:
+            confidence_threshold = settings.deepgram_confidence_threshold or 0.3
         
         # Check confidence threshold
         confidence = getattr(alternative, 'confidence', None)
@@ -488,14 +524,40 @@ class TranscriptionAgent:
             logger.debug(f"Transcript rejected: confidence {confidence:.2f} below threshold {confidence_threshold}")
             return False
         
+        words = text.strip().split()
+        word_count = len(words)
+
         # Filter out very short transcripts that are likely noise
         if len(text.strip()) < 2:
+            return False
+
+        if word_count == 1 and len(words[0]) <= 2 and settings.stt_provider == "faster_whisper":
             return False
         
         # Filter out transcripts that are mostly punctuation or special characters
         alphanumeric_ratio = sum(c.isalnum() or c.isspace() for c in text) / len(text) if text else 0
         if alphanumeric_ratio < 0.5:
             logger.debug(f"Transcript rejected: too many special characters (ratio: {alphanumeric_ratio:.2f})")
+            return False
+
+        avg_logprob = getattr(alternative, "avg_logprob", None)
+        if avg_logprob is not None and avg_logprob <= -1.20:
+            logger.debug(f"Transcript rejected: avg_logprob too low ({avg_logprob:.2f})")
+            return False
+
+        no_speech_prob = getattr(alternative, "no_speech_prob", None)
+        if no_speech_prob is not None and no_speech_prob >= 0.60 and word_count <= 4:
+            logger.debug(f"Transcript rejected: high no_speech_prob ({no_speech_prob:.2f}) for short text")
+            return False
+
+        compression_ratio = getattr(alternative, "compression_ratio", None)
+        if compression_ratio is not None and compression_ratio >= 2.4 and word_count <= 8:
+            logger.debug(f"Transcript rejected: high compression_ratio ({compression_ratio:.2f})")
+            return False
+
+        duration_sec = getattr(alternative, "duration_sec", None)
+        if duration_sec is not None and duration_sec <= 0.35 and word_count <= 2:
+            logger.debug(f"Transcript rejected: too short duration ({duration_sec:.2f}s) for short text")
             return False
         
         # Filter out common transcription errors (repeated characters, gibberish patterns)
@@ -519,8 +581,77 @@ class TranscriptionAgent:
                 return True
         
         return False
+
+    def _normalize_transcript_text(self, text: str) -> str:
+        normalized = re.sub(r"[^\w\s]", " ", (text or "").lower())
+        normalized = re.sub(r"\s+", " ", normalized).strip()
+        return normalized
+
+    def _prune_recent_transcript_state(self, now_ms: int) -> None:
+        participant_keep_ms = max(settings.live_caption_duplicate_window_ms * 3, 10000)
+        global_keep_ms = max(settings.live_caption_global_duplicate_window_ms * 3, 10000)
+        short_keep_ms = max(settings.live_caption_short_phrase_block_window_ms * 2, 10000)
+
+        self.recent_participant_transcripts = {
+            key: ts
+            for key, ts in self.recent_participant_transcripts.items()
+            if now_ms - ts <= participant_keep_ms
+        }
+        self.recent_global_transcripts = {
+            key: ts
+            for key, ts in self.recent_global_transcripts.items()
+            if now_ms - ts <= global_keep_ms
+        }
+        self.short_phrase_last_seen = {
+            key: ts
+            for key, ts in self.short_phrase_last_seen.items()
+            if now_ms - ts <= short_keep_ms
+        }
+
+    def _is_duplicate_or_silence_hallucination(
+        self,
+        text: str,
+        participant_identity: str,
+        now_ms: int,
+    ) -> bool:
+        normalized = self._normalize_transcript_text(text)
+        if not normalized:
+            return True
+
+        words = normalized.split()
+        participant_key = (participant_identity, normalized)
+        last_participant_ts = self.recent_participant_transcripts.get(participant_key)
+        if (
+            last_participant_ts is not None
+            and now_ms - last_participant_ts <= settings.live_caption_duplicate_window_ms
+        ):
+            return True
+
+        if len(words) <= max(settings.live_caption_max_words_for_global_dedupe, 1):
+            last_global_ts = self.recent_global_transcripts.get(normalized)
+            if (
+                last_global_ts is not None
+                and now_ms - last_global_ts <= settings.live_caption_global_duplicate_window_ms
+            ):
+                return True
+
+        if len(words) <= 3 and normalized in self.suspicious_short_phrases:
+            last_short_ts = self.short_phrase_last_seen.get(normalized)
+            if (
+                last_short_ts is not None
+                and now_ms - last_short_ts <= settings.live_caption_short_phrase_block_window_ms
+            ):
+                return True
+            self.short_phrase_last_seen[normalized] = now_ms
+
+        self.recent_participant_transcripts[participant_key] = now_ms
+        if len(words) <= max(settings.live_caption_max_words_for_global_dedupe, 1):
+            self.recent_global_transcripts[normalized] = now_ms
+
+        self._prune_recent_transcript_state(now_ms)
+        return False
     
-    async def _handle_transcript_event(self, event, track, participant_identity: str):
+    async def _handle_transcript_event(self, event, track, participant_identity: str, participant_name: str):
         """Process a transcript event from STT"""
         
         # Handle different event types
@@ -545,6 +676,10 @@ class TranscriptionAgent:
         
         now = datetime.now()
         elapsed_ms = int((now - self.meeting_start_time).total_seconds() * 1000)
+
+        if self._is_duplicate_or_silence_hallucination(text, participant_identity, elapsed_ms):
+            logger.debug(f"Filtered duplicate/silence transcript: {text[:50]}...")
+            return
         
         speaker_id = getattr(event, 'speaker_id', None) or \
                     getattr(alternative, 'speaker', None) or \
@@ -556,13 +691,19 @@ class TranscriptionAgent:
         end_time_ms = elapsed_ms
         
         # Use the participant identity from the track (most reliable)
-        participant_identity, speaker_name = self.speaker_mapper.map_speaker(
+        mapped_participant_identity, mapped_speaker_name = self.speaker_mapper.map_speaker(
             speaker_id=speaker_id,
             timestamp_ms=start_time_ms,
-            participant_identity=participant_identity  # Pass the actual participant identity
+            participant_identity=participant_identity,  # Pass the actual participant identity
+            participant_name=participant_name,
         )
+
+        if not mapped_participant_identity:
+            mapped_participant_identity = participant_identity
+        if not mapped_speaker_name:
+            mapped_speaker_name = participant_name or participant_identity
         
-        logger.info(f"[{speaker_name}] {text}")
+        logger.info(f"[{mapped_speaker_name}] {text}")
         
         await self.webhook_client.send_segment(
             call_id=self.call_id,
@@ -571,8 +712,8 @@ class TranscriptionAgent:
             start_time_ms=start_time_ms,
             end_time_ms=end_time_ms,
             speaker_id=speaker_id,
-            speaker_name=speaker_name,
-            participant_identity=participant_identity,
+            speaker_name=mapped_speaker_name,
+            participant_identity=mapped_participant_identity,
             confidence=getattr(alternative, 'confidence', None),
             is_final=True,
         )
