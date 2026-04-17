@@ -185,6 +185,7 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.PATCH("/sessions/:id/update", h.UpdateSession)
 	protected.POST("/sessions/:id/end", h.EndSession)
 	protected.POST("/sessions/:id/reflect", h.ReflectSession)
+	protected.POST("/sessions/:id/cancel-reflection", h.CancelPendingReflection)
 	protected.POST("/sessions/:id/review", h.ReviewSession)
 	// Reflection video tasks
 	protected.GET("/videos/:id/reflection-tasks", h.GetReflectionTasks)

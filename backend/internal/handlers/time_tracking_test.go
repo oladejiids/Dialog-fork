@@ -732,6 +732,194 @@ func TestStartSessionBlockedWhenPendingReflectionExists(t *testing.T) {
 	}
 }
 
+func TestCancelPendingReflectionNullifiesSessionAndUnblocksStart(t *testing.T) {
+	db, h, r := setup(t)
+
+	userID := "user-cancel-pending"
+	teamID := "team-cancel-pending"
+	if err := db.Create(&models.User{ID: userID, Name: "Cancel Pending"}).Error; err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+
+	localDate := "2026-04-09"
+	keptEndedAt := time.Now().Add(-5 * time.Hour)
+	keptSession := models.Session{
+		UserID:           userID,
+		TeamID:           teamID,
+		StartTime:        time.Now().Add(-6 * time.Hour),
+		LastActiveAt:     time.Now().Add(-5*time.Hour - 30*time.Minute),
+		EndTime:          &keptEndedAt,
+		TotalDurationSec: 900,
+		Status:           models.SessionStatusEnded,
+		SessionNumber:    1,
+		LocalDate:        localDate,
+	}
+	if err := db.Create(&keptSession).Error; err != nil {
+		t.Fatalf("create kept session: %v", err)
+	}
+	if err := db.Create(&models.SessionReflection{
+		SessionID:    keptSession.ID,
+		VideoID:      strPtrTT("vid-keep"),
+		ReviewStatus: models.SessionReviewStatusPending,
+	}).Error; err != nil {
+		t.Fatalf("create kept reflection: %v", err)
+	}
+
+	staleEndedAt := time.Now().Add(-2 * time.Hour)
+	staleSession := models.Session{
+		UserID:           userID,
+		TeamID:           teamID,
+		StartTime:        time.Now().Add(-3 * time.Hour),
+		LastActiveAt:     time.Now().Add(-2*time.Hour - 30*time.Minute),
+		EndTime:          &staleEndedAt,
+		TotalDurationSec: 1800,
+		Status:           models.SessionStatusEnded,
+		SessionNumber:    2,
+		LocalDate:        localDate,
+	}
+	if err := db.Create(&staleSession).Error; err != nil {
+		t.Fatalf("create stale session: %v", err)
+	}
+	if err := db.Create(&models.SessionTask{
+		SessionID:       staleSession.ID,
+		TaskID:          1,
+		ProjectSlug:     "proj",
+		TaskNumber:      1,
+		TaskTitle:       "Stale task",
+		Progress:        10,
+		State:           "Todo",
+		DurationSeconds: 1800,
+		UserName:        "Cancel Pending",
+	}).Error; err != nil {
+		t.Fatalf("create stale session task: %v", err)
+	}
+	if err := db.Create(&models.SessionUpdate{
+		SessionID:  staleSession.ID,
+		UpdateType: "text",
+		Content:    "stale update",
+	}).Error; err != nil {
+		t.Fatalf("create stale session update: %v", err)
+	}
+
+	if err := db.Create(&models.DayStats{
+		UserID:         userID,
+		LocalDate:      localDate,
+		GoodMorningAt:  time.Now().Add(-8 * time.Hour),
+		TotalSessions:  2,
+		TotalWorkedSec: 2700,
+	}).Error; err != nil {
+		t.Fatalf("create stats: %v", err)
+	}
+
+	r.POST("/sessions/:id/cancel-reflection", func(c *gin.Context) {
+		c.Set("user.subject", userID)
+		h.CancelPendingReflection(c)
+	})
+	r.POST("/sessions/start", func(c *gin.Context) {
+		c.Set("user.subject", userID)
+		c.Set("team.id", teamID)
+		h.StartSession(c)
+	})
+
+	cancelResp := httptest.NewRecorder()
+	cancelReq := httptest.NewRequest(http.MethodPost, "/sessions/"+staleSession.ID.String()+"/cancel-reflection", nil)
+	r.ServeHTTP(cancelResp, cancelReq)
+	if cancelResp.Code != http.StatusOK {
+		t.Fatalf("expected 200 cancel, got %d: %s", cancelResp.Code, cancelResp.Body.String())
+	}
+
+	var staleReload models.Session
+	if err := db.Where("id = ?", staleSession.ID).First(&staleReload).Error; err == nil {
+		t.Fatalf("expected stale session to be deleted")
+	}
+
+	var staleTaskCount int64
+	if err := db.Model(&models.SessionTask{}).Where("session_id = ?", staleSession.ID).Count(&staleTaskCount).Error; err != nil {
+		t.Fatalf("count stale session tasks: %v", err)
+	}
+	if staleTaskCount != 0 {
+		t.Fatalf("expected stale session tasks deleted, got %d", staleTaskCount)
+	}
+
+	var staleUpdateCount int64
+	if err := db.Model(&models.SessionUpdate{}).Where("session_id = ?", staleSession.ID).Count(&staleUpdateCount).Error; err != nil {
+		t.Fatalf("count stale session updates: %v", err)
+	}
+	if staleUpdateCount != 0 {
+		t.Fatalf("expected stale session updates deleted, got %d", staleUpdateCount)
+	}
+
+	var updatedStats models.DayStats
+	if err := db.Where("user_id = ? AND local_date = ?", userID, localDate).First(&updatedStats).Error; err != nil {
+		t.Fatalf("load updated stats: %v", err)
+	}
+	if updatedStats.TotalWorkedSec != 900 {
+		t.Fatalf("expected worked seconds 900 after nullify, got %d", updatedStats.TotalWorkedSec)
+	}
+	if updatedStats.TotalSessions != 1 {
+		t.Fatalf("expected total sessions recalculated to 1, got %d", updatedStats.TotalSessions)
+	}
+
+	startBody := map[string]any{
+		"localDate": "2026-04-10",
+		"timezone":  "Africa/Nairobi",
+	}
+	startPayload, _ := json.Marshal(startBody)
+	startResp := httptest.NewRecorder()
+	startReq := httptest.NewRequest(http.MethodPost, "/sessions/start", bytes.NewReader(startPayload))
+	startReq.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(startResp, startReq)
+	if startResp.Code != http.StatusCreated {
+		t.Fatalf("expected start to succeed after cancel, got %d: %s", startResp.Code, startResp.Body.String())
+	}
+}
+
+func TestCancelPendingReflectionRejectsResolvedSession(t *testing.T) {
+	db, h, r := setup(t)
+
+	userID := "user-cancel-resolved"
+	teamID := "team-cancel-resolved"
+	if err := db.Create(&models.User{ID: userID, Name: "Cancel Resolved"}).Error; err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+
+	endedAt := time.Now().Add(-2 * time.Hour)
+	session := models.Session{
+		UserID:           userID,
+		TeamID:           teamID,
+		StartTime:        time.Now().Add(-3 * time.Hour),
+		LastActiveAt:     time.Now().Add(-2*time.Hour - 30*time.Minute),
+		EndTime:          &endedAt,
+		TotalDurationSec: 600,
+		Status:           models.SessionStatusEnded,
+		SessionNumber:    1,
+		LocalDate:        "2026-04-09",
+	}
+	if err := db.Create(&session).Error; err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+	if err := db.Create(&models.SessionReflection{
+		SessionID:    session.ID,
+		VideoID:      strPtrTT("vid-resolved"),
+		ReviewStatus: models.SessionReviewStatusPending,
+	}).Error; err != nil {
+		t.Fatalf("create reflection: %v", err)
+	}
+
+	r.POST("/sessions/:id/cancel-reflection", func(c *gin.Context) {
+		c.Set("user.subject", userID)
+		h.CancelPendingReflection(c)
+	})
+
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/sessions/"+session.ID.String()+"/cancel-reflection", nil)
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for resolved session cancel, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
 func TestGetDayStatsNoFallbackToPreviousDay(t *testing.T) {
 	db, h, r := setup(t)
 

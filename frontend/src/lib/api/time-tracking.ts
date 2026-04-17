@@ -289,6 +289,14 @@ export const timeTrackingApi = {
       body: JSON.stringify(data),
     }),
 
+  cancelPendingReflection: (sessionId: string) =>
+    apiRequest<{ canceled: boolean; sessionId: string }>(
+      `/sessions/${sessionId}/cancel-reflection`,
+      {
+        method: "POST",
+      },
+    ),
+
   reviewSession: (
     sessionId: string,
     data: { status: SessionReviewStatus; hardBlock?: boolean },
