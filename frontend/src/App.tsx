@@ -1,4 +1,4 @@
-import { Routes, Route, useParams } from "react-router-dom";
+import { Routes, Route, useParams, useSearchParams } from "react-router-dom";
 import { apiUrl, coerceArrayResponse } from "@/lib/api";
 import { AppSidebar } from "@/components/partials/sidebar/app-sidebar";
 import { useAuth } from "@/context/AuthContext";
@@ -415,6 +415,7 @@ function MyVideosPage() {
 
 function ProjectVideosPage() {
   const { slug } = useParams();
+  const [searchParams] = useSearchParams();
   const { profile } = useAuth();
   const [items, setItems] = useState<VideoItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -422,6 +423,10 @@ function ProjectVideosPage() {
   const [projectNotFound, setProjectNotFound] = useState(false);
   const [checkingTeam, setCheckingTeam] = useState(false);
   const [hasAttemptedSwitch, setHasAttemptedSwitch] = useState(false);
+  const reflectionTaskProjectSlug =
+    slug === "reflections"
+      ? (searchParams.get("reflectionTaskProjectSlug") || "").trim()
+      : "";
   const projectName =
     (slug || "").charAt(0).toUpperCase() + (slug || "").slice(1);
 
@@ -563,7 +568,15 @@ function ProjectVideosPage() {
         if (!projectResponse.ok) {
           throw new Error("Failed to fetch project");
         }
-        const videosResponse = await fetch(apiUrl(`/projects/${slug}/videos`), {
+        const videoQuery = new URLSearchParams();
+        if (reflectionTaskProjectSlug) {
+          videoQuery.set("reflectionTaskProjectSlug", reflectionTaskProjectSlug);
+        }
+        const videosPath = videoQuery.toString()
+          ? `/projects/${slug}/videos?${videoQuery.toString()}`
+          : `/projects/${slug}/videos`;
+
+        const videosResponse = await fetch(apiUrl(videosPath), {
           credentials: "include",
           cache: "no-store",
         });
@@ -605,7 +618,7 @@ function ProjectVideosPage() {
         }
       }
     },
-    [slug],
+    [slug, reflectionTaskProjectSlug],
   );
 
   useEffect(() => {

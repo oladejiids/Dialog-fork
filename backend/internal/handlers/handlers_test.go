@@ -11,6 +11,7 @@ import (
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
@@ -133,6 +134,142 @@ func TestVideosListFilterByUploaderAndDate(t *testing.T) {
 	}
 	if resp.Items[0]["id"] != "vid-1" {
 		t.Fatalf("expected vid-1, got %v", resp.Items[0]["id"])
+	}
+}
+
+func TestVideosListFilterByReflectionTaskProjectSlug(t *testing.T) {
+	db, h, r := setup(t)
+
+	r.GET("/videos", func(c *gin.Context) {
+		c.Set("team.id", "team-reflection-filter")
+		h.ListVideos(c)
+	})
+
+	team := models.Team{ID: "team-reflection-filter", Name: "Reflection Team"}
+	if err := db.Create(&team).Error; err != nil {
+		t.Fatalf("create team: %v", err)
+	}
+
+	projects := []models.Project{
+		{Slug: "reflections", TeamID: team.ID, Name: "Reflections"},
+		{Slug: "alpha", TeamID: team.ID, Name: "Alpha"},
+		{Slug: "beta", TeamID: team.ID, Name: "Beta"},
+	}
+	for _, p := range projects {
+		if err := db.Create(&p).Error; err != nil {
+			t.Fatalf("create project %s: %v", p.Slug, err)
+		}
+	}
+
+	now := time.Now().UTC()
+	videoOne := models.Video{
+		ID:          "video-reflection-1",
+		Title:       "Reflection One",
+		TeamID:      team.ID,
+		ProjectSlug: "reflections",
+		State:       models.VideoStateReady,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	videoTwo := models.Video{
+		ID:          "video-reflection-2",
+		Title:       "Reflection Two",
+		TeamID:      team.ID,
+		ProjectSlug: "reflections",
+		State:       models.VideoStateReady,
+		CreatedAt:   now.Add(1 * time.Minute),
+		UpdatedAt:   now.Add(1 * time.Minute),
+	}
+	if err := db.Create(&videoOne).Error; err != nil {
+		t.Fatalf("create video one: %v", err)
+	}
+	if err := db.Create(&videoTwo).Error; err != nil {
+		t.Fatalf("create video two: %v", err)
+	}
+
+	sessionOneID := uuid.New()
+	sessionTwoID := uuid.New()
+	sessions := []models.Session{
+		{
+			ID:               sessionOneID,
+			UserID:           "user-1",
+			TeamID:           team.ID,
+			StartTime:        now.Add(-2 * time.Hour),
+			LastActiveAt:     now.Add(-1 * time.Hour),
+			TotalDurationSec: 3600,
+			Status:           models.SessionStatusEnded,
+			SessionNumber:    1,
+			LocalDate:        "2026-04-17",
+		},
+		{
+			ID:               sessionTwoID,
+			UserID:           "user-2",
+			TeamID:           team.ID,
+			StartTime:        now.Add(-3 * time.Hour),
+			LastActiveAt:     now.Add(-2 * time.Hour),
+			TotalDurationSec: 3600,
+			Status:           models.SessionStatusEnded,
+			SessionNumber:    2,
+			LocalDate:        "2026-04-17",
+		},
+	}
+	for _, s := range sessions {
+		if err := db.Create(&s).Error; err != nil {
+			t.Fatalf("create session %s: %v", s.ID, err)
+		}
+	}
+
+	reflections := []models.SessionReflection{
+		{SessionID: sessionOneID, VideoID: &videoOne.ID, Blocker: models.BlockerStatusNone},
+		{SessionID: sessionTwoID, VideoID: &videoTwo.ID, Blocker: models.BlockerStatusNone},
+	}
+	for _, ref := range reflections {
+		if err := db.Create(&ref).Error; err != nil {
+			t.Fatalf("create reflection %s: %v", ref.SessionID, err)
+		}
+	}
+
+	sessionTasks := []models.SessionTask{
+		// Two matching alpha tasks on the same session to verify DISTINCT behavior.
+		{SessionID: sessionOneID, TaskID: 101, ProjectSlug: "alpha", TaskNumber: 11, TaskTitle: "Alpha Task One", Progress: 10, State: "Todo"},
+		{SessionID: sessionOneID, TaskID: 102, ProjectSlug: "alpha", TaskNumber: 12, TaskTitle: "Alpha Task Two", Progress: 40, State: "In Progress"},
+		{SessionID: sessionOneID, TaskID: 103, ProjectSlug: "beta", TaskNumber: 13, TaskTitle: "Beta Task", Progress: 70, State: "In Progress"},
+		{SessionID: sessionTwoID, TaskID: 201, ProjectSlug: "beta", TaskNumber: 21, TaskTitle: "Beta Only Task", Progress: 20, State: "Todo"},
+	}
+	for _, st := range sessionTasks {
+		if err := db.Create(&st).Error; err != nil {
+			t.Fatalf("create session task (session=%s task=%d): %v", st.SessionID, st.TaskID, err)
+		}
+	}
+
+	req := httptest.NewRequest(
+		http.MethodGet,
+		"/videos?projectSlug=reflections&reflectionTaskProjectSlug=alpha",
+		nil,
+	)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status: %d body=%s", w.Code, w.Body.String())
+	}
+
+	var resp struct {
+		Items []map[string]any `json:"items"`
+		Total int64            `json:"total"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+
+	if resp.Total != 1 {
+		t.Fatalf("expected total 1, got %d (body=%s)", resp.Total, w.Body.String())
+	}
+	if len(resp.Items) != 1 {
+		t.Fatalf("expected 1 item, got %d (body=%s)", len(resp.Items), w.Body.String())
+	}
+	if got := resp.Items[0]["id"]; got != videoOne.ID {
+		t.Fatalf("expected video id %s, got %v", videoOne.ID, got)
 	}
 }
 
