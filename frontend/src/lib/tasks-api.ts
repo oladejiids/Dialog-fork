@@ -27,6 +27,7 @@ export type TaskSortDirection = "asc" | "desc";
 export type FetchTasksParams = {
   projectSlug?: string;
   state?: string;
+  assignee?: string[];
   search?: string;
   limit?: number;
   offset?: number;
@@ -42,6 +43,13 @@ function buildQuery(params: FetchTasksParams): string {
   }
   if (params.state && params.state !== "all") {
     query.append("state", params.state);
+  }
+  if (params.assignee?.length) {
+    for (const assigneeID of params.assignee) {
+      if (assigneeID) {
+        query.append("assignee", assigneeID);
+      }
+    }
   }
   if (params.search) {
     query.set("q", params.search);

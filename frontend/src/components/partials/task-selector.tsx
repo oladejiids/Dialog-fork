@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { ChevronDown, Plus, Trash2 } from "lucide-react";
 import { fetchTasks, fetchProjects } from "@/lib/tasks-api";
 import type { ApiTask, ProjectOption } from "@/types/tasks";
+import { useAuth } from "@/context/AuthContext";
 
 interface TaskSelectorProps {
   onSelect: (task: ApiTask) => Promise<void> | void;
@@ -14,15 +15,27 @@ export function TaskSelector({
   onSelect,
   onPendingCreateChange,
 }: TaskSelectorProps) {
+  const { profile } = useAuth();
   const [search, setSearch] = useState("");
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [selectedProject, setSelectedProject] = useState("all");
   const [searchResults, setSearchResults] = useState<ApiTask[]>([]);
+  const [assignedSuggestions, setAssignedSuggestions] = useState<ApiTask[]>([]);
+  const [loadingAssignedSuggestions, setLoadingAssignedSuggestions] =
+    useState(false);
   const [searching, setSearching] = useState(false);
   const [showResults, setShowResults] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newProjectSlug, setNewProjectSlug] = useState("");
+  const showAssignedSuggestions = search.trim().length < 2;
+
+  const handleTaskPick = async (task: ApiTask) => {
+    const res = onSelect(task);
+    if (res instanceof Promise) await res;
+    setShowResults(false);
+    setSearch("");
+  };
 
   useEffect(() => {
     if (isCreating) {
@@ -46,6 +59,52 @@ export function TaskSelector({
     };
     loadProjects();
   }, []);
+
+  useEffect(() => {
+    let canceled = false;
+
+    const loadAssignedSuggestions = async () => {
+      if (!profile?.id) {
+        setAssignedSuggestions([]);
+        setLoadingAssignedSuggestions(false);
+        return;
+      }
+
+      setLoadingAssignedSuggestions(true);
+      try {
+        const res = await fetchTasks({
+          assignee: [profile.id],
+          limit: 8,
+          sort: "updatedAt",
+          direction: "desc",
+          projectSlug:
+            selectedProject === "all" ? undefined : selectedProject,
+        });
+
+        const suggestions = res.items
+          .filter((task) => task.state.toLowerCase() !== "done")
+          .slice(0, 5);
+
+        if (!canceled) {
+          setAssignedSuggestions(suggestions);
+        }
+      } catch (err) {
+        console.error("Failed to load assigned task suggestions:", err);
+        if (!canceled) {
+          setAssignedSuggestions([]);
+        }
+      } finally {
+        if (!canceled) {
+          setLoadingAssignedSuggestions(false);
+        }
+      }
+    };
+
+    void loadAssignedSuggestions();
+    return () => {
+      canceled = true;
+    };
+  }, [profile?.id, selectedProject]);
 
   useEffect(() => {
     if (search.length > 1) {
@@ -116,6 +175,45 @@ export function TaskSelector({
 
   return (
     <div className="space-y-4">
+      {showAssignedSuggestions && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <p className="text-[11px] uppercase tracking-[0.08em] text-white/45">
+              Assigned to you
+            </p>
+            {loadingAssignedSuggestions && (
+              <span className="text-[11px] text-white/35">Loading...</span>
+            )}
+          </div>
+
+          {!loadingAssignedSuggestions && assignedSuggestions.length === 0 ? (
+            <div className="bg-[#101010] border border-white/10 rounded-xl px-3 py-2.5 text-[13px] text-white/45">
+              No assigned tasks found. Search below or create one.
+            </div>
+          ) : (
+            <div className="bg-[#101010] border border-white/10 rounded-xl overflow-hidden">
+              {assignedSuggestions.map((task) => (
+                <button
+                  key={task.id}
+                  type="button"
+                  onClick={() => void handleTaskPick(task)}
+                  className="w-full text-left px-3 py-2.5 border-b border-white/5 last:border-b-0 hover:bg-white/5 transition-colors"
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="text-white/40 font-mono text-xs">
+                      {task.projectSlug}-{task.number}
+                    </span>
+                    <span className="text-white text-sm truncate">
+                      {task.title}
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="flex gap-2 relative">
         <div className="relative flex-1">
           <input
@@ -151,12 +249,7 @@ export function TaskSelector({
             {searchResults.map((t: ApiTask) => (
               <div
                 key={t.id}
-                onClick={async () => {
-                  const res = onSelect(t);
-                  if (res instanceof Promise) await res;
-                  setShowResults(false);
-                  setSearch("");
-                }}
+                onClick={() => void handleTaskPick(t)}
                 className="p-3 hover:bg-white/5 cursor-pointer flex flex-col gap-0.5"
               >
                 <div className="flex items-center gap-2">
