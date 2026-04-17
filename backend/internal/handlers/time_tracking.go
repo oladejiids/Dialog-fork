@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
@@ -551,6 +552,29 @@ func (h *Handler) UpdateSession(c *gin.Context) {
 				return err
 			}
 
+			targetState := "In Progress"
+			switchState := task.State
+			if !strings.EqualFold(strings.TrimSpace(task.State), targetState) {
+				if err := tx.Model(&models.Task{}).Where("id = ?", task.ID).Update("state", targetState).Error; err != nil {
+					return err
+				}
+				if err := h.logTaskActivity(
+					tx,
+					task.ID,
+					userID,
+					actorName,
+					actorEmail,
+					actorAvatar,
+					models.TaskActivityTypeStateChanged,
+					task.State,
+					targetState,
+					"",
+				); err != nil {
+					return err
+				}
+				switchState = targetState
+			}
+
 			st := models.SessionTask{
 				SessionID:   session.ID,
 				TaskID:      req.NewTaskID,
@@ -558,7 +582,7 @@ func (h *Handler) UpdateSession(c *gin.Context) {
 				TaskNumber:  req.TaskNumber,
 				TaskTitle:   task.Title,
 				Progress:    task.Progress,
-				State:       task.State,
+				State:       switchState,
 				UserName:    h.getUserName(userID),
 			}
 			if err := tx.Create(&st).Error; err != nil {

@@ -159,6 +159,126 @@ func TestUpdateSessionTargetsSpecificTaskAndLogsActivity(t *testing.T) {
 	}
 }
 
+func TestUpdateSessionSwitchTaskSetsInProgressAndLogsActivity(t *testing.T) {
+	db, h, r := setup(t)
+
+	user := models.User{
+		ID:    "user-switch-1",
+		Name:  "Switch User",
+		Email: "switch@example.com",
+	}
+	if err := db.Create(&user).Error; err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+
+	session := models.Session{
+		UserID:        user.ID,
+		TeamID:        "team-switch-1",
+		StartTime:     time.Now().Add(-2 * time.Hour),
+		LastActiveAt:  time.Now().Add(-1 * time.Hour),
+		Status:        models.SessionStatusPaused,
+		SessionNumber: 1,
+		LocalDate:     "2026-04-10",
+	}
+	if err := db.Create(&session).Error; err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+
+	currentTask := models.Task{
+		TeamID:      "team-switch-1",
+		ProjectSlug: "proj",
+		Number:      1,
+		Title:       "Current Task",
+		State:       "In Progress",
+		Progress:    30,
+		CreatedBy:   user.ID,
+	}
+	switchTask := models.Task{
+		TeamID:      "team-switch-1",
+		ProjectSlug: "proj",
+		Number:      2,
+		Title:       "Switch Target",
+		State:       "Todo",
+		Progress:    0,
+		CreatedBy:   user.ID,
+	}
+	if err := db.Create(&currentTask).Error; err != nil {
+		t.Fatalf("create current task: %v", err)
+	}
+	if err := db.Create(&switchTask).Error; err != nil {
+		t.Fatalf("create switch task: %v", err)
+	}
+
+	sessionTask := models.SessionTask{
+		SessionID:   session.ID,
+		TaskID:      currentTask.ID,
+		ProjectSlug: currentTask.ProjectSlug,
+		TaskNumber:  currentTask.Number,
+		TaskTitle:   currentTask.Title,
+		Progress:    currentTask.Progress,
+		State:       currentTask.State,
+		UserName:    user.Name,
+	}
+	if err := db.Create(&sessionTask).Error; err != nil {
+		t.Fatalf("create session task: %v", err)
+	}
+
+	r.PATCH("/sessions/:id/update", func(c *gin.Context) {
+		c.Set("user.subject", user.ID)
+		c.Set("user.name", user.Name)
+		c.Set("user.email", user.Email)
+		h.UpdateSession(c)
+	})
+
+	body := map[string]any{
+		"updateType":  "text",
+		"content":     "switching task",
+		"newTaskID":   switchTask.ID,
+		"projectSlug": switchTask.ProjectSlug,
+		"taskNumber":  switchTask.Number,
+	}
+	payload, _ := json.Marshal(body)
+
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPatch, "/sessions/"+session.ID.String()+"/update", bytes.NewReader(payload))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("expected 204, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var updatedSwitchTask models.Task
+	if err := db.First(&updatedSwitchTask, switchTask.ID).Error; err != nil {
+		t.Fatalf("load switched task: %v", err)
+	}
+	if updatedSwitchTask.State != "In Progress" {
+		t.Fatalf("expected switched task state In Progress, got %q", updatedSwitchTask.State)
+	}
+
+	var appendedSessionTask models.SessionTask
+	if err := db.Where("session_id = ? AND task_id = ?", session.ID, switchTask.ID).Order("id desc").First(&appendedSessionTask).Error; err != nil {
+		t.Fatalf("load appended session task: %v", err)
+	}
+	if appendedSessionTask.State != "In Progress" {
+		t.Fatalf("expected appended session task state In Progress, got %q", appendedSessionTask.State)
+	}
+
+	var activities []models.TaskActivity
+	if err := db.Where("task_id = ?", switchTask.ID).Order("created_at asc").Find(&activities).Error; err != nil {
+		t.Fatalf("load task activities: %v", err)
+	}
+	if len(activities) != 1 {
+		t.Fatalf("expected 1 activity entry for switch task, got %d", len(activities))
+	}
+	if activities[0].Type != models.TaskActivityTypeStateChanged {
+		t.Fatalf("expected state_changed activity, got %s", activities[0].Type)
+	}
+	if activities[0].OldValue != "Todo" || activities[0].NewValue != "In Progress" {
+		t.Fatalf("unexpected state activity values old=%q new=%q", activities[0].OldValue, activities[0].NewValue)
+	}
+}
+
 func TestGetDayStatsIncludesCarryOverPendingReflection(t *testing.T) {
 	db, h, r := setup(t)
 

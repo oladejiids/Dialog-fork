@@ -1507,7 +1507,7 @@ function AddUpdateView({
         const newTask = await createTask({
           title: pendingTask.title,
           projectSlug: pendingTask.projectSlug,
-          state: "Todo",
+          state: "In Progress",
           progress: 0,
         });
         taskToStart = {
