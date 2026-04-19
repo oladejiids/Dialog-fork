@@ -171,14 +171,25 @@ export interface TeamWeeklyReportSession {
   reviewStatus: SessionReviewStatus;
   hardBlock: boolean;
   videoId?: string;
+  videoProjectSlug?: string;
   videoDurationSeconds?: number;
   videoBonusSeconds: number;
   meetingLink?: string;
 }
 
+export interface TeamWeeklyReportInternalMeetingItem {
+  callId: string;
+  meetingCode?: string;
+  title: string;
+  projectSlug: string;
+  startedAt?: string;
+  durationSeconds: number;
+}
+
 export interface TeamWeeklyReportMeetings {
   internalCount: number;
   internalDurationSeconds: number;
+  internalItems: TeamWeeklyReportInternalMeetingItem[];
   externalCount: number;
   externalMeetingLinks: string[];
   totalCount: number;

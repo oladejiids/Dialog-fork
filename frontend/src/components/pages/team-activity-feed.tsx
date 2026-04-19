@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { addDays, addWeeks, format, startOfWeek, subWeeks } from "date-fns";
+import { ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -20,6 +21,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 
 const REVIEW_PAGE_SIZE = 20;
 
@@ -76,6 +80,7 @@ export default function TeamActivityFeed() {
   const [report, setReport] = useState<TeamWeeklyReportResponse | null>(null);
   const [reportLoading, setReportLoading] = useState(false);
   const [history, setHistory] = useState<TeamWeeklyReportHistoryItem[]>([]);
+  const [memberOpen, setMemberOpen] = useState<Record<string, boolean>>({});
 
   const myRole = useMemo(() => {
     const me = members.find((m) => m.userId === profile?.id);
@@ -155,7 +160,15 @@ export default function TeamActivityFeed() {
     if (!targetId || !canManage) return;
     setReportLoading(true);
     try {
-      setReport(await timeTrackingApi.getWeeklyReport(targetId, reportWeek));
+      const data = await timeTrackingApi.getWeeklyReport(targetId, reportWeek);
+      setReport(data);
+      setMemberOpen((prev) => {
+        const next = { ...prev };
+        (data.members || []).forEach((member) => {
+          if (typeof next[member.userId] !== "boolean") next[member.userId] = true;
+        });
+        return next;
+      });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Failed to load weekly report");
       setReport(null);
@@ -223,15 +236,15 @@ export default function TeamActivityFeed() {
     if (!targetId) return;
     const raw = (overrideDrafts[userId] || "").trim();
     const value = raw === "" ? null : Number(raw);
-    if (raw !== "" && (!Number.isFinite(value) || (value as number) < 0)) return toast.error("Override must be non-negative");
+    if (raw !== "" && (!Number.isFinite(value) || (value as number) < 0)) return toast.error("Base payout override must be non-negative");
     setOverrideSaving(userId);
     try {
       const updated = await timeTrackingApi.updateTeamMemberCompensation(targetId, userId, value);
       setMembers((prev) => prev.map((m) => (m.userId === userId ? { ...m, basePayoutOverride: updated.basePayoutOverride } : m)));
-      toast.success("Override updated");
+      toast.success("Base payout override updated");
       await Promise.all([loadComp(), loadReport()]);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed to update override");
+      toast.error(e instanceof Error ? e.message : "Failed to update base payout override");
     } finally {
       setOverrideSaving(null);
     }
@@ -247,7 +260,7 @@ export default function TeamActivityFeed() {
   if (!targetId) return <div className="p-6">No team selected.</div>;
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6 print:max-w-none print:p-0">
+    <div className="mx-auto w-full max-w-7xl p-4 sm:p-6 space-y-4 print:max-w-none print:p-0 print:text-black">
       <div className="flex items-center justify-between print:hidden">
         <div>
           <h1 className="text-2xl font-semibold">Review & Compensation</h1>
@@ -256,35 +269,126 @@ export default function TeamActivityFeed() {
         <Button variant="outline" asChild><Link to="/activity">Back to Activity Overview</Link></Button>
       </div>
 
-      <Tabs value={tab} onValueChange={setTab}>
-        <TabsList className="grid grid-cols-4 print:hidden">
-          <TabsTrigger value="review">Review Queue</TabsTrigger>
-          <TabsTrigger value="work">Work Modes</TabsTrigger>
-          <TabsTrigger value="comp">Compensation</TabsTrigger>
-          <TabsTrigger value="reports">Weekly Reports</TabsTrigger>
+      <Tabs value={tab} onValueChange={setTab} className="space-y-4">
+        <TabsList className="grid h-auto w-full grid-cols-2 gap-2 rounded-lg p-1 sm:grid-cols-4 print:hidden">
+          <TabsTrigger value="review" className="h-10">Review Queue</TabsTrigger>
+          <TabsTrigger value="work" className="h-10">Work Modes</TabsTrigger>
+          <TabsTrigger value="comp" className="h-10">Compensation</TabsTrigger>
+          <TabsTrigger value="reports" className="h-10">Weekly Reports</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="review" className="space-y-3">
+        <TabsContent value="review" className="mt-0 min-h-[620px] space-y-4">
           {membersLoading ? <Card><CardHeader><CardTitle>Loading...</CardTitle></CardHeader></Card> : noAccess ? <Card><CardHeader><CardTitle>Access restricted</CardTitle><CardDescription>Owner/admin/super-admin required.</CardDescription></CardHeader></Card> : (
             <Card><CardHeader className="flex-row items-center justify-between"><CardTitle>Reflection Review Queue</CardTitle><div className="flex gap-2"><Button size="sm" variant={reviewScope === "needs_review" ? "default" : "outline"} onClick={() => { setReviewOffset(0); setReviewScope("needs_review"); }}>Needs Review</Button><Button size="sm" variant={reviewScope === "all" ? "default" : "outline"} onClick={() => { setReviewOffset(0); setReviewScope("all"); }}>All</Button></div></CardHeader><CardContent className="space-y-2">{reviewLoading ? <div>Loading queue...</div> : reviewItems.map((item) => <div key={item.sessionId} className="border rounded p-3 space-y-2"><div className="flex flex-wrap items-center gap-2 justify-between"><div className="text-sm font-medium">{item.userName} · {item.localDate} · Session {item.sessionNumber}</div><div className="flex items-center gap-2"><Badge variant="secondary">{item.reviewStatus.replace(/_/g, " ")}</Badge><Button size="sm" variant="outline" onClick={() => navigate(`/activity/${item.userId}?date=${item.localDate}`)}>Open Day</Button></div></div><div className="text-xs text-muted-foreground">{formatDurationHMS(item.totalDurationSeconds)} tracked</div><div className="flex flex-wrap items-center gap-2"><label className="text-sm flex items-center gap-2"><Checkbox checked={hardBlock[item.sessionId] || false} onCheckedChange={(v) => setHardBlock((p) => ({ ...p, [item.sessionId]: Boolean(v) }))} />Hard block</label><Button size="sm" disabled={reviewActioning === item.sessionId} onClick={() => handleReview(item.sessionId, "approved")}>Approve</Button><Button size="sm" variant="outline" disabled={reviewActioning === item.sessionId} onClick={() => handleReview(item.sessionId, "changes_requested")}>Changes Requested</Button><Button size="sm" variant="outline" disabled={reviewActioning === item.sessionId} onClick={() => handleReview(item.sessionId, "discussion_required")}>Discussion Required</Button></div></div>)}</CardContent></Card>
           )}
           {!noAccess && <div className="flex items-center justify-between text-sm"><div className="text-muted-foreground">Showing {reviewStart}-{reviewEnd} of {reviewTotal}</div><div className="flex gap-2"><Button size="sm" variant="outline" disabled={reviewOffset === 0} onClick={() => setReviewOffset((v) => Math.max(0, v - REVIEW_PAGE_SIZE))}>Previous</Button><Button size="sm" variant="outline" disabled={reviewOffset + REVIEW_PAGE_SIZE >= reviewTotal} onClick={() => setReviewOffset((v) => v + REVIEW_PAGE_SIZE)}>Next</Button></div></div>}
         </TabsContent>
 
-        <TabsContent value="work">
-          {noAccess ? <Card><CardHeader><CardTitle>Access restricted</CardTitle></CardHeader></Card> : <Card><CardHeader><CardTitle>Work Modes & Payout Overrides</CardTitle><CardDescription>Part-time target is 26h and full-time target is 72h.</CardDescription></CardHeader><CardContent className="space-y-2">{members.map((m) => <div key={m.userId} className="border rounded p-3 flex flex-col gap-2"><div className="font-medium">{m.name} <span className="text-xs text-muted-foreground">· {m.email} · {roleLabel(m.role)}</span></div><div className="flex flex-wrap items-center gap-2"><span className="text-xs text-muted-foreground">Role</span>{m.role.toLowerCase() === "owner" ? <Badge>owner</Badge> : canManageRoles ? <select className="h-9 rounded-md border bg-background px-3 text-sm" value={m.role.toLowerCase() === "admin" ? "admin" : "member"} onChange={(e) => timeTrackingApi.updateTeamMemberRole(targetId, m.userId, e.target.value as TeamManageRole).then(() => loadMembers())}><option value="member">Member</option><option value="admin">Admin</option></select> : <Badge variant="secondary">{roleLabel(m.role)}</Badge>}<span className="text-xs text-muted-foreground ml-2">Work Mode</span><select className="h-9 rounded-md border bg-background px-3 text-sm" value={m.workMode || ""} onChange={(e) => timeTrackingApi.updateTeamMemberWorkMode(targetId, m.userId, e.target.value ? (e.target.value as TeamWorkMode) : undefined).then(() => Promise.all([loadMembers(), loadComp(), loadReport()]))}><option value="">Unset</option><option value="part_time">Part-time (26h)</option><option value="full_time">Full-time (72h)</option></select><span className="text-xs text-muted-foreground ml-2">Override</span><input className="h-9 w-32 rounded-md border bg-background px-3 text-sm" type="number" min="0" step="0.01" value={overrideDrafts[m.userId] ?? ""} onChange={(e) => setOverrideDrafts((p) => ({ ...p, [m.userId]: e.target.value }))} placeholder="Default" /><Button size="sm" variant="outline" disabled={overrideSaving === m.userId} onClick={() => saveOverride(m.userId)}>{overrideSaving === m.userId ? "Saving..." : "Save"}</Button></div></div>)}</CardContent></Card>}
+        <TabsContent value="work" className="mt-0 min-h-[620px] space-y-4">
+          {noAccess ? <Card><CardHeader><CardTitle>Access restricted</CardTitle></CardHeader></Card> : <Card><CardHeader><CardTitle>Work Modes & Base Payout Overrides</CardTitle><CardDescription>Set member work mode and optional per-user weekly base payout override values.</CardDescription></CardHeader><CardContent className="space-y-2">{members.map((m) => <div key={m.userId} className="border rounded p-3 flex flex-col gap-2"><div className="font-medium">{m.name} <span className="text-xs text-muted-foreground">· {m.email} · {roleLabel(m.role)}</span></div><div className="flex flex-wrap items-center gap-2"><span className="text-xs text-muted-foreground">Role</span>{m.role.toLowerCase() === "owner" ? <Badge>owner</Badge> : canManageRoles ? <select className="h-9 rounded-md border bg-background px-3 text-sm" value={m.role.toLowerCase() === "admin" ? "admin" : "member"} onChange={(e) => timeTrackingApi.updateTeamMemberRole(targetId, m.userId, e.target.value as TeamManageRole).then(() => loadMembers())}><option value="member">Member</option><option value="admin">Admin</option></select> : <Badge variant="secondary">{roleLabel(m.role)}</Badge>}<span className="text-xs text-muted-foreground ml-2">Work Mode</span><select className="h-9 rounded-md border bg-background px-3 text-sm" value={m.workMode || ""} onChange={(e) => timeTrackingApi.updateTeamMemberWorkMode(targetId, m.userId, e.target.value ? (e.target.value as TeamWorkMode) : undefined).then(() => Promise.all([loadMembers(), loadComp(), loadReport()]))}><option value="">Unset</option><option value="part_time">Part-time (26h)</option><option value="full_time">Full-time (72h)</option></select><span className="text-xs text-muted-foreground ml-2" title="Per-user weekly base payout override. Leave empty to use team defaults.">Base Payout Override</span><input className="h-9 w-32 rounded-md border bg-background px-3 text-sm" type="number" min="0" step="0.01" value={overrideDrafts[m.userId] ?? ""} onChange={(e) => setOverrideDrafts((p) => ({ ...p, [m.userId]: e.target.value }))} placeholder="Use team default" /><Button size="sm" variant="outline" disabled={overrideSaving === m.userId} onClick={() => saveOverride(m.userId)}>{overrideSaving === m.userId ? "Saving..." : "Save Override"}</Button></div></div>)}</CardContent></Card>}
         </TabsContent>
 
-        <TabsContent value="comp" className="space-y-3">
+        <TabsContent value="comp" className="mt-0 min-h-[620px] space-y-4">
           {noAccess ? <Card><CardHeader><CardTitle>Access restricted</CardTitle></CardHeader></Card> : (
             <>
-              <Card><CardHeader><CardTitle>Compensation Settings</CardTitle></CardHeader><CardContent>{settingsLoading ? <div>Loading settings...</div> : <div className="grid gap-2 grid-cols-2 md:grid-cols-3">{Object.entries(settingsDraft).map(([k, v]) => <input key={k} className="h-9 rounded-md border bg-background px-3 text-sm" value={v} onChange={(e) => setSettingsDraft((p) => ({ ...p, [k]: e.target.value }))} placeholder={k} />)}<div className="col-span-2 md:col-span-3"><Button onClick={saveSettings} disabled={settingsSaving}>{settingsSaving ? "Saving..." : "Save Settings"}</Button></div></div>}</CardContent></Card>
+              <Card>
+                <CardHeader>
+                  <CardTitle>Compensation Settings</CardTitle>
+                  <CardDescription>
+                    Configure targets, base payouts, currency, and video bonus cap.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  {settingsLoading ? (
+                    <div>Loading settings...</div>
+                  ) : (
+                    <div className="grid gap-4 md:grid-cols-2">
+                      <div className="space-y-3">
+                        <Label>Part-time Target Hours</Label>
+                        <Input
+                          type="number"
+                          min="0"
+                          step="0.25"
+                          value={settingsDraft.partTimeTargetHours}
+                          onChange={(e) =>
+                            setSettingsDraft((p) => ({ ...p, partTimeTargetHours: e.target.value }))
+                          }
+                        />
+                        <p className="text-xs text-muted-foreground">Required weekly hours for part-time members.</p>
+                        <Label>Full-time Target Hours</Label>
+                        <Input
+                          type="number"
+                          min="0"
+                          step="0.25"
+                          value={settingsDraft.fullTimeTargetHours}
+                          onChange={(e) =>
+                            setSettingsDraft((p) => ({ ...p, fullTimeTargetHours: e.target.value }))
+                          }
+                        />
+                        <p className="text-xs text-muted-foreground">Required weekly hours for full-time members.</p>
+                        <Label>Part-time Base Payout</Label>
+                        <Input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={settingsDraft.partTimeBasePayout}
+                          onChange={(e) =>
+                            setSettingsDraft((p) => ({ ...p, partTimeBasePayout: e.target.value }))
+                          }
+                        />
+                        <p className="text-xs text-muted-foreground">Default weekly base payout for part-time members.</p>
+                        <Label>Full-time Base Payout</Label>
+                        <Input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={settingsDraft.fullTimeBasePayout}
+                          onChange={(e) =>
+                            setSettingsDraft((p) => ({ ...p, fullTimeBasePayout: e.target.value }))
+                          }
+                        />
+                        <p className="text-xs text-muted-foreground">Default weekly base payout for full-time members.</p>
+                      </div>
+                      <div className="space-y-3">
+                        <Label>Currency Code</Label>
+                        <Input
+                          value={settingsDraft.currencyCode}
+                          onChange={(e) =>
+                            setSettingsDraft((p) => ({ ...p, currencyCode: e.target.value }))
+                          }
+                        />
+                        <p className="text-xs text-muted-foreground">
+                          Use 3-letter ISO codes, for example USD, EUR, KES.
+                        </p>
+                        <Label>Video Bonus Cap (seconds per approved session)</Label>
+                        <Input
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={settingsDraft.videoBonusCapSeconds}
+                          onChange={(e) =>
+                            setSettingsDraft((p) => ({ ...p, videoBonusCapSeconds: e.target.value }))
+                          }
+                        />
+                        <p className="text-xs text-muted-foreground">
+                          Maximum video duration counted as compensation bonus for a single session.
+                        </p>
+                        <div className="pt-2">
+                          <Button onClick={saveSettings} disabled={settingsSaving}>
+                            {settingsSaving ? "Saving..." : "Save Settings"}
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
               <Card><CardHeader className="flex-row items-center justify-between"><CardTitle>Weekly Compensation</CardTitle><div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => shiftWeek("prev", "comp")}>Previous</Button><Button size="sm" variant="outline" onClick={() => shiftWeek("next", "comp")}>Next</Button></div></CardHeader><CardContent className="space-y-2"><div className="text-sm text-muted-foreground">Week {weekStart} to {format(addDays(new Date(`${weekStart}T00:00:00`), 6), "yyyy-MM-dd")}</div>{compLoading ? <div>Loading...</div> : !comp ? <div>No data.</div> : <><div className="grid gap-2 md:grid-cols-4"><Card><CardContent className="pt-4"><div className="text-xs text-muted-foreground">Eligible</div><div className="text-xl font-semibold">{comp.summary.eligibleUsers}</div></CardContent></Card><Card><CardContent className="pt-4"><div className="text-xs text-muted-foreground">Compensated</div><div className="text-xl font-semibold">{comp.summary.totalCompensatedHours.toFixed(2)}h</div></CardContent></Card><Card><CardContent className="pt-4"><div className="text-xs text-muted-foreground">Video Bonus</div><div className="text-xl font-semibold">{comp.summary.totalApprovedVideoBonusHours.toFixed(2)}h</div></CardContent></Card><Card><CardContent className="pt-4"><div className="text-xs text-muted-foreground">Probable Payout</div><div className="text-xl font-semibold">{money(comp.summary.currencyCode, comp.summary.totalProbablePayout)}</div></CardContent></Card></div><div className="space-y-2">{comp.members.map((m) => <div key={m.userId} className="border rounded p-3 flex flex-wrap items-center gap-3 justify-between"><div><div className="font-medium">{m.name}</div><div className="text-xs text-muted-foreground">{m.email} · {roleLabel(m.role)}</div></div>{m.status === "eligible" ? <div className="text-sm flex flex-wrap items-center gap-2"><Badge>{m.workMode?.replace("_", " ")}</Badge><span>Target {hours(m.targetHours)}</span><span>Session {hours(m.approvedSessionHours)}</span><span>Video {hours(m.approvedVideoBonusHours)}</span><span>Compensated {hours(m.compensatedHours)}</span><span>Payout {money(m.currencyCode, m.probablePayout)}</span></div> : <Badge variant="secondary">Excluded</Badge>}</div>)}</div></>}</CardContent></Card>
             </>
           )}
         </TabsContent>
 
-        <TabsContent value="reports" className="space-y-3">
+        <TabsContent value="reports" className="mt-0 min-h-[620px] space-y-4">
           {noAccess ? <Card><CardHeader><CardTitle>Access restricted</CardTitle></CardHeader></Card> : <>
             <Card className="print:hidden"><CardHeader className="flex-row items-center justify-between"><CardTitle>Weekly Reports</CardTitle><div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => shiftWeek("prev", "report")}>Previous</Button><Button size="sm" variant="outline" onClick={() => shiftWeek("next", "report")}>Next</Button><Button size="sm" variant="outline" onClick={() => window.open(timeTrackingApi.weeklyReportExportUrl(targetId, reportWeek, "pdf"), "_blank")}>Export PDF</Button><Button size="sm" variant="outline" onClick={() => window.open(timeTrackingApi.weeklyReportExportUrl(targetId, reportWeek, "csv"), "_blank")}>Export CSV</Button><Button size="sm" onClick={() => window.print()}>Print</Button></div></CardHeader><CardContent><div className="text-sm text-muted-foreground mb-2">Week {reportWeek}</div><select className="h-9 rounded-md border bg-background px-3 text-sm" value={reportWeek} onChange={(e) => setReportWeek(e.target.value)}><option value={reportWeek}>{reportWeek}</option>{history.map((h) => <option key={h.id} value={h.weekStart}>{h.weekStart}</option>)}</select></CardContent></Card>
             {reportLoading ? <div>Loading weekly report...</div> : !report ? <Card><CardHeader><CardTitle>No report data</CardTitle></CardHeader></Card> : <>
@@ -302,12 +406,29 @@ export default function TeamActivityFeed() {
               </Card>
               <div className="space-y-2">
                 {report.members.map((m) => (
-                  <Card key={m.userId}>
+                  <Card key={m.userId} className="print:break-before-page print:border-black">
                     <CardHeader>
                       <CardTitle className="text-lg">{m.name}</CardTitle>
                       <CardDescription>{m.email} · {roleLabel(m.role)}</CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-3">
+                      <Collapsible
+                        open={memberOpen[m.userId] ?? true}
+                        onOpenChange={(open) => setMemberOpen((prev) => ({ ...prev, [m.userId]: open }))}
+                      >
+                        <div className="print:hidden mb-2">
+                          <CollapsibleTrigger asChild>
+                            <Button size="sm" variant="outline" className="gap-1">
+                              {(memberOpen[m.userId] ?? true) ? (
+                                <ChevronDown className="h-4 w-4" />
+                              ) : (
+                                <ChevronRight className="h-4 w-4" />
+                              )}
+                              {(memberOpen[m.userId] ?? true) ? "Hide details" : "Show details"}
+                            </Button>
+                          </CollapsibleTrigger>
+                        </div>
+                        <CollapsibleContent className="space-y-3">
                       <div className="text-sm flex flex-wrap gap-2 items-center">
                         <Badge variant={m.status === "eligible" ? "default" : "secondary"}>{m.status.replace(/_/g, " ")}</Badge>
                         <span>Sessions {m.sessionsTotal}</span>
@@ -321,16 +442,67 @@ export default function TeamActivityFeed() {
 
                       <div className="grid gap-2 md:grid-cols-2">
                         <div className="text-sm border rounded p-2">
-                          <div className="font-medium">Projects Involved</div>
-                          <div className="text-muted-foreground">{m.projectsInvolved.join(", ") || "None"}</div>
+                          <div className="font-medium mb-1">Projects Involved</div>
+                          <div className="flex flex-wrap gap-2">
+                            {m.projectsInvolved.length === 0 ? (
+                              <span className="text-muted-foreground">None</span>
+                            ) : (
+                              m.projectsInvolved.map((slug) => (
+                                <a
+                                  key={slug}
+                                  href={`/projects/${encodeURIComponent(slug)}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  title={`Open project ${slug}`}
+                                  className="inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs hover:bg-muted"
+                                >
+                                  {slug}
+                                  <ExternalLink className="h-3 w-3" />
+                                </a>
+                              ))
+                            )}
+                          </div>
                         </div>
                         <div className="text-sm border rounded p-2 space-y-1">
                           <div className="font-medium">Meetings Attended</div>
-                          <div>Internal: {m.meetings.internalCount} ({hours(m.meetings.internalDurationSeconds / 3600)})</div>
+                          <div>
+                            Internal: {m.meetings.internalCount} ({hours(m.meetings.internalDurationSeconds / 3600)})
+                          </div>
                           <div>External: {m.meetings.externalCount}</div>
-                          {m.meetings.externalMeetingLinks.length > 0 && (
-                            <div className="text-xs text-muted-foreground break-all">{m.meetings.externalMeetingLinks.join(" | ")}</div>
-                          )}
+                          <div className="max-h-28 overflow-auto text-xs space-y-1">
+                            {(m.meetings.internalItems || []).map((item) => (
+                              <div key={item.callId} className="border rounded p-1">
+                                {item.meetingCode ? (
+                                  <a
+                                    href={`/calls/${encodeURIComponent(item.meetingCode)}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title={`Open internal meeting ${item.meetingCode}`}
+                                    className="inline-flex items-center gap-1 hover:underline"
+                                  >
+                                    {item.meetingCode}
+                                    <ExternalLink className="h-3 w-3" />
+                                  </a>
+                                ) : (
+                                  <span className="text-muted-foreground">No meeting code</span>
+                                )}
+                                <div className="text-muted-foreground">{item.title || "Untitled call"}</div>
+                              </div>
+                            ))}
+                            {m.meetings.externalMeetingLinks.map((link) => (
+                              <a
+                                key={link}
+                                href={link}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title={`Open external meeting link ${link}`}
+                                className="inline-flex items-center gap-1 break-all hover:underline"
+                              >
+                                {link}
+                                <ExternalLink className="h-3 w-3 shrink-0" />
+                              </a>
+                            ))}
+                          </div>
                         </div>
                       </div>
 
@@ -343,7 +515,17 @@ export default function TeamActivityFeed() {
                             ) : (
                               m.tasksWorkedOn.map((task, idx) => (
                                 <div key={`${task.taskId}-${idx}`} className="border rounded p-1">
-                                  <div>{task.projectSlug || "project"} #{task.taskNumber || 0} · {task.taskTitle || "Untitled"}</div>
+                                  <a
+                                    href={`/tasks/${encodeURIComponent(task.projectSlug || "project")}/${task.taskNumber || 0}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title={`Open task ${task.projectSlug || "project"} #${task.taskNumber || 0}`}
+                                    className="inline-flex items-center gap-1 hover:underline"
+                                  >
+                                    {task.projectSlug || "project"} #{task.taskNumber || 0}
+                                    <ExternalLink className="h-3 w-3" />
+                                  </a>
+                                  <div>{task.taskTitle || "Untitled"}</div>
                                   <div className="text-muted-foreground">{task.state || "unknown"} · {task.progress}%</div>
                                 </div>
                               ))
@@ -359,7 +541,17 @@ export default function TeamActivityFeed() {
                             ) : (
                               m.tasksCompleted.map((task, idx) => (
                                 <div key={`${task.taskId}-done-${idx}`} className="border rounded p-1">
-                                  {task.projectSlug || "project"} #{task.taskNumber || 0} · {task.taskTitle || "Untitled"}
+                                  <a
+                                    href={`/tasks/${encodeURIComponent(task.projectSlug || "project")}/${task.taskNumber || 0}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title={`Open task ${task.projectSlug || "project"} #${task.taskNumber || 0}`}
+                                    className="inline-flex items-center gap-1 hover:underline"
+                                  >
+                                    {task.projectSlug || "project"} #{task.taskNumber || 0}
+                                    <ExternalLink className="h-3 w-3" />
+                                  </a>
+                                  <div>{task.taskTitle || "Untitled"}</div>
                                 </div>
                               ))
                             )}
@@ -379,25 +571,67 @@ export default function TeamActivityFeed() {
                                 <th className="py-1 pr-2">Tracked</th>
                                 <th className="py-1 pr-2">Approved Cap</th>
                                 <th className="py-1 pr-2">Video Bonus</th>
-                                <th className="py-1 pr-2">Meeting</th>
+                                <th className="py-1 pr-2">Links</th>
                               </tr>
                             </thead>
                             <tbody>
                               {m.sessionDetails.map((s) => (
                                 <tr key={s.sessionId} className="border-b align-top">
-                                  <td className="py-1 pr-2">{s.localDate}</td>
+                                  <td className="py-1 pr-2">
+                                    <a
+                                      href={`/activity/${m.userId}?date=${s.localDate}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      title={`Open ${m.name}'s activity for ${s.localDate}`}
+                                      className="inline-flex items-center gap-1 hover:underline"
+                                    >
+                                      {s.localDate}
+                                      <ExternalLink className="h-3 w-3" />
+                                    </a>
+                                  </td>
                                   <td className="py-1 pr-2">{s.sessionNumber}</td>
                                   <td className="py-1 pr-2">{s.reviewStatus}</td>
                                   <td className="py-1 pr-2">{formatDurationHMS(s.durationSeconds)}</td>
                                   <td className="py-1 pr-2">{formatDurationHMS(s.approvedCappedSeconds)}</td>
                                   <td className="py-1 pr-2">{formatDurationHMS(s.videoBonusSeconds)}</td>
-                                  <td className="py-1 pr-2 break-all">{s.meetingLink || "-"}</td>
+                                  <td className="py-1 pr-2 break-all space-y-1">
+                                    {s.videoId && s.videoProjectSlug ? (
+                                      <a
+                                        href={`/projects/${encodeURIComponent(s.videoProjectSlug)}/${encodeURIComponent(s.videoId)}`}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        title={`Open video ${s.videoId}`}
+                                        className="inline-flex items-center gap-1 hover:underline"
+                                      >
+                                        Video
+                                        <ExternalLink className="h-3 w-3" />
+                                      </a>
+                                    ) : (
+                                      <div className="text-muted-foreground">No video</div>
+                                    )}
+                                    {s.meetingLink && (
+                                      <div>
+                                        <a
+                                          href={s.meetingLink}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          title={`Open meeting link ${s.meetingLink}`}
+                                          className="inline-flex items-center gap-1 hover:underline"
+                                        >
+                                          Meeting
+                                          <ExternalLink className="h-3 w-3" />
+                                        </a>
+                                      </div>
+                                    )}
+                                  </td>
                                 </tr>
                               ))}
                             </tbody>
                           </table>
                         </div>
                       </div>
+                        </CollapsibleContent>
+                      </Collapsible>
                     </CardContent>
                   </Card>
                 ))}
@@ -409,4 +643,5 @@ export default function TeamActivityFeed() {
     </div>
   );
 }
+
 

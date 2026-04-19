@@ -332,6 +332,7 @@ func TestWeeklyReportIncludesMeetingsHistoryAndExport(t *testing.T) {
 		ID:          uuid.New(),
 		ProjectSlug: "engine",
 		RoomName:    "room-" + uuid.NewString(),
+		MeetingCode: "INT-ENG-001",
 		Title:       "Internal standup",
 		Status:      "active",
 		TeamID:      &teamUUID,
@@ -374,9 +375,18 @@ func TestWeeklyReportIncludesMeetingsHistoryAndExport(t *testing.T) {
 			Meetings struct {
 				InternalCount int `json:"internalCount"`
 				ExternalCount int `json:"externalCount"`
+				InternalItems []struct {
+					CallID      string  `json:"callId"`
+					MeetingCode *string `json:"meetingCode"`
+					Title       string  `json:"title"`
+					ProjectSlug string  `json:"projectSlug"`
+				} `json:"internalItems"`
 			} `json:"meetings"`
 			ProjectsInvolved []string `json:"projectsInvolved"`
 			TasksWorkedOn    []any    `json:"tasksWorkedOn"`
+			SessionDetails   []struct {
+				VideoProjectSlug *string `json:"videoProjectSlug"`
+			} `json:"sessionDetails"`
 		} `json:"members"`
 	}
 	if err := json.Unmarshal(reportResp.Body.Bytes(), &reportPayload); err != nil {
@@ -392,11 +402,20 @@ func TestWeeklyReportIncludesMeetingsHistoryAndExport(t *testing.T) {
 		if member.Meetings.InternalCount != 1 || member.Meetings.ExternalCount != 1 {
 			t.Fatalf("expected meetings internal=1 external=1, got %+v", member.Meetings)
 		}
+		if len(member.Meetings.InternalItems) != 1 {
+			t.Fatalf("expected one internal meeting item, got %+v", member.Meetings.InternalItems)
+		}
+		if member.Meetings.InternalItems[0].MeetingCode == nil || *member.Meetings.InternalItems[0].MeetingCode != "INT-ENG-001" {
+			t.Fatalf("expected meeting code INT-ENG-001, got %+v", member.Meetings.InternalItems[0].MeetingCode)
+		}
 		if len(member.TasksWorkedOn) == 0 {
 			t.Fatalf("expected tasks worked on to be present")
 		}
 		if len(member.ProjectsInvolved) == 0 || member.ProjectsInvolved[0] != "engine" {
 			t.Fatalf("expected project engine in report, got %+v", member.ProjectsInvolved)
+		}
+		if len(member.SessionDetails) == 0 || member.SessionDetails[0].VideoProjectSlug == nil || *member.SessionDetails[0].VideoProjectSlug != "reflections" {
+			t.Fatalf("expected videoProjectSlug reflections in session details, got %+v", member.SessionDetails)
 		}
 	}
 	if !memberFound {
@@ -434,6 +453,9 @@ func TestWeeklyReportIncludesMeetingsHistoryAndExport(t *testing.T) {
 	}
 	if !strings.HasPrefix(pdfResp.Body.String(), "%PDF-") {
 		t.Fatalf("expected pdf payload prefix, got %q", pdfResp.Body.String()[:minIntTest(5, pdfResp.Body.Len())])
+	}
+	if strings.Count(pdfResp.Body.String(), "/Type /Page") < 3 {
+		t.Fatalf("expected multi-page pdf with summary + per-user pages")
 	}
 }
 

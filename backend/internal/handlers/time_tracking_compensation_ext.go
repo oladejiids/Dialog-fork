@@ -33,6 +33,7 @@ type weeklySessionRow struct {
 	ReviewStatus     string
 	HardBlock        bool
 	VideoID          *string
+	VideoProjectSlug *string
 	VideoDurationSec *float64
 	MeetingLink      *string
 }
@@ -172,6 +173,7 @@ func (h *Handler) fetchWeeklySessionRows(teamID, userID, weekStartStr, weekEndSt
 			COALESCE(session_reflections.review_status, 'pending') AS review_status,
 			COALESCE(session_reflections.hard_block, false) AS hard_block,
 			session_reflections.video_id AS video_id,
+			videos.project_slug AS video_project_slug,
 			videos.duration_sec AS video_duration_sec,
 			session_reflections.meeting_link AS meeting_link
 		`).

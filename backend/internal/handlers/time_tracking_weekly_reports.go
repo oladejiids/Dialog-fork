@@ -13,6 +13,7 @@ import (
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
+	"github.com/go-pdf/fpdf"
 	"gorm.io/gorm/clause"
 )
 
@@ -30,6 +31,9 @@ type weeklyTaskRow struct {
 
 type weeklyInternalMeetingRow struct {
 	CallID               string
+	MeetingCode          *string
+	Title                string
+	ProjectSlug          string
 	TotalDurationSeconds int64
 }
 
@@ -54,17 +58,28 @@ type weeklyReportSessionItem struct {
 	ReviewStatus          string     `json:"reviewStatus"`
 	HardBlock             bool       `json:"hardBlock"`
 	VideoID               *string    `json:"videoId,omitempty"`
+	VideoProjectSlug      *string    `json:"videoProjectSlug,omitempty"`
 	VideoDurationSeconds  *float64   `json:"videoDurationSeconds,omitempty"`
 	VideoBonusSeconds     int64      `json:"videoBonusSeconds"`
 	MeetingLink           *string    `json:"meetingLink,omitempty"`
 }
 
+type weeklyReportInternalMeetingItem struct {
+	CallID          string     `json:"callId"`
+	MeetingCode     *string    `json:"meetingCode,omitempty"`
+	Title           string     `json:"title"`
+	ProjectSlug     string     `json:"projectSlug"`
+	StartedAt       *time.Time `json:"startedAt,omitempty"`
+	DurationSeconds int64      `json:"durationSeconds"`
+}
+
 type weeklyReportMeetingStats struct {
-	InternalCount           int      `json:"internalCount"`
-	InternalDurationSeconds int64    `json:"internalDurationSeconds"`
-	ExternalCount           int      `json:"externalCount"`
-	ExternalMeetingLinks    []string `json:"externalMeetingLinks"`
-	TotalCount              int      `json:"totalCount"`
+	InternalCount           int                               `json:"internalCount"`
+	InternalDurationSeconds int64                             `json:"internalDurationSeconds"`
+	InternalItems           []weeklyReportInternalMeetingItem `json:"internalItems"`
+	ExternalCount           int                               `json:"externalCount"`
+	ExternalMeetingLinks    []string                          `json:"externalMeetingLinks"`
+	TotalCount              int                               `json:"totalCount"`
 }
 
 type weeklyReportMember struct {
@@ -156,6 +171,9 @@ func (h *Handler) fetchWeeklyInternalMeetings(teamID, userID string, weekStart, 
 	err := h.DB.Table("call_participation_summaries").
 		Select(`
 			call_participation_summaries.call_id AS call_id,
+			calls.meeting_code AS meeting_code,
+			calls.title AS title,
+			calls.project_slug AS project_slug,
 			call_participation_summaries.total_duration_seconds AS total_duration_seconds
 		`).
 		Joins("JOIN calls ON calls.id = call_participation_summaries.call_id").
@@ -357,18 +375,43 @@ func (h *Handler) buildWeeklyReport(teamID, weekStartStr string) (*weeklyReportR
 				ReviewStatus:          reviewStatus,
 				HardBlock:             row.HardBlock,
 				VideoID:               row.VideoID,
+				VideoProjectSlug:      row.VideoProjectSlug,
 				VideoDurationSeconds:  row.VideoDurationSec,
 				VideoBonusSeconds:     videoBonusSeconds,
 				MeetingLink:           row.MeetingLink,
 			})
 		}
 
-		internalMeetingSet := make(map[string]struct{})
+		internalMeetingMap := make(map[string]weeklyReportInternalMeetingItem)
 		internalMeetingDurationSeconds := int64(0)
 		for _, meeting := range internalMeetings {
-			internalMeetingSet[meeting.CallID] = struct{}{}
+			callID := strings.TrimSpace(meeting.CallID)
+			if callID == "" {
+				continue
+			}
+			item, exists := internalMeetingMap[callID]
+			if !exists {
+				item = weeklyReportInternalMeetingItem{
+					CallID:      callID,
+					MeetingCode: meeting.MeetingCode,
+					Title:       meeting.Title,
+					ProjectSlug: meeting.ProjectSlug,
+				}
+			}
+			item.DurationSeconds += meeting.TotalDurationSeconds
+			internalMeetingMap[callID] = item
 			internalMeetingDurationSeconds += meeting.TotalDurationSeconds
 		}
+		internalMeetingItems := make([]weeklyReportInternalMeetingItem, 0, len(internalMeetingMap))
+		for _, item := range internalMeetingMap {
+			internalMeetingItems = append(internalMeetingItems, item)
+		}
+		sort.SliceStable(internalMeetingItems, func(i, j int) bool {
+			if internalMeetingItems[i].ProjectSlug == internalMeetingItems[j].ProjectSlug {
+				return strings.TrimSpace(internalMeetingItems[i].CallID) < strings.TrimSpace(internalMeetingItems[j].CallID)
+			}
+			return strings.TrimSpace(internalMeetingItems[i].ProjectSlug) < strings.TrimSpace(internalMeetingItems[j].ProjectSlug)
+		})
 
 		externalMeetingLinks := make([]string, 0, len(externalMeetingSet))
 		for link := range externalMeetingSet {
@@ -414,11 +457,12 @@ func (h *Handler) buildWeeklyReport(teamID, weekStartStr string) (*weeklyReportR
 			TasksWorkedOn:              tasksWorkedOn,
 			TasksCompleted:             tasksCompleted,
 			Meetings: weeklyReportMeetingStats{
-				InternalCount:           len(internalMeetingSet),
+				InternalCount:           len(internalMeetingItems),
 				InternalDurationSeconds: internalMeetingDurationSeconds,
+				InternalItems:           internalMeetingItems,
 				ExternalCount:           len(externalMeetingLinks),
 				ExternalMeetingLinks:    externalMeetingLinks,
-				TotalCount:              len(internalMeetingSet) + len(externalMeetingLinks),
+				TotalCount:              len(internalMeetingItems) + len(externalMeetingLinks),
 			},
 			SessionDetails: sessionDetails,
 		}
@@ -567,6 +611,7 @@ func renderWeeklyReportCSV(report *weeklyReportResponse) ([]byte, error) {
 		"tasksCompletedCount",
 		"internalMeetings",
 		"internalMeetingSeconds",
+		"internalMeetingItems",
 		"externalMeetings",
 		"externalMeetingLinks",
 		"tasksWorked",
@@ -627,7 +672,24 @@ func renderWeeklyReportCSV(report *weeklyReportResponse) ([]byte, error) {
 			if session.MeetingLink != nil && strings.TrimSpace(*session.MeetingLink) != "" {
 				label = fmt.Sprintf("%s meeting=%s", label, strings.TrimSpace(*session.MeetingLink))
 			}
+			if session.VideoID != nil && session.VideoProjectSlug != nil && strings.TrimSpace(*session.VideoProjectSlug) != "" {
+				label = fmt.Sprintf("%s video=%s/%s", label, strings.TrimSpace(*session.VideoProjectSlug), strings.TrimSpace(*session.VideoID))
+			}
 			sessionDetails = append(sessionDetails, strings.TrimSpace(label))
+		}
+		internalMeetingItems := make([]string, 0, len(member.Meetings.InternalItems))
+		for _, meeting := range member.Meetings.InternalItems {
+			meetingCode := ""
+			if meeting.MeetingCode != nil {
+				meetingCode = strings.TrimSpace(*meeting.MeetingCode)
+			}
+			label := fmt.Sprintf("%s|%s|%s|%ds",
+				meetingCode,
+				strings.TrimSpace(meeting.ProjectSlug),
+				strings.TrimSpace(meeting.Title),
+				meeting.DurationSeconds,
+			)
+			internalMeetingItems = append(internalMeetingItems, strings.TrimSpace(label))
 		}
 
 		row := []string{
@@ -654,6 +716,7 @@ func renderWeeklyReportCSV(report *weeklyReportResponse) ([]byte, error) {
 			strconv.Itoa(len(member.TasksCompleted)),
 			strconv.Itoa(member.Meetings.InternalCount),
 			strconv.FormatInt(member.Meetings.InternalDurationSeconds, 10),
+			strings.Join(internalMeetingItems, " || "),
 			strconv.Itoa(member.Meetings.ExternalCount),
 			strings.Join(member.Meetings.ExternalMeetingLinks, "|"),
 			strings.Join(tasksWorked, " || "),
@@ -711,6 +774,20 @@ func weeklyReportText(report *weeklyReportResponse) string {
 			}
 		}
 		fmt.Fprintf(&b, "Meetings: internal=%d (%ds) external=%d\n", member.Meetings.InternalCount, member.Meetings.InternalDurationSeconds, member.Meetings.ExternalCount)
+		if len(member.Meetings.InternalItems) > 0 {
+			fmt.Fprintf(&b, "Internal Meetings:\n")
+			for _, meeting := range member.Meetings.InternalItems {
+				code := ""
+				if meeting.MeetingCode != nil {
+					code = strings.TrimSpace(*meeting.MeetingCode)
+				}
+				started := ""
+				if meeting.StartedAt != nil {
+					started = meeting.StartedAt.Format(time.RFC3339)
+				}
+				fmt.Fprintf(&b, "- code=%s title=%s project=%s started=%s duration=%ds\n", code, meeting.Title, meeting.ProjectSlug, started, meeting.DurationSeconds)
+			}
+		}
 		if len(member.Meetings.ExternalMeetingLinks) > 0 {
 			fmt.Fprintf(&b, "External Meeting Links:\n")
 			for _, link := range member.Meetings.ExternalMeetingLinks {
@@ -733,6 +810,9 @@ func weeklyReportText(report *weeklyReportResponse) string {
 				if session.MeetingLink != nil && strings.TrimSpace(*session.MeetingLink) != "" {
 					fmt.Fprintf(&b, "  meeting=%s\n", strings.TrimSpace(*session.MeetingLink))
 				}
+				if session.VideoID != nil && session.VideoProjectSlug != nil {
+					fmt.Fprintf(&b, "  video=%s/%s\n", strings.TrimSpace(*session.VideoProjectSlug), strings.TrimSpace(*session.VideoID))
+				}
 			}
 		}
 		fmt.Fprintf(&b, "\n")
@@ -740,60 +820,172 @@ func weeklyReportText(report *weeklyReportResponse) string {
 	return b.String()
 }
 
-func escapePDFText(s string) string {
-	s = strings.ReplaceAll(s, "\\", "\\\\")
-	s = strings.ReplaceAll(s, "(", "\\(")
-	s = strings.ReplaceAll(s, ")", "\\)")
-	s = strings.ReplaceAll(s, "\t", " ")
-	return s
+func trimForPDF(value string, max int) string {
+	v := strings.TrimSpace(value)
+	if len(v) <= max {
+		return v
+	}
+	if max <= 3 {
+		return v[:max]
+	}
+	return v[:max-3] + "..."
 }
 
-func generateSimplePDF(text string) ([]byte, error) {
-	lines := strings.Split(text, "\n")
-	if len(lines) > 220 {
-		lines = lines[:220]
+func tableHeader(pdf *fpdf.Fpdf, headers []string, widths []float64) {
+	pdf.SetFont("Helvetica", "B", 9)
+	pdf.SetFillColor(242, 244, 247)
+	for i, header := range headers {
+		pdf.CellFormat(widths[i], 7, header, "1", 0, "L", true, 0, "")
 	}
+	pdf.Ln(-1)
+}
 
-	var streamBuilder strings.Builder
-	streamBuilder.WriteString("BT\n/F1 10 Tf\n50 760 Td\n14 TL\n")
-	for i, line := range lines {
-		line = strings.TrimSpace(line)
-		if len(line) > 140 {
-			line = line[:140]
+func tableRows(pdf *fpdf.Fpdf, headers []string, widths []float64, rows [][]string) {
+	tableHeader(pdf, headers, widths)
+	pdf.SetFont("Helvetica", "", 8)
+	for _, row := range rows {
+		if pdf.GetY() > 270 {
+			pdf.AddPage()
+			tableHeader(pdf, headers, widths)
+			pdf.SetFont("Helvetica", "", 8)
 		}
-		escaped := escapePDFText(line)
-		if i == 0 {
-			streamBuilder.WriteString(fmt.Sprintf("(%s) Tj\n", escaped))
-		} else {
-			streamBuilder.WriteString(fmt.Sprintf("T* (%s) Tj\n", escaped))
+		for i, value := range row {
+			pdf.CellFormat(widths[i], 6, trimForPDF(value, 70), "1", 0, "L", false, 0, "")
 		}
+		pdf.Ln(-1)
 	}
-	streamBuilder.WriteString("ET")
-	stream := streamBuilder.String()
+}
 
-	objects := []string{
-		"<< /Type /Catalog /Pages 2 0 R >>",
-		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
-		fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(stream), stream),
-		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+func renderWeeklyReportPDF(report *weeklyReportResponse) ([]byte, error) {
+	pdf := fpdf.New("P", "mm", "A4", "")
+	pdf.SetMargins(10, 10, 10)
+	pdf.SetAutoPageBreak(true, 12)
+	pdf.SetTitle("Weekly Team Report", false)
+	pdf.SetAuthor("Ascents Dialog", false)
+
+	pdf.AddPage()
+	pdf.SetFont("Helvetica", "B", 16)
+	pdf.CellFormat(0, 9, "Weekly Team Report", "", 1, "L", false, 0, "")
+	pdf.SetFont("Helvetica", "", 10)
+	pdf.CellFormat(0, 6, fmt.Sprintf("Team: %s", report.TeamID), "", 1, "L", false, 0, "")
+	pdf.CellFormat(0, 6, fmt.Sprintf("Week: %s to %s", report.WeekStart, report.WeekEnd), "", 1, "L", false, 0, "")
+	pdf.CellFormat(0, 6, fmt.Sprintf("Timezone: %s", report.Timezone), "", 1, "L", false, 0, "")
+	pdf.CellFormat(0, 6, fmt.Sprintf("Generated: %s", report.GeneratedAt.Format("2006-01-02 15:04:05")), "", 1, "L", false, 0, "")
+	pdf.Ln(4)
+
+	summaryRows := [][]string{
+		{"Members", fmt.Sprintf("%v", report.Summary["memberCount"])},
+		{"Eligible Users", fmt.Sprintf("%v", report.Summary["eligibleUsers"])},
+		{"Excluded Users", fmt.Sprintf("%v", report.Summary["excludedUsers"])},
+		{"Compensated Hours", fmt.Sprintf("%.2f", report.Summary["totalCompensatedHours"])},
+		{"Probable Payout", fmt.Sprintf("%s %.2f", report.CurrencyCode, report.Summary["totalProbablePayout"])},
+		{"Approved Sessions", fmt.Sprintf("%v", report.Summary["totalApprovedSessions"])},
+		{"Not Approved Sessions", fmt.Sprintf("%v", report.Summary["totalNotApprovedSessions"])},
+		{"Internal Meeting Seconds", fmt.Sprintf("%v", report.Summary["internalMeetingSeconds"])},
+		{"External Meetings", fmt.Sprintf("%v", report.Summary["externalMeetings"])},
+	}
+	tableRows(pdf, []string{"Metric", "Value"}, []float64{80, 110}, summaryRows)
+
+	for _, member := range report.Members {
+		pdf.AddPage()
+		pdf.SetFont("Helvetica", "B", 14)
+		pdf.CellFormat(0, 8, fmt.Sprintf("%s (%s)", member.Name, member.Email), "", 1, "L", false, 0, "")
+		pdf.SetFont("Helvetica", "", 10)
+		workMode := "unset"
+		if member.WorkMode != nil {
+			workMode = *member.WorkMode
+		}
+		pdf.CellFormat(0, 6, fmt.Sprintf("Role: %s  |  Work mode: %s  |  Status: %s", member.Role, workMode, member.Status), "", 1, "L", false, 0, "")
+		pdf.CellFormat(0, 6, fmt.Sprintf("Sessions: %d total (%d approved, %d not approved)", member.SessionsTotal, member.SessionsApproved, member.SessionsNotApproved), "", 1, "L", false, 0, "")
+		pdf.CellFormat(0, 6, fmt.Sprintf("Hours: session %.2f  |  video bonus %.2f  |  compensated %.2f", member.ApprovedSessionHours, member.ApprovedVideoBonusHours, member.CompensatedHours), "", 1, "L", false, 0, "")
+		if member.ProbablePayout != nil {
+			pdf.CellFormat(0, 6, fmt.Sprintf("Probable payout: %s %.2f", member.CurrencyCode, *member.ProbablePayout), "", 1, "L", false, 0, "")
+		}
+		pdf.Ln(3)
+
+		internalMeetingRows := make([][]string, 0, len(member.Meetings.InternalItems))
+		for _, item := range member.Meetings.InternalItems {
+			code := ""
+			if item.MeetingCode != nil {
+				code = *item.MeetingCode
+			}
+			started := ""
+			if item.StartedAt != nil {
+				started = item.StartedAt.Format("2006-01-02 15:04")
+			}
+			internalMeetingRows = append(internalMeetingRows, []string{
+				trimForPDF(code, 20),
+				trimForPDF(item.ProjectSlug, 24),
+				trimForPDF(item.Title, 40),
+				trimForPDF(started, 20),
+				fmt.Sprintf("%ds", item.DurationSeconds),
+			})
+		}
+		if len(internalMeetingRows) == 0 {
+			internalMeetingRows = append(internalMeetingRows, []string{"-", "-", "No internal meetings", "-", "0s"})
+		}
+		tableRows(
+			pdf,
+			[]string{"Meeting Code", "Project", "Title", "Started", "Duration"},
+			[]float64{30, 30, 70, 35, 25},
+			internalMeetingRows,
+		)
+		pdf.Ln(2)
+
+		taskRows := make([][]string, 0, len(member.TasksWorkedOn))
+		for _, task := range member.TasksWorkedOn {
+			taskRows = append(taskRows, []string{
+				trimForPDF(task.ProjectSlug, 20),
+				fmt.Sprintf("#%d", task.TaskNumber),
+				trimForPDF(task.TaskTitle, 40),
+				trimForPDF(task.State, 18),
+				fmt.Sprintf("%d%%", task.Progress),
+				fmt.Sprintf("%t", task.Completed),
+			})
+		}
+		if len(taskRows) == 0 {
+			taskRows = append(taskRows, []string{"-", "-", "No tasks worked", "-", "-", "-"})
+		}
+		tableRows(
+			pdf,
+			[]string{"Project", "Task", "Title", "State", "Progress", "Done"},
+			[]float64{28, 18, 74, 25, 20, 15},
+			taskRows,
+		)
+		pdf.Ln(2)
+
+		sessionRows := make([][]string, 0, len(member.SessionDetails))
+		for _, session := range member.SessionDetails {
+			video := "-"
+			if session.VideoID != nil && session.VideoProjectSlug != nil {
+				video = trimForPDF(*session.VideoProjectSlug+"/"+*session.VideoID, 30)
+			}
+			sessionRows = append(sessionRows, []string{
+				session.LocalDate,
+				fmt.Sprintf("%d", session.SessionNumber),
+				trimForPDF(session.ReviewStatus, 20),
+				fmt.Sprintf("%ds", session.DurationSeconds),
+				fmt.Sprintf("%ds", session.ApprovedCappedSeconds),
+				fmt.Sprintf("%ds", session.VideoBonusSeconds),
+				video,
+			})
+		}
+		if len(sessionRows) == 0 {
+			sessionRows = append(sessionRows, []string{"-", "-", "No sessions", "-", "-", "-", "-"})
+		}
+		tableRows(
+			pdf,
+			[]string{"Date", "No", "Status", "Tracked", "Approved", "Video Bonus", "Video"},
+			[]float64{25, 12, 34, 24, 24, 28, 43},
+			sessionRows,
+		)
 	}
 
-	var buf bytes.Buffer
-	buf.WriteString("%PDF-1.4\n")
-	offsets := make([]int, len(objects)+1)
-	for i, obj := range objects {
-		offsets[i+1] = buf.Len()
-		fmt.Fprintf(&buf, "%d 0 obj\n%s\nendobj\n", i+1, obj)
+	var out bytes.Buffer
+	if err := pdf.Output(&out); err != nil {
+		return nil, err
 	}
-	xrefPos := buf.Len()
-	fmt.Fprintf(&buf, "xref\n0 %d\n", len(objects)+1)
-	buf.WriteString("0000000000 65535 f \n")
-	for i := 1; i <= len(objects); i++ {
-		fmt.Fprintf(&buf, "%010d 00000 n \n", offsets[i])
-	}
-	fmt.Fprintf(&buf, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(objects)+1, xrefPos)
-	return buf.Bytes(), nil
+	return out.Bytes(), nil
 }
 
 // ExportWeeklyReport exports weekly report in PDF or CSV.
@@ -839,7 +1031,7 @@ func (h *Handler) ExportWeeklyReport(c *gin.Context) {
 		return
 	}
 
-	content, err := generateSimplePDF(weeklyReportText(report))
+	content, err := renderWeeklyReportPDF(report)
 	if err != nil {
 		respondError(c, http.StatusInternalServerError, "failed to render pdf")
 		return
