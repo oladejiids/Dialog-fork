@@ -212,118 +212,17 @@ func (h *Handler) GetWeeklyCompensation(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "weekStart is required")
 		return
 	}
-
-	weekStart, err := time.Parse("2006-01-02", weekStartStr)
-	if err != nil {
+	if _, _, _, err := parseWeekWindow(weekStartStr); err != nil {
 		respondError(c, http.StatusBadRequest, "invalid weekStart format")
 		return
 	}
-	weekEndStr := weekStart.AddDate(0, 0, 6).Format("2006-01-02")
 
-	var members []models.TeamMember
-	if err := h.DB.Where("team_id = ?", teamID).Find(&members).Error; err != nil {
-		respondError(c, http.StatusInternalServerError, "db error fetching team members")
+	payload, err := h.buildWeeklyCompensation(teamID, weekStartStr)
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "db error calculating compensation")
 		return
 	}
-
-	type memberComp struct {
-		UserID        string   `json:"userId"`
-		Name          string   `json:"name"`
-		Email         string   `json:"email"`
-		Role          string   `json:"role"`
-		WorkMode      *string  `json:"workMode,omitempty"`
-		Status        string   `json:"status"`
-		TargetHours   *float64 `json:"targetHours,omitempty"`
-		ApprovedHours *float64 `json:"approvedHours,omitempty"`
-		PayoutRatio   *float64 `json:"payoutRatio,omitempty"`
-	}
-
-	responseMembers := make([]memberComp, 0, len(members))
-	eligibleUsers := 0
-	excludedUsers := 0
-	totalTargetHours := 0.0
-	totalApprovedHours := 0.0
-
-	for _, member := range members {
-		item := memberComp{
-			UserID: member.UserID,
-			Name:   member.Name,
-			Email:  member.Email,
-			Role:   member.Role,
-		}
-
-		if member.WorkMode == nil {
-			item.Status = "excluded_work_mode_unset"
-			excludedUsers++
-			responseMembers = append(responseMembers, item)
-			continue
-		}
-
-		workMode := string(*member.WorkMode)
-		item.WorkMode = &workMode
-
-		targetHours := 0.0
-		switch *member.WorkMode {
-		case models.TeamMemberWorkModePartTime:
-			targetHours = 13
-		case models.TeamMemberWorkModeFullTime:
-			targetHours = 36
-		default:
-			item.Status = "excluded_work_mode_unset"
-			excludedUsers++
-			responseMembers = append(responseMembers, item)
-			continue
-		}
-
-		var approvedSeconds int64
-		if err := h.DB.Model(&models.Session{}).
-			Select("COALESCE(SUM(CASE WHEN sessions.total_duration_sec > ? THEN ? ELSE sessions.total_duration_sec END), 0)", approvedSessionMaxSeconds, approvedSessionMaxSeconds).
-			Joins("JOIN session_reflections ON session_reflections.session_id = sessions.id").
-			Where("sessions.team_id = ? AND sessions.user_id = ? AND sessions.status = ? AND sessions.local_date >= ? AND sessions.local_date <= ? AND session_reflections.review_status = ?",
-				teamID,
-				member.UserID,
-				string(models.SessionStatusEnded),
-				weekStartStr,
-				weekEndStr,
-				string(models.SessionReviewStatusApproved),
-			).
-			Scan(&approvedSeconds).Error; err != nil {
-			respondError(c, http.StatusInternalServerError, "db error calculating compensation")
-			return
-		}
-
-		approvedHours := float64(approvedSeconds) / 3600
-		payoutRatio := 0.0
-		if targetHours > 0 {
-			payoutRatio = approvedHours / targetHours
-			if payoutRatio > 1 {
-				payoutRatio = 1
-			}
-		}
-
-		item.Status = "eligible"
-		item.TargetHours = &targetHours
-		item.ApprovedHours = &approvedHours
-		item.PayoutRatio = &payoutRatio
-
-		eligibleUsers++
-		totalTargetHours += targetHours
-		totalApprovedHours += approvedHours
-		responseMembers = append(responseMembers, item)
-	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"teamId":    teamID,
-		"weekStart": weekStartStr,
-		"weekEnd":   weekEndStr,
-		"members":   responseMembers,
-		"summary": gin.H{
-			"eligibleUsers":      eligibleUsers,
-			"excludedUsers":      excludedUsers,
-			"totalTargetHours":   totalTargetHours,
-			"totalApprovedHours": totalApprovedHours,
-		},
-	})
+	c.JSON(http.StatusOK, payload)
 }
 
 // GetReflectionReviewQueue returns team reflections for owner/admin review workflows.

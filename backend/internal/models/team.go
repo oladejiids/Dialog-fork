@@ -24,11 +24,12 @@ type Team struct {
 }
 
 type TeamMember struct {
-	TeamID   string              `gorm:"uniqueIndex:idx_team_member_team_user;size:36;not null" json:"teamId"`
-	UserID   string              `gorm:"uniqueIndex:idx_team_member_team_user;size:36" json:"userId"`
-	Email    string              `gorm:"size:255" json:"email"`
-	Name     string              `gorm:"size:255" json:"name"`
-	Role     string              `gorm:"size:50" json:"role"`
-	WorkMode *TeamMemberWorkMode `gorm:"size:20" json:"workMode,omitempty"`
-	AddedAt  time.Time           `json:"addedAt"`
+	TeamID             string              `gorm:"uniqueIndex:idx_team_member_team_user;size:36;not null" json:"teamId"`
+	UserID             string              `gorm:"uniqueIndex:idx_team_member_team_user;size:36" json:"userId"`
+	Email              string              `gorm:"size:255" json:"email"`
+	Name               string              `gorm:"size:255" json:"name"`
+	Role               string              `gorm:"size:50" json:"role"`
+	WorkMode           *TeamMemberWorkMode `gorm:"size:20" json:"workMode,omitempty"`
+	BasePayoutOverride *float64            `gorm:"type:decimal(12,2)" json:"basePayoutOverride,omitempty"`
+	AddedAt            time.Time           `json:"addedAt"`
 }

@@ -1240,8 +1240,8 @@ func TestReviewAndWeeklyCompensationEndpoints(t *testing.T) {
 	if part.Status != "eligible" || part.PayoutRatio == nil || part.ApprovedHours == nil || part.TargetHours == nil {
 		t.Fatalf("expected eligible part-time member with payout fields")
 	}
-	if math.Abs(*part.TargetHours-13) > 0.0001 {
-		t.Fatalf("expected part-time target 13h, got %.4f", *part.TargetHours)
+	if math.Abs(*part.TargetHours-26) > 0.0001 {
+		t.Fatalf("expected part-time target 26h, got %.4f", *part.TargetHours)
 	}
 	if math.Abs(*part.ApprovedHours-2.25) > 0.0001 {
 		t.Fatalf("expected part-time approved 2.25h (capped), got %.4f", *part.ApprovedHours)
@@ -1251,8 +1251,8 @@ func TestReviewAndWeeklyCompensationEndpoints(t *testing.T) {
 	if full.Status != "eligible" || full.PayoutRatio == nil {
 		t.Fatalf("expected eligible full-time member with payout ratio")
 	}
-	if *full.PayoutRatio != 1 {
-		t.Fatalf("expected full-time payout capped at 1.0, got %.4f", *full.PayoutRatio)
+	if math.Abs(*full.PayoutRatio-(36.0/72.0)) > 0.0001 {
+		t.Fatalf("expected full-time payout ratio %.4f, got %.4f", 36.0/72.0, *full.PayoutRatio)
 	}
 
 	unset := byUser[unsetID]
