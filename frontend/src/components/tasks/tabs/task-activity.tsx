@@ -13,6 +13,28 @@ export function TaskActivity({ task, nonce }: { task: TaskView; nonce: number })
   const navigate = useNavigate();
   const [videos, setVideos] = useState<TaskReflectionVideo[]>([]);
   const [loading, setLoading] = useState(false);
+  const meetingSource = task.source?.type === "meeting" ? task.source : null;
+  const chatSource = task.source?.type === "chat" ? task.source : null;
+  const sourceTimestamp = meetingSource?.meetingTimestamp
+    ? new Date(meetingSource.meetingTimestamp)
+    : null;
+  const chatCapturedAt = chatSource?.capturedAt ? new Date(chatSource.capturedAt) : null;
+  const hasValidSourceTimestamp =
+    sourceTimestamp !== null && !Number.isNaN(sourceTimestamp.getTime());
+  const hasValidChatCapturedAt =
+    chatCapturedAt !== null && !Number.isNaN(chatCapturedAt.getTime());
+  const sourceSectionTitle = meetingSource
+    ? "Created from meeting"
+    : chatSource
+      ? "Created from chat"
+      : "Created from source";
+  const chatAreaLabel = chatSource
+    ? ({
+        call_chat: "Call chat",
+        broadcast_thread: "Broadcast thread",
+        video_comments: "Video comments",
+      }[chatSource.chatArea] || chatSource.chatArea)
+    : "";
 
   useEffect(() => {
     let mounted = true;
@@ -48,17 +70,38 @@ export function TaskActivity({ task, nonce }: { task: TaskView; nonce: number })
           <div className="flex flex-wrap items-center gap-2 text-[#A3A3A3]">
             <ChevronRight className="h-4 w-4 rotate-90" />
             <span className="text-xs font-medium uppercase tracking-wider">
-              Created from meeting
-            </span>
-            <span className="text-[10px] bg-white/5 px-2 py-0.5 rounded text-white/20 font-medium normal-case tracking-normal ml-2">
-              Coming Soon
+              {sourceSectionTitle}
             </span>
           </div>
         </div>
-        <div className="p-4 bg-[#262626] rounded-xl border border-white/[0.04] space-y-1 opacity-40 pointer-events-none select-none">
-          <p className="text-sm font-medium text-white">Design Review</p>
-          <p className="text-xs text-[#858699]">Dec 12, 11:30am - 12:30pm</p>
-        </div>
+        {meetingSource ? (
+          <div className="p-4 bg-[#262626] rounded-xl border border-white/[0.04] space-y-1">
+            <p className="text-sm font-medium text-white">{meetingSource.meetingTitle}</p>
+            <p className="text-xs text-[#858699]">Meeting code: {meetingSource.meetingCode}</p>
+            {hasValidSourceTimestamp && (
+              <p className="text-xs text-[#858699]">
+                {format(sourceTimestamp as Date, "MMM d, h:mm a")}
+              </p>
+            )}
+          </div>
+        ) : chatSource ? (
+          <div className="p-4 bg-[#262626] rounded-xl border border-white/[0.04] space-y-1">
+            <p className="text-sm font-medium text-white">{chatSource.contextTitle}</p>
+            <p className="text-xs text-[#858699]">{chatAreaLabel} • {chatSource.scope}</p>
+            {chatSource.preview && (
+              <p className="text-xs text-[#858699] line-clamp-2">"{chatSource.preview}"</p>
+            )}
+            {hasValidChatCapturedAt && (
+              <p className="text-xs text-[#858699]">
+                {format(chatCapturedAt as Date, "MMM d, h:mm a")}
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className="p-4 bg-[#262626]/30 rounded-xl border border-white/[0.04] text-center border-dashed">
+            <p className="text-xs text-[#858699]">No source</p>
+          </div>
+        )}
       </div>
 
       {/* Video updates */}

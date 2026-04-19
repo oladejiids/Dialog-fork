@@ -98,6 +98,7 @@ func (w *VideoWorker) transcodeVideoFFmpeg(ctx context.Context, videoID, teamID,
 		versions[quality] = models.TranscodedVersion{
 			Key:           key,
 			Resolution:    quality,
+			Codec:         "h264",
 			Width:         width,
 			Height:        height,
 			Bitrate:       videoBitrate,
@@ -119,7 +120,7 @@ func (w *VideoWorker) transcodeVideoFFmpeg(ctx context.Context, videoID, teamID,
 	totalBytes += adaptiveBytes
 
 	completedAt := time.Now().UTC()
-	if err := w.persistTranscodeResults(teamID, videoID, versions, totalBytes, manifests, completedAt); err != nil {
+	if err := w.persistTranscodeResults(ctx, teamID, videoID, versions, totalBytes, manifests, completedAt); err != nil {
 		w.setTranscodeJobStatus(teamID, videoID, jobID, err)
 		return err
 	}
@@ -145,10 +146,13 @@ func defaultFFmpegTranscode(ctx context.Context, job ffmpegJob) error {
 		"-y",
 		"-i", job.InputPath,
 		"-vf", fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(%d-iw)/2:(%d-ih)/2,setsar=1,setdar=16/9,fps=30", job.Width, job.Height, job.Width, job.Height, job.Width, job.Height),
-		"-c:v", "libsvtav1",
-		"-preset", "6", // SVT-AV1 preset (0-13, higher = faster but lower quality)
+		"-c:v", "libx264",
+		"-profile:v", "high",
+		"-preset", "veryfast",
 		"-b:v", fmt.Sprintf("%dk", job.VideoBitrateKbps),
-		"-pix_fmt", "yuv420p10le", // 10-bit for better AV1 quality
+		"-maxrate", fmt.Sprintf("%dk", job.VideoBitrateKbps),
+		"-bufsize", fmt.Sprintf("%dk", job.VideoBitrateKbps*2),
+		"-pix_fmt", "yuv420p",
 		"-g", "120", // GOP size (4 seconds at 30fps)
 		"-keyint_min", "120", // Minimum keyframe interval
 		"-movflags", "+faststart",
@@ -269,6 +273,11 @@ func defaultFFmpegCMAFPackager(ctx context.Context, qualities, inputPaths []stri
 
 func (w *VideoWorker) uploadCMAFOutputs(ctx context.Context, teamID, videoID, sourceDir string) (*models.StreamManifests, int64, error) {
 	baseKey := path.Join("transcoded_videos", teamID, videoID, "cmaf")
+	if w.transcodeCleanupEnabled {
+		if err := w.store.DeletePrefix(ctx, baseKey); err != nil {
+			slog.Warn("Failed to clear previous CMAF prefix before upload", "video_id", videoID, "team_id", teamID, "prefix", baseKey, "error", err)
+		}
+	}
 	var uploadedBytes int64
 	var hlsFound, dashFound bool
 

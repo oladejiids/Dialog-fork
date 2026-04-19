@@ -43,6 +43,7 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
   const { profile } = useAuth()
   const { uploadVideo, isUploading } = useMultipartUpload()
   const [searchParams, setSearchParams] = useSearchParams()
+  const isReflectionsGallery = currentProjectSlug === "reflections"
   const dateParam = searchParams.get("date") ?? ""
   const fromParam = searchParams.get("from") ?? ""
   const toParam = searchParams.get("to") ?? ""
@@ -54,6 +55,9 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
   const [sort, setSort] = useState<SortKey>(initialSort)
   const [startDate, setStartDate] = useState<string>(searchParams.get("from") ?? "")
   const [endDate, setEndDate] = useState<string>(searchParams.get("to") ?? "")
+  const [reflectionTaskProjectSlug, setReflectionTaskProjectSlug] = useState<string>(searchParams.get("reflectionTaskProjectSlug") ?? "")
+  const [reflectionFilterProjects, setReflectionFilterProjects] = useState<Array<{slug: string, name: string}>>([])
+  const [loadingReflectionFilterProjects, setLoadingReflectionFilterProjects] = useState(false)
   const [uploadOpen, setUploadOpen] = useState(false)
   const [uploadTitle, setUploadTitle] = useState("")
   const [uploadProject, setUploadProject] = useState(currentProjectSlug || "")
@@ -296,6 +300,55 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
     setEndDate(normalizedTo)
   }, [fromParam, toParam, dateParam])
 
+  useEffect(() => {
+    if (!isReflectionsGallery) {
+      setReflectionTaskProjectSlug("")
+      setReflectionFilterProjects([])
+      return
+    }
+
+    const urlValue = searchParams.get("reflectionTaskProjectSlug") ?? ""
+    if (urlValue !== reflectionTaskProjectSlug) {
+      setReflectionTaskProjectSlug(urlValue)
+    }
+  }, [isReflectionsGallery, searchParams])
+
+  useEffect(() => {
+    if (!isReflectionsGallery) return
+
+    let cancelled = false
+    const fetchReflectionProjects = async () => {
+      setLoadingReflectionFilterProjects(true)
+      try {
+        const response = await fetch(apiUrl('/me/projects'), { credentials: 'include' })
+        if (!response.ok) {
+          throw new Error('Failed to fetch projects')
+        }
+        const payload = await response.json()
+        const data = coerceArrayResponse<ProjectListResponse>(payload)
+        if (cancelled) return
+        setReflectionFilterProjects(
+          data.filter((project) => project.slug !== "reflections"),
+        )
+      } catch (error) {
+        console.error('Failed to fetch reflection filter projects:', error)
+        if (!cancelled) {
+          setReflectionFilterProjects([])
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingReflectionFilterProjects(false)
+        }
+      }
+    }
+
+    fetchReflectionProjects()
+
+    return () => {
+      cancelled = true
+    }
+  }, [isReflectionsGallery])
+
   // Sync state changes to URL
   useEffect(() => {
     const next = new URLSearchParams(searchParams)
@@ -309,10 +362,15 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
     }
     // Only include sort in URL if it differs from default
     if (sort && sort !== defaultSort) next.set("sort", sort); else next.delete("sort")
+    if (isReflectionsGallery && reflectionTaskProjectSlug) {
+      next.set("reflectionTaskProjectSlug", reflectionTaskProjectSlug)
+    } else {
+      next.delete("reflectionTaskProjectSlug")
+    }
     const curr = searchParams.toString()
     const nxt = next.toString()
     if (curr !== nxt) setSearchParams(next, { replace: true })
-  }, [query, sort, startDate, endDate, defaultSort, searchParams, setSearchParams])
+  }, [query, sort, startDate, endDate, defaultSort, isReflectionsGallery, reflectionTaskProjectSlug, searchParams, setSearchParams])
 
   // Local staging for newly uploaded items in processing
   const [pendingItems, setPendingItems] = useState<VideoItem[]>([])
@@ -423,6 +481,23 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
               className="h-9 w-full rounded-md border bg-background px-2 text-sm text-muted-foreground sm:h-8 sm:w-auto"
             />
           </div>
+          {isReflectionsGallery && (
+            <select
+              className="h-9 w-full rounded-md border bg-background px-2 text-sm text-muted-foreground sm:h-8 sm:w-[220px]"
+              value={reflectionTaskProjectSlug}
+              onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setReflectionTaskProjectSlug(e.target.value)}
+              aria-label="Task project filter"
+            >
+              <option value="">
+                {loadingReflectionFilterProjects ? "Loading task projects..." : "All Task Projects"}
+              </option>
+              {reflectionFilterProjects.map((project) => (
+                <option key={project.slug} value={project.slug}>
+                  {project.name}
+                </option>
+              ))}
+            </select>
+          )}
           <select
             className="h-9 w-full rounded-md border bg-background px-2 text-sm text-muted-foreground sm:h-8 sm:w-[160px]"
             value={sort}
@@ -444,6 +519,7 @@ export default function VideoGalleryPage({ title = "Videos", items, defaultSort 
               setStartDate("")
               setEndDate("")
               setSort(defaultSort)
+              setReflectionTaskProjectSlug("")
             }}
             className="w-full sm:w-9"
           >

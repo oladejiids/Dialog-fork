@@ -30,6 +30,10 @@ class SpeechAlternative:
     text: str
     confidence: float = 0.0
     language: str = ""
+    avg_logprob: float = 0.0
+    no_speech_prob: float = 0.0
+    compression_ratio: float = 0.0
+    duration_sec: float = 0.0
 
 
 @dataclass
@@ -239,8 +243,12 @@ class FasterWhisperStream:
                         alternatives=[
                             SpeechAlternative(
                                 text=text,
-                                confidence=data.get("language_probability", 0.9),
+                                confidence=float(data.get("confidence", data.get("language_probability", 0.0))),
                                 language=data.get("language", self._language),
+                                avg_logprob=float(data.get("avg_logprob", 0.0)),
+                                no_speech_prob=float(data.get("no_speech_prob", 0.0)),
+                                compression_ratio=float(data.get("compression_ratio", 0.0)),
+                                duration_sec=float(data.get("duration_sec", 0.0)),
                             )
                         ],
                     )

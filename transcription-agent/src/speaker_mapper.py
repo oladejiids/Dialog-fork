@@ -46,14 +46,22 @@ class SpeakerMapper:
         self,
         speaker_id: str,
         timestamp_ms: int,
-        participant_identity: Optional[str] = None
+        participant_identity: Optional[str] = None,
+        participant_name: Optional[str] = None,
     ) -> tuple[Optional[str], Optional[str]]:
         """
         Map a speaker ID to a participant identity and name.
         
         Returns: (participant_identity, participant_name)
         """
-        if participant_identity and participant_identity in self.participants:
+        if participant_identity:
+            if participant_identity not in self.participants:
+                inferred_name = (participant_name or participant_identity).strip() or participant_identity
+                self.participants[participant_identity] = ParticipantInfo(
+                    identity=participant_identity,
+                    name=inferred_name,
+                    join_time_ms=max(timestamp_ms, 0),
+                )
             self.speaker_to_participant[speaker_id] = participant_identity
             self.participant_last_spoke[participant_identity] = timestamp_ms
             participant = self.participants[participant_identity]

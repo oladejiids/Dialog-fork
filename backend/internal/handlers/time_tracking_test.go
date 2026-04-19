@@ -159,6 +159,126 @@ func TestUpdateSessionTargetsSpecificTaskAndLogsActivity(t *testing.T) {
 	}
 }
 
+func TestUpdateSessionSwitchTaskSetsInProgressAndLogsActivity(t *testing.T) {
+	db, h, r := setup(t)
+
+	user := models.User{
+		ID:    "user-switch-1",
+		Name:  "Switch User",
+		Email: "switch@example.com",
+	}
+	if err := db.Create(&user).Error; err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+
+	session := models.Session{
+		UserID:        user.ID,
+		TeamID:        "team-switch-1",
+		StartTime:     time.Now().Add(-2 * time.Hour),
+		LastActiveAt:  time.Now().Add(-1 * time.Hour),
+		Status:        models.SessionStatusPaused,
+		SessionNumber: 1,
+		LocalDate:     "2026-04-10",
+	}
+	if err := db.Create(&session).Error; err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+
+	currentTask := models.Task{
+		TeamID:      "team-switch-1",
+		ProjectSlug: "proj",
+		Number:      1,
+		Title:       "Current Task",
+		State:       "In Progress",
+		Progress:    30,
+		CreatedBy:   user.ID,
+	}
+	switchTask := models.Task{
+		TeamID:      "team-switch-1",
+		ProjectSlug: "proj",
+		Number:      2,
+		Title:       "Switch Target",
+		State:       "Todo",
+		Progress:    0,
+		CreatedBy:   user.ID,
+	}
+	if err := db.Create(&currentTask).Error; err != nil {
+		t.Fatalf("create current task: %v", err)
+	}
+	if err := db.Create(&switchTask).Error; err != nil {
+		t.Fatalf("create switch task: %v", err)
+	}
+
+	sessionTask := models.SessionTask{
+		SessionID:   session.ID,
+		TaskID:      currentTask.ID,
+		ProjectSlug: currentTask.ProjectSlug,
+		TaskNumber:  currentTask.Number,
+		TaskTitle:   currentTask.Title,
+		Progress:    currentTask.Progress,
+		State:       currentTask.State,
+		UserName:    user.Name,
+	}
+	if err := db.Create(&sessionTask).Error; err != nil {
+		t.Fatalf("create session task: %v", err)
+	}
+
+	r.PATCH("/sessions/:id/update", func(c *gin.Context) {
+		c.Set("user.subject", user.ID)
+		c.Set("user.name", user.Name)
+		c.Set("user.email", user.Email)
+		h.UpdateSession(c)
+	})
+
+	body := map[string]any{
+		"updateType":  "text",
+		"content":     "switching task",
+		"newTaskID":   switchTask.ID,
+		"projectSlug": switchTask.ProjectSlug,
+		"taskNumber":  switchTask.Number,
+	}
+	payload, _ := json.Marshal(body)
+
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPatch, "/sessions/"+session.ID.String()+"/update", bytes.NewReader(payload))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("expected 204, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var updatedSwitchTask models.Task
+	if err := db.First(&updatedSwitchTask, switchTask.ID).Error; err != nil {
+		t.Fatalf("load switched task: %v", err)
+	}
+	if updatedSwitchTask.State != "In Progress" {
+		t.Fatalf("expected switched task state In Progress, got %q", updatedSwitchTask.State)
+	}
+
+	var appendedSessionTask models.SessionTask
+	if err := db.Where("session_id = ? AND task_id = ?", session.ID, switchTask.ID).Order("id desc").First(&appendedSessionTask).Error; err != nil {
+		t.Fatalf("load appended session task: %v", err)
+	}
+	if appendedSessionTask.State != "In Progress" {
+		t.Fatalf("expected appended session task state In Progress, got %q", appendedSessionTask.State)
+	}
+
+	var activities []models.TaskActivity
+	if err := db.Where("task_id = ?", switchTask.ID).Order("created_at asc").Find(&activities).Error; err != nil {
+		t.Fatalf("load task activities: %v", err)
+	}
+	if len(activities) != 1 {
+		t.Fatalf("expected 1 activity entry for switch task, got %d", len(activities))
+	}
+	if activities[0].Type != models.TaskActivityTypeStateChanged {
+		t.Fatalf("expected state_changed activity, got %s", activities[0].Type)
+	}
+	if activities[0].OldValue != "Todo" || activities[0].NewValue != "In Progress" {
+		t.Fatalf("unexpected state activity values old=%q new=%q", activities[0].OldValue, activities[0].NewValue)
+	}
+}
+
 func TestGetDayStatsIncludesCarryOverPendingReflection(t *testing.T) {
 	db, h, r := setup(t)
 
@@ -732,6 +852,194 @@ func TestStartSessionBlockedWhenPendingReflectionExists(t *testing.T) {
 	}
 }
 
+func TestCancelPendingReflectionNullifiesSessionAndUnblocksStart(t *testing.T) {
+	db, h, r := setup(t)
+
+	userID := "user-cancel-pending"
+	teamID := "team-cancel-pending"
+	if err := db.Create(&models.User{ID: userID, Name: "Cancel Pending"}).Error; err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+
+	localDate := "2026-04-09"
+	keptEndedAt := time.Now().Add(-5 * time.Hour)
+	keptSession := models.Session{
+		UserID:           userID,
+		TeamID:           teamID,
+		StartTime:        time.Now().Add(-6 * time.Hour),
+		LastActiveAt:     time.Now().Add(-5*time.Hour - 30*time.Minute),
+		EndTime:          &keptEndedAt,
+		TotalDurationSec: 900,
+		Status:           models.SessionStatusEnded,
+		SessionNumber:    1,
+		LocalDate:        localDate,
+	}
+	if err := db.Create(&keptSession).Error; err != nil {
+		t.Fatalf("create kept session: %v", err)
+	}
+	if err := db.Create(&models.SessionReflection{
+		SessionID:    keptSession.ID,
+		VideoID:      strPtrTT("vid-keep"),
+		ReviewStatus: models.SessionReviewStatusPending,
+	}).Error; err != nil {
+		t.Fatalf("create kept reflection: %v", err)
+	}
+
+	staleEndedAt := time.Now().Add(-2 * time.Hour)
+	staleSession := models.Session{
+		UserID:           userID,
+		TeamID:           teamID,
+		StartTime:        time.Now().Add(-3 * time.Hour),
+		LastActiveAt:     time.Now().Add(-2*time.Hour - 30*time.Minute),
+		EndTime:          &staleEndedAt,
+		TotalDurationSec: 1800,
+		Status:           models.SessionStatusEnded,
+		SessionNumber:    2,
+		LocalDate:        localDate,
+	}
+	if err := db.Create(&staleSession).Error; err != nil {
+		t.Fatalf("create stale session: %v", err)
+	}
+	if err := db.Create(&models.SessionTask{
+		SessionID:       staleSession.ID,
+		TaskID:          1,
+		ProjectSlug:     "proj",
+		TaskNumber:      1,
+		TaskTitle:       "Stale task",
+		Progress:        10,
+		State:           "Todo",
+		DurationSeconds: 1800,
+		UserName:        "Cancel Pending",
+	}).Error; err != nil {
+		t.Fatalf("create stale session task: %v", err)
+	}
+	if err := db.Create(&models.SessionUpdate{
+		SessionID:  staleSession.ID,
+		UpdateType: "text",
+		Content:    "stale update",
+	}).Error; err != nil {
+		t.Fatalf("create stale session update: %v", err)
+	}
+
+	if err := db.Create(&models.DayStats{
+		UserID:         userID,
+		LocalDate:      localDate,
+		GoodMorningAt:  time.Now().Add(-8 * time.Hour),
+		TotalSessions:  2,
+		TotalWorkedSec: 2700,
+	}).Error; err != nil {
+		t.Fatalf("create stats: %v", err)
+	}
+
+	r.POST("/sessions/:id/cancel-reflection", func(c *gin.Context) {
+		c.Set("user.subject", userID)
+		h.CancelPendingReflection(c)
+	})
+	r.POST("/sessions/start", func(c *gin.Context) {
+		c.Set("user.subject", userID)
+		c.Set("team.id", teamID)
+		h.StartSession(c)
+	})
+
+	cancelResp := httptest.NewRecorder()
+	cancelReq := httptest.NewRequest(http.MethodPost, "/sessions/"+staleSession.ID.String()+"/cancel-reflection", nil)
+	r.ServeHTTP(cancelResp, cancelReq)
+	if cancelResp.Code != http.StatusOK {
+		t.Fatalf("expected 200 cancel, got %d: %s", cancelResp.Code, cancelResp.Body.String())
+	}
+
+	var staleReload models.Session
+	if err := db.Where("id = ?", staleSession.ID).First(&staleReload).Error; err == nil {
+		t.Fatalf("expected stale session to be deleted")
+	}
+
+	var staleTaskCount int64
+	if err := db.Model(&models.SessionTask{}).Where("session_id = ?", staleSession.ID).Count(&staleTaskCount).Error; err != nil {
+		t.Fatalf("count stale session tasks: %v", err)
+	}
+	if staleTaskCount != 0 {
+		t.Fatalf("expected stale session tasks deleted, got %d", staleTaskCount)
+	}
+
+	var staleUpdateCount int64
+	if err := db.Model(&models.SessionUpdate{}).Where("session_id = ?", staleSession.ID).Count(&staleUpdateCount).Error; err != nil {
+		t.Fatalf("count stale session updates: %v", err)
+	}
+	if staleUpdateCount != 0 {
+		t.Fatalf("expected stale session updates deleted, got %d", staleUpdateCount)
+	}
+
+	var updatedStats models.DayStats
+	if err := db.Where("user_id = ? AND local_date = ?", userID, localDate).First(&updatedStats).Error; err != nil {
+		t.Fatalf("load updated stats: %v", err)
+	}
+	if updatedStats.TotalWorkedSec != 900 {
+		t.Fatalf("expected worked seconds 900 after nullify, got %d", updatedStats.TotalWorkedSec)
+	}
+	if updatedStats.TotalSessions != 1 {
+		t.Fatalf("expected total sessions recalculated to 1, got %d", updatedStats.TotalSessions)
+	}
+
+	startBody := map[string]any{
+		"localDate": "2026-04-10",
+		"timezone":  "Africa/Nairobi",
+	}
+	startPayload, _ := json.Marshal(startBody)
+	startResp := httptest.NewRecorder()
+	startReq := httptest.NewRequest(http.MethodPost, "/sessions/start", bytes.NewReader(startPayload))
+	startReq.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(startResp, startReq)
+	if startResp.Code != http.StatusCreated {
+		t.Fatalf("expected start to succeed after cancel, got %d: %s", startResp.Code, startResp.Body.String())
+	}
+}
+
+func TestCancelPendingReflectionRejectsResolvedSession(t *testing.T) {
+	db, h, r := setup(t)
+
+	userID := "user-cancel-resolved"
+	teamID := "team-cancel-resolved"
+	if err := db.Create(&models.User{ID: userID, Name: "Cancel Resolved"}).Error; err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+
+	endedAt := time.Now().Add(-2 * time.Hour)
+	session := models.Session{
+		UserID:           userID,
+		TeamID:           teamID,
+		StartTime:        time.Now().Add(-3 * time.Hour),
+		LastActiveAt:     time.Now().Add(-2*time.Hour - 30*time.Minute),
+		EndTime:          &endedAt,
+		TotalDurationSec: 600,
+		Status:           models.SessionStatusEnded,
+		SessionNumber:    1,
+		LocalDate:        "2026-04-09",
+	}
+	if err := db.Create(&session).Error; err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+	if err := db.Create(&models.SessionReflection{
+		SessionID:    session.ID,
+		VideoID:      strPtrTT("vid-resolved"),
+		ReviewStatus: models.SessionReviewStatusPending,
+	}).Error; err != nil {
+		t.Fatalf("create reflection: %v", err)
+	}
+
+	r.POST("/sessions/:id/cancel-reflection", func(c *gin.Context) {
+		c.Set("user.subject", userID)
+		h.CancelPendingReflection(c)
+	})
+
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/sessions/"+session.ID.String()+"/cancel-reflection", nil)
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for resolved session cancel, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
 func TestGetDayStatsNoFallbackToPreviousDay(t *testing.T) {
 	db, h, r := setup(t)
 
@@ -932,8 +1240,8 @@ func TestReviewAndWeeklyCompensationEndpoints(t *testing.T) {
 	if part.Status != "eligible" || part.PayoutRatio == nil || part.ApprovedHours == nil || part.TargetHours == nil {
 		t.Fatalf("expected eligible part-time member with payout fields")
 	}
-	if math.Abs(*part.TargetHours-13) > 0.0001 {
-		t.Fatalf("expected part-time target 13h, got %.4f", *part.TargetHours)
+	if math.Abs(*part.TargetHours-26) > 0.0001 {
+		t.Fatalf("expected part-time target 26h, got %.4f", *part.TargetHours)
 	}
 	if math.Abs(*part.ApprovedHours-2.25) > 0.0001 {
 		t.Fatalf("expected part-time approved 2.25h (capped), got %.4f", *part.ApprovedHours)
@@ -943,8 +1251,8 @@ func TestReviewAndWeeklyCompensationEndpoints(t *testing.T) {
 	if full.Status != "eligible" || full.PayoutRatio == nil {
 		t.Fatalf("expected eligible full-time member with payout ratio")
 	}
-	if *full.PayoutRatio != 1 {
-		t.Fatalf("expected full-time payout capped at 1.0, got %.4f", *full.PayoutRatio)
+	if math.Abs(*full.PayoutRatio-(36.0/72.0)) > 0.0001 {
+		t.Fatalf("expected full-time payout ratio %.4f, got %.4f", 36.0/72.0, *full.PayoutRatio)
 	}
 
 	unset := byUser[unsetID]

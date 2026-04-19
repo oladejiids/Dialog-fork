@@ -22,7 +22,7 @@ import (
 )
 
 // transcodeVideoGCP submits a job to Google Cloud Transcoder and waits for completion.
-// After GCP produces VP9 MP4 renditions, downloads them locally and packages into CMAF
+// After GCP produces H.264/AAC MP4 renditions, downloads them locally and packages into CMAF
 // format with DASH/HLS manifests using FFmpeg, matching the FFmpeg transcoder output.
 func (w *VideoWorker) transcodeVideoGCP(ctx context.Context, videoID, teamID, videoPath, tmpDir string) error {
 	const provider = "gcp"
@@ -124,7 +124,7 @@ func (w *VideoWorker) transcodeVideoGCP(ctx context.Context, videoID, teamID, vi
 	totalBytes += adaptiveBytes
 
 	// Persist all results including manifests
-	if err := w.persistTranscodeResults(teamID, videoID, versions, totalBytes, manifests, completedAt); err != nil {
+	if err := w.persistTranscodeResults(ctx, teamID, videoID, versions, totalBytes, manifests, completedAt); err != nil {
 		w.setTranscodeJobStatus(teamID, videoID, jobName, err)
 		return err
 	}
@@ -213,6 +213,7 @@ func (w *VideoWorker) collectGCPRenditions(ctx context.Context, teamID, videoID 
 		versions[quality] = models.TranscodedVersion{
 			Key:           key,
 			Resolution:    quality,
+			Codec:         "h264",
 			Width:         width,
 			Height:        height,
 			Bitrate:       bitrate,
@@ -229,7 +230,7 @@ func (w *VideoWorker) collectGCPRenditions(ctx context.Context, teamID, videoID 
 	return versions, total, nil
 }
 
-// downloadGCPRenditions downloads VP9 MP4 renditions from GCS to local tmpDir for CMAF packaging.
+// downloadGCPRenditions downloads H.264 MP4 renditions from GCS to local tmpDir for CMAF packaging.
 // Returns a map of quality -> local file path.
 func (w *VideoWorker) downloadGCPRenditions(ctx context.Context, teamID, videoID string, qualities []string, tmpDir string) (map[string]string, error) {
 	renditionFiles := make(map[string]string, len(qualities))
@@ -293,7 +294,15 @@ func (w *VideoWorker) downloadGCPRenditions(ctx context.Context, teamID, videoID
 	return renditionFiles, nil
 }
 
-func (w *VideoWorker) persistTranscodeResults(teamID, videoID string, versions map[string]models.TranscodedVersion, totalBytes int64, manifests *models.StreamManifests, completedAt time.Time) error {
+func (w *VideoWorker) persistTranscodeResults(ctx context.Context, teamID, videoID string, versions map[string]models.TranscodedVersion, totalBytes int64, manifests *models.StreamManifests, completedAt time.Time) error {
+	var previous models.Video
+	if err := w.db.WithContext(ctx).
+		Select("id", "team_id", "transcoded_versions", "stream_manifests").
+		Where("id = ? AND team_id = ?", videoID, teamID).
+		First(&previous).Error; err != nil {
+		return fmt.Errorf("load previous transcode metadata: %w", err)
+	}
+
 	for k, v := range versions {
 		v.CreatedAt = completedAt.Format(time.RFC3339)
 		versions[k] = v
@@ -324,13 +333,91 @@ func (w *VideoWorker) persistTranscodeResults(teamID, videoID string, versions m
 		updates["stream_manifests"] = string(manifestBytes)
 	}
 
-	if err := w.db.Model(&models.Video{}).
+	if err := w.db.WithContext(ctx).Model(&models.Video{}).
 		Where("id = ? AND team_id = ?", videoID, teamID).
 		Updates(updates).Error; err != nil {
 		return fmt.Errorf("update video transcoding metadata: %w", err)
 	}
 
+	if w.transcodeCleanupEnabled {
+		w.cleanupObsoleteTranscodeAssets(ctx, teamID, videoID, previous.TranscodedVersions, previous.StreamManifests, versions, manifests)
+	}
+
 	return nil
+}
+
+func (w *VideoWorker) cleanupObsoleteTranscodeAssets(
+	ctx context.Context,
+	teamID, videoID string,
+	previousVersions map[string]models.TranscodedVersion,
+	previousManifests *models.StreamManifests,
+	currentVersions map[string]models.TranscodedVersion,
+	currentManifests *models.StreamManifests,
+) {
+	keep := make(map[string]struct{}, len(currentVersions)+2)
+	for _, version := range currentVersions {
+		key := strings.TrimSpace(version.Key)
+		if key != "" {
+			keep[key] = struct{}{}
+		}
+	}
+	if currentManifests != nil {
+		if currentManifests.HLS != nil {
+			if key := strings.TrimSpace(currentManifests.HLS.Key); key != "" {
+				keep[key] = struct{}{}
+			}
+		}
+		if currentManifests.DASH != nil {
+			if key := strings.TrimSpace(currentManifests.DASH.Key); key != "" {
+				keep[key] = struct{}{}
+			}
+		}
+	}
+
+	deleted := 0
+	for _, version := range previousVersions {
+		key := strings.TrimSpace(version.Key)
+		if key == "" {
+			continue
+		}
+		if _, ok := keep[key]; ok {
+			continue
+		}
+		if err := w.store.Delete(ctx, key); err != nil {
+			slog.Warn("Failed to delete stale transcoded rendition", "video_id", videoID, "team_id", teamID, "key", key, "error", err)
+			continue
+		}
+		deleted++
+	}
+
+	if previousManifests != nil {
+		manifestKeys := []string{}
+		if previousManifests.HLS != nil {
+			manifestKeys = append(manifestKeys, previousManifests.HLS.Key)
+		}
+		if previousManifests.DASH != nil {
+			manifestKeys = append(manifestKeys, previousManifests.DASH.Key)
+		}
+
+		for _, key := range manifestKeys {
+			cleanKey := strings.TrimSpace(key)
+			if cleanKey == "" {
+				continue
+			}
+			if _, ok := keep[cleanKey]; ok {
+				continue
+			}
+			if err := w.store.Delete(ctx, cleanKey); err != nil {
+				slog.Warn("Failed to delete stale stream manifest", "video_id", videoID, "team_id", teamID, "key", cleanKey, "error", err)
+				continue
+			}
+			deleted++
+		}
+	}
+
+	if deleted > 0 {
+		slog.Info("Removed obsolete transcoded assets", "video_id", videoID, "team_id", teamID, "deleted", deleted)
+	}
 }
 
 func (w *VideoWorker) buildGCPJobConfig(qualities []string) *transcoderpb.JobConfig {
@@ -347,14 +434,17 @@ func (w *VideoWorker) buildGCPJobConfig(qualities []string) *transcoderpb.JobCon
 				Key: videoKey,
 				ElementaryStream: &transcoderpb.ElementaryStream_VideoStream{
 					VideoStream: &transcoderpb.VideoStream{
-						CodecSettings: &transcoderpb.VideoStream_Vp9{
-							Vp9: &transcoderpb.VideoStream_Vp9CodecSettings{
-								Profile:      "profile0",
-								WidthPixels:  int32(width),
-								HeightPixels: int32(height),
-								FrameRate:    30,
-								BitrateBps:   int32(videoBitrate * 1000),
-								GopMode: &transcoderpb.VideoStream_Vp9CodecSettings_GopDuration{
+						CodecSettings: &transcoderpb.VideoStream_H264{
+							H264: &transcoderpb.VideoStream_H264CodecSettings{
+								Profile:         "high",
+								Preset:          "veryfast",
+								WidthPixels:     int32(width),
+								HeightPixels:    int32(height),
+								FrameRate:       30,
+								BitrateBps:      int32(videoBitrate * 1000),
+								PixelFormat:     "yuv420p",
+								RateControlMode: "vbr",
+								GopMode: &transcoderpb.VideoStream_H264CodecSettings_GopDuration{
 									GopDuration: &durationpb.Duration{Seconds: 2},
 								},
 							},

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -29,6 +30,7 @@ type ObjectStore interface {
 	GetRange(ctx context.Context, key string, offset, length int64) (io.ReadCloser, int64, string, error)
 	Put(ctx context.Context, key string, reader io.Reader, size int64, contentType string) error
 	Delete(ctx context.Context, key string) error
+	DeletePrefix(ctx context.Context, prefix string) error
 	GetObjectSize(ctx context.Context, key string) (int64, error)
 	Copy(ctx context.Context, sourceKey, destKey string) error
 	FileExists(ctx context.Context, key string) (bool, error)
@@ -215,6 +217,33 @@ func (l *LocalStore) Delete(ctx context.Context, key string) error {
 	return os.Remove(path.Join(l.Root, key))
 }
 
+func (l *LocalStore) DeletePrefix(ctx context.Context, prefix string) error {
+	_ = ctx
+	cleanPrefix := strings.TrimSpace(strings.Trim(prefix, "/"))
+	if cleanPrefix == "" {
+		return nil
+	}
+
+	root := filepath.Clean(l.Root)
+	target := filepath.Clean(filepath.Join(root, filepath.FromSlash(cleanPrefix)))
+	rel, err := filepath.Rel(root, target)
+	if err != nil {
+		return err
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		return fmt.Errorf("refusing to delete prefix outside root: %s", prefix)
+	}
+
+	if _, err := os.Stat(target); err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+
+	return os.RemoveAll(target)
+}
+
 func (l *LocalStore) Copy(ctx context.Context, sourceKey, destKey string) error {
 	sourcePath := path.Join(l.Root, sourceKey)
 	destPath := path.Join(l.Root, destKey)
@@ -339,6 +368,27 @@ func (s *s3Store) Delete(ctx context.Context, key string) error {
 	return s.client.RemoveObject(ctx, s.bucket, key, minio.RemoveObjectOptions{})
 }
 
+func (s *s3Store) DeletePrefix(ctx context.Context, prefix string) error {
+	cleanPrefix := strings.TrimSpace(strings.TrimPrefix(prefix, "/"))
+	if cleanPrefix == "" {
+		return nil
+	}
+
+	for object := range s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{
+		Prefix:    cleanPrefix,
+		Recursive: true,
+	}) {
+		if object.Err != nil {
+			return object.Err
+		}
+		if err := s.client.RemoveObject(ctx, s.bucket, object.Key, minio.RemoveObjectOptions{}); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 func (s *s3Store) Copy(ctx context.Context, sourceKey, destKey string) error {
 	src := minio.CopySrcOptions{
 		Bucket: s.bucket,
@@ -439,6 +489,29 @@ func (g *gcsStore) Delete(ctx context.Context, key string) error {
 		return nil
 	}
 	return err
+}
+
+func (g *gcsStore) DeletePrefix(ctx context.Context, prefix string) error {
+	cleanPrefix := strings.TrimSpace(strings.TrimPrefix(prefix, "/"))
+	if cleanPrefix == "" {
+		return nil
+	}
+
+	it := g.client.Bucket(g.bucket).Objects(ctx, &storage.Query{Prefix: cleanPrefix})
+	for {
+		attrs, err := it.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		if delErr := g.client.Bucket(g.bucket).Object(attrs.Name).Delete(ctx); delErr != nil && !errors.Is(delErr, storage.ErrObjectNotExist) {
+			return delErr
+		}
+	}
+
+	return nil
 }
 
 func (g *gcsStore) Copy(ctx context.Context, sourceKey, destKey string) error {

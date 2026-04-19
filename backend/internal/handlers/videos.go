@@ -47,6 +47,7 @@ func generateGravatarURL(email string) *string {
 //	@Produce		json
 //	@Param			q			query		string	false	"Full text search on title"
 //	@Param			projectSlug	query		string	false	"Filter by project slug"
+//	@Param			reflectionTaskProjectSlug	query		string	false	"Filter reflection videos by linked task project slug"
 //	@Param			mine		query		bool	false	"Filter to only videos uploaded by current user"
 //	@Param			uploadedById	query	string	false	"Filter by uploader user ID"
 //	@Param			date		query		string	false	"Filter to videos created on date (YYYY-MM-DD)"
@@ -79,6 +80,7 @@ func (h *Handler) ListVideos(c *gin.Context) {
 	}
 
 	projectSlug := strings.TrimSpace(c.Query("projectSlug"))
+	reflectionTaskProjectSlug := strings.TrimSpace(c.Query("reflectionTaskProjectSlug"))
 	userID := c.GetString("user.subject")
 
 	var isGuest bool
@@ -90,7 +92,7 @@ func (h *Handler) ListVideos(c *gin.Context) {
 	}
 
 	// Build base query for counting
-	countTx := h.DB.Model(&models.Video{}).Where("team_id = ?", teamID).Where("state != ?", models.VideoStateRecording)
+	countTx := h.DB.Model(&models.Video{}).Where("videos.team_id = ?", teamID).Where("videos.state != ?", models.VideoStateRecording)
 
 	if projectSlug != "" {
 		if isGuest {
@@ -102,30 +104,41 @@ func (h *Handler) ListVideos(c *gin.Context) {
 				Where("cp.user_id = ? AND cp.user_id IS NOT NULL", userID).
 				Where("videos.source = ?", models.VideoSourceRecording)
 		} else {
-			countTx = countTx.Where("project_slug = ?", projectSlug)
+			countTx = countTx.Where("videos.project_slug = ?", projectSlug)
 		}
 	}
+	if reflectionTaskProjectSlug != "" {
+		countTx = countTx.Where(`
+			EXISTS (
+				SELECT 1
+				FROM session_reflections sr
+				INNER JOIN session_tasks st ON st.session_id = sr.session_id
+				WHERE sr.video_id = videos.id
+					AND st.project_slug = ?
+			)
+		`, reflectionTaskProjectSlug)
+	}
 	if uploadedByID != "" {
-		countTx = countTx.Where("uploaded_by_id = ?", uploadedByID)
+		countTx = countTx.Where("videos.uploaded_by_id = ?", uploadedByID)
 	}
 	if mine := c.Query("mine"); mine == "true" {
 		userID, exists := c.Get("user.subject")
 		if exists {
 			uid := userID.(string)
-			countTx = countTx.Where("uploaded_by_id = ?", uid)
+			countTx = countTx.Where("videos.uploaded_by_id = ?", uid)
 		}
 	}
 	if q != "" {
-		countTx = countTx.Where("LOWER(title) LIKE ?", "%"+strings.ToLower(q)+"%")
+		countTx = countTx.Where("LOWER(videos.title) LIKE ?", "%"+strings.ToLower(q)+"%")
 	}
 	if f := parseTime(c, "from"); f != nil {
-		countTx = countTx.Where("created_at >= ?", *f)
+		countTx = countTx.Where("videos.created_at >= ?", *f)
 	}
 	if t := parseTime(c, "to"); t != nil {
-		countTx = countTx.Where("created_at <= ?", *t)
+		countTx = countTx.Where("videos.created_at <= ?", *t)
 	}
 	if haveDateFilter {
-		countTx = countTx.Where("created_at >= ? AND created_at < ?", dayStart, dayEnd)
+		countTx = countTx.Where("videos.created_at >= ? AND videos.created_at < ?", dayStart, dayEnd)
 	}
 
 	// Get total count
@@ -136,7 +149,7 @@ func (h *Handler) ListVideos(c *gin.Context) {
 	}
 
 	// Build query with pagination
-	tx := h.DB.Model(&models.Video{}).Where("team_id = ?", teamID).Where("state != ?", models.VideoStateRecording).Order("created_at DESC")
+	tx := h.DB.Model(&models.Video{}).Where("videos.team_id = ?", teamID).Where("videos.state != ?", models.VideoStateRecording).Order("videos.created_at DESC")
 	if limit > 0 {
 		tx = tx.Limit(limit).Offset(offset)
 	}
@@ -152,30 +165,41 @@ func (h *Handler) ListVideos(c *gin.Context) {
 				Where("videos.source = ?", models.VideoSourceRecording).
 				Distinct()
 		} else {
-			tx = tx.Where("project_slug = ?", projectSlug)
+			tx = tx.Where("videos.project_slug = ?", projectSlug)
 		}
 	}
+	if reflectionTaskProjectSlug != "" {
+		tx = tx.Where(`
+			EXISTS (
+				SELECT 1
+				FROM session_reflections sr
+				INNER JOIN session_tasks st ON st.session_id = sr.session_id
+				WHERE sr.video_id = videos.id
+					AND st.project_slug = ?
+			)
+		`, reflectionTaskProjectSlug)
+	}
 	if uploadedByID != "" {
-		tx = tx.Where("uploaded_by_id = ?", uploadedByID)
+		tx = tx.Where("videos.uploaded_by_id = ?", uploadedByID)
 	}
 	if mine := c.Query("mine"); mine == "true" {
 		userID, exists := c.Get("user.subject")
 		if exists {
 			uid := userID.(string)
-			tx = tx.Where("uploaded_by_id = ?", uid)
+			tx = tx.Where("videos.uploaded_by_id = ?", uid)
 		}
 	}
 	if q != "" {
-		tx = tx.Where("LOWER(title) LIKE ?", "%"+strings.ToLower(q)+"%")
+		tx = tx.Where("LOWER(videos.title) LIKE ?", "%"+strings.ToLower(q)+"%")
 	}
 	if f := parseTime(c, "from"); f != nil {
-		tx = tx.Where("created_at >= ?", *f)
+		tx = tx.Where("videos.created_at >= ?", *f)
 	}
 	if t := parseTime(c, "to"); t != nil {
-		tx = tx.Where("created_at <= ?", *t)
+		tx = tx.Where("videos.created_at <= ?", *t)
 	}
 	if haveDateFilter {
-		tx = tx.Where("created_at >= ? AND created_at < ?", dayStart, dayEnd)
+		tx = tx.Where("videos.created_at >= ? AND videos.created_at < ?", dayStart, dayEnd)
 	}
 	if err := tx.Find(&items).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
@@ -456,6 +480,12 @@ func (h *Handler) GetVideo(c *gin.Context) {
 		return
 	}
 
+	if h.VideoWorker != nil {
+		if queued := h.VideoWorker.QueueOnDemandTranscodeBackfill(v); queued {
+			v.State = models.VideoStateTranscoding
+		}
+	}
+
 	uploaderID := ""
 	var uploaderName string
 	var uploaderAvatar *string
@@ -587,6 +617,7 @@ func (h *Handler) GetVideo(c *gin.Context) {
 				StreamURL:     h.apiURL("/videos/" + v.ID + "/stream/" + quality),
 				DownloadURL:   h.apiURL("/videos/" + v.ID + "/download/" + quality),
 				Resolution:    version.Resolution,
+				Codec:         version.Codec,
 				Width:         version.Width,
 				Height:        version.Height,
 				Bitrate:       version.Bitrate,

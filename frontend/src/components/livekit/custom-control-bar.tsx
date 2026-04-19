@@ -22,6 +22,7 @@ import {
     MoreVertical,
     Captions,
     CaptionsOff,
+    Plus,
 } from 'lucide-react';
 import {
     AlertDialog,
@@ -52,6 +53,7 @@ import { useDeviceManager } from '@/hooks/use-device-manager';
 import { useCall } from '@/context/CallContext';
 import { apiUrl } from '@/lib/api';
 import { playSound } from '@/lib/sounds';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 
 interface CustomControlBarProps {
@@ -71,6 +73,9 @@ interface CustomControlBarProps {
     onDisconnect?: () => void;
     captionsEnabled?: boolean;
     onToggleCaptions?: () => void;
+    onCreateTaskFromMeeting?: () => void;
+    canCreateTaskFromMeeting?: boolean;
+    createTaskFromMeetingDisabledHint?: string;
 }
 
 function Timer({ startTime, label, className }: { startTime: number | null, label?: string, className?: string }) {
@@ -126,6 +131,9 @@ export function CustomControlBar({
     canRecord,
     captionsEnabled = true,
     onToggleCaptions,
+    onCreateTaskFromMeeting,
+    canCreateTaskFromMeeting = false,
+    createTaskFromMeetingDisabledHint = "Members only",
 }: CustomControlBarProps) {
     const { 
         isMuted, 
@@ -526,6 +534,12 @@ export function CustomControlBar({
         }
     }
 
+    const showCreateTaskAction = Boolean(onCreateTaskFromMeeting);
+    const createTaskActionEnabled = showCreateTaskAction && canCreateTaskFromMeeting;
+    const createTaskActionTitle = createTaskActionEnabled
+        ? "Create task from meeting"
+        : createTaskFromMeetingDisabledHint;
+
     if (isMobile) {
         return (
             <>
@@ -718,6 +732,42 @@ export function CustomControlBar({
                                         {captionsEnabled ? <Captions className="size-6" /> : <CaptionsOff className="size-6" />}
                                         <span className="text-xs">Captions</span>
                                     </Button>
+                                )}
+
+                                {showCreateTaskAction && (
+                                    createTaskActionEnabled ? (
+                                        <Button
+                                            onClick={() => {
+                                                onCreateTaskFromMeeting?.();
+                                                setIsMobileMenuOpen(false);
+                                            }}
+                                            variant="ghost"
+                                            className="flex flex-col h-auto py-4 gap-2"
+                                            title={createTaskActionTitle}
+                                        >
+                                            <Plus className="size-6" />
+                                            <span className="text-xs">Task</span>
+                                        </Button>
+                                    ) : (
+                                        <Tooltip>
+                                            <TooltipTrigger asChild>
+                                                <span className="inline-flex">
+                                                    <Button
+                                                        disabled
+                                                        variant="ghost"
+                                                        className="flex flex-col h-auto py-4 gap-2"
+                                                        title={createTaskActionTitle}
+                                                    >
+                                                        <Plus className="size-6" />
+                                                        <span className="text-xs">Task</span>
+                                                    </Button>
+                                                </span>
+                                            </TooltipTrigger>
+                                            <TooltipContent side="top">
+                                                {createTaskFromMeetingDisabledHint}
+                                            </TooltipContent>
+                                        </Tooltip>
+                                    )
                                 )}
 
                                 <Button
@@ -1035,6 +1085,39 @@ export function CustomControlBar({
                             >
                                 {captionsEnabled ? <Captions className="size-5" /> : <CaptionsOff className="size-5" />}
                             </Button>
+                        )}
+
+                        {showCreateTaskAction && (
+                            createTaskActionEnabled ? (
+                                <Button
+                                    onClick={onCreateTaskFromMeeting}
+                                    variant="ghost"
+                                    size="icon"
+                                    className="rounded-full size-10 hover:bg-muted"
+                                    title={createTaskActionTitle}
+                                >
+                                    <Plus className="size-5" />
+                                </Button>
+                            ) : (
+                                <Tooltip>
+                                    <TooltipTrigger asChild>
+                                        <span className="inline-flex">
+                                            <Button
+                                                disabled
+                                                variant="ghost"
+                                                size="icon"
+                                                className="rounded-full size-10"
+                                                title={createTaskActionTitle}
+                                            >
+                                                <Plus className="size-5" />
+                                            </Button>
+                                        </span>
+                                    </TooltipTrigger>
+                                    <TooltipContent side="top">
+                                        {createTaskFromMeetingDisabledHint}
+                                    </TooltipContent>
+                                </Tooltip>
+                            )
                         )}
 
                         <Button

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
@@ -551,6 +552,29 @@ func (h *Handler) UpdateSession(c *gin.Context) {
 				return err
 			}
 
+			targetState := "In Progress"
+			switchState := task.State
+			if !strings.EqualFold(strings.TrimSpace(task.State), targetState) {
+				if err := tx.Model(&models.Task{}).Where("id = ?", task.ID).Update("state", targetState).Error; err != nil {
+					return err
+				}
+				if err := h.logTaskActivity(
+					tx,
+					task.ID,
+					userID,
+					actorName,
+					actorEmail,
+					actorAvatar,
+					models.TaskActivityTypeStateChanged,
+					task.State,
+					targetState,
+					"",
+				); err != nil {
+					return err
+				}
+				switchState = targetState
+			}
+
 			st := models.SessionTask{
 				SessionID:   session.ID,
 				TaskID:      req.NewTaskID,
@@ -558,7 +582,7 @@ func (h *Handler) UpdateSession(c *gin.Context) {
 				TaskNumber:  req.TaskNumber,
 				TaskTitle:   task.Title,
 				Progress:    task.Progress,
-				State:       task.State,
+				State:       switchState,
 				UserName:    h.getUserName(userID),
 			}
 			if err := tx.Create(&st).Error; err != nil {
@@ -706,6 +730,90 @@ func (h *Handler) ReflectSession(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusCreated, reflection)
+}
+
+// CancelPendingReflection nullifies an unresolved ended session so it no longer blocks work.
+// POST /sessions/:id/cancel-reflection
+func (h *Handler) CancelPendingReflection(c *gin.Context) {
+	sessionID := c.Param("id")
+	userID := c.GetString("user.subject")
+
+	errSessionNotCancelable := errors.New("session not cancelable")
+
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		var session models.Session
+		if err := tx.Where("id = ? AND user_id = ?", sessionID, userID).First(&session).Error; err != nil {
+			return err
+		}
+
+		if session.Status != models.SessionStatusEnded {
+			return errSessionNotCancelable
+		}
+
+		var existingReflectionCount int64
+		if err := tx.Model(&models.SessionReflection{}).
+			Where("session_id = ?", session.ID).
+			Count(&existingReflectionCount).Error; err != nil {
+			return err
+		}
+		if existingReflectionCount > 0 {
+			return errSessionNotCancelable
+		}
+
+		if err := tx.Where("session_id = ?", session.ID).Delete(&models.SessionTask{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("session_id = ?", session.ID).Delete(&models.SessionUpdate{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("session_id = ?", session.ID).Delete(&models.SessionReflection{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Delete(&session).Error; err != nil {
+			return err
+		}
+
+		var stats models.DayStats
+		if err := tx.Where("user_id = ? AND local_date = ?", userID, session.LocalDate).First(&stats).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			}
+			return err
+		}
+
+		stats.TotalWorkedSec -= session.TotalDurationSec
+		if stats.TotalWorkedSec < 0 {
+			stats.TotalWorkedSec = 0
+		}
+
+		var maxSessionNumber int
+		if err := tx.Model(&models.Session{}).
+			Where("user_id = ? AND local_date = ?", userID, session.LocalDate).
+			Select("COALESCE(MAX(session_number), 0)").
+			Scan(&maxSessionNumber).Error; err != nil {
+			return err
+		}
+		stats.TotalSessions = maxSessionNumber
+
+		return tx.Save(&stats).Error
+	})
+
+	if err != nil {
+		switch {
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			respondError(c, http.StatusNotFound, "session not found")
+		case errors.Is(err, errSessionNotCancelable):
+			respondError(c, http.StatusBadRequest, "only unresolved ended sessions can be canceled")
+		default:
+			respondError(c, http.StatusInternalServerError, "could not cancel session reflection")
+		}
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"canceled":  true,
+		"sessionId": sessionID,
+	})
 }
 
 // GetMyDayStats returns stats for the current day

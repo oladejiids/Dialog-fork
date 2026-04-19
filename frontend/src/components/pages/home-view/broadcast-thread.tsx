@@ -7,14 +7,16 @@ import {
 } from "@/components/ui/dialog";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { ArrowLeft, Check, List, Send } from "lucide-react";
-import type { BroadcastMessage } from "./types";
+import { ArrowLeft, ListTodo, Send } from "lucide-react";
+import type { BroadcastMessage, BroadcastReply } from "./types";
 import { RichTextWithPreviews } from "@/components/link-previews/rich-text-with-previews";
 import type { FileAsset } from "@/lib/files-api";
 import { listContextFiles } from "@/lib/files-api";
 import { AttachmentList } from "@/components/attachments/attachment-list";
 import { AttachmentPicker } from "@/components/attachments/attachment-picker";
 import { useEffect } from "react";
+import type { ChatTaskSource } from "@/types/tasks";
+import { CreateTaskFromChatDialog } from "@/components/tasks/create-task-from-chat-dialog";
 
 function getInitials(name: string): string {
   return name
@@ -38,6 +40,21 @@ function timeAgo(dateStr: string): string {
   return `${days}d ago`;
 }
 
+function truncateTaskText(value: string, max: number): string {
+  const trimmed = value.trim();
+  if (trimmed.length <= max) return trimmed;
+  return `${trimmed.slice(0, max - 3)}...`;
+}
+
+function buildThreadDescription(message: BroadcastMessage): string {
+  const root = `> ${message.authorName}: ${truncateTaskText(message.content, 220)}`;
+  const recentReplies = (message.replies ?? [])
+    .slice(-3)
+    .map((reply) => `> ${reply.authorName}: ${truncateTaskText(reply.content, 180)}`);
+  const quoted = [root, ...recentReplies].join("\n");
+  return `From global message board\n\n${quoted}`;
+}
+
 export function BroadcastThread({
   open,
   onClose,
@@ -53,6 +70,10 @@ export function BroadcastThread({
   const [replyFiles, setReplyFiles] = useState<FileAsset[]>([]);
   const [messageFiles, setMessageFiles] = useState<FileAsset[]>([]);
   const [replyFilesById, setReplyFilesById] = useState<Record<string, FileAsset[]>>({});
+  const [isCreateTaskOpen, setIsCreateTaskOpen] = useState(false);
+  const [createTaskSource, setCreateTaskSource] = useState<ChatTaskSource | null>(null);
+  const [createTaskTitle, setCreateTaskTitle] = useState("");
+  const [createTaskDescription, setCreateTaskDescription] = useState("");
 
   const handleSubmit = () => {
     if (!replyText.trim()) return;
@@ -62,6 +83,50 @@ export function BroadcastThread({
   };
 
   const replies = message.replies ?? [];
+
+  const openCreateTaskDialog = (
+    source: ChatTaskSource,
+    title: string,
+    description: string,
+  ) => {
+    setCreateTaskSource(source);
+    setCreateTaskTitle(title);
+    setCreateTaskDescription(description);
+    setIsCreateTaskOpen(true);
+  };
+
+  const handleCreateTaskFromThread = () => {
+    const source: ChatTaskSource = {
+      type: "chat",
+      chatArea: "broadcast_thread",
+      scope: "thread",
+      contextId: message.id,
+      contextTitle: "Global message board",
+      preview: truncateTaskText(message.content, 220),
+      capturedAt: message.createdAt,
+    };
+    openCreateTaskDialog(
+      source,
+      truncateTaskText(message.content || `Follow up: ${message.type}`, 96),
+      buildThreadDescription(message),
+    );
+  };
+
+  const handleCreateTaskFromReply = (reply: BroadcastReply) => {
+    const source: ChatTaskSource = {
+      type: "chat",
+      chatArea: "broadcast_thread",
+      scope: "message",
+      contextId: message.id,
+      contextTitle: "Global message board",
+      itemId: reply.id,
+      preview: truncateTaskText(reply.content, 220),
+      capturedAt: reply.createdAt,
+    };
+    const title = truncateTaskText(reply.content || `Follow up from ${reply.authorName}`, 96);
+    const description = `From global message board\n\n> ${reply.authorName}: ${truncateTaskText(reply.content, 220)}`;
+    openCreateTaskDialog(source, title, description);
+  };
 
   useEffect(() => {
     let active = true;
@@ -168,11 +233,12 @@ export function BroadcastThread({
                   {timeAgo(message.createdAt)}
                 </span>
                 <div className="flex gap-1">
-                  <button className="p-1 rounded hover:bg-muted transition-colors">
-                    <Check className="size-4 text-muted-foreground" />
-                  </button>
-                  <button className="p-1 rounded hover:bg-muted transition-colors">
-                    <List className="size-4 text-muted-foreground" />
+                  <button
+                    className="p-1 rounded hover:bg-muted transition-colors"
+                    onClick={handleCreateTaskFromThread}
+                    title="Create task from thread"
+                  >
+                    <ListTodo className="size-4 text-muted-foreground" />
                   </button>
                 </div>
               </div>
@@ -213,6 +279,13 @@ export function BroadcastThread({
                   <span className="text-xs text-muted-foreground">
                     {timeAgo(reply.createdAt)}
                   </span>
+                  <button
+                    className="p-1 rounded hover:bg-muted transition-colors"
+                    onClick={() => handleCreateTaskFromReply(reply)}
+                    title="Create task from message"
+                  >
+                    <ListTodo className="size-3.5 text-muted-foreground" />
+                  </button>
                 </div>
                 <RichTextWithPreviews
                   className="text-sm text-muted-foreground"
@@ -260,6 +333,19 @@ export function BroadcastThread({
           </div>
         )}
       </DialogContent>
+
+      <CreateTaskFromChatDialog
+        open={isCreateTaskOpen}
+        onOpenChange={(nextOpen) => {
+          setIsCreateTaskOpen(nextOpen);
+          if (!nextOpen) {
+            setCreateTaskSource(null);
+          }
+        }}
+        source={createTaskSource}
+        initialTitle={createTaskTitle}
+        initialDescription={createTaskDescription}
+      />
     </Dialog>
   );
 }

@@ -3,7 +3,9 @@ package workers
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"image/jpeg"
@@ -29,30 +31,39 @@ import (
 
 // VideoWorker handles video processing tasks
 type VideoWorker struct {
-	db                         *gorm.DB
-	store                      buckets.ObjectStore
-	openAIAPIKey               string
-	openAIBaseURL              string
-	openAIClient               *openai.Client // Reusable HTTP client to prevent connection pool multiplication
-	transcriptProvider         string
-	summaryProvider            string
-	summaryModel               string
-	transcodeProvider          string
-	transcodeTargetResolutions []string
-	transcodePollInterval      time.Duration
-	transcodeMaxRetries        int
-	transcodeRetryDelay        time.Duration
-	transcodeLocation          string
-	gcpBucket                  string
-	gcpCredentialsJSON         []byte
-	gcpTranscoderProject       string
-	skipInfoProcessing         bool
-	processingSlots            chan struct{}                 // Semaphore to limit concurrent video processing
-	transcodeSlots             chan struct{}                 // Semaphore to limit concurrent transcode jobs
-	cancelFuncs                map[string]context.CancelFunc // Map of videoID to cancel functions
-	cancelMutex                sync.RWMutex                  // Protects cancelFuncs map
-	generateTranscriptFn       func(context.Context, string, string, string, string) error
-	generateSummaryFn          func(context.Context, string, string, string, string) error
+	db                                 *gorm.DB
+	store                              buckets.ObjectStore
+	openAIAPIKey                       string
+	openAIBaseURL                      string
+	openAIClient                       *openai.Client // Reusable HTTP client to prevent connection pool multiplication
+	transcriptProvider                 string
+	summaryProvider                    string
+	summaryModel                       string
+	transcodeProvider                  string
+	transcodeTargetResolutions         []string
+	transcodePollInterval              time.Duration
+	transcodeMaxRetries                int
+	transcodeRetryDelay                time.Duration
+	transcodeBackfillEnabled           bool
+	transcodeBackgroundBackfillEnabled bool
+	transcodeBackfillBatchSize         int
+	transcodeStaleThreshold            time.Duration
+	transcodeRequeueCooldown           time.Duration
+	transcodeCleanupEnabled            bool
+	transcodeLocation                  string
+	gcpBucket                          string
+	gcpCredentialsJSON                 []byte
+	gcpTranscoderProject               string
+	skipInfoProcessing                 bool
+	processingSlots                    chan struct{}                 // Semaphore to limit concurrent video processing
+	transcodeSlots                     chan struct{}                 // Semaphore to limit concurrent transcode jobs
+	cancelFuncs                        map[string]context.CancelFunc // Map of videoID to cancel functions
+	cancelMutex                        sync.RWMutex                  // Protects cancelFuncs map
+	backfillQueueTimes                 map[string]time.Time
+	backfillMutex                      sync.Mutex
+	updateInfoFn                       func(context.Context, string, string, string, string) error
+	generateTranscriptFn               func(context.Context, string, string, string, string) error
+	generateSummaryFn                  func(context.Context, string, string, string, string) error
 }
 
 // NewVideoWorker creates a new video worker instance
@@ -110,6 +121,57 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 	if v := strings.TrimSpace(os.Getenv("TRANSCODE_RETRY_DELAY_SECONDS")); v != "" {
 		if parsed, err := strconv.Atoi(v); err == nil && parsed >= 0 {
 			transcodeRetryDelay = time.Duration(parsed) * time.Second
+		}
+	}
+
+	transcodeBackfillEnabled := true
+	if v := strings.TrimSpace(os.Getenv("TRANSCODE_BACKFILL_ENABLED")); v != "" {
+		switch strings.ToLower(v) {
+		case "0", "false", "no", "off":
+			transcodeBackfillEnabled = false
+		case "1", "true", "yes", "on":
+			transcodeBackfillEnabled = true
+		}
+	}
+
+	transcodeBackgroundBackfillEnabled := false
+	if v := strings.TrimSpace(os.Getenv("TRANSCODE_BACKGROUND_BACKFILL_ENABLED")); v != "" {
+		switch strings.ToLower(v) {
+		case "0", "false", "no", "off":
+			transcodeBackgroundBackfillEnabled = false
+		case "1", "true", "yes", "on":
+			transcodeBackgroundBackfillEnabled = true
+		}
+	}
+
+	transcodeBackfillBatchSize := 6
+	if v := strings.TrimSpace(os.Getenv("TRANSCODE_BACKFILL_BATCH_SIZE")); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil && parsed > 0 {
+			transcodeBackfillBatchSize = parsed
+		}
+	}
+
+	transcodeCleanupEnabled := true
+	if v := strings.TrimSpace(os.Getenv("TRANSCODE_CLEANUP_ENABLED")); v != "" {
+		switch strings.ToLower(v) {
+		case "0", "false", "no", "off":
+			transcodeCleanupEnabled = false
+		case "1", "true", "yes", "on":
+			transcodeCleanupEnabled = true
+		}
+	}
+
+	transcodeStaleThreshold := 60 * time.Minute
+	if v := strings.TrimSpace(os.Getenv("TRANSCODE_STALE_TRANSCODING_THRESHOLD_MINUTES")); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil && parsed > 0 {
+			transcodeStaleThreshold = time.Duration(parsed) * time.Minute
+		}
+	}
+
+	transcodeRequeueCooldown := 15 * time.Minute
+	if v := strings.TrimSpace(os.Getenv("TRANSCODE_BACKFILL_REQUEUE_COOLDOWN_SECONDS")); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil && parsed >= 0 {
+			transcodeRequeueCooldown = time.Duration(parsed) * time.Second
 		}
 	}
 
@@ -192,32 +254,46 @@ func NewVideoWorker(db *gorm.DB, store buckets.ObjectStore) *VideoWorker {
 		"transcode_target_resolutions", transcodeTargetResolutions,
 		"transcode_poll_interval", transcodePollInterval,
 		"transcode_max_retries", transcodeMaxRetries,
+		"transcode_backfill_enabled", transcodeBackfillEnabled,
+		"transcode_background_backfill_enabled", transcodeBackgroundBackfillEnabled,
+		"transcode_backfill_batch_size", transcodeBackfillBatchSize,
+		"transcode_stale_threshold", transcodeStaleThreshold,
+		"transcode_requeue_cooldown", transcodeRequeueCooldown,
+		"transcode_cleanup_enabled", transcodeCleanupEnabled,
 		"transcode_location", transcodeLocation,
 		"openai_base_url", openAIBaseURL)
 
 	worker := &VideoWorker{
-		db:                         db,
-		store:                      store,
-		openAIAPIKey:               apiKey,
-		openAIBaseURL:              openAIBaseURL,
-		openAIClient:               openAIClient,
-		transcriptProvider:         provider,
-		summaryProvider:            summaryProvider,
-		summaryModel:               summaryModel,
-		transcodeProvider:          transcodeProvider,
-		transcodeTargetResolutions: transcodeTargetResolutions,
-		transcodePollInterval:      transcodePollInterval,
-		transcodeMaxRetries:        transcodeMaxRetries,
-		transcodeRetryDelay:        transcodeRetryDelay,
-		transcodeLocation:          transcodeLocation,
-		gcpBucket:                  gcpBucket,
-		gcpCredentialsJSON:         gcpCredentialsJSON,
-		gcpTranscoderProject:       gcpTranscoderProject,
-		skipInfoProcessing:         skipInfo,
-		processingSlots:            make(chan struct{}, maxConcurrentJobs),
-		transcodeSlots:             make(chan struct{}, maxConcurrentTranscodes),
-		cancelFuncs:                make(map[string]context.CancelFunc),
+		db:                                 db,
+		store:                              store,
+		openAIAPIKey:                       apiKey,
+		openAIBaseURL:                      openAIBaseURL,
+		openAIClient:                       openAIClient,
+		transcriptProvider:                 provider,
+		summaryProvider:                    summaryProvider,
+		summaryModel:                       summaryModel,
+		transcodeProvider:                  transcodeProvider,
+		transcodeTargetResolutions:         transcodeTargetResolutions,
+		transcodePollInterval:              transcodePollInterval,
+		transcodeMaxRetries:                transcodeMaxRetries,
+		transcodeRetryDelay:                transcodeRetryDelay,
+		transcodeBackfillEnabled:           transcodeBackfillEnabled,
+		transcodeBackgroundBackfillEnabled: transcodeBackgroundBackfillEnabled,
+		transcodeBackfillBatchSize:         transcodeBackfillBatchSize,
+		transcodeStaleThreshold:            transcodeStaleThreshold,
+		transcodeRequeueCooldown:           transcodeRequeueCooldown,
+		transcodeCleanupEnabled:            transcodeCleanupEnabled,
+		transcodeLocation:                  transcodeLocation,
+		gcpBucket:                          gcpBucket,
+		gcpCredentialsJSON:                 gcpCredentialsJSON,
+		gcpTranscoderProject:               gcpTranscoderProject,
+		skipInfoProcessing:                 skipInfo,
+		processingSlots:                    make(chan struct{}, maxConcurrentJobs),
+		transcodeSlots:                     make(chan struct{}, maxConcurrentTranscodes),
+		cancelFuncs:                        make(map[string]context.CancelFunc),
+		backfillQueueTimes:                 make(map[string]time.Time),
 	}
+	worker.updateInfoFn = worker.updateInfo
 	worker.generateTranscriptFn = worker.generateTranscript
 	worker.generateSummaryFn = worker.generateSummary
 	return worker
@@ -355,7 +431,27 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 		if w.skipInfoProcessing {
 			logger.Info("Skipping video info update due to configuration", "env", "VIDEO_WORKER_SKIP_INFO")
 		} else {
-			if err := w.updateInfo(ctx, videoID, teamID, videoPath, tmpDir); err != nil {
+			updateInfo := w.updateInfoFn
+			if updateInfo == nil {
+				updateInfo = w.updateInfo
+			}
+
+			if err := updateInfo(ctx, videoID, teamID, videoPath, tmpDir); err != nil {
+				if isTerminalMediaStreamError(err) {
+					fp := errorFingerprint(err)
+					logger.Error("Terminal media validation failure; marking video as failed",
+						"error", err,
+						"error_fingerprint", fp,
+						"terminal", true,
+					)
+					if stateErr := w.updateVideoState(ctx, videoID, teamID, models.VideoStateFailed); stateErr != nil {
+						logger.Error("Failed to mark video as failed after terminal media validation error",
+							"error", stateErr,
+							"error_fingerprint", fp,
+						)
+					}
+					return
+				}
 				logger.Error("Failed to update info", "error", err)
 				return
 			}
@@ -435,6 +531,43 @@ func (w *VideoWorker) ProcessVideo(videoID, teamID string) {
 	}()
 }
 
+func isTerminalMediaStreamError(err error) bool {
+	if err == nil {
+		return false
+	}
+
+	lower := strings.ToLower(strings.TrimSpace(err.Error()))
+	if lower == "" {
+		return false
+	}
+
+	terminalSnippets := []string{
+		"does not contain any stream",
+		"output file #0 does not contain any stream",
+		"failed to generate thumbnail",
+		"cannot find a matching stream",
+	}
+
+	if !strings.Contains(lower, "stream") {
+		return false
+	}
+
+	for _, snippet := range terminalSnippets {
+		if strings.Contains(lower, snippet) {
+			return true
+		}
+	}
+	return false
+}
+
+func errorFingerprint(err error) string {
+	if err == nil {
+		return "none"
+	}
+	sum := sha256.Sum256([]byte(strings.TrimSpace(err.Error())))
+	return hex.EncodeToString(sum[:8])
+}
+
 // ProcessTranscodeOnly re-runs just the transcoding stage for an existing video.
 // This is used by recovery routines to backfill renditions for older uploads.
 func (w *VideoWorker) ProcessTranscodeOnly(videoID, teamID string) {
@@ -460,6 +593,14 @@ func (w *VideoWorker) ProcessTranscodeOnly(videoID, teamID string) {
 		logger := slog.With("video_id", videoID, "team_id", teamID)
 		logger.Info("Starting transcode-only job")
 
+		if err := w.db.WithContext(ctx).
+			Model(&models.Video{}).
+			Where("id = ? AND team_id = ?", videoID, teamID).
+			Update("state", models.VideoStateTranscoding).Error; err != nil {
+			logger.Error("Failed to update video state to transcoding", "error", err)
+			return
+		}
+
 		tmpDir, err := os.MkdirTemp("", "video_transcode_"+videoID)
 		if err != nil {
 			logger.Error("Failed to create transcode temp directory", "error", err)
@@ -484,11 +625,25 @@ func (w *VideoWorker) ProcessTranscodeOnly(videoID, teamID string) {
 
 		if err := w.transcodeVideo(ctx, videoID, teamID, videoPath, tmpDir); err != nil {
 			logger.Error("Transcode-only job failed", "error", err)
+			if stateErr := w.db.WithContext(ctx).
+				Model(&models.Video{}).
+				Where("id = ? AND team_id = ?", videoID, teamID).
+				Update("state", models.VideoStateReady).Error; stateErr != nil {
+				logger.Error("Failed to update video state after transcode-only failure", "error", stateErr)
+			}
 			return
 		}
 
 		if ctx.Err() != nil {
 			logger.Info("Transcode-only job cancelled after transcoding", "reason", ctx.Err())
+			return
+		}
+
+		if err := w.db.WithContext(ctx).
+			Model(&models.Video{}).
+			Where("id = ? AND team_id = ?", videoID, teamID).
+			Update("state", models.VideoStateReady).Error; err != nil {
+			logger.Error("Failed to update video state to ready", "error", err)
 			return
 		}
 

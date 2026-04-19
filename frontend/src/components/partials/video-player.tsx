@@ -67,7 +67,7 @@ interface VideoPlayerProps {
   downloadUrl?: string
 
   // Available video qualities
-  availableQualities?: Record<string, { streamUrl: string; downloadUrl: string; resolution?: string }>
+  availableQualities?: Record<string, { streamUrl: string; downloadUrl: string; resolution?: string; codec?: string }>
 
   // Comments for timeline markers
   comments?: Comment[]
@@ -93,6 +93,30 @@ interface VideoPlayerProps {
 
   // Custom action buttons in controls bar
   children?: React.ReactNode
+}
+
+const isIOSCompatibleCodec = (codec?: string): boolean => {
+  const normalized = (codec ?? '').trim().toLowerCase()
+  if (!normalized) {
+    return false
+  }
+  return normalized === 'h264' || normalized.includes('avc') || normalized.includes('avc1') || normalized.includes('hvc1') || normalized.includes('hev1')
+}
+
+const extractManifestCodecs = (manifestText: string): string[] => {
+  const codecs: string[] = []
+  const lines = manifestText.split(/\r?\n/)
+  for (const line of lines) {
+    if (!line.startsWith('#EXT-X-STREAM-INF')) {
+      continue
+    }
+    const match = line.match(/CODECS="([^"]+)"/i)
+    if (!match) {
+      continue
+    }
+    codecs.push(match[1].trim().toLowerCase())
+  }
+  return codecs
 }
 
 // Export handle type for imperative control
@@ -165,6 +189,7 @@ function CustomControls({
   playerRef,
   isPaused,
   isMuted,
+  onTogglePlay,
   currentTime,
   duration,
   captions,
@@ -180,6 +205,7 @@ function CustomControls({
   playerRef: React.RefObject<MediaPlayerInstance | null>
   isPaused: boolean
   isMuted: boolean
+  onTogglePlay: () => void
   currentTime: number
   duration: number
   captions: Caption[]
@@ -206,12 +232,11 @@ function CustomControls({
         <Button
           size="icon"
           variant="outline"
-          onClick={() => {
-            if (isPaused) {
-              playerRef.current?.play()
-            } else {
-              playerRef.current?.pause()
-            }
+          className="touch-manipulation"
+          onClick={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            onTogglePlay()
           }}
           title={isPaused ? 'Play' : 'Pause'}
           aria-label={isPaused ? 'Play' : 'Pause'}
@@ -437,6 +462,9 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   const [playbackError, setPlaybackError] = useState<string | null>(null)
   const [captionSize, setCaptionSize] = useState(1) // 0.8, 1, 1.2, 1.5, 2
   const pendingSeekRef = useRef<{ time: number; shouldPlay: boolean } | null>(null)
+  const playRequestRef = useRef<{ startedAt: number; startTime: number } | null>(null)
+  const playbackWatchdogRef = useRef<number | null>(null)
+  const [hlsCompatState, setHlsCompatState] = useState<'unknown' | 'compatible' | 'incompatible'>('unknown')
 
   // Track player state for controls (since controls are outside MediaPlayer)
   const [isPaused, setIsPaused] = useState(true)
@@ -444,25 +472,22 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
 
+  const isIOSLike = useMemo(() => {
+    if (typeof navigator === 'undefined') return false
+    const ua = navigator.userAgent || ''
+    return /iPad|iPhone|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  }, [])
+
   // Compute processing and transcoding states
   const hasAdaptiveStreams = Boolean(hlsManifestUrl || dashManifestUrl)
-  const hasStreamSource = Boolean(streamUrl || hasAdaptiveStreams)
 
   const isProcessing = useMemo(() => {
-    const backendProcessing = videoState && videoState.toLowerCase() === 'processing'
-    if (backendProcessing) return true
-    const isTranscodingState = videoState && videoState.toLowerCase() === 'transcoding'
-    if (isTranscodingState) return false
-    return !hasStreamSource
-  }, [videoState, hasStreamSource])
+    return Boolean(videoState && videoState.toLowerCase() === 'processing')
+  }, [videoState])
 
   const isTranscoding = useMemo(() => {
-    const isTranscodingState = videoState && videoState.toLowerCase() === 'transcoding'
-    const hasTranscodedQualities = availableQualities && Object.keys(availableQualities).length > 0
-    return isTranscodingState || (!hasAdaptiveStreams && Boolean(streamUrl) && videoState !== 'processing' && !hasTranscodedQualities)
-  }, [videoState, hasAdaptiveStreams, streamUrl, availableQualities])
-
-  const hasStream = hasStreamSource
+    return Boolean(videoState && videoState.toLowerCase() === 'transcoding')
+  }, [videoState])
 
   // Get supported resolutions from ENV
   const supportedResolutions = useMemo(() => {
@@ -484,17 +509,84 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
 
   const effectiveQuality = selectedQuality === 'auto' ? autoQuality : selectedQuality
 
+  const preferredIOSProgressiveQuality = useMemo(() => {
+    if (!availableQualities) return undefined
+    const preferredOrder = ['720p', '480p', '1080p', '360p']
+    for (const key of preferredOrder) {
+      const quality = availableQualities[key]
+      if (!quality?.streamUrl) continue
+      if (isIOSCompatibleCodec(quality.codec)) {
+        return key
+      }
+    }
+    for (const [key, quality] of Object.entries(availableQualities)) {
+      if (!quality?.streamUrl) continue
+      if (isIOSCompatibleCodec(quality.codec)) {
+        return key
+      }
+    }
+    return undefined
+  }, [availableQualities])
+
+  useEffect(() => {
+    if (!isIOSLike || !hlsManifestUrl) {
+      setHlsCompatState('unknown')
+      return
+    }
+
+    let cancelled = false
+    const controller = new AbortController()
+
+    const probeManifest = async () => {
+      try {
+        const response = await fetch(hlsManifestUrl, {
+          credentials: 'include',
+          cache: 'no-store',
+          signal: controller.signal,
+        })
+        if (!response.ok) {
+          throw new Error(`status ${response.status}`)
+        }
+        const manifestText = await response.text()
+        const codecs = extractManifestCodecs(manifestText)
+        const hasUnsafeCodec = codecs.some((entry) => entry.includes('av01') || entry.includes('vp09') || entry.includes('vp9'))
+        const hasSafeCodec = codecs.some((entry) => entry.includes('avc1') || entry.includes('hvc1') || entry.includes('hev1'))
+        if (cancelled) return
+        if (hasUnsafeCodec || !hasSafeCodec) {
+          setHlsCompatState('incompatible')
+        } else {
+          setHlsCompatState('compatible')
+        }
+      } catch (err) {
+        if (cancelled) return
+        console.warn('[VideoPlayer] Failed to probe HLS manifest compatibility on iOS', err)
+        setHlsCompatState('incompatible')
+      }
+    }
+
+    probeManifest()
+
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
+  }, [isIOSLike, hlsManifestUrl])
+
   // Determine video source - prefer adaptive streaming
   const videoSource = useMemo(() => {
     if (isProcessing) return undefined
 
     // For auto quality, prefer HLS/DASH
     if (selectedQuality === 'auto') {
-      if (hlsManifestUrl) {
+      const canUseHLS = !isIOSLike || hlsCompatState === 'compatible'
+      if (hlsManifestUrl && canUseHLS) {
         return { src: hlsManifestUrl, type: 'application/x-mpegurl' as const }
       }
-      if (dashManifestUrl) {
+      if (dashManifestUrl && !isIOSLike) {
         return { src: dashManifestUrl, type: 'application/dash+xml' as const }
+      }
+      if (isIOSLike && preferredIOSProgressiveQuality && availableQualities?.[preferredIOSProgressiveQuality]?.streamUrl) {
+        return { src: availableQualities[preferredIOSProgressiveQuality].streamUrl, type: 'video/mp4' as const }
       }
     }
 
@@ -510,15 +602,29 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     }
 
     // Last resort: try adaptive again
-    if (hlsManifestUrl) {
+    if (hlsManifestUrl && (!isIOSLike || hlsCompatState === 'compatible')) {
       return { src: hlsManifestUrl, type: 'application/x-mpegurl' as const }
     }
-    if (dashManifestUrl) {
+    if (dashManifestUrl && !isIOSLike) {
       return { src: dashManifestUrl, type: 'application/dash+xml' as const }
     }
 
     return undefined
-  }, [isProcessing, selectedQuality, hlsManifestUrl, dashManifestUrl, effectiveQuality, availableQualities, streamUrl])
+  }, [isProcessing, selectedQuality, hlsManifestUrl, dashManifestUrl, effectiveQuality, availableQualities, streamUrl, isIOSLike, hlsCompatState, preferredIOSProgressiveQuality])
+
+  const effectiveNoStreamMessage = useMemo(() => {
+    if (isIOSLike && hlsManifestUrl && hlsCompatState === 'incompatible') {
+      return "This stream format isn't supported on this iPhone yet."
+    }
+    return noStreamMessage
+  }, [isIOSLike, hlsManifestUrl, hlsCompatState, noStreamMessage])
+
+  const effectiveNoStreamSubMessage = useMemo(() => {
+    if (isIOSLike && hlsManifestUrl && hlsCompatState === 'incompatible') {
+      return "We're preparing a compatible version. Try another quality or use Download in the meantime."
+    }
+    return noStreamSubMessage
+  }, [isIOSLike, hlsManifestUrl, hlsCompatState, noStreamSubMessage])
 
   // Log video source for debugging
   useEffect(() => {
@@ -527,6 +633,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       hlsManifestUrl,
       dashManifestUrl,
       videoState,
+      isIOSLike,
+      hlsCompatState,
       hasAdaptiveStreams,
       isProcessing,
       isTranscoding
@@ -536,7 +644,103 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       console.log('[VideoPlayer] Available qualities:', availableQualities)
       console.log('[VideoPlayer] Selected quality:', selectedQuality)
     }
-  }, [videoSource, availableQualities, selectedQuality, streamUrl, hlsManifestUrl, dashManifestUrl, videoState, hasAdaptiveStreams, isProcessing, isTranscoding])
+  }, [videoSource, availableQualities, selectedQuality, streamUrl, hlsManifestUrl, dashManifestUrl, videoState, isIOSLike, hlsCompatState, hasAdaptiveStreams, isProcessing, isTranscoding])
+
+  const clearPlaybackWatchdog = useCallback(() => {
+    if (playbackWatchdogRef.current !== null) {
+      window.clearTimeout(playbackWatchdogRef.current)
+      playbackWatchdogRef.current = null
+    }
+  }, [])
+
+  const markPlaybackStarted = useCallback(() => {
+    clearPlaybackWatchdog()
+    playRequestRef.current = null
+    setIsPaused(false)
+    setPlaybackError(null)
+  }, [clearPlaybackWatchdog])
+
+  const armPlaybackWatchdog = useCallback((startTime: number) => {
+    clearPlaybackWatchdog()
+    playRequestRef.current = { startedAt: Date.now(), startTime }
+
+    playbackWatchdogRef.current = window.setTimeout(() => {
+      const player = playerRef.current
+      const request = playRequestRef.current
+      if (!player || !request) {
+        return
+      }
+
+      const progressed = player.currentTime > request.startTime + 0.05
+      if (progressed) {
+        markPlaybackStarted()
+        return
+      }
+
+      player.pause()
+      setIsPaused(true)
+      setPlaybackError("Playback didn't start. This format may still be preparing or unsupported on this device.")
+      playRequestRef.current = null
+    }, 6000)
+  }, [clearPlaybackWatchdog, markPlaybackStarted])
+
+  const tryPlay = useCallback(async () => {
+    const player = playerRef.current
+    if (!player) return
+
+    setPlaybackError(null)
+    armPlaybackWatchdog(player.currentTime)
+
+    try {
+      await player.play()
+      return
+    } catch (playErr) {
+      console.error('[VideoPlayer] Primary play() failed:', playErr)
+
+      const provider = player.provider
+      if (provider && 'video' in provider) {
+        const nativeVideo = provider.video as HTMLVideoElement
+        try {
+          nativeVideo.playsInline = true
+          await nativeVideo.play()
+          return
+        } catch (nativeErr) {
+          console.error('[VideoPlayer] Native fallback play() failed:', nativeErr)
+        }
+      }
+
+      clearPlaybackWatchdog()
+      playRequestRef.current = null
+      setPlaybackError("Playback was blocked on this device. Try another quality or use Download.")
+    }
+  }, [armPlaybackWatchdog, clearPlaybackWatchdog])
+
+  const handleTogglePlayback = useCallback(() => {
+    const player = playerRef.current
+    if (!player) return
+
+    if (player.paused) {
+      void tryPlay()
+    } else {
+      clearPlaybackWatchdog()
+      playRequestRef.current = null
+      player.pause()
+    }
+  }, [tryPlay, clearPlaybackWatchdog])
+
+  useEffect(() => {
+    return () => {
+      clearPlaybackWatchdog()
+      playRequestRef.current = null
+    }
+  }, [clearPlaybackWatchdog])
+
+  useEffect(() => {
+    clearPlaybackWatchdog()
+    playRequestRef.current = null
+    setIsPaused(true)
+    setPlaybackError(null)
+  }, [videoSource, clearPlaybackWatchdog])
 
   // Enable captions by default if available
   useEffect(() => {
@@ -640,7 +844,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
           // Space or K: Play/Pause
           e.preventDefault()
           if (player.paused) {
-            player.play()
+            void tryPlay()
           } else {
             player.pause()
           }
@@ -765,7 +969,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [ccOn, captions.length, playback])
+  }, [ccOn, captions.length, playback, tryPlay])
 
   // Expose imperative handle for videoRef compatibility
   useImperativeHandle(ref, () => ({
@@ -828,7 +1032,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     <>
       <div className="w-full overflow-hidden rounded-lg border bg-muted/40">
         <div className="relative aspect-video bg-black">
-          {!isProcessing && hasStream && videoSource ? (
+          {!isProcessing && videoSource ? (
             <MediaPlayer
               ref={playerRef}
               src={videoSource}
@@ -839,11 +1043,13 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
               load="eager"
               streamType="on-demand"
               className="h-full w-full"
-              onPlay={() => {
-                setIsPaused(false)
+              onPlaying={() => {
+                markPlaybackStarted()
                 onPlay?.()
               }}
               onPause={() => {
+                clearPlaybackWatchdog()
+                playRequestRef.current = null
                 setIsPaused(true)
                 onPause?.()
               }}
@@ -863,6 +1069,9 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
               onError={(detail: unknown, nativeEvent: Event) => {
                 console.error('[VideoPlayer] Playback error:', detail, nativeEvent)
                 console.error('[VideoPlayer] Player state:', playerRef.current?.state)
+                clearPlaybackWatchdog()
+                playRequestRef.current = null
+                setIsPaused(true)
                 setPlaybackError("We couldn't play this video. Try downloading the file instead.")
                 onError?.()
               }}
@@ -906,6 +1115,10 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
               }}
               onTimeUpdate={(detail: { currentTime: number }) => {
                 setCurrentTime(detail.currentTime)
+                const request = playRequestRef.current
+                if (request && detail.currentTime > request.startTime + 0.05) {
+                  markPlaybackStarted()
+                }
                 onTimeUpdate?.(detail.currentTime)
               }}
             >
@@ -944,13 +1157,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
                   className="flex-1 pointer-events-auto cursor-pointer"
                   onClick={(e) => {
                     e.preventDefault()
-                    if (playerRef.current) {
-                      if (isPaused) {
-                        playerRef.current.play()
-                      } else {
-                        playerRef.current.pause()
-                      }
-                    }
+                    handleTogglePlayback()
                   }}
                 />
 
@@ -970,11 +1177,11 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
           )}
 
           {/* Processing overlay */}
-          {!isProcessing && !hasStream && (
+          {!isProcessing && !videoSource && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/70 p-4 text-center text-white">
-              <div className="text-sm font-semibold">{noStreamMessage}</div>
-              {noStreamSubMessage && (
-                <div className="text-xs text-white/80">{noStreamSubMessage}</div>
+              <div className="text-sm font-semibold">{effectiveNoStreamMessage}</div>
+              {effectiveNoStreamSubMessage && (
+                <div className="text-xs text-white/80">{effectiveNoStreamSubMessage}</div>
               )}
             </div>
           )}
@@ -1009,6 +1216,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
           playerRef={playerRef}
           isPaused={isPaused}
           isMuted={isMuted}
+          onTogglePlay={handleTogglePlayback}
           currentTime={currentTime}
           duration={duration}
           captions={captions}

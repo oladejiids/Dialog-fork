@@ -632,6 +632,7 @@ func TestRecoverMissingTranscodesSchedulesBackfill(t *testing.T) {
 	t.Setenv("VIDEO_WORKER_SKIP_INFO", "true")
 	t.Setenv("TRANSCODE_PROVIDER", "mock")
 	t.Setenv("TRANSCODE_TARGET_RESOLUTIONS", "720p")
+	t.Setenv("TRANSCODE_BACKGROUND_BACKFILL_ENABLED", "true")
 
 	storageRoot := t.TempDir()
 	store := buckets.LocalStore{Root: storageRoot}
@@ -842,4 +843,241 @@ func TestDuplicateProcessing(t *testing.T) {
 	// If we reached here without a panic and the state is ready, it's good.
 	// We can't easily check for the log message in a unit test without a custom logger,
 	// but the fact it doesn't crash or double-file-access-fail is a good sign.
+}
+
+func TestProcessVideo_MarksFailedOnTerminalInfoError(t *testing.T) {
+	db := newTestDB(t)
+	if err := db.AutoMigrate(&models.Video{}); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("TRANSCRIPT_PROVIDER", "skip")
+	t.Setenv("SUMMARY_PROVIDER", "skip")
+	t.Setenv("VIDEO_WORKER_SKIP_INFO", "false")
+	t.Setenv("TRANSCODE_PROVIDER", "mock")
+
+	storageRoot := t.TempDir()
+	store := buckets.LocalStore{Root: storageRoot}
+	worker := NewVideoWorker(db, &store)
+	worker.updateInfoFn = func(context.Context, string, string, string, string) error {
+		return fmt.Errorf("failed to generate thumbnail: ffthumb: ffmpeg: Output file #0 does not contain any stream")
+	}
+	worker.generateTranscriptFn = func(context.Context, string, string, string, string) error {
+		t.Fatal("transcript generation should not run after terminal media failure")
+		return nil
+	}
+
+	videoID := "terminal-invalid-stream"
+	teamID := "team-terminal-invalid"
+	video := models.Video{
+		ID:     videoID,
+		TeamID: teamID,
+		State:  models.VideoStateProcessing,
+		Title:  "Invalid Stream",
+	}
+	if err := db.Create(&video).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	videoPath := filepath.Join(storageRoot, "videos", teamID, videoID)
+	if err := os.MkdirAll(filepath.Dir(videoPath), 0o755); err != nil {
+		t.Fatalf("failed to create video directory: %v", err)
+	}
+	if err := os.WriteFile(videoPath, []byte("dummy"), 0o644); err != nil {
+		t.Fatalf("failed to seed input file: %v", err)
+	}
+
+	worker.ProcessVideo(videoID, teamID)
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		var updated models.Video
+		if err := db.First(&updated, "id = ? AND team_id = ?", videoID, teamID).Error; err != nil {
+			t.Fatalf("failed to fetch updated video: %v", err)
+		}
+		if updated.State == models.VideoStateFailed {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	var updated models.Video
+	if err := db.First(&updated, "id = ? AND team_id = ?", videoID, teamID).Error; err != nil {
+		t.Fatalf("failed to fetch updated video: %v", err)
+	}
+	t.Fatalf("expected video to transition to failed, got %s", updated.State)
+}
+
+func TestShouldQueueOnDemandTranscodeBackfill_RespectsStaleThreshold(t *testing.T) {
+	worker := &VideoWorker{
+		transcodeStaleThreshold: 60 * time.Minute,
+	}
+
+	now := time.Now().UTC()
+	freshTranscoding := models.Video{
+		ID:        "fresh-transcoding",
+		TeamID:    "team",
+		State:     models.VideoStateTranscoding,
+		UpdatedAt: now.Add(-10 * time.Minute),
+	}
+	if worker.shouldQueueOnDemandTranscodeBackfill(freshTranscoding, now) {
+		t.Fatal("expected fresh transcoding video to be skipped for on-demand backfill")
+	}
+
+	staleTranscoding := models.Video{
+		ID:        "stale-transcoding",
+		TeamID:    "team",
+		State:     models.VideoStateTranscoding,
+		UpdatedAt: now.Add(-2 * time.Hour),
+	}
+	if !worker.shouldQueueOnDemandTranscodeBackfill(staleTranscoding, now) {
+		t.Fatal("expected stale transcoding video to be queued for on-demand backfill")
+	}
+
+	readyMissing := models.Video{
+		ID:     "ready-missing",
+		TeamID: "team",
+		State:  models.VideoStateReady,
+	}
+	if !worker.shouldQueueOnDemandTranscodeBackfill(readyMissing, now) {
+		t.Fatal("expected ready video missing renditions to be queued for on-demand backfill")
+	}
+}
+
+func TestEnsureNoAudioCaptionPlaceholder_CreatesArtifacts(t *testing.T) {
+	db := newTestDB(t)
+	if err := db.AutoMigrate(&models.Video{}, &models.CaptionTrack{}); err != nil {
+		t.Fatal(err)
+	}
+
+	storageRoot := t.TempDir()
+	store := buckets.LocalStore{Root: storageRoot}
+	worker := &VideoWorker{db: db, store: &store}
+
+	videoID := "no-audio-video"
+	teamID := "no-audio-team"
+	video := models.Video{
+		ID:     videoID,
+		TeamID: teamID,
+		State:  models.VideoStateProcessing,
+		Title:  "No Audio",
+	}
+	if err := db.Create(&video).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := worker.ensureNoAudioCaptionPlaceholder(context.Background(), videoID, teamID); err != nil {
+		t.Fatalf("expected no-audio placeholder creation to succeed: %v", err)
+	}
+
+	var track models.CaptionTrack
+	if err := db.First(&track, "video_id = ? AND lang = ?", videoID, noAudioCaptionLanguage).Error; err != nil {
+		t.Fatalf("expected no-audio caption track to exist: %v", err)
+	}
+	if track.Label == nil || *track.Label != noAudioCaptionLabel {
+		t.Fatalf("expected no-audio caption label %q, got %v", noAudioCaptionLabel, track.Label)
+	}
+
+	vttPath := filepath.Join(storageRoot, filepath.FromSlash(fmt.Sprintf("captions/%s/%s.vtt", teamID, videoID)))
+	content, err := os.ReadFile(vttPath)
+	if err != nil {
+		t.Fatalf("expected placeholder VTT to be written: %v", err)
+	}
+	if strings.TrimSpace(string(content)) != strings.TrimSpace(noAudioCaptionPlaceholderVTT) {
+		t.Fatalf("unexpected no-audio placeholder VTT content: %q", string(content))
+	}
+}
+
+func TestGenerateSummaryOpenAI_PersistsPlaceholderWhenTranscriptMissing(t *testing.T) {
+	db := newTestDB(t)
+	if err := db.AutoMigrate(&models.Video{}); err != nil {
+		t.Fatal(err)
+	}
+
+	storageRoot := t.TempDir()
+	store := buckets.LocalStore{Root: storageRoot}
+	worker := &VideoWorker{
+		db:              db,
+		store:           &store,
+		openAIAPIKey:    "test-key",
+		summaryProvider: "openai",
+	}
+
+	videoID := "missing-transcript-video"
+	teamID := "summary-team"
+	video := models.Video{
+		ID:     videoID,
+		TeamID: teamID,
+		State:  models.VideoStateReady,
+		Title:  "Summary Placeholder",
+	}
+	if err := db.Create(&video).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := worker.generateSummaryOpenAI(context.Background(), videoID, teamID); err != nil {
+		t.Fatalf("expected missing-transcript placeholder summary path to succeed: %v", err)
+	}
+
+	var updated models.Video
+	if err := db.First(&updated, "id = ? AND team_id = ?", videoID, teamID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if updated.Summary == nil || strings.TrimSpace(*updated.Summary) == "" {
+		t.Fatal("expected placeholder summary to be persisted")
+	}
+	if !strings.Contains(*updated.Summary, "AI summary is currently unavailable") {
+		t.Fatalf("unexpected placeholder summary content: %q", *updated.Summary)
+	}
+}
+
+func TestGenerateSummaryOpenAI_PersistsNoAudioPlaceholderSummary(t *testing.T) {
+	db := newTestDB(t)
+	if err := db.AutoMigrate(&models.Video{}); err != nil {
+		t.Fatal(err)
+	}
+
+	storageRoot := t.TempDir()
+	store := buckets.LocalStore{Root: storageRoot}
+	worker := &VideoWorker{
+		db:              db,
+		store:           &store,
+		openAIAPIKey:    "test-key",
+		summaryProvider: "openai",
+	}
+
+	videoID := "no-audio-summary-video"
+	teamID := "summary-team"
+	video := models.Video{
+		ID:     videoID,
+		TeamID: teamID,
+		State:  models.VideoStateReady,
+		Title:  "No Audio Summary Placeholder",
+	}
+	if err := db.Create(&video).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	captionPath := filepath.Join(storageRoot, filepath.FromSlash(fmt.Sprintf("captions/%s/%s.vtt", teamID, videoID)))
+	if err := os.MkdirAll(filepath.Dir(captionPath), 0o755); err != nil {
+		t.Fatalf("failed to create captions directory: %v", err)
+	}
+	if err := os.WriteFile(captionPath, []byte(noAudioCaptionPlaceholderVTT), 0o644); err != nil {
+		t.Fatalf("failed to seed no-audio placeholder transcript: %v", err)
+	}
+
+	if err := worker.generateSummaryOpenAI(context.Background(), videoID, teamID); err != nil {
+		t.Fatalf("expected no-audio placeholder summary path to succeed: %v", err)
+	}
+
+	var updated models.Video
+	if err := db.First(&updated, "id = ? AND team_id = ?", videoID, teamID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if updated.Summary == nil || strings.TrimSpace(*updated.Summary) == "" {
+		t.Fatal("expected no-audio placeholder summary to be persisted")
+	}
+	if !strings.Contains(*updated.Summary, "No spoken audio was detected") {
+		t.Fatalf("unexpected no-audio placeholder summary content: %q", *updated.Summary)
+	}
 }

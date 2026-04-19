@@ -1,4 +1,4 @@
-import { apiRequest } from "../api";
+import { apiRequest, apiUrl } from "../api";
 
 export interface DayStats {
   id: number;
@@ -76,6 +76,7 @@ export interface TeamMember {
   videoCount: number;
   lastSeenAt?: string;
   workMode?: TeamWorkMode;
+  basePayoutOverride?: number;
 }
 
 export interface ReflectionReviewQueueItem {
@@ -106,10 +107,29 @@ export interface TeamCompensationMember {
   email: string;
   role: string;
   workMode?: TeamWorkMode;
+  basePayoutOverride?: number;
   status: "eligible" | "excluded_work_mode_unset";
   targetHours?: number;
+  approvedSessionSeconds: number;
+  approvedVideoBonusSeconds: number;
+  approvedSessionHours?: number;
+  approvedVideoBonusHours?: number;
+  compensatedHours?: number;
   approvedHours?: number;
   payoutRatio?: number;
+  effectiveBasePayout?: number;
+  probablePayout?: number;
+  currencyCode: string;
+}
+
+export interface TeamCompensationSettings {
+  teamId: string;
+  partTimeTargetHours: number;
+  fullTimeTargetHours: number;
+  partTimeBasePayout: number;
+  fullTimeBasePayout: number;
+  currencyCode: string;
+  videoBonusCapSeconds: number;
 }
 
 export interface TeamWeeklyCompensation {
@@ -121,8 +141,130 @@ export interface TeamWeeklyCompensation {
     eligibleUsers: number;
     excludedUsers: number;
     totalTargetHours: number;
+    totalApprovedSessionHours: number;
+    totalApprovedVideoBonusHours: number;
+    totalCompensatedHours: number;
     totalApprovedHours: number;
+    totalProbablePayout: number;
+    currencyCode: string;
   };
+}
+
+export interface TeamWeeklyReportTask {
+  taskId?: number;
+  projectSlug?: string;
+  taskNumber?: number;
+  taskTitle?: string;
+  state?: string;
+  progress: number;
+  completed: boolean;
+}
+
+export interface TeamWeeklyReportSession {
+  sessionId: string;
+  localDate: string;
+  sessionNumber: number;
+  startTime: string;
+  endTime?: string;
+  durationSeconds: number;
+  approvedCappedSeconds: number;
+  reviewStatus: SessionReviewStatus;
+  hardBlock: boolean;
+  videoId?: string;
+  videoProjectSlug?: string;
+  videoDurationSeconds?: number;
+  videoBonusSeconds: number;
+  meetingLink?: string;
+}
+
+export interface TeamWeeklyReportInternalMeetingItem {
+  callId: string;
+  meetingCode?: string;
+  title: string;
+  projectSlug: string;
+  startedAt?: string;
+  durationSeconds: number;
+}
+
+export interface TeamWeeklyReportMeetings {
+  internalCount: number;
+  internalDurationSeconds: number;
+  internalItems: TeamWeeklyReportInternalMeetingItem[];
+  externalCount: number;
+  externalMeetingLinks: string[];
+  totalCount: number;
+}
+
+export interface TeamWeeklyReportMember {
+  userId: string;
+  name: string;
+  email: string;
+  role: string;
+  workMode?: TeamWorkMode;
+  basePayoutOverride?: number;
+  status: "eligible" | "excluded_work_mode_unset";
+  targetHours?: number;
+  effectiveBasePayout?: number;
+  currencyCode: string;
+  approvedSessionSeconds: number;
+  approvedVideoBonusSeconds: number;
+  compensatedSeconds: number;
+  approvedSessionHours: number;
+  approvedVideoBonusHours: number;
+  compensatedHours: number;
+  compensatedMinutes: number;
+  payoutRatio?: number;
+  probablePayout?: number;
+  totalSessionSeconds: number;
+  totalSessionHours: number;
+  sessionsTotal: number;
+  sessionsApproved: number;
+  sessionsNotApproved: number;
+  sessionsPending: number;
+  sessionsChangesRequested: number;
+  sessionsDiscussionRequired: number;
+  projectsInvolved: string[];
+  tasksWorkedOn: TeamWeeklyReportTask[];
+  tasksCompleted: TeamWeeklyReportTask[];
+  meetings: TeamWeeklyReportMeetings;
+  sessionDetails: TeamWeeklyReportSession[];
+}
+
+export interface TeamWeeklyReportHistoryItem {
+  id: number;
+  teamId: string;
+  weekStart: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TeamWeeklyReportResponse {
+  teamId: string;
+  weekStart: string;
+  weekEnd: string;
+  timezone: string;
+  currencyCode: string;
+  generatedAt: string;
+  members: TeamWeeklyReportMember[];
+  summary: {
+    eligibleUsers: number;
+    excludedUsers: number;
+    memberCount: number;
+    totalCompensatedHours: number;
+    totalProbablePayout: number;
+    currencyCode: string;
+    totalApprovedSessions: number;
+    totalNotApprovedSessions: number;
+    internalMeetingSeconds: number;
+    externalMeetings: number;
+  };
+}
+
+export interface TeamWeeklyReportHistoryResponse {
+  teamId: string;
+  items: TeamWeeklyReportHistoryItem[];
+  total: number;
+  limit: number;
 }
 
 export interface Session {
@@ -289,6 +431,14 @@ export const timeTrackingApi = {
       body: JSON.stringify(data),
     }),
 
+  cancelPendingReflection: (sessionId: string) =>
+    apiRequest<{ canceled: boolean; sessionId: string }>(
+      `/sessions/${sessionId}/cancel-reflection`,
+      {
+        method: "POST",
+      },
+    ),
+
   reviewSession: (
     sessionId: string,
     data: { status: SessionReviewStatus; hardBlock?: boolean },
@@ -306,6 +456,16 @@ export const timeTrackingApi = {
     apiRequest(`/teams/${teamId}/members/${userId}/work-mode`, {
       method: "PATCH",
       body: JSON.stringify({ workMode }),
+    }),
+
+  updateTeamMemberCompensation: (
+    teamId: string,
+    userId: string,
+    basePayoutOverride?: number | null,
+  ) =>
+    apiRequest<TeamMember>(`/teams/${teamId}/members/${userId}/compensation`, {
+      method: "PATCH",
+      body: JSON.stringify({ basePayoutOverride }),
     }),
 
   updateTeamMemberRole: (
@@ -340,6 +500,37 @@ export const timeTrackingApi = {
   getWeeklyCompensation: (teamId: string, weekStart: string) =>
     apiRequest<TeamWeeklyCompensation>(
       `/teams/${teamId}/compensation/weekly?weekStart=${weekStart}`,
+    ),
+
+  getCompensationSettings: (teamId: string) =>
+    apiRequest<TeamCompensationSettings>(`/teams/${teamId}/compensation/settings`),
+
+  updateCompensationSettings: (
+    teamId: string,
+    payload: Partial<TeamCompensationSettings>,
+  ) =>
+    apiRequest<TeamCompensationSettings>(`/teams/${teamId}/compensation/settings`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  getWeeklyReport: (teamId: string, weekStart: string) =>
+    apiRequest<TeamWeeklyReportResponse>(
+      `/teams/${teamId}/reports/weekly?weekStart=${weekStart}`,
+    ),
+
+  getWeeklyReportHistory: (teamId: string, limit = 52) =>
+    apiRequest<TeamWeeklyReportHistoryResponse>(
+      `/teams/${teamId}/reports/weekly/history?limit=${limit}`,
+    ),
+
+  weeklyReportExportUrl: (
+    teamId: string,
+    weekStart: string,
+    format: "pdf" | "csv",
+  ) =>
+    apiUrl(
+      `/teams/${teamId}/reports/weekly/export?weekStart=${weekStart}&format=${format}`,
     ),
 
   getTeamActivity: (

@@ -81,6 +81,8 @@ export function TimeTrackingControls() {
   const [showReflection, setShowReflection] = useState<Session | null>(null);
   const [selectedPendingReflectionId, setSelectedPendingReflectionId] =
     useState<string | null>(null);
+  const [cancelingPendingReflectionId, setCancelingPendingReflectionId] =
+    useState<string | null>(null);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const [showTimeTrackingControls, setShowTimeTrackingControls] =
     useState(false);
@@ -261,6 +263,33 @@ export function TimeTrackingControls() {
     void fetchStats(localDate);
   };
 
+  const handleCancelPendingReflection = async (pendingSession: Session) => {
+    const ok = await confirm({
+      title: "Nullify Session",
+      message: `Session ${pendingSession.sessionNumber} from ${pendingSession.localDate} will be removed from stats and won't require reflection.`,
+      variant: "destructive",
+    });
+    if (!ok) return;
+
+    setCancelingPendingReflectionId(pendingSession.id);
+    try {
+      await timeTrackingApi.cancelPendingReflection(pendingSession.id);
+      toast.success("Session nullified");
+      if (selectedPendingReflectionId === pendingSession.id) {
+        setSelectedPendingReflectionId(null);
+      }
+      if (showReflection?.id === pendingSession.id) {
+        setShowReflection(null);
+      }
+      await fetchStats(localDate);
+    } catch (error) {
+      console.error("Failed to nullify pending reflection session:", error);
+      toast.error(extractErrorMessage(error) || "Failed to nullify session");
+    } finally {
+      setCancelingPendingReflectionId(null);
+    }
+  };
+
   return (
     <div className="flex items-center gap-2">
       <Popover
@@ -320,6 +349,8 @@ export function TimeTrackingControls() {
                     pendingReflections={pendingReflections}
                     activeReflectionID={showReflection.id}
                     onJump={handleJumpToPendingReflection}
+                    onCancel={handleCancelPendingReflection}
+                    cancelingReflectionID={cancelingPendingReflectionId}
                   />
                   <ReflectSessionPopover
                     session={showReflection}
@@ -375,16 +406,22 @@ function PendingReflectionsStrip({
   pendingReflections,
   activeReflectionID,
   onJump,
+  onCancel,
+  cancelingReflectionID,
 }: {
   pendingReflections: Session[];
   activeReflectionID: string;
   onJump: (session: Session) => void;
+  onCancel: (session: Session) => Promise<void>;
+  cancelingReflectionID: string | null;
 }) {
   if (pendingReflections.length === 0) return null;
 
   const ordered = [...pendingReflections].sort(
     (a, b) => new Date(b.startTime).getTime() - new Date(a.startTime).getTime(),
   );
+  const activeReflection =
+    ordered.find((pending) => pending.id === activeReflectionID) || ordered[0];
 
   return (
     <div className="px-4 py-3 border-b border-white/10 bg-[#0B0B0B]">
@@ -392,7 +429,21 @@ function PendingReflectionsStrip({
         <p className="text-[11px] uppercase tracking-wide text-white/50">
           Pending reflections ({ordered.length})
         </p>
-        <p className="text-[11px] text-white/35">Jump to unresolved session</p>
+        <div className="flex items-center gap-2">
+          <p className="text-[11px] text-white/35">Jump to unresolved session</p>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-6 px-2 text-[11px] text-red-300 hover:text-red-200 hover:bg-red-500/10"
+            onClick={() => void onCancel(activeReflection)}
+            disabled={cancelingReflectionID === activeReflection.id}
+          >
+            {cancelingReflectionID === activeReflection.id
+              ? "Nullifying..."
+              : "Nullify selected"}
+          </Button>
+        </div>
       </div>
       <div className="flex gap-2 overflow-x-auto pb-1">
         {ordered.map((pending) => {
@@ -1456,7 +1507,7 @@ function AddUpdateView({
         const newTask = await createTask({
           title: pendingTask.title,
           projectSlug: pendingTask.projectSlug,
-          state: "Todo",
+          state: "In Progress",
           progress: 0,
         });
         taskToStart = {

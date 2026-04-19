@@ -37,11 +37,40 @@ type TaskPayload struct {
 	CreatedBy       string                `json:"createdBy"`
 	CreatedByName   string                `json:"createdByName"`
 	Permalink       string                `json:"permalink"`
+	Source          *TaskSourcePayload    `json:"source,omitempty"`
 	CreatedAt       time.Time             `json:"createdAt"`
 	UpdatedAt       time.Time             `json:"updatedAt"`
 	Dependencies    []int64               `json:"dependencies,omitempty"`
 	DependencyTasks []TaskPayload         `json:"dependencyTasks,omitempty"`
 	Children        []TaskPayload         `json:"children,omitempty"`
+}
+
+type TaskSourcePayload struct {
+	Type             string     `json:"type"`
+	MeetingCode      string     `json:"meetingCode,omitempty"`
+	MeetingTitle     string     `json:"meetingTitle,omitempty"`
+	MeetingTimestamp *time.Time `json:"meetingTimestamp,omitempty"`
+	ChatArea         string     `json:"chatArea,omitempty"`
+	Scope            string     `json:"scope,omitempty"`
+	ContextID        string     `json:"contextId,omitempty"`
+	ContextTitle     string     `json:"contextTitle,omitempty"`
+	ItemID           string     `json:"itemId,omitempty"`
+	Preview          string     `json:"preview,omitempty"`
+	CapturedAt       *time.Time `json:"capturedAt,omitempty"`
+}
+
+type TaskSourceCreateRequest struct {
+	Type             string  `json:"type"`
+	MeetingCode      string  `json:"meetingCode"`
+	MeetingTitle     string  `json:"meetingTitle"`
+	MeetingTimestamp *string `json:"meetingTimestamp"`
+	ChatArea         string  `json:"chatArea"`
+	Scope            string  `json:"scope"`
+	ContextID        string  `json:"contextId"`
+	ContextTitle     string  `json:"contextTitle"`
+	ItemID           *string `json:"itemId"`
+	Preview          *string `json:"preview"`
+	CapturedAt       *string `json:"capturedAt"`
 }
 
 var defaultTaskStates = []models.TaskStatePreset{
@@ -85,6 +114,7 @@ func (h *Handler) toTaskPayload(task models.Task, parentNumber *int64, depIDsMap
 						Title:       t.Title,
 						State:       t.State,
 						Progress:    t.Progress,
+						Source:      buildTaskSourcePayload(t),
 						CreatedAt:   t.CreatedAt,
 						UpdatedAt:   t.UpdatedAt,
 					})
@@ -115,6 +145,7 @@ func (h *Handler) toTaskPayload(task models.Task, parentNumber *int64, depIDsMap
 		CreatedBy:       task.CreatedBy,
 		CreatedByName:   task.CreatedByName,
 		Permalink:       permalink,
+		Source:          buildTaskSourcePayload(task),
 		CreatedAt:       task.CreatedAt,
 		UpdatedAt:       task.UpdatedAt,
 		Dependencies:    depNumbers,
@@ -142,6 +173,7 @@ func (h *Handler) fetchTaskDependencies(taskID uint) []TaskPayload {
 			Title:       t.Title,
 			State:       t.State,
 			Progress:    t.Progress,
+			Source:      buildTaskSourcePayload(t),
 			CreatedAt:   t.CreatedAt,
 			UpdatedAt:   t.UpdatedAt,
 		})
@@ -202,6 +234,68 @@ func parseDateOnlyOrRFC3339(value string) (*time.Time, error) {
 		return &tt, nil
 	}
 	return nil, errors.New("invalid date")
+}
+
+func parseTaskSourceTimestamp(value *string) (*time.Time, error) {
+	if value == nil {
+		return nil, nil
+	}
+	trimmed := strings.TrimSpace(*value)
+	if trimmed == "" {
+		return nil, nil
+	}
+	if parsed, err := time.Parse(time.RFC3339, trimmed); err == nil {
+		return &parsed, nil
+	}
+	if parsed, err := parseDateOnlyOrRFC3339(trimmed); err == nil {
+		return parsed, nil
+	}
+	return nil, errors.New("invalid source timestamp")
+}
+
+func buildTaskSourcePayload(task models.Task) *TaskSourcePayload {
+	if task.SourceType == nil {
+		return nil
+	}
+	sourceType := strings.ToLower(strings.TrimSpace(*task.SourceType))
+	if sourceType == "" {
+		return nil
+	}
+
+	payload := &TaskSourcePayload{
+		Type: sourceType,
+	}
+	if sourceType == "meeting" {
+		if task.SourceMeetingCode != nil {
+			payload.MeetingCode = *task.SourceMeetingCode
+		}
+		if task.SourceMeetingTitle != nil {
+			payload.MeetingTitle = *task.SourceMeetingTitle
+		}
+		payload.MeetingTimestamp = task.SourceMeetingTimestamp
+	}
+	if sourceType == "chat" {
+		if task.SourceChatArea != nil {
+			payload.ChatArea = *task.SourceChatArea
+		}
+		if task.SourceChatScope != nil {
+			payload.Scope = *task.SourceChatScope
+		}
+		if task.SourceContextID != nil {
+			payload.ContextID = *task.SourceContextID
+		}
+		if task.SourceContextTitle != nil {
+			payload.ContextTitle = *task.SourceContextTitle
+		}
+		if task.SourceItemID != nil {
+			payload.ItemID = *task.SourceItemID
+		}
+		if task.SourcePreview != nil {
+			payload.Preview = *task.SourcePreview
+		}
+		payload.CapturedAt = task.SourceCapturedAt
+	}
+	return payload
 }
 
 // ListTasks returns tasks for the current team with optional filters.
@@ -487,18 +581,19 @@ func (h *Handler) ListProjectTasks(c *gin.Context) {
 // CreateTask creates a new task with per-project numbering.
 func (h *Handler) CreateTask(c *gin.Context) {
 	var body struct {
-		Title            string   `json:"title"`
-		Description      string   `json:"description"`
-		ProjectSlug      string   `json:"projectSlug"`
-		Subproject       *string  `json:"subproject"`
-		State            string   `json:"state"`
-		Progress         int      `json:"progress"`
-		Tags             []string `json:"tags"`
-		DueDate          *string  `json:"dueDate"`
-		Assignees        []string `json:"assignees"`
-		ParentTaskID     *uint    `json:"parentTaskId"`
-		ParentTaskNumber *int64   `json:"parentTaskNumber"`
-		Dependencies     []int64  `json:"dependencies"`
+		Title            string                   `json:"title"`
+		Description      string                   `json:"description"`
+		ProjectSlug      string                   `json:"projectSlug"`
+		Subproject       *string                  `json:"subproject"`
+		State            string                   `json:"state"`
+		Progress         int                      `json:"progress"`
+		Tags             []string                 `json:"tags"`
+		DueDate          *string                  `json:"dueDate"`
+		Assignees        []string                 `json:"assignees"`
+		ParentTaskID     *uint                    `json:"parentTaskId"`
+		ParentTaskNumber *int64                   `json:"parentTaskNumber"`
+		Dependencies     []int64                  `json:"dependencies"`
+		Source           *TaskSourceCreateRequest `json:"source"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil || strings.TrimSpace(body.Title) == "" || strings.TrimSpace(body.ProjectSlug) == "" {
 		respondError(c, http.StatusBadRequest, "invalid request")
@@ -515,6 +610,84 @@ func (h *Handler) CreateTask(c *gin.Context) {
 	if body.DueDate != nil {
 		if t, err := parseDateOnlyOrRFC3339(*body.DueDate); err == nil {
 			dueTime = t
+		}
+	}
+	var sourceType *string
+	var sourceMeetingCode *string
+	var sourceMeetingTitle *string
+	var sourceMeetingTimestamp *time.Time
+	var sourceChatArea *string
+	var sourceChatScope *string
+	var sourceContextID *string
+	var sourceContextTitle *string
+	var sourceItemID *string
+	var sourcePreview *string
+	var sourceCapturedAt *time.Time
+	if body.Source != nil {
+		sourceTypeValue := strings.ToLower(strings.TrimSpace(body.Source.Type))
+		switch sourceTypeValue {
+		case "meeting":
+			meetingCode := strings.TrimSpace(body.Source.MeetingCode)
+			meetingTitle := strings.TrimSpace(body.Source.MeetingTitle)
+			if meetingCode == "" || meetingTitle == "" {
+				respondError(c, http.StatusBadRequest, "meeting source requires meetingCode and meetingTitle")
+				return
+			}
+			parsedSourceTimestamp, err := parseTaskSourceTimestamp(body.Source.MeetingTimestamp)
+			if err != nil {
+				respondError(c, http.StatusBadRequest, "invalid source meetingTimestamp")
+				return
+			}
+			sourceType = &sourceTypeValue
+			sourceMeetingCode = &meetingCode
+			sourceMeetingTitle = &meetingTitle
+			sourceMeetingTimestamp = parsedSourceTimestamp
+		case "chat":
+			chatArea := strings.ToLower(strings.TrimSpace(body.Source.ChatArea))
+			scope := strings.ToLower(strings.TrimSpace(body.Source.Scope))
+			contextID := strings.TrimSpace(body.Source.ContextID)
+			contextTitle := strings.TrimSpace(body.Source.ContextTitle)
+			if chatArea == "" || scope == "" || contextID == "" || contextTitle == "" {
+				respondError(c, http.StatusBadRequest, "chat source requires chatArea, scope, contextId, and contextTitle")
+				return
+			}
+			if scope != "thread" && scope != "message" {
+				respondError(c, http.StatusBadRequest, "chat source scope must be thread or message")
+				return
+			}
+			parsedCapturedAt, err := parseTaskSourceTimestamp(body.Source.CapturedAt)
+			if err != nil {
+				respondError(c, http.StatusBadRequest, "invalid source capturedAt")
+				return
+			}
+			var itemID *string
+			if body.Source.ItemID != nil {
+				trimmed := strings.TrimSpace(*body.Source.ItemID)
+				if trimmed != "" {
+					itemID = &trimmed
+				}
+			}
+			var preview *string
+			if body.Source.Preview != nil {
+				trimmed := strings.TrimSpace(*body.Source.Preview)
+				if trimmed != "" {
+					if len(trimmed) > 500 {
+						trimmed = trimmed[:500]
+					}
+					preview = &trimmed
+				}
+			}
+			sourceType = &sourceTypeValue
+			sourceChatArea = &chatArea
+			sourceChatScope = &scope
+			sourceContextID = &contextID
+			sourceContextTitle = &contextTitle
+			sourceItemID = itemID
+			sourcePreview = preview
+			sourceCapturedAt = parsedCapturedAt
+		default:
+			respondError(c, http.StatusBadRequest, "source type must be meeting or chat")
+			return
 		}
 	}
 	validSubproject, err := h.validateProjectWorkstream(teamID, strings.TrimSpace(body.ProjectSlug), body.Subproject)
@@ -605,12 +778,23 @@ func (h *Handler) CreateTask(c *gin.Context) {
 			}
 			return normalizeProgress(body.Progress)
 		}(),
-		Tags:           tagsJSON,
-		DueDate:        dueTime,
-		ParentTaskID:   body.ParentTaskID,
-		CreatedBy:      userID,
-		CreatedByName:  createdByName,
-		CreatedByEmail: createdByEmail,
+		Tags:                   tagsJSON,
+		DueDate:                dueTime,
+		ParentTaskID:           body.ParentTaskID,
+		SourceType:             sourceType,
+		SourceMeetingCode:      sourceMeetingCode,
+		SourceMeetingTitle:     sourceMeetingTitle,
+		SourceMeetingTimestamp: sourceMeetingTimestamp,
+		SourceChatArea:         sourceChatArea,
+		SourceChatScope:        sourceChatScope,
+		SourceContextID:        sourceContextID,
+		SourceContextTitle:     sourceContextTitle,
+		SourceItemID:           sourceItemID,
+		SourcePreview:          sourcePreview,
+		SourceCapturedAt:       sourceCapturedAt,
+		CreatedBy:              userID,
+		CreatedByName:          createdByName,
+		CreatedByEmail:         createdByEmail,
 	}
 
 	err = h.DB.Transaction(func(tx *gorm.DB) error {

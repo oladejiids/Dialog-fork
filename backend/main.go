@@ -123,6 +123,8 @@ func main() {
 		&models.User{},
 		&models.Team{},
 		&models.TeamMember{},
+		&models.TeamCompensationSettings{},
+		&models.TeamWeeklyReportRun{},
 		&models.UserCurrentTeam{},
 		&models.TeamInvite{},
 		&models.Project{},
@@ -195,6 +197,10 @@ func main() {
 	callActivator := jobs.NewScheduledCallActivator(dbase)
 	callActivator.Start(ctx)
 	slog.Info("Scheduled call activator started")
+
+	weeklyReportHistoryJob := jobs.NewWeeklyReportHistoryJob(dbase)
+	weeklyReportHistoryJob.Start(ctx)
+	slog.Info("Weekly report history job started")
 	// turbo
 	// Start session monitor job
 	sessionMonitor := jobs.NewSessionMonitorJob(dbase)

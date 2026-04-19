@@ -95,6 +95,7 @@ func (h *Handler) ListTeamMembers(c *gin.Context) {
 			workMode := string(*m.WorkMode)
 			item.WorkMode = &workMode
 		}
+		item.BasePayoutOverride = m.BasePayoutOverride
 		if lastSeen := lastSeenMap[m.UserID]; lastSeen != nil {
 			formatted := lastSeen.Format(time.RFC3339)
 			item.LastSeenAt = &formatted
@@ -910,6 +911,7 @@ func (h *Handler) UpdateTeamMemberRole(c *gin.Context) {
 		workMode := string(*member.WorkMode)
 		item.WorkMode = &workMode
 	}
+	item.BasePayoutOverride = member.BasePayoutOverride
 
 	c.JSON(http.StatusOK, item)
 }

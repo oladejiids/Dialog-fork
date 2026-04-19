@@ -27,6 +27,10 @@ The agent is configured via environment variables in the main `docker-compose.ym
 - `BACKEND_WEBHOOK_SECRET`: Webhook authentication secret
 - `LANGUAGE`: Transcription language (default: en)
 - `ENABLE_DIARIZATION`: Enable speaker diarization (default: true)
+- `LIVE_CAPTION_CONFIDENCE_THRESHOLD`: Minimum confidence for live captions (default: `0.35`)
+- `LIVE_CAPTION_DUPLICATE_WINDOW_MS`: Per-speaker duplicate suppression window (default: `5000`)
+- `LIVE_CAPTION_GLOBAL_DUPLICATE_WINDOW_MS`: Global duplicate suppression window for short lines (default: `3000`)
+- `LIVE_CAPTION_SUSPICIOUS_SHORT_PHRASES`: Comma-separated short phrases aggressively suppressed when repeated (default includes `thank you`, `bye`, `ok`)
 
 ### Running
 

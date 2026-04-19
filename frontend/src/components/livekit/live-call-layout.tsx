@@ -13,6 +13,16 @@ interface LiveCallLayoutProps {
     meetingCode?: string;
     isRecording?: boolean;
     isRecordingStarting?: boolean;
+    onCreateTaskFromChatThread?: () => void;
+    onCreateTaskFromChatMessage?: (message: {
+        id: string;
+        text: string;
+        senderName: string;
+        createdAt: string;
+        commentType?: string;
+    }) => void;
+    canCreateTaskFromChat?: boolean;
+    createTaskFromChatDisabledHint?: string;
 }
 
 export function LiveCallLayout({
@@ -22,7 +32,11 @@ export function LiveCallLayout({
     onToggleChat,
     meetingCode,
     isRecording,
-    isRecordingStarting
+    isRecordingStarting,
+    onCreateTaskFromChatThread,
+    onCreateTaskFromChatMessage,
+    canCreateTaskFromChat,
+    createTaskFromChatDisabledHint,
 }: LiveCallLayoutProps) {
     const isMobile = useIsMobile();
 
@@ -63,6 +77,10 @@ export function LiveCallLayout({
                             show={chatOpen}
                             onClose={onToggleChat}
                             meetingCode={meetingCode}
+                            onCreateTaskFromThread={onCreateTaskFromChatThread}
+                            onCreateTaskFromMessage={onCreateTaskFromChatMessage}
+                            canCreateTask={canCreateTaskFromChat}
+                            createTaskDisabledHint={createTaskFromChatDisabledHint}
                         />
                     </SheetContent>
                 </Sheet>
@@ -79,6 +97,10 @@ export function LiveCallLayout({
                             show={chatOpen}
                             onClose={onToggleChat}
                             meetingCode={meetingCode}
+                            onCreateTaskFromThread={onCreateTaskFromChatThread}
+                            onCreateTaskFromMessage={onCreateTaskFromChatMessage}
+                            canCreateTask={canCreateTaskFromChat}
+                            createTaskDisabledHint={createTaskFromChatDisabledHint}
                         />
                     </div>
                 </aside>
