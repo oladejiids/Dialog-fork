@@ -88,6 +88,7 @@ export default function TeamActivityFeed() {
   const [reportProjectFilter, setReportProjectFilter] = useState("all");
   const [reportStatusFilter, setReportStatusFilter] = useState<"all" | "eligible" | "excluded_work_mode_unset">("all");
   const [reportMeetingFilter, setReportMeetingFilter] = useState<"all" | "with_internal" | "with_external" | "with_any">("all");
+  const [reportHoursFilter, setReportHoursFilter] = useState<"with_hours" | "all" | "without_hours">("with_hours");
 
   const myRole = useMemo(() => {
     const me = members.find((m) => m.userId === profile?.id);
@@ -237,6 +238,8 @@ export default function TeamActivityFeed() {
   const filteredReportMembers = useMemo(() => {
     if (!report) return [];
     return report.members.filter((member) => {
+      if (reportHoursFilter === "with_hours" && member.totalSessionSeconds <= 0) return false;
+      if (reportHoursFilter === "without_hours" && member.totalSessionSeconds > 0) return false;
       if (reportStatusFilter !== "all" && member.status !== reportStatusFilter) return false;
       if (reportProjectFilter !== "all" && !member.projectsInvolved.includes(reportProjectFilter)) return false;
       if (reportMeetingFilter === "with_internal" && member.meetings.internalCount === 0) return false;
@@ -259,6 +262,7 @@ export default function TeamActivityFeed() {
     });
   }, [
     report,
+    reportHoursFilter,
     reportStatusFilter,
     reportProjectFilter,
     reportMeetingFilter,
@@ -341,6 +345,7 @@ export default function TeamActivityFeed() {
     setReportProjectFilter("all");
     setReportStatusFilter("all");
     setReportMeetingFilter("all");
+    setReportHoursFilter("with_hours");
   };
 
   if (!targetId) return <div className="p-6">No team selected.</div>;
@@ -665,8 +670,16 @@ export default function TeamActivityFeed() {
                     </Select>
                   </div>
                   <div className="space-y-1">
-                    <Label>Status / Meetings</Label>
+                    <Label>Status / Meetings / Hours</Label>
                     <div className="grid gap-2">
+                      <Select value={reportHoursFilter} onValueChange={(value) => setReportHoursFilter(value as typeof reportHoursFilter)}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="with_hours">With Worked Hours (Default)</SelectItem>
+                          <SelectItem value="all">All Hours States</SelectItem>
+                          <SelectItem value="without_hours">Without Worked Hours</SelectItem>
+                        </SelectContent>
+                      </Select>
                       <Select value={reportStatusFilter} onValueChange={(value) => setReportStatusFilter(value as typeof reportStatusFilter)}>
                         <SelectTrigger><SelectValue /></SelectTrigger>
                         <SelectContent>
