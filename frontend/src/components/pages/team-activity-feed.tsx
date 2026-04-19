@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { addDays, addWeeks, format, startOfWeek, subWeeks } from "date-fns";
-import { ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
+import { ChevronDown, ChevronRight, ExternalLink, FilterX, Search } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -24,6 +24,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 const REVIEW_PAGE_SIZE = 20;
 
@@ -81,6 +82,12 @@ export default function TeamActivityFeed() {
   const [reportLoading, setReportLoading] = useState(false);
   const [history, setHistory] = useState<TeamWeeklyReportHistoryItem[]>([]);
   const [memberOpen, setMemberOpen] = useState<Record<string, boolean>>({});
+  const [workSearch, setWorkSearch] = useState("");
+  const [workModeFilter, setWorkModeFilter] = useState<"all" | TeamWorkMode | "unset">("all");
+  const [reportSearch, setReportSearch] = useState("");
+  const [reportProjectFilter, setReportProjectFilter] = useState("all");
+  const [reportStatusFilter, setReportStatusFilter] = useState<"all" | "eligible" | "excluded_work_mode_unset">("all");
+  const [reportMeetingFilter, setReportMeetingFilter] = useState<"all" | "with_internal" | "with_external" | "with_any">("all");
 
   const myRole = useMemo(() => {
     const me = members.find((m) => m.userId === profile?.id);
@@ -165,7 +172,7 @@ export default function TeamActivityFeed() {
       setMemberOpen((prev) => {
         const next = { ...prev };
         (data.members || []).forEach((member) => {
-          if (typeof next[member.userId] !== "boolean") next[member.userId] = true;
+          if (typeof next[member.userId] !== "boolean") next[member.userId] = false;
         });
         return next;
       });
@@ -196,6 +203,67 @@ export default function TeamActivityFeed() {
   const noAccess = !membersLoading && !canManage;
   const reviewStart = reviewTotal === 0 ? 0 : reviewOffset + 1;
   const reviewEnd = Math.min(reviewOffset + REVIEW_PAGE_SIZE, reviewTotal);
+  const workSearchTerm = workSearch.trim().toLowerCase();
+  const reportSearchTerm = reportSearch.trim().toLowerCase();
+
+  const filteredWorkMembers = useMemo(() => {
+    return members.filter((m) => {
+      if (workModeFilter === "unset" && m.workMode) return false;
+      if (workModeFilter !== "all" && workModeFilter !== "unset" && m.workMode !== workModeFilter) return false;
+      if (!workSearchTerm) return true;
+      const haystack = `${m.name} ${m.email} ${m.role}`.toLowerCase();
+      return haystack.includes(workSearchTerm);
+    });
+  }, [members, workModeFilter, workSearchTerm]);
+
+  const reportWeekOptions = useMemo(() => {
+    const set = new Set<string>([reportWeek]);
+    history.forEach((h) => set.add(h.weekStart));
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [history, reportWeek]);
+
+  const availableReportProjects = useMemo(() => {
+    if (!report) return [];
+    const set = new Set<string>();
+    report.members.forEach((member) => {
+      member.projectsInvolved.forEach((slug) => {
+        const clean = slug.trim();
+        if (clean) set.add(clean);
+      });
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [report]);
+
+  const filteredReportMembers = useMemo(() => {
+    if (!report) return [];
+    return report.members.filter((member) => {
+      if (reportStatusFilter !== "all" && member.status !== reportStatusFilter) return false;
+      if (reportProjectFilter !== "all" && !member.projectsInvolved.includes(reportProjectFilter)) return false;
+      if (reportMeetingFilter === "with_internal" && member.meetings.internalCount === 0) return false;
+      if (reportMeetingFilter === "with_external" && member.meetings.externalCount === 0) return false;
+      if (reportMeetingFilter === "with_any" && member.meetings.totalCount === 0) return false;
+      if (!reportSearchTerm) return true;
+
+      const searchable = [
+        member.name,
+        member.email,
+        member.role,
+        ...(member.projectsInvolved || []),
+        ...(member.tasksWorkedOn || []).map((task) => `${task.projectSlug || ""} ${task.taskNumber || ""} ${task.taskTitle || ""}`),
+        ...(member.tasksCompleted || []).map((task) => `${task.projectSlug || ""} ${task.taskNumber || ""} ${task.taskTitle || ""}`),
+        ...(member.meetings.externalMeetingLinks || []),
+      ]
+        .join(" ")
+        .toLowerCase();
+      return searchable.includes(reportSearchTerm);
+    });
+  }, [
+    report,
+    reportStatusFilter,
+    reportProjectFilter,
+    reportMeetingFilter,
+    reportSearchTerm,
+  ]);
 
   const handleReview = async (sessionId: string, status: SessionReviewStatus) => {
     setReviewActioning(sessionId);
@@ -257,6 +325,24 @@ export default function TeamActivityFeed() {
     (kind === "comp" ? setWeekStart : setReportWeek)(getWeekStart(next));
   };
 
+  const setAllReportCards = (open: boolean) => {
+    if (!report) return;
+    setMemberOpen((prev) => {
+      const next = { ...prev };
+      report.members.forEach((member) => {
+        next[member.userId] = open;
+      });
+      return next;
+    });
+  };
+
+  const clearReportFilters = () => {
+    setReportSearch("");
+    setReportProjectFilter("all");
+    setReportStatusFilter("all");
+    setReportMeetingFilter("all");
+  };
+
   if (!targetId) return <div className="p-6">No team selected.</div>;
 
   return (
@@ -285,7 +371,146 @@ export default function TeamActivityFeed() {
         </TabsContent>
 
         <TabsContent value="work" className="mt-0 min-h-[620px] space-y-4">
-          {noAccess ? <Card><CardHeader><CardTitle>Access restricted</CardTitle></CardHeader></Card> : <Card><CardHeader><CardTitle>Work Modes & Base Payout Overrides</CardTitle><CardDescription>Set member work mode and optional per-user weekly base payout override values.</CardDescription></CardHeader><CardContent className="space-y-2">{members.map((m) => <div key={m.userId} className="border rounded p-3 flex flex-col gap-2"><div className="font-medium">{m.name} <span className="text-xs text-muted-foreground">· {m.email} · {roleLabel(m.role)}</span></div><div className="flex flex-wrap items-center gap-2"><span className="text-xs text-muted-foreground">Role</span>{m.role.toLowerCase() === "owner" ? <Badge>owner</Badge> : canManageRoles ? <select className="h-9 rounded-md border bg-background px-3 text-sm" value={m.role.toLowerCase() === "admin" ? "admin" : "member"} onChange={(e) => timeTrackingApi.updateTeamMemberRole(targetId, m.userId, e.target.value as TeamManageRole).then(() => loadMembers())}><option value="member">Member</option><option value="admin">Admin</option></select> : <Badge variant="secondary">{roleLabel(m.role)}</Badge>}<span className="text-xs text-muted-foreground ml-2">Work Mode</span><select className="h-9 rounded-md border bg-background px-3 text-sm" value={m.workMode || ""} onChange={(e) => timeTrackingApi.updateTeamMemberWorkMode(targetId, m.userId, e.target.value ? (e.target.value as TeamWorkMode) : undefined).then(() => Promise.all([loadMembers(), loadComp(), loadReport()]))}><option value="">Unset</option><option value="part_time">Part-time (26h)</option><option value="full_time">Full-time (72h)</option></select><span className="text-xs text-muted-foreground ml-2" title="Per-user weekly base payout override. Leave empty to use team defaults.">Base Payout Override</span><input className="h-9 w-32 rounded-md border bg-background px-3 text-sm" type="number" min="0" step="0.01" value={overrideDrafts[m.userId] ?? ""} onChange={(e) => setOverrideDrafts((p) => ({ ...p, [m.userId]: e.target.value }))} placeholder="Use team default" /><Button size="sm" variant="outline" disabled={overrideSaving === m.userId} onClick={() => saveOverride(m.userId)}>{overrideSaving === m.userId ? "Saving..." : "Save Override"}</Button></div></div>)}</CardContent></Card>}
+          {noAccess ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>Access restricted</CardTitle>
+              </CardHeader>
+            </Card>
+          ) : (
+            <Card>
+              <CardHeader className="space-y-4">
+                <div>
+                  <CardTitle>Work Modes & Base Payout Overrides</CardTitle>
+                  <CardDescription>
+                    Clean member controls for role, required-hours mode, and optional per-user weekly payout override.
+                  </CardDescription>
+                </div>
+                <div className="grid gap-3 md:grid-cols-[1fr_220px]">
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                    <Input
+                      className="pl-9"
+                      placeholder="Search member by name, email, or role"
+                      value={workSearch}
+                      onChange={(e) => setWorkSearch(e.target.value)}
+                    />
+                  </div>
+                  <Select value={workModeFilter} onValueChange={(value) => setWorkModeFilter(value as typeof workModeFilter)}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Filter by work mode" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Work Modes</SelectItem>
+                      <SelectItem value="part_time">Part-time (26h)</SelectItem>
+                      <SelectItem value="full_time">Full-time (72h)</SelectItem>
+                      <SelectItem value="unset">Unset</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  Showing {filteredWorkMembers.length} of {members.length} members.
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {filteredWorkMembers.length === 0 ? (
+                  <div className="rounded-md border border-dashed p-5 text-sm text-muted-foreground">
+                    No members match the current search/filter.
+                  </div>
+                ) : (
+                  filteredWorkMembers.map((m) => (
+                    <div key={m.userId} className="rounded-lg border bg-card/30 p-4">
+                      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="font-medium">{m.name}</div>
+                          <div className="text-xs text-muted-foreground">{m.email}</div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Badge variant="outline">{roleLabel(m.role)}</Badge>
+                          <Badge variant="secondary">{m.workMode ? m.workMode.replace("_", " ") : "unset"}</Badge>
+                        </div>
+                      </div>
+                      <div className="grid gap-3 md:grid-cols-4">
+                        <div className="space-y-1">
+                          <Label>Role</Label>
+                          {m.role.toLowerCase() === "owner" ? (
+                            <div className="h-10 rounded-md border px-3 py-2 text-sm">Owner</div>
+                          ) : canManageRoles ? (
+                            <Select
+                              value={m.role.toLowerCase() === "admin" ? "admin" : "member"}
+                              onValueChange={(value) => {
+                                void timeTrackingApi
+                                  .updateTeamMemberRole(targetId, m.userId, value as TeamManageRole)
+                                  .then(() => loadMembers());
+                              }}
+                            >
+                              <SelectTrigger>
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="member">Member</SelectItem>
+                                <SelectItem value="admin">Admin</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          ) : (
+                            <div className="h-10 rounded-md border px-3 py-2 text-sm">{roleLabel(m.role)}</div>
+                          )}
+                        </div>
+                        <div className="space-y-1">
+                          <Label>Work Mode</Label>
+                          <Select
+                            value={m.workMode || "unset"}
+                            onValueChange={(value) => {
+                              void timeTrackingApi
+                                .updateTeamMemberWorkMode(
+                                  targetId,
+                                  m.userId,
+                                  value === "unset" ? undefined : (value as TeamWorkMode),
+                                )
+                                .then(() => Promise.all([loadMembers(), loadComp(), loadReport()]));
+                            }}
+                          >
+                            <SelectTrigger>
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="unset">Unset</SelectItem>
+                              <SelectItem value="part_time">Part-time (26h)</SelectItem>
+                              <SelectItem value="full_time">Full-time (72h)</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="space-y-1">
+                          <Label title="Per-user weekly base payout override. Leave blank to use team defaults.">
+                            Base Payout Override
+                          </Label>
+                          <Input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={overrideDrafts[m.userId] ?? ""}
+                            onChange={(e) => setOverrideDrafts((p) => ({ ...p, [m.userId]: e.target.value }))}
+                            placeholder="Use team default"
+                          />
+                        </div>
+                        <div className="flex items-end">
+                          <Button
+                            className="w-full"
+                            size="sm"
+                            variant="outline"
+                            disabled={overrideSaving === m.userId}
+                            onClick={() => saveOverride(m.userId)}
+                          >
+                            {overrideSaving === m.userId ? "Saving..." : "Save Override"}
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+          )}
         </TabsContent>
 
         <TabsContent value="comp" className="mt-0 min-h-[620px] space-y-4">
@@ -390,22 +615,114 @@ export default function TeamActivityFeed() {
 
         <TabsContent value="reports" className="mt-0 min-h-[620px] space-y-4">
           {noAccess ? <Card><CardHeader><CardTitle>Access restricted</CardTitle></CardHeader></Card> : <>
-            <Card className="print:hidden"><CardHeader className="flex-row items-center justify-between"><CardTitle>Weekly Reports</CardTitle><div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => shiftWeek("prev", "report")}>Previous</Button><Button size="sm" variant="outline" onClick={() => shiftWeek("next", "report")}>Next</Button><Button size="sm" variant="outline" onClick={() => window.open(timeTrackingApi.weeklyReportExportUrl(targetId, reportWeek, "pdf"), "_blank")}>Export PDF</Button><Button size="sm" variant="outline" onClick={() => window.open(timeTrackingApi.weeklyReportExportUrl(targetId, reportWeek, "csv"), "_blank")}>Export CSV</Button><Button size="sm" onClick={() => window.print()}>Print</Button></div></CardHeader><CardContent><div className="text-sm text-muted-foreground mb-2">Week {reportWeek}</div><select className="h-9 rounded-md border bg-background px-3 text-sm" value={reportWeek} onChange={(e) => setReportWeek(e.target.value)}><option value={reportWeek}>{reportWeek}</option>{history.map((h) => <option key={h.id} value={h.weekStart}>{h.weekStart}</option>)}</select></CardContent></Card>
+            <Card className="print:hidden">
+              <CardHeader className="space-y-4">
+                <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                  <div>
+                    <CardTitle>Weekly Reports</CardTitle>
+                    <CardDescription>Users are collapsed by default. Filter first, then expand what you need.</CardDescription>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" variant="outline" onClick={() => shiftWeek("prev", "report")}>Previous</Button>
+                    <Button size="sm" variant="outline" onClick={() => shiftWeek("next", "report")}>Next</Button>
+                    <Button size="sm" variant="outline" onClick={() => setAllReportCards(true)}>Expand All</Button>
+                    <Button size="sm" variant="outline" onClick={() => setAllReportCards(false)}>Collapse All</Button>
+                    <Button size="sm" variant="outline" onClick={() => window.open(timeTrackingApi.weeklyReportExportUrl(targetId, reportWeek, "pdf"), "_blank")}>Export PDF</Button>
+                    <Button size="sm" variant="outline" onClick={() => window.open(timeTrackingApi.weeklyReportExportUrl(targetId, reportWeek, "csv"), "_blank")}>Export CSV</Button>
+                    <Button size="sm" onClick={() => window.print()}>Print</Button>
+                  </div>
+                </div>
+                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+                  <div className="space-y-1">
+                    <Label>Week</Label>
+                    <Select value={reportWeek} onValueChange={setReportWeek}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {reportWeekOptions.map((week) => <SelectItem key={week} value={week}>{week}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1 xl:col-span-2">
+                    <Label>Search</Label>
+                    <div className="relative">
+                      <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                      <Input
+                        className="pl-9"
+                        placeholder="Name, email, project, task title, or meeting link"
+                        value={reportSearch}
+                        onChange={(e) => setReportSearch(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <Label>Project</Label>
+                    <Select value={reportProjectFilter} onValueChange={setReportProjectFilter}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">All Projects</SelectItem>
+                        {availableReportProjects.map((slug) => <SelectItem key={slug} value={slug}>{slug}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label>Status / Meetings</Label>
+                    <div className="grid gap-2">
+                      <Select value={reportStatusFilter} onValueChange={(value) => setReportStatusFilter(value as typeof reportStatusFilter)}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="all">All Statuses</SelectItem>
+                          <SelectItem value="eligible">Eligible</SelectItem>
+                          <SelectItem value="excluded_work_mode_unset">Excluded</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <Select value={reportMeetingFilter} onValueChange={(value) => setReportMeetingFilter(value as typeof reportMeetingFilter)}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="all">All Meetings</SelectItem>
+                          <SelectItem value="with_internal">With Internal</SelectItem>
+                          <SelectItem value="with_external">With External</SelectItem>
+                          <SelectItem value="with_any">With Any Meeting</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <span>Showing {filteredReportMembers.length} of {report?.members.length || 0} members.</span>
+                  <Button size="sm" variant="ghost" className="h-7 px-2" onClick={clearReportFilters}>
+                    <FilterX className="mr-1 h-3.5 w-3.5" />
+                    Clear filters
+                  </Button>
+                </div>
+              </CardHeader>
+            </Card>
             {reportLoading ? <div>Loading weekly report...</div> : !report ? <Card><CardHeader><CardTitle>No report data</CardTitle></CardHeader></Card> : <>
               <Card>
                 <CardHeader>
                   <CardTitle>{report.weekStart} - {report.weekEnd}</CardTitle>
                   <CardDescription>{report.timezone} · Generated {format(new Date(report.generatedAt), "yyyy-MM-dd HH:mm")}</CardDescription>
                 </CardHeader>
-                <CardContent className="text-sm flex flex-wrap items-center gap-4">
-                  <span>Members: {report.summary.memberCount}</span>
-                  <span>Compensated: {report.summary.totalCompensatedHours.toFixed(2)}h</span>
-                  <span>Payout: {money(report.summary.currencyCode, report.summary.totalProbablePayout)}</span>
-                  <span>External Meetings: {report.summary.externalMeetings}</span>
+                <CardContent className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                  <div className="rounded-md border p-3">
+                    <div className="text-xs text-muted-foreground">Members</div>
+                    <div className="text-lg font-semibold">{report.summary.memberCount}</div>
+                  </div>
+                  <div className="rounded-md border p-3">
+                    <div className="text-xs text-muted-foreground">Compensated Hours</div>
+                    <div className="text-lg font-semibold">{report.summary.totalCompensatedHours.toFixed(2)}h</div>
+                  </div>
+                  <div className="rounded-md border p-3">
+                    <div className="text-xs text-muted-foreground">Probable Payout</div>
+                    <div className="text-lg font-semibold">{money(report.summary.currencyCode, report.summary.totalProbablePayout)}</div>
+                  </div>
+                  <div className="rounded-md border p-3">
+                    <div className="text-xs text-muted-foreground">External Meetings</div>
+                    <div className="text-lg font-semibold">{report.summary.externalMeetings}</div>
+                  </div>
                 </CardContent>
               </Card>
               <div className="space-y-2">
-                {report.members.map((m) => (
+                {filteredReportMembers.map((m) => (
                   <Card key={m.userId} className="print:break-before-page print:border-black">
                     <CardHeader>
                       <CardTitle className="text-lg">{m.name}</CardTitle>
@@ -413,18 +730,18 @@ export default function TeamActivityFeed() {
                     </CardHeader>
                     <CardContent className="space-y-3">
                       <Collapsible
-                        open={memberOpen[m.userId] ?? true}
+                        open={memberOpen[m.userId] ?? false}
                         onOpenChange={(open) => setMemberOpen((prev) => ({ ...prev, [m.userId]: open }))}
                       >
                         <div className="print:hidden mb-2">
                           <CollapsibleTrigger asChild>
                             <Button size="sm" variant="outline" className="gap-1">
-                              {(memberOpen[m.userId] ?? true) ? (
+                              {(memberOpen[m.userId] ?? false) ? (
                                 <ChevronDown className="h-4 w-4" />
                               ) : (
                                 <ChevronRight className="h-4 w-4" />
                               )}
-                              {(memberOpen[m.userId] ?? true) ? "Hide details" : "Show details"}
+                              {(memberOpen[m.userId] ?? false) ? "Hide details" : "Show details"}
                             </Button>
                           </CollapsibleTrigger>
                         </div>
@@ -635,6 +952,13 @@ export default function TeamActivityFeed() {
                     </CardContent>
                   </Card>
                 ))}
+                {filteredReportMembers.length === 0 && (
+                  <Card>
+                    <CardContent className="p-6 text-sm text-muted-foreground">
+                      No members match the selected report filters.
+                    </CardContent>
+                  </Card>
+                )}
               </div>
             </>}
           </>}
