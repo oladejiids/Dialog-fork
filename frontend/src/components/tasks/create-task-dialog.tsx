@@ -78,7 +78,7 @@ export function TaskDialog({
   tasks: TaskView[];
   initialDefaults?: Partial<TaskFormState>;
 }) {
-  const [form, setForm] = useState<TaskFormState>({
+  const buildFormState = (): TaskFormState => ({
     projectSlug: initialDefaults?.projectSlug || projectOptions[0]?.slug || "",
     subproject: initialDefaults?.subproject || "",
     title: initialDefaults?.title || "",
@@ -95,6 +95,10 @@ export function TaskDialog({
     subTasks: initialDefaults?.subTasks || [],
   });
 
+  const [form, setForm] = useState<TaskFormState>({
+    ...buildFormState(),
+  });
+
   const [showSubTaskForm, setShowSubTaskForm] = useState(false);
   const [subTaskInput, setSubTaskInput] = useState<LocalSubTask>({
     title: "",
@@ -106,23 +110,7 @@ export function TaskDialog({
 
   useEffect(() => {
     if (open) {
-      setForm({
-        projectSlug:
-          initialDefaults?.projectSlug || projectOptions[0]?.slug || "",
-        subproject: initialDefaults?.subproject || "",
-        title: initialDefaults?.title || "",
-        description: initialDefaults?.description || "",
-        state: initialDefaults?.state || "Todo",
-        priority: initialDefaults?.priority || "medium",
-        label: initialDefaults?.label || "feature",
-        progress: initialDefaults?.progress || 0,
-        assignees: initialDefaults?.assignees || [],
-        otherTags: initialDefaults?.otherTags || [],
-        parentTaskNumber: initialDefaults?.parentTaskNumber || null,
-        dueDate: initialDefaults?.dueDate || null,
-        dependencies: initialDefaults?.dependencies || [],
-        subTasks: initialDefaults?.subTasks || [],
-      });
+      setForm(buildFormState());
 
       setShowSubTaskForm(false);
       setSubTaskInput({
@@ -133,13 +121,24 @@ export function TaskDialog({
         assignees: [],
       });
     }
-  }, [open]);
+  }, [open, initialDefaults]);
 
   useEffect(() => {
     if (open && projectOptions[0] && !form.projectSlug) {
       setForm((f) => ({ ...f, projectSlug: projectOptions[0].slug }));
     }
   }, [open, projectOptions, form.projectSlug]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (!initialDefaults?.projectSlug) return;
+    const forcedProjectSlug = initialDefaults.projectSlug;
+    setForm((prev) =>
+      prev.projectSlug === forcedProjectSlug
+        ? prev
+        : { ...prev, projectSlug: forcedProjectSlug },
+    );
+  }, [open, initialDefaults?.projectSlug]);
 
   useEffect(() => {
     if (open && form.projectSlug) {
@@ -157,6 +156,10 @@ export function TaskDialog({
   }, [form.subproject, subprojectOptions]);
 
   const members = projectMembers[form.projectSlug] || [];
+  const selectedProjectName = projectOptions.find(
+    (p: any) => p.slug === form.projectSlug,
+  )?.name;
+  const projectLabel = selectedProjectName || form.projectSlug || "Select project";
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -168,9 +171,7 @@ export function TaskDialog({
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <button className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-white/[0.05] border border-white/[0.05] hover:bg-white/[0.08] transition-colors text-[12px] font-medium text-slate-300">
-                    {projectOptions.find(
-                      (p: any) => p.slug === form.projectSlug
-                    )?.name || "Select project"}
+                    {projectLabel}
                     <ChevronDown className="h-3 w-3 text-[#D2D3E0]" />
                   </button>
                 </DropdownMenuTrigger>
