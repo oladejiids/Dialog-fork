@@ -123,33 +123,77 @@ export function ChatOverlay({
     const [pendingAttachments, setPendingAttachments] = useState<FileAsset[]>([]);
     const [contextFiles, setContextFiles] = useState<ContextFileItem[]>([]);
     const [filesLoading, setFilesLoading] = useState(false);
+    const [isPinnedToBottom, setIsPinnedToBottom] = useState(true);
+    const [unseenMessages, setUnseenMessages] = useState(0);
+    const scrollContainerRef = useRef<HTMLDivElement>(null);
     const scrollRef = useRef<HTMLDivElement>(null);
+    const previousMessageCountRef = useRef(0);
     const inputRef = useRef<HTMLInputElement>(null);
     const showCreateTaskAction = !!onCreateTaskFromThread || !!onCreateTaskFromMessage;
     const createTaskEnabled = showCreateTaskAction && canCreateTask;
     const createTaskActionTitle = createTaskEnabled ? 'Create task from chat' : createTaskDisabledHint;
 
+    const isNearBottom = useCallback(() => {
+        const el = scrollContainerRef.current;
+        if (!el) return true;
+        const threshold = 64;
+        return el.scrollHeight - el.scrollTop - el.clientHeight <= threshold;
+    }, []);
+
+    const scrollToLatest = useCallback((behavior: ScrollBehavior = 'smooth') => {
+        scrollRef.current?.scrollIntoView({ behavior, block: 'end' });
+        setIsPinnedToBottom(true);
+        setUnseenMessages(0);
+    }, []);
+
     useEffect(() => {
-        if (scrollRef.current) {
-            setTimeout(() => {
-                scrollRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-            }, 100);
+        if (!show) {
+            previousMessageCountRef.current = messages.length;
+            return;
         }
-    }, [messages, show, replyingTo]);
+
+        const previousCount = previousMessageCountRef.current;
+        const addedCount = Math.max(messages.length - previousCount, 0);
+        previousMessageCountRef.current = messages.length;
+
+        if (addedCount === 0) {
+            return;
+        }
+
+        if (isPinnedToBottom) {
+            setTimeout(() => scrollToLatest('smooth'), 50);
+            return;
+        }
+
+        setUnseenMessages((current) => current + addedCount);
+    }, [messages.length, show, isPinnedToBottom, scrollToLatest]);
+
+    useEffect(() => {
+        if (show) {
+            setTimeout(() => scrollToLatest('auto'), 0);
+        }
+    }, [show, scrollToLatest]);
 
     useEffect(() => {
         if (show && isMobile && inputRef.current) {
             const handleFocus = () => {
-                setTimeout(() => {
-                    scrollRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-                }, 300);
+                if (!isPinnedToBottom) return;
+                setTimeout(() => scrollToLatest('smooth'), 300);
             };
             inputRef.current.addEventListener('focus', handleFocus);
             return () => {
                 inputRef.current?.removeEventListener('focus', handleFocus);
             };
         }
-    }, [show, isMobile]);
+    }, [show, isMobile, isPinnedToBottom, scrollToLatest]);
+
+    const handleScroll = useCallback(() => {
+        const nearBottom = isNearBottom();
+        setIsPinnedToBottom(nearBottom);
+        if (nearBottom) {
+            setUnseenMessages(0);
+        }
+    }, [isNearBottom]);
 
     useEffect(() => {
         if (!meetingCode) return;
@@ -717,10 +761,15 @@ export function ChatOverlay({
                 )}
             </div>
 
-            <div className={cn(
-                "flex-1 overflow-y-auto",
-                isMobile ? "p-3" : "p-4"
-            )}>
+            <div className="relative flex-1">
+                <div
+                    ref={scrollContainerRef}
+                    onScroll={handleScroll}
+                    className={cn(
+                        "h-full overflow-y-auto",
+                        isMobile ? "p-3" : "p-4"
+                    )}
+                >
                 {activeTab === 'chat' ? (
                     <div className="space-y-4">
                         {messages.length === 0 && (
@@ -904,6 +953,18 @@ export function ChatOverlay({
                             items={contextFiles.map((item) => item.file)}
                             emptyText="No files shared yet."
                         />
+                    </div>
+                )}
+                </div>
+                {activeTab === 'chat' && !isPinnedToBottom && (
+                    <div className="pointer-events-none absolute bottom-3 left-0 right-0 flex justify-center">
+                        <Button
+                            size="sm"
+                            className="pointer-events-auto shadow-md"
+                            onClick={() => scrollToLatest('smooth')}
+                        >
+                            {unseenMessages > 0 ? `Jump to latest (${unseenMessages})` : 'Jump to latest'}
+                        </Button>
                     </div>
                 )}
             </div>
