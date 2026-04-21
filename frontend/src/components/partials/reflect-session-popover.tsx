@@ -44,6 +44,22 @@ interface ReflectSessionPopoverProps {
   onUpdate?: () => void;
 }
 
+const REFLECTION_SETUP_ERROR_MARKERS = [
+  "failed to create reflections folder",
+  "failed to create project",
+  "reflections project is not ready",
+  "reflections project mismatch",
+  "different team",
+  "unexpected project",
+];
+
+function isReflectionsSetupIssue(message: string): boolean {
+  const normalized = message.toLowerCase();
+  return REFLECTION_SETUP_ERROR_MARKERS.some((marker) =>
+    normalized.includes(marker),
+  );
+}
+
 export function ReflectSessionPopover({
   session,
   onComplete,
@@ -83,6 +99,11 @@ export function ReflectSessionPopover({
     {},
   );
   const [hasSavedVideo, setHasSavedVideo] = useState(false);
+  const [saveIssue, setSaveIssue] = useState<{
+    message: string;
+    setupIssue: boolean;
+  } | null>(null);
+  const [lastSaveTakeBreak, setLastSaveTakeBreak] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -161,6 +182,8 @@ export function ReflectSessionPopover({
   }, [localProgress, session.id, onUpdate, session.tasks]);
 
   const handleSave = async (takeBreak: boolean) => {
+    setLastSaveTakeBreak(takeBreak);
+    setSaveIssue(null);
     const hasVideoInput = Boolean(uploadedVideoId || recordedBlob);
     if (!hasVideoInput) {
       toast.error("Please record or upload a reflection video before saving.");
@@ -209,7 +232,26 @@ export function ReflectSessionPopover({
       onComplete(takeBreak);
     } catch (error) {
       console.error("Failed to save reflection:", error);
-      toast.error(extractErrorMessage(error) || "Failed to save reflection");
+      const baseMessage = extractErrorMessage(error) || "Failed to save reflection";
+      const setupIssue = isReflectionsSetupIssue(baseMessage);
+      const message = setupIssue
+        ? "Reflections project is not ready for this team yet. Refresh team context and retry."
+        : baseMessage;
+
+      setSaveIssue({ message, setupIssue });
+
+      if (setupIssue) {
+        toast.error(message, {
+          description:
+            "This usually means team/project context is stale after team changes.",
+          action: {
+            label: "Refresh Team",
+            onClick: () => window.location.reload(),
+          },
+        });
+      } else {
+        toast.error(message);
+      }
     } finally {
       setSaving(false);
     }
@@ -887,8 +929,34 @@ export function ReflectSessionPopover({
             ? `Uploading ${Math.round(uploadProgress)}%`
             : saving
               ? "Saving..."
-              : "Save reflection & continue"}
+            : "Save reflection & continue"}
         </Button>
+        {saveIssue && (
+          <div className="col-span-2 rounded-lg border border-red-400/20 bg-red-500/10 px-3 py-2.5 text-xs text-red-100">
+            <div className="mb-2">{saveIssue.message}</div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 border-red-300/30 bg-transparent text-red-100 hover:bg-red-500/20"
+                onClick={() => void handleSave(lastSaveTakeBreak)}
+                disabled={saving || isUploading}
+              >
+                Retry save
+              </Button>
+              {saveIssue.setupIssue && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 border-red-300/30 bg-transparent text-red-100 hover:bg-red-500/20"
+                  onClick={() => window.location.reload()}
+                >
+                  Refresh team context
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
         {!uploadedVideoId && !recordedBlob && !isUploading && (
           <p className="col-span-2 text-[11px] text-amber-300/90 mt-1">
             Reflection video is required before saving.

@@ -595,6 +595,7 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
       }
       // Optional: emit event so the app can react
       window.dispatchEvent(new CustomEvent("team:switched", { detail: team }));
+      window.dispatchEvent(new CustomEvent("projects:changed"));
 
       // Always redirect to home after team switch to prevent auto-switching back
       window.location.href = "/";
