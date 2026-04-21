@@ -223,7 +223,8 @@ func TestCreateCall(t *testing.T) {
 	}
 
 	r.POST("/calls", func(c *gin.Context) {
-		c.Set("user_id", userID.String())
+		c.Set("user.subject", userID.String())
+		c.Set("team.id", "test-team")
 		h.CreateCall(c)
 	})
 
@@ -285,7 +286,8 @@ func TestCreateCallWithParticipants(t *testing.T) {
 	}
 
 	r.POST("/calls", func(c *gin.Context) {
-		c.Set("user_id", creatorID.String())
+		c.Set("user.subject", creatorID.String())
+		c.Set("team.id", "team-1")
 		h.CreateCall(c)
 	})
 
@@ -346,7 +348,8 @@ func TestCreateRecurringCall(t *testing.T) {
 	}
 
 	r.POST("/calls", func(c *gin.Context) {
-		c.Set("user_id", userID.String())
+		c.Set("user.subject", userID.String())
+		c.Set("team.id", "team-1")
 		h.CreateCall(c)
 	})
 
@@ -797,6 +800,7 @@ func createRecordingTestCall(t *testing.T, db *gorm.DB, userID, teamID, projectS
 	}
 
 	projectMember := models.ProjectMember{
+		TeamID:      teamID,
 		ProjectSlug: projectSlug,
 		UserID:      userID,
 		Role:        "owner",
@@ -808,6 +812,10 @@ func createRecordingTestCall(t *testing.T, db *gorm.DB, userID, teamID, projectS
 	}
 
 	now := time.Now().UTC()
+	teamUUID, err := uuid.Parse(teamID)
+	if err != nil {
+		t.Fatalf("parse team id: %v", err)
+	}
 	call := models.Call{
 		ID:          uuid.New(),
 		ProjectSlug: projectSlug,
@@ -816,6 +824,7 @@ func createRecordingTestCall(t *testing.T, db *gorm.DB, userID, teamID, projectS
 		Title:       "Recording Flow Call",
 		Status:      "active",
 		StartedAt:   &now,
+		TeamID:      &teamUUID,
 	}
 	if err := db.Create(&call).Error; err != nil {
 		t.Fatalf("create call: %v", err)

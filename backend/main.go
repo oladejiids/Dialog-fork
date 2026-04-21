@@ -183,6 +183,11 @@ func main() {
 		slog.Warn("link preview normalization failed", "err", err)
 	}
 
+	if err := db.RunProjectTeamScopeMigration(dbase); err != nil {
+		slog.Error("project team-scope migration failed", "err", err)
+		os.Exit(1)
+	}
+
 	// Create context for graceful shutdown
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

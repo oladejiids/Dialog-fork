@@ -214,7 +214,7 @@ func (h *Handler) ensureProjectPermission(c *gin.Context, slug string, requireOw
 	}
 
 	var member models.ProjectMember
-	if err := h.DB.Select("role").First(&member, "project_slug = ? AND user_id = ?", slug, userID).Error; err != nil {
+	if err := h.DB.Select("role").First(&member, "team_id = ? AND project_slug = ? AND user_id = ?", teamID, slug, userID).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			respondError(c, http.StatusForbidden, "not a project member")
 		} else {
@@ -283,6 +283,11 @@ func (h *Handler) ensureVideoWritePermission(c *gin.Context, videoID string) (*m
 }
 
 func (h *Handler) getUserProjectRole(c *gin.Context, slug string) (string, error) {
+	teamID := c.GetString("team.id")
+	if teamID == "" {
+		return "", errors.New("team not set")
+	}
+
 	userID := c.GetString("user.subject")
 	if userID == "" {
 		return "", errors.New("missing user")
@@ -293,7 +298,7 @@ func (h *Handler) getUserProjectRole(c *gin.Context, slug string) (string, error
 	}
 
 	var member models.ProjectMember
-	if err := h.DB.Select("role").First(&member, "project_slug = ? AND user_id = ?", slug, userID).Error; err != nil {
+	if err := h.DB.Select("role").First(&member, "team_id = ? AND project_slug = ? AND user_id = ?", teamID, slug, userID).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return "", errors.New("not a project member")
 		}
@@ -328,7 +333,7 @@ func (h *Handler) getUserAccessibleProjectSlugs(c *gin.Context) ([]string, bool,
 	// Regular users: Get project slugs where user is a member
 	var memberSlugs []string
 	if err := h.DB.Model(&models.ProjectMember{}).
-		Where("user_id = ?", uid).
+		Where("team_id = ? AND user_id = ?", teamID, uid).
 		Pluck("project_slug", &memberSlugs).Error; err != nil {
 		return nil, false, err
 	}

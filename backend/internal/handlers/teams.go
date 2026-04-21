@@ -299,6 +299,34 @@ func (h *Handler) CreateTeam(c *gin.Context) {
 	// Add creator as owner
 	_ = h.DB.Create(&models.TeamMember{TeamID: t.ID, UserID: uid, Email: email, Name: name, Role: "owner"}).Error
 
+	// Bootstrap reflections project for every new team.
+	reflectionsProject := models.Project{
+		TeamID: t.ID,
+		Slug:   "reflections",
+		Name:   "Reflections",
+	}
+	if err := h.DB.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "team_id"}, {Name: "slug"}},
+		DoNothing: true,
+	}).Create(&reflectionsProject).Error; err != nil {
+		slog.Warn("failed to bootstrap reflections project", "team_id", t.ID, "error", err)
+	} else if uid != "" {
+		reflectionsMember := models.ProjectMember{
+			TeamID:      t.ID,
+			ProjectSlug: "reflections",
+			UserID:      uid,
+			Email:       email,
+			Name:        name,
+			Role:        "owner",
+		}
+		if err := h.DB.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "team_id"}, {Name: "project_slug"}, {Name: "user_id"}},
+			DoNothing: true,
+		}).Create(&reflectionsMember).Error; err != nil {
+			slog.Warn("failed to bootstrap reflections project owner", "team_id", t.ID, "user_id", uid, "error", err)
+		}
+	}
+
 	// Log team creation
 	slog.Info("team created",
 		"event", "team.created",
@@ -619,11 +647,17 @@ func (h *Handler) JoinTeam(c *gin.Context) {
 		var call models.Call
 		if err := h.DB.Where("meeting_code = ?", reqBody.MeetingCode).First(&call).Error; err == nil {
 			if call.ProjectSlug != "" {
+				projectTeamID := inv.TeamID
+				if call.TeamID != nil {
+					projectTeamID = call.TeamID.String()
+				}
+
 				var existingPM models.ProjectMember
-				err := h.DB.Where("project_slug = ? AND user_id = ?", call.ProjectSlug, uid).First(&existingPM).Error
+				err := h.DB.Where("team_id = ? AND project_slug = ? AND user_id = ?", projectTeamID, call.ProjectSlug, uid).First(&existingPM).Error
 
 				if err == gorm.ErrRecordNotFound {
 					pm := models.ProjectMember{
+						TeamID:      projectTeamID,
 						ProjectSlug: call.ProjectSlug,
 						UserID:      uid,
 						Email:       email,

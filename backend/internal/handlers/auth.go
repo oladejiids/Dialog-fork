@@ -330,12 +330,13 @@ func (h *Handler) CompleteSignup(c *gin.Context) {
 		// Add User to Project with "guest" role (for existing users too)
 		if call.ProjectSlug != "" {
 			var existingProjectMember models.ProjectMember
-			err = h.DB.Where("project_slug = ? AND user_id = ?", call.ProjectSlug, hankoUserID.String()).
+			err = h.DB.Where("team_id = ? AND project_slug = ? AND user_id = ?", teamID, call.ProjectSlug, hankoUserID.String()).
 				First(&existingProjectMember).Error
 
 			if err != nil {
 				if err == gorm.ErrRecordNotFound {
 					projectMember := models.ProjectMember{
+						TeamID:      teamID,
 						ProjectSlug: call.ProjectSlug,
 						UserID:      hankoUserID.String(),
 						Email:       email,
@@ -427,12 +428,13 @@ func (h *Handler) CompleteSignup(c *gin.Context) {
 	// Add User to Project with "guest" role
 	if call.ProjectSlug != "" {
 		var existingProjectMember models.ProjectMember
-		err = h.DB.Where("project_slug = ? AND user_id = ?", call.ProjectSlug, hankoUserID.String()).
+		err = h.DB.Where("team_id = ? AND project_slug = ? AND user_id = ?", teamID, call.ProjectSlug, hankoUserID.String()).
 			First(&existingProjectMember).Error
 
 		if err != nil {
 			if err == gorm.ErrRecordNotFound {
 				projectMember := models.ProjectMember{
+					TeamID:      teamID,
 					ProjectSlug: call.ProjectSlug,
 					UserID:      hankoUserID.String(),
 					Email:       email,

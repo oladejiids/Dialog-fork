@@ -78,7 +78,7 @@ func TestCompleteSignup_CreatesGuestTeamMembershipAndCurrentTeam(t *testing.T) {
 	}
 
 	var pm models.ProjectMember
-	if err := db.First(&pm, "project_slug = ? AND user_id = ?", project.Slug, userID).Error; err != nil {
+	if err := db.First(&pm, "team_id = ? AND project_slug = ? AND user_id = ?", teamID.String(), project.Slug, userID).Error; err != nil {
 		t.Fatalf("project membership should exist: %v", err)
 	}
 	if pm.Role != "guest" {

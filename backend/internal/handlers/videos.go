@@ -225,7 +225,7 @@ func (h *Handler) ListVideos(c *gin.Context) {
 			in = append(in, s)
 		}
 		var ps []models.Project
-		if err := h.DB.Select("slug", "name").Where("slug IN ?", in).Find(&ps).Error; err == nil {
+		if err := h.DB.Select("slug", "name").Where("team_id = ? AND slug IN ?", teamID, in).Find(&ps).Error; err == nil {
 			for _, p := range ps {
 				names[p.Slug] = p.Name
 			}
@@ -368,6 +368,7 @@ func (h *Handler) CreateVideo(c *gin.Context) {
 				// If no owners copied, add current user as owner
 				if userID != "" {
 					pm := models.ProjectMember{
+						TeamID:      p.TeamID,
 						ProjectSlug: p.Slug,
 						UserID:      userID,
 						Email:       c.GetString("user.email"),
@@ -386,10 +387,11 @@ func (h *Handler) CreateVideo(c *gin.Context) {
 			// Project exists, ensure current user is a member
 			if userID != "" {
 				var pm models.ProjectMember
-				if err := h.DB.Where("project_slug = ? AND user_id = ?", p.Slug, userID).First(&pm).Error; err != nil {
+				if err := h.DB.Where("team_id = ? AND project_slug = ? AND user_id = ?", p.TeamID, p.Slug, userID).First(&pm).Error; err != nil {
 					if errors.Is(err, gorm.ErrRecordNotFound) {
 						// User not a member, add them
 						newPm := models.ProjectMember{
+							TeamID:      p.TeamID,
 							ProjectSlug: p.Slug,
 							UserID:      userID,
 							Email:       c.GetString("user.email"),

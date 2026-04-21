@@ -544,6 +544,7 @@ func TestDeleteProcessingVideo(t *testing.T) {
 	}
 
 	projectMember := models.ProjectMember{
+		TeamID:      team.ID,
 		UserID:      user.ID,
 		ProjectSlug: project.Slug,
 		Role:        "owner",
