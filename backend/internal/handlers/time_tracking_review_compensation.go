@@ -217,7 +217,8 @@ func (h *Handler) GetWeeklyCompensation(c *gin.Context) {
 		return
 	}
 
-	payload, err := h.buildWeeklyCompensation(teamID, weekStartStr)
+	search := strings.TrimSpace(c.Query("q"))
+	payload, err := h.buildWeeklyCompensation(teamID, weekStartStr, search)
 	if err != nil {
 		respondError(c, http.StatusInternalServerError, "db error calculating compensation")
 		return

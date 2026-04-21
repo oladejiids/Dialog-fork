@@ -1251,8 +1251,9 @@ func TestReviewAndWeeklyCompensationEndpoints(t *testing.T) {
 	if full.Status != "eligible" || full.PayoutRatio == nil {
 		t.Fatalf("expected eligible full-time member with payout ratio")
 	}
-	if math.Abs(*full.PayoutRatio-(36.0/72.0)) > 0.0001 {
-		t.Fatalf("expected full-time payout ratio %.4f, got %.4f", 36.0/72.0, *full.PayoutRatio)
+	expectedFullRatio := 16.0 / 36.0 // min(hours=0.5, videos=16/36)
+	if math.Abs(*full.PayoutRatio-expectedFullRatio) > 0.0001 {
+		t.Fatalf("expected full-time payout ratio %.4f, got %.4f", expectedFullRatio, *full.PayoutRatio)
 	}
 
 	unset := byUser[unsetID]

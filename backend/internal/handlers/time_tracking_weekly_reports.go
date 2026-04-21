@@ -254,7 +254,7 @@ func (h *Handler) buildWeeklyReport(teamID, weekStartStr string) (*weeklyReportR
 			return nil, err
 		}
 
-		status, targetHours, effectiveBasePayout, approvedSessionSeconds, approvedVideoBonusSeconds, compensatedHoursPtr, payoutRatio, probablePayout :=
+		status, targetHours, _, effectiveBasePayout, approvedSessionSeconds, approvedVideoBonusSeconds, compensatedHoursPtr, _, _, _, payoutRatio, probablePayout :=
 			calculateCompensationForMember(member.WorkMode, member.BasePayoutOverride, settings, sessionRows)
 
 		projectsSet := make(map[string]struct{})

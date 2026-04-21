@@ -9,6 +9,27 @@ const (
 	TeamMemberWorkModeFullTime TeamMemberWorkMode = "full_time"
 )
 
+type TeamMemberServiceTier string
+
+const (
+	TeamMemberServiceTierT1      TeamMemberServiceTier = "T1"
+	TeamMemberServiceTierT2      TeamMemberServiceTier = "T2"
+	TeamMemberServiceTierT3      TeamMemberServiceTier = "T3"
+	TeamMemberServiceTierT4      TeamMemberServiceTier = "T4"
+	TeamMemberServiceTierT5      TeamMemberServiceTier = "T5"
+	TeamMemberServiceTierT6      TeamMemberServiceTier = "T6"
+	TeamMemberServiceTierT7      TeamMemberServiceTier = "T7"
+	TeamMemberServiceTierT8      TeamMemberServiceTier = "T8"
+	TeamMemberServiceTierProject TeamMemberServiceTier = "PROJECT"
+)
+
+type TeamMemberPaySchedule string
+
+const (
+	TeamMemberPayScheduleBiWeekly TeamMemberPaySchedule = "biweekly"
+	TeamMemberPayScheduleMonthly  TeamMemberPaySchedule = "monthly"
+)
+
 type Team struct {
 	ID   string `gorm:"type:char(36);primaryKey" json:"id"`
 	Name string `gorm:"size:255;not null" json:"name"`
@@ -24,12 +45,15 @@ type Team struct {
 }
 
 type TeamMember struct {
-	TeamID             string              `gorm:"uniqueIndex:idx_team_member_team_user;size:36;not null" json:"teamId"`
-	UserID             string              `gorm:"uniqueIndex:idx_team_member_team_user;size:36" json:"userId"`
-	Email              string              `gorm:"size:255" json:"email"`
-	Name               string              `gorm:"size:255" json:"name"`
-	Role               string              `gorm:"size:50" json:"role"`
-	WorkMode           *TeamMemberWorkMode `gorm:"size:20" json:"workMode,omitempty"`
-	BasePayoutOverride *float64            `gorm:"type:decimal(12,2)" json:"basePayoutOverride,omitempty"`
-	AddedAt            time.Time           `json:"addedAt"`
+	TeamID             string                 `gorm:"uniqueIndex:idx_team_member_team_user;size:36;not null" json:"teamId"`
+	UserID             string                 `gorm:"uniqueIndex:idx_team_member_team_user;size:36" json:"userId"`
+	Email              string                 `gorm:"size:255" json:"email"`
+	Name               string                 `gorm:"size:255" json:"name"`
+	Role               string                 `gorm:"size:50" json:"role"`
+	WorkMode           *TeamMemberWorkMode    `gorm:"size:20" json:"workMode,omitempty"`
+	BasePayoutOverride *float64               `gorm:"type:decimal(12,2)" json:"basePayoutOverride,omitempty"`
+	ServiceTier        *TeamMemberServiceTier `gorm:"size:16;index" json:"serviceTier,omitempty"`
+	MonthlyRate        *float64               `gorm:"type:decimal(12,2)" json:"monthlyRate,omitempty"`
+	PaySchedule        *TeamMemberPaySchedule `gorm:"size:20;index" json:"paySchedule,omitempty"`
+	AddedAt            time.Time              `json:"addedAt"`
 }

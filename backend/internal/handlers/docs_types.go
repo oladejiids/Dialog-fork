@@ -313,6 +313,9 @@ type TeamMemberItem struct {
 	Role               string   `json:"role" example:"member"`
 	WorkMode           *string  `json:"workMode,omitempty" example:"part_time"`
 	BasePayoutOverride *float64 `json:"basePayoutOverride,omitempty" example:"1800"`
+	ServiceTier        *string  `json:"serviceTier,omitempty" example:"T4"`
+	MonthlyRate        *float64 `json:"monthlyRate,omitempty" example:"3000"`
+	PaySchedule        *string  `json:"paySchedule,omitempty" example:"biweekly"`
 	AvatarURL          *string  `json:"avatarUrl,omitempty" example:"https://www.gravatar.com/avatar/205e460b479e2e5b48aec07710c08d50"`
 	VideoCount         int      `json:"videoCount" example:"15"`
 	LastSeenAt         *string  `json:"lastSeenAt,omitempty" example:"2025-01-01T12:30:00Z"`

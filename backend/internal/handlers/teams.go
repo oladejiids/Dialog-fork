@@ -28,8 +28,14 @@ import (
 //	@Router		/teams/{teamId}/members [get]
 func (h *Handler) ListTeamMembers(c *gin.Context) {
 	teamID := c.Param("teamId")
+	search := strings.ToLower(strings.TrimSpace(c.Query("q")))
 	var members []models.TeamMember
-	if err := h.DB.Where("team_id = ?", teamID).Find(&members).Error; err != nil {
+	q := h.DB.Where("team_id = ?", teamID)
+	if search != "" {
+		like := "%" + search + "%"
+		q = q.Where("LOWER(COALESCE(name, '')) LIKE ? OR LOWER(COALESCE(email, '')) LIKE ? OR LOWER(COALESCE(user_id, '')) LIKE ?", like, like, like)
+	}
+	if err := q.Find(&members).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
@@ -96,6 +102,15 @@ func (h *Handler) ListTeamMembers(c *gin.Context) {
 			item.WorkMode = &workMode
 		}
 		item.BasePayoutOverride = m.BasePayoutOverride
+		if m.ServiceTier != nil {
+			serviceTier := string(*m.ServiceTier)
+			item.ServiceTier = &serviceTier
+		}
+		item.MonthlyRate = m.MonthlyRate
+		if m.PaySchedule != nil {
+			paySchedule := string(*m.PaySchedule)
+			item.PaySchedule = &paySchedule
+		}
 		if lastSeen := lastSeenMap[m.UserID]; lastSeen != nil {
 			formatted := lastSeen.Format(time.RFC3339)
 			item.LastSeenAt = &formatted
@@ -946,6 +961,15 @@ func (h *Handler) UpdateTeamMemberRole(c *gin.Context) {
 		item.WorkMode = &workMode
 	}
 	item.BasePayoutOverride = member.BasePayoutOverride
+	if member.ServiceTier != nil {
+		serviceTier := string(*member.ServiceTier)
+		item.ServiceTier = &serviceTier
+	}
+	item.MonthlyRate = member.MonthlyRate
+	if member.PaySchedule != nil {
+		paySchedule := string(*member.PaySchedule)
+		item.PaySchedule = &paySchedule
+	}
 
 	c.JSON(http.StatusOK, item)
 }
