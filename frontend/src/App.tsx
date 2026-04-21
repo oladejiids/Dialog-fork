@@ -62,6 +62,7 @@ const ActiveCallsPage = lazy(
   () => import("@/components/pages/active-calls-page"),
 );
 const FilesHubPage = lazy(() => import("@/components/pages/files-hub"));
+const TimeConverterPage = lazy(() => import("@/components/pages/time-converter"));
 const LiveCall = lazy(() => import("@/components/pages/live-call"));
 const SharedCall = lazy(() => import("@/components/pages/shared-call"));
 const CallDetail = lazy(() => import("@/components/pages/call-detail"));
@@ -291,6 +292,7 @@ function App() {
               <Route path="/calls" element={<CallsHome />} />
               <Route path="/calls/active" element={<ActiveCallsPage />} />
               <Route path="/files" element={<FilesHubPage />} />
+              <Route path="/time-converter" element={<TimeConverterPage />} />
               <Route path="/live-call/:meetingCode" element={<LiveCall />} />
               {/* Call routes end */}
               <Route path="/shared/call/:shareId" element={<SharedCall />} />

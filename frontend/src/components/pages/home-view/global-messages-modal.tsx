@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import type { BroadcastMessage, BroadcastMessageType } from "./types";
 import { RichTextWithPreviews } from "@/components/link-previews/rich-text-with-previews";
+import { DiscordTimeText } from "@/components/time/discord-time-text";
 
 function getInitials(name: string): string {
   return name
@@ -118,7 +119,7 @@ export function GlobalMessagesModal({
                 className="text-sm text-muted-foreground"
                 linkPreviews={msg.linkPreviews}
                 previewClassName="mt-2 space-y-2"
-                renderText={() => <p>{msg.content}</p>}
+                renderText={() => <DiscordTimeText text={msg.content} />}
               />
               {msg.relatedItem && (
                 <div className="text-xs text-muted-foreground flex items-center gap-1">

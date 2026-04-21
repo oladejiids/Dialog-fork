@@ -32,6 +32,8 @@ import { AttachmentPicker } from "@/components/attachments/attachment-picker";
 import { AttachmentList } from "@/components/attachments/attachment-list";
 import type { FileAsset } from "@/lib/files-api";
 import { attachFilesToContext, listContextFiles } from "@/lib/files-api";
+import { TimeInsertPopover } from "@/components/time/time-insert-popover";
+import { DiscordTimeText } from "@/components/time/discord-time-text";
 
 const ACTIVITY_ICONS: Record<string, any> = {
   task_created: User,
@@ -264,9 +266,32 @@ export function ActivityTimeline({
           </span>
         );
       }
-      return part;
+      return <DiscordTimeText key={i} text={part} />;
     });
   };
+
+  const handleInsertTimeToken = useCallback(
+    (token: string) => {
+      const insertion = `${token} `;
+      const textarea = textareaRef.current;
+      if (!textarea) {
+        setCommentText((prev) => `${prev}${insertion}`);
+        return;
+      }
+
+      const start = textarea.selectionStart ?? commentText.length;
+      const end = textarea.selectionEnd ?? commentText.length;
+      const next = `${commentText.slice(0, start)}${insertion}${commentText.slice(end)}`;
+      setCommentText(next);
+
+      requestAnimationFrame(() => {
+        textarea.focus();
+        const cursor = start + insertion.length;
+        textarea.setSelectionRange(cursor, cursor);
+      });
+    },
+    [commentText]
+  );
 
   const hasMore = activities.length < totalActivities;
 
@@ -701,17 +726,22 @@ export function ActivityTimeline({
             placeholder="Leave a comment..."
             className="w-full bg-transparent border-none focus:ring-0 text-sm p-0 resize-none min-h-[80px] text-[#EEEFFC]"
           />
-          <div className="flex items-center justify-between pt-2 border-t border-white/[0.04]">
-            <div className="flex-1 mr-3">
-              <AttachmentPicker
-                value={commentAttachments}
-                onChange={setCommentAttachments}
-                projectSlug={task.projectSlug}
+            <div className="flex items-center justify-between pt-2 border-t border-white/[0.04]">
+              <div className="flex-1 mr-3">
+                <AttachmentPicker
+                  value={commentAttachments}
+                  onChange={setCommentAttachments}
+                  projectSlug={task.projectSlug}
+                />
+              </div>
+              <TimeInsertPopover
+                onInsert={handleInsertTimeToken}
+                buttonClassName="text-[#858699] hover:text-[#EEEFFC]"
+                contentClassName="bg-[#1A1B1E] border-white/[0.08]"
               />
-            </div>
-            <Button
-              size="sm"
-              className="bg-white text-black hover:bg-slate-200 h-8 font-semibold rounded-lg px-4"
+              <Button
+                size="sm"
+                className="bg-white text-black hover:bg-slate-200 h-8 font-semibold rounded-lg px-4"
               onClick={handlePostComment}
               disabled={!commentText.trim()}
             >

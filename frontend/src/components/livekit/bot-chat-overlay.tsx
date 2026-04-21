@@ -4,6 +4,7 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { apiUrl } from '@/lib/api';
 import { RichTextWithPreviews } from '@/components/link-previews/rich-text-with-previews';
 import type { LinkPreview } from '@/types/link-previews';
+import { DiscordTimeText } from '@/components/time/discord-time-text';
 
 interface BotChatOverlayProps {
     room: Room | null;
@@ -314,7 +315,7 @@ export function BotChatOverlay({ room, meetingCode, onMessageReceived }: BotChat
                                             <div
                                                 className="px-3 py-2 rounded-lg text-sm bg-muted"
                                             >
-                                                {msg.text}
+                                                <DiscordTimeText text={msg.text} />
                                             </div>
                                         )}
                                     />

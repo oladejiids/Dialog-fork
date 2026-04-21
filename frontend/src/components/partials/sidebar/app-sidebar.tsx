@@ -20,6 +20,7 @@ import {
   ListTree,
   Phone,
   FileText,
+  Clock3,
 } from "lucide-react"
 
 import { NavMain } from "@/components/partials/sidebar/nav-main"
@@ -93,6 +94,11 @@ const data = {
       title: "Files",
       url: "/files",
       icon: FileText,
+    },
+    {
+      title: "Time Converter",
+      url: "/time-converter",
+      icon: Clock3,
     },
     // COMMENTED OUT FOR NOW - TO BE ADDED LATER
     // TODO: Re-enable when features are ready

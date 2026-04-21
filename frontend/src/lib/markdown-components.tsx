@@ -1,4 +1,7 @@
 import type { Components } from 'react-markdown'
+import {
+  renderMarkdownChildrenWithDiscordTimes,
+} from '@/components/time/discord-time-text'
 
 /**
  * Shared markdown components configuration for rendering video summaries.
@@ -25,7 +28,9 @@ export const commentMarkdownComponents: Components = {
       target="_blank"
       rel="noopener noreferrer"
       className="text-primary underline hover:underline"
-    />
+    >
+      {renderMarkdownChildrenWithDiscordTimes(props.children)}
+    </a>
   ),
   // Inline code styling
   code: (props) => (
@@ -35,7 +40,19 @@ export const commentMarkdownComponents: Components = {
     />
   ),
   // Block-level elements in comments are minimal
-  p: (props) => <p {...props} className="mb-1" />,
-  em: (props) => <em {...props} className="italic" />,
-  strong: (props) => <strong {...props} className="font-semibold" />,
+  p: (props) => (
+    <p {...props} className="mb-1">
+      {renderMarkdownChildrenWithDiscordTimes(props.children)}
+    </p>
+  ),
+  em: (props) => (
+    <em {...props} className="italic">
+      {renderMarkdownChildrenWithDiscordTimes(props.children)}
+    </em>
+  ),
+  strong: (props) => (
+    <strong {...props} className="font-semibold">
+      {renderMarkdownChildrenWithDiscordTimes(props.children)}
+    </strong>
+  ),
 }

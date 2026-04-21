@@ -13,6 +13,8 @@ import { playSound } from '@/lib/sounds';
 import { RichTextWithPreviews } from '@/components/link-previews/rich-text-with-previews';
 import { resolveLinkPreviews } from '@/lib/link-previews';
 import type { LinkPreview } from '@/types/link-previews';
+import { TimeInsertPopover } from '@/components/time/time-insert-popover';
+import { DiscordTimeText } from '@/components/time/discord-time-text';
 import { AttachmentPicker } from '@/components/attachments/attachment-picker';
 import { AttachmentList } from '@/components/attachments/attachment-list';
 import {
@@ -376,6 +378,26 @@ export function ChatOverlay({
             }
         });
     }, [mentionTriggerIndex, mentionQuery, newMessage]);
+
+    const handleInsertTimeToken = useCallback((token: string) => {
+        const insertion = `${token} `;
+        const input = inputRef.current;
+        if (!input) {
+            setNewMessage(prev => `${prev}${insertion}`);
+            return;
+        }
+
+        const start = input.selectionStart ?? newMessage.length;
+        const end = input.selectionEnd ?? newMessage.length;
+        const next = `${newMessage.slice(0, start)}${insertion}${newMessage.slice(end)}`;
+        setNewMessage(next);
+
+        requestAnimationFrame(() => {
+            input.focus();
+            const cursor = start + insertion.length;
+            input.setSelectionRange(cursor, cursor);
+        });
+    }, [newMessage]);
 
 
     // Listen for P2P chat messages and transcript segments
@@ -816,7 +838,7 @@ export function ChatOverlay({
                                                         : 'bg-muted'
                                                 )}
                                             >
-                                                {msg.text}
+                                                <DiscordTimeText text={msg.text} />
                                             </div>
                                         )}
                                     />
@@ -1004,6 +1026,7 @@ export function ChatOverlay({
                                         </div>
                                     )}
                                 </div>
+                                <TimeInsertPopover onInsert={handleInsertTimeToken} />
                                 <Button 
                                     type="submit" 
                                     size="icon" 
