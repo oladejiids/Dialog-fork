@@ -12,6 +12,17 @@ func RunProjectTeamScopeMigration(db *gorm.DB) error {
 	if db == nil {
 		return fmt.Errorf("nil db")
 	}
+	if db.Dialector.Name() != "postgres" {
+		return nil
+	}
+
+	// Legacy upgrade applies only when the base tables already exist.
+	requiredTables := []string{"projects", "project_members", "videos"}
+	for _, table := range requiredTables {
+		if !db.Migrator().HasTable(table) {
+			return nil
+		}
+	}
 
 	statements := []string{
 		`ALTER TABLE project_members ADD COLUMN IF NOT EXISTS team_id char(36);`,
@@ -64,7 +75,7 @@ func RunProjectTeamScopeMigration(db *gorm.DB) error {
 		   SELECT c.conname INTO legacy_pk
 		   FROM pg_constraint c
 		   JOIN LATERAL (
-		     SELECT array_agg(a.attname ORDER BY array_position(c.conkey, a.attnum)) AS cols
+		     SELECT array_agg(a.attname::text ORDER BY array_position(c.conkey, a.attnum)) AS cols
 		     FROM pg_attribute a
 		     WHERE a.attrelid = c.conrelid
 		       AND a.attnum = ANY(c.conkey)
@@ -86,7 +97,7 @@ func RunProjectTeamScopeMigration(db *gorm.DB) error {
 		     SELECT 1
 		     FROM pg_constraint c
 		     JOIN LATERAL (
-		       SELECT array_agg(a.attname ORDER BY array_position(c.conkey, a.attnum)) AS cols
+		       SELECT array_agg(a.attname::text ORDER BY array_position(c.conkey, a.attnum)) AS cols
 		       FROM pg_attribute a
 		       WHERE a.attrelid = c.conrelid
 		         AND a.attnum = ANY(c.conkey)

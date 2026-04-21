@@ -118,6 +118,11 @@ func main() {
 		os.Exit(1)
 	}
 
+	if err := db.RunProjectTeamScopeMigration(dbase); err != nil {
+		slog.Error("project team-scope migration failed", "err", err)
+		os.Exit(1)
+	}
+
 	// Auto-migrate minimal schema
 	if err := dbase.AutoMigrate(
 		&models.User{},
@@ -181,11 +186,6 @@ func main() {
 
 	if _, err := jobs.NormalizeLegacyLinkPreviewSnapshots(dbase); err != nil {
 		slog.Warn("link preview normalization failed", "err", err)
-	}
-
-	if err := db.RunProjectTeamScopeMigration(dbase); err != nil {
-		slog.Error("project team-scope migration failed", "err", err)
-		os.Exit(1)
 	}
 
 	// Create context for graceful shutdown
