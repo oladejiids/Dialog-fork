@@ -323,8 +323,8 @@ function ParticipantVideo({ participant, source, room, compact = false, fitConta
     useEffect(() => {
         const updateTracks = () => {
             const videoPublication = participant.getTrackPublication(source);
-            // Audio only on camera tiles, not screen share
-            const audioPublication = !isScreenShare ? participant.getTrackPublication(Track.Source.Microphone) : undefined;
+            const audioSource = isScreenShare ? Track.Source.ScreenShareAudio : Track.Source.Microphone;
+            const audioPublication = participant.getTrackPublication(audioSource);
 
             const newHasVideo = !!videoPublication?.track &&
                 (videoPublication.isSubscribed || isLocal) &&
@@ -342,14 +342,11 @@ function ParticipantVideo({ participant, source, room, compact = false, fitConta
             });
 
             setHasVideo(newHasVideo);
-
-            if (!isScreenShare) {
-                setHasAudio(
-                    !!audioPublication?.track &&
-                    audioPublication.isSubscribed &&
-                    !audioPublication.isMuted
-                );
-            }
+            setHasAudio(
+                !!audioPublication?.track &&
+                audioPublication.isSubscribed &&
+                !audioPublication.isMuted
+            );
 
             setIsSpeaking(participant.isSpeaking);
         };
@@ -514,17 +511,18 @@ function ParticipantVideo({ participant, source, room, compact = false, fitConta
         setPanOffset({ x: 0, y: 0 });
     };
 
-    // Attach audio track (only for remote camera tiles)
+    // Attach audio track for remote participants (mic on camera tiles, screen-share audio on screen tiles).
     useEffect(() => {
-        if (isLocal || isScreenShare) return;
+        if (isLocal) return;
 
         const audioElement = audioRef.current;
         if (!audioElement) return;
 
-        const audioPublication = participant.getTrackPublication(Track.Source.Microphone);
+        const audioSource = isScreenShare ? Track.Source.ScreenShareAudio : Track.Source.Microphone;
+        const audioPublication = participant.getTrackPublication(audioSource);
         const audioTrack = audioPublication?.track;
 
-        if (audioTrack && audioPublication?.isSubscribed) {
+        if (audioTrack && audioPublication?.isSubscribed && !audioPublication?.isMuted) {
             audioTrack.attach(audioElement);
             
             // Fix Speaker Selection persistence: Apply selected speaker to newly attached audio element
@@ -614,7 +612,7 @@ function ParticipantVideo({ participant, source, room, compact = false, fitConta
                 </div>
             )}
 
-            {!isLocal && !isScreenShare && <audio ref={audioRef} autoPlay playsInline />}
+            {!isLocal && <audio ref={audioRef} autoPlay playsInline />}
 
             <AnimatePresence>
                 {reaction && (
