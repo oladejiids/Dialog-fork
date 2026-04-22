@@ -13,10 +13,8 @@ import {
   Check,
   Download,
   FileText,
-  Trash2,
   ArrowLeft,
   Loader2,
-  MoreVertical,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -32,6 +30,7 @@ import {
   type TeamWeeklyReportResponse,
 } from "@/lib/api/time-tracking";
 import { cn } from "@/lib/utils";
+import { STANDARD_TIMEZONES, formatTimezoneDisplay } from "@/lib/timezones";
 
 // ========== constants ==========
 const REVIEW_PAGE_SIZE = 20;
@@ -474,7 +473,7 @@ export default function TeamActivityFeed() {
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [membersLoading, setMembersLoading] = useState(true);
   const [engagementSearch, setEngagementSearch] = useState("");
-  const [memberDrafts, setMemberDrafts] = useState<Record<string, { tier: string; rate: string; paySchedule: string }>>({});
+  const [memberDrafts, setMemberDrafts] = useState<Record<string, { tier: string; paySchedule: string }>>({});
   const [memberSaving, setMemberSaving] = useState<string | null>(null);
 
   const [reviewFilter, setReviewFilter] = useState<ReviewFilter>("all");
@@ -497,6 +496,7 @@ export default function TeamActivityFeed() {
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsDraft, setSettingsDraft] = useState<Record<string, string>>({});
+  const [timezoneSearch, setTimezoneSearch] = useState("");
 
   const [invoices, setInvoices] = useState<TeamInvoiceItem[]>([]);
   const [invoicesLoading, setInvoicesLoading] = useState(false);
@@ -510,6 +510,9 @@ export default function TeamActivityFeed() {
   const [reportWeek, setReportWeek] = useState(getWeekStart(new Date()));
   const [report, setReport] = useState<TeamWeeklyReportResponse | null>(null);
   const [reportLoading, setReportLoading] = useState(false);
+  const [reportTrendPoints, setReportTrendPoints] = useState<Array<{ weekStart: string; total: number }>>([]);
+  const [reportTrendLoading, setReportTrendLoading] = useState(false);
+  const [reportTrendError, setReportTrendError] = useState<string | null>(null);
 
   const myRole = useMemo(() => {
     const me = members.find((m) => m.userId === profile?.id);
@@ -529,11 +532,10 @@ export default function TeamActivityFeed() {
     try {
       const data = await timeTrackingApi.getTeamMembers(targetId, engagementSearch);
       setMembers(data || []);
-      const drafts: Record<string, { tier: string; rate: string; paySchedule: string }> = {};
+      const drafts: Record<string, { tier: string; paySchedule: string }> = {};
       (data || []).forEach((m) => {
         drafts[m.userId] = {
           tier: m.serviceTier || "",
-          rate: typeof m.monthlyRate === "number" ? String(m.monthlyRate) : "",
           paySchedule: m.paySchedule || "biweekly",
         };
       });
@@ -605,8 +607,6 @@ export default function TeamActivityFeed() {
         videoBonusCapSeconds: String(data.videoBonusCapSeconds),
         partTimeTargetHours: String(data.partTimeTargetHours),
         fullTimeTargetHours: String(data.fullTimeTargetHours),
-        partTimeMinApprovedVideos: String(data.partTimeMinApprovedVideos),
-        fullTimeMinApprovedVideos: String(data.fullTimeMinApprovedVideos),
         t1MonthlyRate: String(data.t1MonthlyRate),
         t2MonthlyRate: String(data.t2MonthlyRate),
         t3MonthlyRate: String(data.t3MonthlyRate),
@@ -664,6 +664,41 @@ export default function TeamActivityFeed() {
     }
   }, [targetId, canManage, reportWeek]);
 
+  const loadReportTrend = useCallback(async () => {
+    if (!targetId || !canManage) return;
+    setReportTrendLoading(true);
+    setReportTrendError(null);
+    try {
+      const history = await timeTrackingApi.getWeeklyReportHistory(targetId, 20);
+      const availableWeeks = new Set<string>([reportWeek]);
+      (history.items || []).forEach((item) => availableWeeks.add(item.weekStart));
+      const sortedWeeks = Array.from(availableWeeks).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+      const anchorIndex = Math.max(
+        0,
+        sortedWeeks.findIndex((week) => week === reportWeek),
+      );
+      const trendWeeks = sortedWeeks.slice(Math.max(0, anchorIndex - 7), anchorIndex + 1);
+      if (trendWeeks.length === 0) {
+        setReportTrendPoints([]);
+        return;
+      }
+      const reports = await Promise.all(
+        trendWeeks.map((weekStart) => timeTrackingApi.getWeeklyReport(targetId, weekStart)),
+      );
+      setReportTrendPoints(
+        reports.map((weekly, idx) => ({
+          weekStart: trendWeeks[idx],
+          total: Number.isFinite(weekly.summary.totalProbablePayout) ? weekly.summary.totalProbablePayout : 0,
+        })),
+      );
+    } catch (e) {
+      setReportTrendPoints([]);
+      setReportTrendError(e instanceof Error ? e.message : "Failed to load trend data");
+    } finally {
+      setReportTrendLoading(false);
+    }
+  }, [targetId, canManage, reportWeek]);
+
   useEffect(() => {
     void loadMembers();
   }, [loadMembers]);
@@ -681,6 +716,9 @@ export default function TeamActivityFeed() {
   useEffect(() => {
     void loadReport();
   }, [loadReport]);
+  useEffect(() => {
+    void loadReportTrend();
+  }, [loadReportTrend]);
 
   // ========== derived data ==========
   const memberLookup = useMemo(() => {
@@ -696,6 +734,31 @@ export default function TeamActivityFeed() {
       [member.name, member.email, member.userId].some((value) => normalizeSearch(value || "").includes(query)),
     );
   }, [members, engagementSearch]);
+
+  const timezoneOptions = useMemo(() => {
+    const selected = settingsDraft.teamTimezone || settings?.teamTimezone || "";
+    const query = normalizeSearch(timezoneSearch);
+    const base = query
+      ? STANDARD_TIMEZONES.filter((tz) =>
+          [tz.value, tz.label, tz.offset, ...(tz.cities || [])]
+            .join(" ")
+            .toLowerCase()
+            .includes(query),
+        )
+      : STANDARD_TIMEZONES;
+    if (selected && !base.some((tz) => tz.value === selected)) {
+      return [
+        {
+          value: selected,
+          label: selected,
+          offset: "",
+          cities: [],
+        },
+        ...base,
+      ];
+    }
+    return base;
+  }, [settingsDraft.teamTimezone, settings?.teamTimezone, timezoneSearch]);
 
   const filteredCompMembers = useMemo(() => {
     if (!comp) return [];
@@ -769,16 +832,10 @@ export default function TeamActivityFeed() {
   const saveMember = async (m: TeamMember) => {
     if (!targetId) return;
     const draft = memberDrafts[m.userId];
-    const monthlyRate = draft?.rate.trim() === "" ? null : Number(draft.rate);
-    if (monthlyRate !== null && (!Number.isFinite(monthlyRate) || monthlyRate < 0)) {
-      toast.error("Monthly rate must be a non-negative number");
-      return;
-    }
     setMemberSaving(m.userId);
     try {
       await timeTrackingApi.updateTeamMemberCompensation(targetId, m.userId, {
         serviceTier: draft?.tier ? (draft.tier as TeamServiceTier) : null,
-        monthlyRate,
         paySchedule: (draft?.paySchedule || "biweekly") as "biweekly" | "monthly",
         rescopeReason: "Manager update from engagement controls",
         basePayoutOverride: m.basePayoutOverride ?? null,
@@ -799,9 +856,9 @@ export default function TeamActivityFeed() {
       const v = Number(settingsDraft[key]);
       return Number.isFinite(v) && v > 0 ? v : fallback;
     };
-    const parseNonNegative = (key: string, fallback: number) => {
+    const parseVideoCap = (key: string, fallback: number) => {
       const v = Number(settingsDraft[key]);
-      return Number.isFinite(v) && v >= 0 ? v : fallback;
+      return Number.isFinite(v) && (v === -1 || v >= 0) ? v : fallback;
     };
     setSettingsSaving(true);
     try {
@@ -811,11 +868,9 @@ export default function TeamActivityFeed() {
           (settingsDraft.cycleAmountMode as TeamCompensationSettings["cycleAmountMode"]) || settings.cycleAmountMode,
         cycleAnchorDate: settingsDraft.cycleAnchorDate || settings.cycleAnchorDate,
         currencyCode: (settingsDraft.currencyCode || settings.currencyCode).toUpperCase(),
-        videoBonusCapSeconds: parseNonNegative("videoBonusCapSeconds", settings.videoBonusCapSeconds),
+        videoBonusCapSeconds: parseVideoCap("videoBonusCapSeconds", settings.videoBonusCapSeconds),
         partTimeTargetHours: parsePositive("partTimeTargetHours", settings.partTimeTargetHours),
         fullTimeTargetHours: parsePositive("fullTimeTargetHours", settings.fullTimeTargetHours),
-        partTimeMinApprovedVideos: parsePositive("partTimeMinApprovedVideos", settings.partTimeMinApprovedVideos),
-        fullTimeMinApprovedVideos: parsePositive("fullTimeMinApprovedVideos", settings.fullTimeMinApprovedVideos),
         t1MonthlyRate: parseMoney("t1MonthlyRate"),
         t2MonthlyRate: parseMoney("t2MonthlyRate"),
         t3MonthlyRate: parseMoney("t3MonthlyRate"),
@@ -1102,60 +1157,38 @@ export default function TeamActivityFeed() {
                                 </Pill>
                               )}
                               <div className="flex gap-1">
-                                {isPending ? (
-                                  <>
-                                    <Btn
-                                      size="sm"
-                                      variant="success"
-                                      disabled={reviewActioning === it.sessionId}
-                                      onClick={() => handleReview(it.sessionId, "approved")}
-                                    >
-                                      <Check className="w-3 h-3" /> Approve
-                                    </Btn>
-                                    <Btn
-                                      size="sm"
-                                      variant="ghost"
-                                      disabled={reviewActioning === it.sessionId}
-                                      onClick={() => handleReview(it.sessionId, "changes_requested")}
-                                      title="Request changes"
-                                    >
-                                      <Pencil className="w-3 h-3" />
-                                    </Btn>
-                                    <Btn
-                                      size="sm"
-                                      variant="ghost"
-                                      disabled={reviewActioning === it.sessionId}
-                                      onClick={() => handleReview(it.sessionId, "discussion_required")}
-                                      title="Open discussion"
-                                    >
-                                      <MessageSquare className="w-3 h-3" />
-                                    </Btn>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Btn
-                                      size="sm"
-                                      variant="ghost"
-                                      disabled={reviewActioning === it.sessionId}
-                                      onClick={() => handleReview(it.sessionId, "discussion_required")}
-                                      title="Open discussion"
-                                    >
-                                      <MessageSquare className="w-3 h-3" /> Discuss
-                                    </Btn>
-                                    <Btn
-                                      size="sm"
-                                      variant="ghost"
-                                      disabled={reviewActioning === it.sessionId}
-                                      onClick={() => handleReview(it.sessionId, "changes_requested")}
-                                      title="Request changes"
-                                    >
-                                      <Pencil className="w-3 h-3" />
-                                    </Btn>
-                                  </>
-                                )}
+                                <Btn
+                                  size="sm"
+                                  variant={isApproved ? "success" : "ghost"}
+                                  disabled={reviewActioning === it.sessionId}
+                                  onClick={() => handleReview(it.sessionId, "approved")}
+                                  title="Approve"
+                                >
+                                  <Check className="w-3 h-3" /> Approve
+                                </Btn>
+                                <Btn
+                                  size="sm"
+                                  variant="ghost"
+                                  disabled={reviewActioning === it.sessionId}
+                                  onClick={() => handleReview(it.sessionId, "changes_requested")}
+                                  title="Request changes"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                </Btn>
+                                <Btn
+                                  size="sm"
+                                  variant="ghost"
+                                  disabled={reviewActioning === it.sessionId}
+                                  onClick={() => handleReview(it.sessionId, "discussion_required")}
+                                  title="Open discussion"
+                                >
+                                  <MessageSquare className="w-3 h-3" />
+                                </Btn>
                               </div>
-                              <Btn variant="ghost" size="icon" title="Open">
-                                <ChevronRight className="w-3.5 h-3.5" />
+                              <Btn asChild variant="ghost" size="icon" title="Open day activity">
+                                <Link to={`/activity/${it.userId}?date=${encodeURIComponent(it.localDate)}`}>
+                                  <ChevronRight className="w-3.5 h-3.5" />
+                                </Link>
                               </Btn>
                             </div>
                           );
@@ -1225,11 +1258,22 @@ export default function TeamActivityFeed() {
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                           <div className="flex flex-col gap-1.5">
                             <FieldLabel>Timezone</FieldLabel>
-                            <TextInput
-                              value={settingsDraft.teamTimezone || ""}
-                              onChange={(e) => setSettingsDraft((p) => ({ ...p, teamTimezone: e.target.value }))}
-                              placeholder="Europe/Paris"
+                            <SearchInput
+                              value={timezoneSearch}
+                              onChange={setTimezoneSearch}
+                              placeholder="Search timezone"
+                              className="max-w-full"
                             />
+                            <NativeSelect
+                              value={settingsDraft.teamTimezone || settings?.teamTimezone || "UTC"}
+                              onChange={(e) => setSettingsDraft((p) => ({ ...p, teamTimezone: e.target.value }))}
+                            >
+                              {timezoneOptions.map((tz) => (
+                                <option key={tz.value} value={tz.value}>
+                                  {tz.offset ? formatTimezoneDisplay(tz) : tz.value}
+                                </option>
+                              ))}
+                            </NativeSelect>
                           </div>
                           <div className="flex flex-col gap-1.5">
                             <FieldLabel>Cycle amount mode</FieldLabel>
@@ -1263,16 +1307,19 @@ export default function TeamActivityFeed() {
                             <FieldLabel>Video bonus cap (sec)</FieldLabel>
                             <TextInput
                               mono
-                              value={settingsDraft.videoBonusCapSeconds || ""}
+                              value={settingsDraft.videoBonusCapSeconds || "-1"}
                               onChange={(e) => setSettingsDraft((p) => ({ ...p, videoBonusCapSeconds: e.target.value }))}
                             />
+                            <span className="text-[11.5px] text-[#65656d]">
+                              Use <span className="font-mono">-1</span> for Infinite (default).
+                            </span>
                           </div>
                           <div />
                         </div>
                       </Subsection>
 
-                      <Subsection title="Targets" meta="Hour and video thresholds used by proration.">
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      <Subsection title="Targets" meta="Hours-only targets used by proration recommendations.">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                           <div className="flex flex-col gap-1.5">
                             <FieldLabel>Part-time target hours</FieldLabel>
                             <TextInput mono value={settingsDraft.partTimeTargetHours || ""} onChange={(e) => setSettingsDraft((p) => ({ ...p, partTimeTargetHours: e.target.value }))} />
@@ -1280,14 +1327,6 @@ export default function TeamActivityFeed() {
                           <div className="flex flex-col gap-1.5">
                             <FieldLabel>Full-time target hours</FieldLabel>
                             <TextInput mono value={settingsDraft.fullTimeTargetHours || ""} onChange={(e) => setSettingsDraft((p) => ({ ...p, fullTimeTargetHours: e.target.value }))} />
-                          </div>
-                          <div className="flex flex-col gap-1.5">
-                            <FieldLabel>Part-time min videos</FieldLabel>
-                            <TextInput mono value={settingsDraft.partTimeMinApprovedVideos || ""} onChange={(e) => setSettingsDraft((p) => ({ ...p, partTimeMinApprovedVideos: e.target.value }))} />
-                          </div>
-                          <div className="flex flex-col gap-1.5">
-                            <FieldLabel>Full-time min videos</FieldLabel>
-                            <TextInput mono value={settingsDraft.fullTimeMinApprovedVideos || ""} onChange={(e) => setSettingsDraft((p) => ({ ...p, fullTimeMinApprovedVideos: e.target.value }))} />
                           </div>
                         </div>
                       </Subsection>
@@ -1325,7 +1364,7 @@ export default function TeamActivityFeed() {
                 <Card>
                   <CardHead
                     title="Team engagement tiers"
-                    sub="Assign service tier, pay schedule, and monthly rate per member."
+                    sub="Assign service tier and pay schedule per member."
                     right={
                       <SearchInput
                         value={engagementSearch}
@@ -1339,9 +1378,9 @@ export default function TeamActivityFeed() {
                     {/* Header row */}
                     <div
                       className="grid items-center gap-3 px-4 sm:px-[18px] py-2.5 bg-[#17171b]"
-                      style={{ gridTemplateColumns: "minmax(220px,1.3fr) 130px 160px 160px auto" }}
+                      style={{ gridTemplateColumns: "minmax(220px,1.4fr) 160px 180px auto" }}
                     >
-                      {["Member", "Tier", "Monthly rate", "Pay schedule", ""].map((h, i) => (
+                      {["Member", "Tier", "Pay schedule", ""].map((h, i) => (
                         <div key={i} className="text-[11px] uppercase tracking-[0.06em] text-[#65656d] font-semibold">
                           {h}
                         </div>
@@ -1356,13 +1395,13 @@ export default function TeamActivityFeed() {
 
                     {!membersLoading &&
                       filteredMembers.map((m) => {
-                        const draft = memberDrafts[m.userId] || { tier: "", rate: "", paySchedule: "biweekly" };
+                        const draft = memberDrafts[m.userId] || { tier: "", paySchedule: "biweekly" };
                         const isSaving = memberSaving === m.userId;
                         return (
                           <div
                             key={m.userId}
                             className="grid items-center gap-3 px-4 sm:px-[18px] py-3 border-t border-[#222228]"
-                            style={{ gridTemplateColumns: "minmax(220px,1.3fr) 130px 160px 160px auto" }}
+                            style={{ gridTemplateColumns: "minmax(220px,1.4fr) 160px 180px auto" }}
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
                               <Avatar seed={m.name || m.email || m.userId} />
@@ -1388,15 +1427,6 @@ export default function TeamActivityFeed() {
                                   </option>
                                 ))}
                               </NativeSelect>
-                            </div>
-                            <div>
-                              <CurrencyInput
-                                value={draft.rate}
-                                onChange={(e) =>
-                                  setMemberDrafts((prev) => ({ ...prev, [m.userId]: { ...draft, rate: e.target.value } }))
-                                }
-                                placeholder="—"
-                              />
                             </div>
                             <div>
                               <NativeSelect
@@ -1587,7 +1617,7 @@ export default function TeamActivityFeed() {
                               <span>
                                 Output:{" "}
                                 <span className="font-mono text-[#9a9aa3]">
-                                  {m.outputAchieved} / {m.outputTarget || 0} videos
+                                  {(m.compensatedHours || 0).toFixed(2)} / {(m.targetHours || 0).toFixed(2)}h
                                 </span>
                               </span>
                               <span className="text-[#65656d]">·</span>
@@ -1601,10 +1631,7 @@ export default function TeamActivityFeed() {
                               </span>
                               <span className="text-[#65656d]">·</span>
                               <span>
-                                Target:{" "}
-                                <span className="font-mono text-[#9a9aa3]">
-                                  {typeof m.targetHours === "number" ? m.targetHours.toFixed(2) : "0.00"}h
-                                </span>
+                                Video bonus cap accounted in compensated hours.
                               </span>
                               <span className="text-[#65656d]">·</span>
                               <span>
@@ -1673,7 +1700,6 @@ export default function TeamActivityFeed() {
 
               {canManage && comp && filteredCompMembers.length > 0 && (
                 <div className="px-4 sm:px-[18px] py-3.5 flex justify-end gap-2 border-t border-[#222228]">
-                  <Btn>Save all drafts</Btn>
                   <Btn variant="accent" onClick={approveCycle} disabled={approvingCycle}>
                     {approvingCycle ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
                     {approvingCycle ? "Approving…" : "Approve cycle & generate invoices"}
@@ -1764,14 +1790,7 @@ export default function TeamActivityFeed() {
                           {d.status}
                         </Pill>
                       </div>
-                      <div className="flex items-center gap-1">
-                        <Btn variant="ghost" size="sm" title="Edit">
-                          <Pencil className="w-3.5 h-3.5" />
-                        </Btn>
-                        <Btn variant="ghost" size="sm" title="Delete" className="text-[oklch(0.82_0.14_25)]">
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </Btn>
-                      </div>
+                      <div className="text-[11.5px] text-[#65656d]">Manage via add/update form</div>
                     </div>
                   ))}
                 </Subsection>
@@ -1840,8 +1859,8 @@ export default function TeamActivityFeed() {
                             </span>
                             <span>·</span>
                             <span className="font-mono text-[#9a9aa3]">
-                              hours {firstLine.compensatedHours.toFixed(2)} / target {firstLine.targetHours.toFixed(2)} · videos{" "}
-                              {firstLine.minimumVideos} · total {inv.currencyCode} {firstLine.totalAmount.toFixed(2)}
+                              hours {firstLine.compensatedHours.toFixed(2)} / target {firstLine.targetHours.toFixed(2)} · total{" "}
+                              {inv.currencyCode} {firstLine.totalAmount.toFixed(2)}
                             </span>
                           </>
                         )}
@@ -1876,9 +1895,6 @@ export default function TeamActivityFeed() {
                           {acceptingInvoiceId === inv.id ? "Accepting…" : "Accept invoice"}
                         </Btn>
                       )}
-                      <Btn variant="ghost" size="icon" title="More">
-                        <MoreVertical className="w-3.5 h-3.5" />
-                      </Btn>
                     </div>
                   </div>
                 );
@@ -1948,17 +1964,39 @@ export default function TeamActivityFeed() {
                             <div className="text-[13px] font-semibold">Trend · 8 weeks</div>
                             <div className="text-[12px] text-[#9a9aa3]">Suggested total per week</div>
                           </div>
-                          {/* sparkline placeholder driven from this week's value */}
-                          <div className="flex items-end gap-[2px] h-9">
-                            {[22, 35, 44, 52, 60, 74, 82].map((h, i) => (
-                              <div key={i} className="w-1.5 rounded-sm bg-[#1f1f25]" style={{ height: `${h}%` }} />
-                            ))}
-                            <div className="w-1.5 rounded-sm bg-[oklch(0.84_0.14_82)]" style={{ height: `48%` }} />
-                          </div>
-                          <div className="flex justify-between mt-1.5 text-[11px] text-[#65656d] font-mono">
-                            <span>8 wks ago</span>
-                            <span>This week</span>
-                          </div>
+                          {reportTrendLoading ? (
+                            <div className="text-[12px] text-[#9a9aa3] flex items-center gap-2">
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading trend…
+                            </div>
+                          ) : reportTrendError ? (
+                            <div className="text-[12px] text-[oklch(0.82_0.14_25)]">
+                              Failed to load trend data: {reportTrendError}
+                            </div>
+                          ) : reportTrendPoints.length === 0 ? (
+                            <div className="text-[12px] text-[#9a9aa3]">No weekly history available for trend yet.</div>
+                          ) : (
+                            <>
+                              <div className="flex items-end gap-[3px] h-12">
+                                {reportTrendPoints.map((point, idx) => {
+                                  const maxTotal = Math.max(...reportTrendPoints.map((entry) => entry.total), 1);
+                                  const pct = Math.max(8, Math.round((point.total / maxTotal) * 100));
+                                  const isLast = idx === reportTrendPoints.length - 1;
+                                  return (
+                                    <div
+                                      key={point.weekStart}
+                                      className={cn("flex-1 rounded-sm", isLast ? "bg-[oklch(0.84_0.14_82)]" : "bg-[#1f1f25]")}
+                                      style={{ height: `${pct}%` }}
+                                      title={`${point.weekStart}: ${report.summary.currencyCode} ${point.total.toFixed(2)}`}
+                                    />
+                                  );
+                                })}
+                              </div>
+                              <div className="flex justify-between mt-1.5 text-[11px] text-[#65656d] font-mono">
+                                <span>{reportTrendPoints[0].weekStart}</span>
+                                <span>{reportTrendPoints[reportTrendPoints.length - 1].weekStart}</span>
+                              </div>
+                            </>
+                          )}
                         </div>
                       </>
                     )}

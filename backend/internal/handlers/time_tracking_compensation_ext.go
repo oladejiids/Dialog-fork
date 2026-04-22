@@ -23,7 +23,7 @@ const (
 	defaultPartTimeBasePayout   float64 = 1500
 	defaultFullTimeBasePayout   float64 = 3000
 	defaultCurrencyCode         string  = "USD"
-	defaultVideoBonusCapSeconds int64   = 3600
+	defaultVideoBonusCapSeconds int64   = -1
 	defaultTeamTimezone         string  = "Europe/Paris"
 	defaultCycleAnchorDate      string  = "2026-01-05"
 	defaultCycleAmountMode      string  = string(models.CompensationCycleAmountModeMonthlyDiv2)
@@ -170,7 +170,7 @@ func sanitizeCompensationSettings(settings *models.TeamCompensationSettings) boo
 		settings.CurrencyCode = code
 		changed = true
 	}
-	if settings.VideoBonusCapSeconds < 0 {
+	if settings.VideoBonusCapSeconds < -1 {
 		settings.VideoBonusCapSeconds = defaultVideoBonusCapSeconds
 		changed = true
 	}
@@ -520,16 +520,6 @@ func (h *Handler) ensureMemberTierBackfill(member *models.TeamMember, settings m
 			changed = true
 		}
 	}
-	if member.MonthlyRate == nil && member.BasePayoutOverride != nil && *member.BasePayoutOverride >= 0 {
-		v := *member.BasePayoutOverride
-		member.MonthlyRate = &v
-		changed = true
-	}
-	if member.MonthlyRate == nil && member.ServiceTier != nil && *member.ServiceTier != models.TeamMemberServiceTierProject {
-		v := tierMonthlyRate(settings, member.ServiceTier)
-		member.MonthlyRate = &v
-		changed = true
-	}
 	if member.PaySchedule == nil {
 		s := models.TeamMemberPayScheduleBiWeekly
 		member.PaySchedule = &s
@@ -542,7 +532,6 @@ func (h *Handler) ensureMemberTierBackfill(member *models.TeamMember, settings m
 		Where("team_id = ? AND user_id = ?", member.TeamID, member.UserID).
 		Updates(map[string]any{
 			"service_tier": member.ServiceTier,
-			"monthly_rate": member.MonthlyRate,
 			"pay_schedule": member.PaySchedule,
 		}).Error
 }
@@ -701,13 +690,6 @@ func calculateCompensationForMember(
 		}
 	}
 
-	approvedVideoSummaries := 0
-	for _, row := range sessionRows {
-		if row.ReviewStatus == string(models.SessionReviewStatusApproved) && row.VideoID != nil && strings.TrimSpace(*row.VideoID) != "" {
-			approvedVideoSummaries++
-		}
-	}
-
 	compHours := float64(approvedSessionSeconds+approvedVideoBonusSeconds) / 3600
 	hRatio := 0.0
 	if target > 0 {
@@ -716,17 +698,9 @@ func calculateCompensationForMember(
 			hRatio = 1
 		}
 	}
-	vRatio := 1.0
-	if minVideos > 0 {
-		vRatio = float64(approvedVideoSummaries) / float64(minVideos)
-		if vRatio > 1 {
-			vRatio = 1
-		}
-		if vRatio < 0 {
-			vRatio = 0
-		}
-	}
-	ratio := math.Min(hRatio, vRatio)
+	// Legacy field retained for compatibility but proration is now hours-only.
+	vRatio := hRatio
+	ratio := hRatio
 	payout := base * ratio
 	return "eligible",
 		floatPtr(target),
@@ -836,7 +810,7 @@ func (h *Handler) buildWeeklyCompensation(teamID, weekStartStr, search string) (
 		if effectiveWorkMode == nil {
 			effectiveWorkMode = mapTierToWorkMode(member.ServiceTier)
 		}
-		status, legacyTargetHours, minimumVideos, legacyEffectiveBasePayout, _, _, legacyCompensatedHours, legacyHoursRatio, legacyVideoRatio, legacySuggestedRatio, legacyPayoutRatio, legacyProbablePayout := calculateCompensationForMember(
+		status, legacyTargetHours, minimumVideos, legacyEffectiveBasePayout, _, _, legacyCompensatedHours, legacyHoursRatio, _, _, _, _ := calculateCompensationForMember(
 			effectiveWorkMode,
 			member.BasePayoutOverride,
 			settings,
@@ -849,11 +823,11 @@ func (h *Handler) buildWeeklyCompensation(teamID, weekStartStr, search string) (
 		}
 
 		isAssigned := member.ServiceTier != nil
-		outputTarget := minimumVideos
+		outputTarget := int(math.Round(derefFloat(legacyTargetHours)))
 		if member.ServiceTier != nil && *member.ServiceTier == models.TeamMemberServiceTierProject {
 			outputTarget = 0
 		}
-		outputAchieved := approvedVideoSummaries
+		outputAchieved := int(math.Round(derefFloat(legacyCompensatedHours)))
 		outputRatio := 1.0
 		if outputTarget > 0 {
 			outputRatio = float64(outputAchieved) / float64(outputTarget)
@@ -865,27 +839,19 @@ func (h *Handler) buildWeeklyCompensation(teamID, weekStartStr, search string) (
 			}
 		}
 
-		monthlyRate := 0.0
-		if member.MonthlyRate != nil && *member.MonthlyRate >= 0 {
-			monthlyRate = *member.MonthlyRate
-		} else {
-			monthlyRate = tierMonthlyRate(settings, member.ServiceTier)
-		}
+		monthlyRate := tierMonthlyRate(settings, member.ServiceTier)
 		paySchedule := models.TeamMemberPayScheduleBiWeekly
 		if member.PaySchedule != nil {
 			paySchedule = *member.PaySchedule
 		}
 		fullTierAmount := biWeeklyAmount(monthlyRate, models.CompensationCycleAmountMode(settings.CycleAmountMode), cycleStart, cycleEndExclusive.AddDate(0, 0, -1))
 		suggestedRatioValue := outputRatio
-		if legacySuggestedRatio != nil {
-			suggestedRatioValue = *legacySuggestedRatio
+		if legacyHoursRatio != nil {
+			suggestedRatioValue = *legacyHoursRatio
 		}
 		suggestedProratedAmount := fullTierAmount*suggestedRatioValue + projectDeliverableAmount
 		managerDefaultAmount := fullTierAmount + projectDeliverableAmount
 		probablePayout := suggestedProratedAmount
-		if legacyProbablePayout != nil {
-			probablePayout = *legacyProbablePayout
-		}
 		invoiceGenerationEligible := isInvoiceGenerationEligible(&paySchedule, cycle.CycleOrdinal)
 
 		var cycleMember models.TeamCompensationCycleMember
@@ -907,7 +873,7 @@ func (h *Handler) buildWeeklyCompensation(teamID, weekStartStr, search string) (
 				OutputAchieved:               outputAchieved,
 				OutputRatio:                  outputRatio,
 				HoursRatio:                   derefFloat(legacyHoursRatio),
-				VideoRatio:                   derefFloat(legacyVideoRatio),
+				VideoRatio:                   derefFloat(legacyHoursRatio),
 				SuggestedRatio:               suggestedRatioValue,
 				SuggestedProratedAmount:      suggestedProratedAmount,
 				ManagerDefaultAmount:         managerDefaultAmount,
@@ -937,7 +903,7 @@ func (h *Handler) buildWeeklyCompensation(teamID, weekStartStr, search string) (
 				"output_achieved":                outputAchieved,
 				"output_ratio":                   outputRatio,
 				"hours_ratio":                    derefFloat(legacyHoursRatio),
-				"video_ratio":                    derefFloat(legacyVideoRatio),
+				"video_ratio":                    derefFloat(legacyHoursRatio),
 				"suggested_ratio":                suggestedRatioValue,
 				"suggested_prorated_amount":      suggestedProratedAmount,
 				"manager_default_amount":         managerDefaultAmount,
@@ -965,7 +931,7 @@ func (h *Handler) buildWeeklyCompensation(teamID, weekStartStr, search string) (
 			cycleMember.OutputAchieved = outputAchieved
 			cycleMember.OutputRatio = outputRatio
 			cycleMember.HoursRatio = derefFloat(legacyHoursRatio)
-			cycleMember.VideoRatio = derefFloat(legacyVideoRatio)
+			cycleMember.VideoRatio = derefFloat(legacyHoursRatio)
 			cycleMember.SuggestedRatio = suggestedRatioValue
 			cycleMember.SuggestedProratedAmount = suggestedProratedAmount
 			cycleMember.ManagerDefaultAmount = managerDefaultAmount
@@ -1009,7 +975,6 @@ func (h *Handler) buildWeeklyCompensation(teamID, weekStartStr, search string) (
 			t := string(*member.ServiceTier)
 			item.ServiceTier = &t
 		}
-		item.MonthlyRate = member.MonthlyRate
 		payScheduleText := string(paySchedule)
 		item.PaySchedule = &payScheduleText
 
@@ -1023,21 +988,21 @@ func (h *Handler) buildWeeklyCompensation(teamID, weekStartStr, search string) (
 			item.CompensatedHours = legacyCompensatedHours
 		}
 		item.ApprovedHours = item.CompensatedHours
-		item.PayoutRatio = legacyPayoutRatio
+		item.PayoutRatio = legacyHoursRatio
 		if item.PayoutRatio == nil {
 			item.PayoutRatio = floatPtr(outputRatio)
 		}
 		item.HoursRatio = legacyHoursRatio
-		item.VideoRatio = legacyVideoRatio
-		item.SuggestedRatio = legacySuggestedRatio
+		item.VideoRatio = legacyHoursRatio
+		item.SuggestedRatio = legacyHoursRatio
 		if item.HoursRatio == nil {
 			item.HoursRatio = floatPtr(outputRatio)
 		}
 		if item.VideoRatio == nil {
-			item.VideoRatio = floatPtr(outputRatio)
+			item.VideoRatio = item.HoursRatio
 		}
 		if item.SuggestedRatio == nil {
-			item.SuggestedRatio = floatPtr(suggestedRatioValue)
+			item.SuggestedRatio = item.HoursRatio
 		}
 		item.EffectiveBasePayout = legacyEffectiveBasePayout
 		if item.EffectiveBasePayout == nil {
@@ -1232,8 +1197,8 @@ func (h *Handler) PatchTeamCompensationSettings(c *gin.Context) {
 		settings.CurrencyCode = code
 	}
 	if req.VideoBonusCapSeconds != nil {
-		if *req.VideoBonusCapSeconds < 0 {
-			respondError(c, http.StatusBadRequest, "videoBonusCapSeconds must be >= 0")
+		if *req.VideoBonusCapSeconds < -1 {
+			respondError(c, http.StatusBadRequest, "videoBonusCapSeconds must be -1 (infinite) or >= 0")
 			return
 		}
 		settings.VideoBonusCapSeconds = *req.VideoBonusCapSeconds
@@ -1341,10 +1306,6 @@ func (h *Handler) PatchTeamMemberCompensation(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "basePayoutOverride must be >= 0")
 		return
 	}
-	if req.MonthlyRate != nil && *req.MonthlyRate < 0 {
-		respondError(c, http.StatusBadRequest, "monthlyRate must be >= 0")
-		return
-	}
 	var normalizedPaySchedule *models.TeamMemberPaySchedule
 	if req.PaySchedule != nil {
 		if strings.TrimSpace(*req.PaySchedule) == "" {
@@ -1395,10 +1356,6 @@ func (h *Handler) PatchTeamMemberCompensation(c *gin.Context) {
 		updates["base_payout_override"] = req.BasePayoutOverride
 		member.BasePayoutOverride = req.BasePayoutOverride
 	}
-	if req.MonthlyRate != nil {
-		updates["monthly_rate"] = req.MonthlyRate
-		member.MonthlyRate = req.MonthlyRate
-	}
 	if req.ServiceTier != nil {
 		updates["service_tier"] = normalizedTier
 		member.ServiceTier = normalizedTier
@@ -1408,6 +1365,11 @@ func (h *Handler) PatchTeamMemberCompensation(c *gin.Context) {
 		member.PaySchedule = normalizedPaySchedule
 	}
 	if len(updates) == 0 {
+		if req.MonthlyRate != nil {
+			// Per-member monthly overrides are deprecated; tier now dictates the monthly rate.
+			c.JSON(http.StatusOK, member)
+			return
+		}
 		respondError(c, http.StatusBadRequest, "at least one field is required")
 		return
 	}

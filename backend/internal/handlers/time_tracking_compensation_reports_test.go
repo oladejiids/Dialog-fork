@@ -63,7 +63,7 @@ func TestCompensationSettingsDefaultsAndPatch(t *testing.T) {
 	if initial.PartTimeBasePayout != 1500 || initial.FullTimeBasePayout != 3000 {
 		t.Fatalf("unexpected default payouts: %+v", initial)
 	}
-	if initial.CurrencyCode != "USD" || initial.VideoBonusCapSeconds != 3600 {
+	if initial.CurrencyCode != "USD" || initial.VideoBonusCapSeconds != -1 {
 		t.Fatalf("unexpected default currency/video cap: %+v", initial)
 	}
 	if initial.CycleAnchorDate != "2026-01-05" {
@@ -223,17 +223,17 @@ func TestWeeklyCompensationIncludesVideoBonusAndOverride(t *testing.T) {
 		if member.ApprovedSessionSeconds != 8100 {
 			t.Fatalf("expected approved session seconds 8100, got %d", member.ApprovedSessionSeconds)
 		}
-		if member.ApprovedVideoBonusSeconds != 3600 {
-			t.Fatalf("expected approved video bonus 3600, got %d", member.ApprovedVideoBonusSeconds)
+		if member.ApprovedVideoBonusSeconds != 5400 {
+			t.Fatalf("expected approved video bonus 5400, got %d", member.ApprovedVideoBonusSeconds)
 		}
-		if member.CompensatedHours == nil || math.Abs(*member.CompensatedHours-3.25) > 0.0001 {
-			t.Fatalf("expected compensated hours 3.25, got %+v", member.CompensatedHours)
+		if member.CompensatedHours == nil || math.Abs(*member.CompensatedHours-3.75) > 0.0001 {
+			t.Fatalf("expected compensated hours 3.75, got %+v", member.CompensatedHours)
 		}
 		if member.EffectiveBasePayout == nil || math.Abs(*member.EffectiveBasePayout-2000) > 0.0001 {
 			t.Fatalf("expected effective base payout 2000, got %+v", member.EffectiveBasePayout)
 		}
-		if member.ProbablePayout == nil || math.Abs(*member.ProbablePayout-153.8461538462) > 0.0001 {
-			t.Fatalf("expected probable payout 153.8462, got %+v", member.ProbablePayout)
+		if member.ProbablePayout == nil || math.Abs(*member.ProbablePayout-108.1730769231) > 0.0001 {
+			t.Fatalf("expected probable payout 108.1731, got %+v", member.ProbablePayout)
 		}
 	}
 	if !found {

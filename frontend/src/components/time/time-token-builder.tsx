@@ -35,12 +35,23 @@ export function TimeTokenBuilder({
   defaultTimezone,
   className,
 }: TimeTokenBuilderProps) {
+  const splitDateTimeLocal = (value: string): { date: string; time: string } => {
+    const [datePart, timePart] = String(value || '').split('T')
+    return {
+      date: datePart || '',
+      time: (timePart || '').slice(0, 5),
+    }
+  }
+
   const fallbackTimezone = useMemo(() => defaultTimezone ?? getUserTimezone(), [defaultTimezone])
   const [style, setStyle] = useState<DiscordTimestampStyle>(defaultStyle)
   const [timezone, setTimezone] = useState(fallbackTimezone)
-  const [dateTimeLocal, setDateTimeLocal] = useState(() =>
-    getCurrentDateTimeLocalInTimezone(fallbackTimezone),
+  const initialDateTime = useMemo(
+    () => splitDateTimeLocal(getCurrentDateTimeLocalInTimezone(fallbackTimezone)),
+    [fallbackTimezone],
   )
+  const [datePart, setDatePart] = useState(initialDateTime.date)
+  const [timePart, setTimePart] = useState(initialDateTime.time)
 
   useEffect(() => {
     setStyle(defaultStyle)
@@ -51,10 +62,12 @@ export function TimeTokenBuilder({
   }, [fallbackTimezone])
 
   useEffect(() => {
-    if (!dateTimeLocal) {
-      setDateTimeLocal(getCurrentDateTimeLocalInTimezone(timezone))
+    if (!datePart || !timePart) {
+      const next = splitDateTimeLocal(getCurrentDateTimeLocalInTimezone(timezone))
+      setDatePart(next.date)
+      setTimePart(next.time)
     }
-  }, [dateTimeLocal, timezone])
+  }, [datePart, timePart, timezone])
 
   const timezoneOptions = useMemo(() => {
     if (STANDARD_TIMEZONES.some((candidate) => candidate.value === timezone)) {
@@ -71,6 +84,11 @@ export function TimeTokenBuilder({
       ...STANDARD_TIMEZONES,
     ]
   }, [timezone])
+
+  const dateTimeLocal = useMemo(() => {
+    if (!datePart || !timePart) return ''
+    return `${datePart}T${timePart}`
+  }, [datePart, timePart])
 
   const unixSeconds = useMemo(
     () => wallClockInTimezoneToUnixSeconds(dateTimeLocal, timezone),
@@ -99,13 +117,15 @@ export function TimeTokenBuilder({
     <div className={cn('space-y-3', className)}>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1.5">
-          <Label className="text-xs">Date & Time</Label>
-          <Input
-            type="datetime-local"
-            value={dateTimeLocal}
-            onChange={(event) => setDateTimeLocal(event.target.value)}
-          />
+          <Label className="text-xs">Date</Label>
+          <Input type="date" value={datePart} onChange={(event) => setDatePart(event.target.value)} />
         </div>
+        <div className="space-y-1.5">
+          <Label className="text-xs">Time</Label>
+          <Input type="time" step={60} value={timePart} onChange={(event) => setTimePart(event.target.value)} />
+        </div>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label className="text-xs">Style</Label>
           <Select value={style} onValueChange={(value) => setStyle(value as DiscordTimestampStyle)}>

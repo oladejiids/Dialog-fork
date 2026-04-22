@@ -285,13 +285,9 @@ func (h *Handler) ApproveCompensationCycle(c *gin.Context) {
 			}
 		}
 		videoRatio := 1.0
-		if minimumVideos > 0 {
-			videoRatio = float64(approvedVideoSummaries) / float64(minimumVideos)
-			if videoRatio > 1 {
-				videoRatio = 1
-			}
-		}
-		suggestedRatio := math.Min(hoursRatio, videoRatio)
+		// Proration is hours-only; keep legacy video fields as informational compatibility values.
+		videoRatio = hoursRatio
+		suggestedRatio := hoursRatio
 		lineDescription := "Bi-weekly cycle compensation"
 		if paySchedule == models.TeamMemberPayScheduleMonthly {
 			lineDescription = "Monthly (2-cycle) compensation"
@@ -1115,10 +1111,6 @@ func renderCycleFinancialPDF(teamID, cycleStart, cycleEnd, currencyCode string, 
 		if member.HoursRatio != nil {
 			hoursRatio = *member.HoursRatio
 		}
-		videoRatio := 0.0
-		if member.VideoRatio != nil {
-			videoRatio = *member.VideoRatio
-		}
 		suggestedRatio := 0.0
 		if member.SuggestedRatio != nil {
 			suggestedRatio = *member.SuggestedRatio
@@ -1131,12 +1123,11 @@ func renderCycleFinancialPDF(teamID, cycleStart, cycleEnd, currencyCode string, 
 			targetHours,
 			hoursRatio,
 		)
-		videoFormula := fmt.Sprintf("%d approved videos / minimum %d => video ratio %.2f",
+		videoFormula := fmt.Sprintf("%d approved videos tracked (legacy target %d; not used for payout ratio)",
 			member.ApprovedVideoSummaries,
 			member.MinimumVideos,
-			videoRatio,
 		)
-		suggestedFormula := fmt.Sprintf("suggested ratio = min(hours ratio %.2f, video ratio %.2f) = %.2f", hoursRatio, videoRatio, suggestedRatio)
+		suggestedFormula := fmt.Sprintf("suggested ratio = hours ratio %.2f", suggestedRatio)
 		pdf.MultiCell(0, 6, hoursFormula, "", "L", false)
 		pdf.MultiCell(0, 6, videoFormula, "", "L", false)
 		pdf.MultiCell(0, 6, suggestedFormula, "", "L", false)

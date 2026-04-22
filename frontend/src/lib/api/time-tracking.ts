@@ -94,7 +94,6 @@ export interface TeamMember {
   workMode?: TeamWorkMode;
   basePayoutOverride?: number;
   serviceTier?: TeamServiceTier;
-  monthlyRate?: number;
   paySchedule?: TeamPaySchedule;
 }
 
@@ -128,7 +127,6 @@ export interface TeamCompensationMember {
   workMode?: TeamWorkMode;
   basePayoutOverride?: number;
   serviceTier?: TeamServiceTier;
-  monthlyRate?: number;
   paySchedule?: TeamPaySchedule;
   status:
     | "eligible"
@@ -622,7 +620,6 @@ export const timeTrackingApi = {
     payload: {
       basePayoutOverride?: number | null;
       serviceTier?: TeamServiceTier | null;
-      monthlyRate?: number | null;
       paySchedule?: TeamPaySchedule | null;
       rescopeReason?: string;
     },
