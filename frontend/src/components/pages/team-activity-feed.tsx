@@ -1,7 +1,23 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { addDays, addWeeks, format, startOfWeek, subWeeks } from "date-fns";
+import { Slot } from "@radix-ui/react-slot";
+import { addDays, addWeeks, format, startOfWeek, subWeeks, parseISO, differenceInCalendarDays } from "date-fns";
 import { toast } from "sonner";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Search,
+  MessageSquare,
+  Pencil,
+  Plus,
+  Check,
+  Download,
+  FileText,
+  Trash2,
+  ArrowLeft,
+  Loader2,
+  MoreVertical,
+} from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import {
   timeTrackingApi,
@@ -15,40 +31,459 @@ import {
   type TeamWeeklyCompensation,
   type TeamWeeklyReportResponse,
 } from "@/lib/api/time-tracking";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
 
+// ========== constants ==========
 const REVIEW_PAGE_SIZE = 20;
-const getWeekStart = (d: Date) => format(startOfWeek(d, { weekStartsOn: 1 }), "yyyy-MM-dd");
 const tierValues: TeamServiceTier[] = ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "PROJECT"];
+const getWeekStart = (d: Date) => format(startOfWeek(d, { weekStartsOn: 1 }), "yyyy-MM-dd");
 const normalizeSearch = (value: string) => value.trim().toLowerCase();
 
 type DecisionDraft = { amount: string; reason: string };
+type ReviewFilter = "needs" | "all" | "approved" | "changes";
 
+// ========== utilities ==========
+function avatarGradient(seed: string): string {
+  let hash = 0;
+  const text = seed || "?";
+  for (let i = 0; i < text.length; i++) hash = (hash * 31 + text.charCodeAt(i)) | 0;
+  const hue = Math.abs(hash) % 360;
+  return `linear-gradient(135deg, oklch(0.72 0.14 ${hue}), oklch(0.62 0.18 ${(hue + 40) % 360}))`;
+}
+
+function initialsFor(name: string): string {
+  const parts = (name || "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return (name || "?").slice(0, 2).toUpperCase();
+}
+
+function fmtMoney(n: number, ccy = "USD"): string {
+  const sign = n < 0 ? "−" : "";
+  const abs = Math.abs(n);
+  return `${sign}${abs.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  void ccy;
+}
+
+function fmtMinutes(seconds: number): string {
+  return `${Math.round((seconds || 0) / 60)}m`;
+}
+
+const TIER_CHIP: Record<string, string> = {
+  T1: "bg-[oklch(0.72_0.13_245/0.14)] text-[oklch(0.84_0.12_245)]",
+  T2: "bg-[oklch(0.72_0.13_245/0.14)] text-[oklch(0.84_0.12_245)]",
+  T3: "bg-[oklch(0.72_0.14_200/0.14)] text-[oklch(0.84_0.12_200)]",
+  T4: "bg-[oklch(0.72_0.14_200/0.14)] text-[oklch(0.84_0.12_200)]",
+  T5: "bg-[oklch(0.74_0.14_150/0.14)] text-[oklch(0.84_0.12_150)]",
+  T6: "bg-[oklch(0.74_0.14_150/0.14)] text-[oklch(0.84_0.12_150)]",
+  T7: "bg-[oklch(0.82_0.14_80/0.14)] text-[oklch(0.88_0.12_80)]",
+  T8: "bg-[oklch(0.82_0.14_80/0.14)] text-[oklch(0.88_0.12_80)]",
+  PROJECT: "bg-[#1b1b20] text-[#9a9aa3]",
+};
+
+// ========== reusable presentational primitives ==========
+function Avatar({ seed, size = 32, label }: { seed: string; size?: number; label?: string }) {
+  return (
+    <div
+      className="grid place-items-center rounded-full font-semibold text-white shrink-0"
+      style={{
+        width: size,
+        height: size,
+        fontSize: Math.max(9, Math.round(size * 0.34)),
+        background: avatarGradient(seed),
+      }}
+    >
+      {(label ?? initialsFor(seed))}
+    </div>
+  );
+}
+
+function TierChip({ tier }: { tier?: string | null }) {
+  const t = tier || "";
+  const klass = TIER_CHIP[t] ?? "bg-[#1b1b20] text-[#9a9aa3] border border-[#222228]";
+  return (
+    <span className={cn("inline-flex items-center gap-1 rounded-[5px] px-1.5 py-[2px] text-[11px] font-semibold font-mono leading-none", klass)}>
+      {t || "unset"}
+    </span>
+  );
+}
+
+function Pill({
+  children,
+  variant = "default",
+  className,
+}: {
+  children: React.ReactNode;
+  variant?: "default" | "ok" | "warn" | "err" | "info" | "accent" | "muted";
+  className?: string;
+}) {
+  const styles: Record<string, string> = {
+    default: "bg-[#1b1b20] text-[#9a9aa3] border border-[#222228]",
+    muted: "bg-[#17171b] text-[#9a9aa3] border border-[#222228]",
+    ok: "bg-[oklch(0.74_0.14_150/0.16)] text-[oklch(0.82_0.12_150)] border border-transparent",
+    warn: "bg-[oklch(0.82_0.14_80/0.16)] text-[oklch(0.88_0.12_80)] border border-transparent",
+    err: "bg-[oklch(0.66_0.19_25/0.14)] text-[oklch(0.82_0.14_25)] border border-transparent",
+    info: "bg-[oklch(0.72_0.13_245/0.16)] text-[oklch(0.84_0.12_245)] border border-transparent",
+    accent: "bg-[oklch(0.84_0.14_82/0.14)] text-[oklch(0.92_0.08_82)] border border-transparent",
+  };
+  return (
+    <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-[3px] text-[11.5px] font-medium whitespace-nowrap leading-none", styles[variant], className)}>
+      {children}
+    </span>
+  );
+}
+
+function StatusDot({ className }: { className?: string }) {
+  return <span className={cn("inline-block w-[5px] h-[5px] rounded-full bg-current", className)} />;
+}
+
+function Btn({
+  children,
+  variant = "default",
+  size = "md",
+  className,
+  asChild = false,
+  ...props
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: "default" | "primary" | "accent" | "ghost" | "success" | "danger" | "warn";
+  size?: "md" | "sm" | "icon";
+  asChild?: boolean;
+}) {
+  const variants: Record<string, string> = {
+    default: "bg-[#17171b] text-[#ececee] border border-[#2c2c34] hover:bg-[#1f1f25]",
+    primary: "bg-white text-[#111] border border-white font-semibold hover:bg-[#eaeaea]",
+    accent: "bg-[oklch(0.84_0.14_82)] text-[#0a0a0c] border border-[oklch(0.84_0.14_82)] font-semibold hover:brightness-105",
+    ghost: "bg-transparent text-[#9a9aa3] border border-transparent hover:text-[#ececee] hover:bg-[#1f1f25]",
+    success: "bg-[oklch(0.74_0.14_150/0.16)] text-[oklch(0.82_0.12_150)] border border-transparent hover:brightness-110",
+    warn: "bg-[oklch(0.82_0.14_80/0.16)] text-[oklch(0.88_0.12_80)] border border-transparent hover:brightness-110",
+    danger: "bg-[oklch(0.66_0.19_25/0.14)] text-[oklch(0.82_0.14_25)] border border-transparent hover:brightness-110",
+  };
+  const sizes: Record<string, string> = {
+    md: "px-3 py-[7px] text-[12.5px] gap-1.5",
+    sm: "px-2.5 py-[5px] text-[12px] gap-1",
+    icon: "w-[30px] h-[30px] p-0 grid place-items-center",
+  };
+  const Comp = asChild ? Slot : "button";
+  return (
+    <Comp
+      {...(props as React.HTMLAttributes<HTMLElement>)}
+      className={cn(
+        "inline-flex items-center rounded-lg font-medium whitespace-nowrap transition-colors disabled:opacity-50 disabled:pointer-events-none",
+        variants[variant],
+        sizes[size],
+        className,
+      )}
+    >
+      {children}
+    </Comp>
+  );
+}
+
+function FilterChip({
+  active,
+  onClick,
+  children,
+  count,
+}: {
+  active?: boolean;
+  onClick?: () => void;
+  children: React.ReactNode;
+  count?: number;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] border transition-colors",
+        active
+          ? "bg-[#1f1f25] text-[#ececee] border-[#2c2c34]"
+          : "bg-[#17171b] text-[#9a9aa3] border-[#222228] hover:text-[#ececee]",
+      )}
+    >
+      {children}
+      {typeof count === "number" && (
+        <span className={cn("text-[10.5px]", active ? "text-[oklch(0.92_0.08_82)]" : "text-[#65656d]")}>
+          {count}
+        </span>
+      )}
+    </button>
+  );
+}
+
+function SearchInput({
+  value,
+  onChange,
+  placeholder,
+  className,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  placeholder: string;
+  className?: string;
+}) {
+  return (
+    <div className={cn("relative flex-1 max-w-[340px]", className)}>
+      <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#65656d]" />
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className="w-full bg-[#17171b] border border-[#222228] rounded-lg pl-8 pr-3 py-[7px] text-[12.5px] text-[#ececee] placeholder:text-[#65656d] outline-none focus:border-[#2c2c34]"
+      />
+    </div>
+  );
+}
+
+function FieldLabel({ children }: { children: React.ReactNode }) {
+  return (
+    <label className="text-[11.5px] font-medium uppercase tracking-[0.04em] text-[#9a9aa3] flex items-center gap-1.5">
+      {children}
+    </label>
+  );
+}
+
+function TextInput(props: React.InputHTMLAttributes<HTMLInputElement> & { mono?: boolean }) {
+  const { mono, className, ...rest } = props;
+  return (
+    <input
+      {...rest}
+      className={cn(
+        "bg-[#17171b] border border-[#2c2c34] text-[#ececee] rounded-lg px-2.5 py-2 text-[13px] outline-none transition-colors",
+        "focus:border-[oklch(0.84_0.14_82)] focus:shadow-[0_0_0_3px_oklch(0.84_0.14_82/0.14)]",
+        mono && "font-mono tabular-nums",
+        className,
+      )}
+    />
+  );
+}
+
+function CurrencyInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
+  const { className, ...rest } = props;
+  return (
+    <div className="relative flex items-center">
+      <span className="absolute left-2.5 text-[12px] text-[#65656d] font-mono pointer-events-none">$</span>
+      <input
+        {...rest}
+        className={cn(
+          "w-full bg-[#17171b] border border-[#2c2c34] text-[#ececee] rounded-lg pl-9 pr-2.5 py-2 text-[13px] outline-none font-mono tabular-nums transition-colors",
+          "focus:border-[oklch(0.84_0.14_82)] focus:shadow-[0_0_0_3px_oklch(0.84_0.14_82/0.14)]",
+          className,
+        )}
+      />
+    </div>
+  );
+}
+
+function NativeSelect({ children, ...props }: React.SelectHTMLAttributes<HTMLSelectElement>) {
+  const { className, ...rest } = props;
+  return (
+    <select
+      {...rest}
+      className={cn(
+        "appearance-none bg-[#17171b] border border-[#2c2c34] text-[#ececee] rounded-lg pl-2.5 pr-8 py-2 text-[13px] outline-none transition-colors",
+        "focus:border-[oklch(0.84_0.14_82)] focus:shadow-[0_0_0_3px_oklch(0.84_0.14_82/0.14)]",
+        "bg-[url('data:image/svg+xml;utf8,<svg%20xmlns=%22http://www.w3.org/2000/svg%22%20width=%2212%22%20height=%2212%22%20viewBox=%220%200%2024%2024%22%20fill=%22none%22%20stroke=%22%239a9aa3%22%20stroke-width=%222%22><path%20d=%22m6%209%206%206%206-6%22/></svg>')] bg-no-repeat bg-[right_0.625rem_center]",
+        className,
+      )}
+    >
+      {children}
+    </select>
+  );
+}
+
+function TextArea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  const { className, ...rest } = props;
+  return (
+    <textarea
+      {...rest}
+      className={cn(
+        "bg-[#17171b] border border-[#2c2c34] text-[#ececee] rounded-lg px-2.5 py-2 text-[13px] outline-none transition-colors resize-y",
+        "focus:border-[oklch(0.84_0.14_82)] focus:shadow-[0_0_0_3px_oklch(0.84_0.14_82/0.14)]",
+        className,
+      )}
+    />
+  );
+}
+
+function Card({ children, className }: { children: React.ReactNode; className?: string }) {
+  return (
+    <div className={cn("bg-[#111114] border border-[#222228] rounded-[12px] overflow-hidden", className)}>
+      {children}
+    </div>
+  );
+}
+
+function CardHead({
+  title,
+  sub,
+  right,
+  noBorder,
+}: {
+  title: React.ReactNode;
+  sub?: React.ReactNode;
+  right?: React.ReactNode;
+  noBorder?: boolean;
+}) {
+  return (
+    <div className={cn("px-4 sm:px-[18px] py-4 flex gap-3.5 items-center", !noBorder && "border-b border-[#222228]")}>
+      <div className="flex-1 min-w-0">
+        <div className="text-[15px] font-semibold flex items-center gap-2.5">{title}</div>
+        {sub && <div className="text-[12.5px] text-[#9a9aa3] mt-0.5">{sub}</div>}
+      </div>
+      {right && <div className="flex items-center gap-2">{right}</div>}
+    </div>
+  );
+}
+
+function Subsection({
+  title,
+  meta,
+  children,
+  noTopBorder,
+  className,
+}: {
+  title?: React.ReactNode;
+  meta?: React.ReactNode;
+  children: React.ReactNode;
+  noTopBorder?: boolean;
+  className?: string;
+}) {
+  return (
+    <div className={cn("px-4 sm:px-[18px] py-4", !noTopBorder && "border-t border-[#222228] first:border-t-0", className)}>
+      {(title || meta) && (
+        <div className="flex items-center justify-between gap-3 mb-3">
+          {title && <div className="text-[13px] font-semibold flex items-center gap-1.5">{title}</div>}
+          {meta && <div className="text-[12px] text-[#9a9aa3]">{meta}</div>}
+        </div>
+      )}
+      {children}
+    </div>
+  );
+}
+
+// ========== compound display widgets ==========
+function StatCard({
+  label,
+  value,
+  unit,
+  tone = "default",
+  sub,
+}: {
+  label: string;
+  value: React.ReactNode;
+  unit?: string;
+  tone?: "default" | "ok" | "warn" | "err";
+  sub?: React.ReactNode;
+}) {
+  const toneColor: Record<string, string> = {
+    default: "text-[#ececee]",
+    ok: "text-[oklch(0.82_0.12_150)]",
+    warn: "text-[oklch(0.88_0.12_80)]",
+    err: "text-[oklch(0.82_0.14_25)]",
+  };
+  return (
+    <div className="bg-[#111114] border border-[#222228] rounded-[10px] px-4 py-3.5">
+      <div className="text-[11px] uppercase tracking-[0.06em] text-[#65656d] font-semibold">{label}</div>
+      <div className={cn("mt-1.5 text-[26px] font-bold font-mono tabular-nums tracking-[-0.02em] flex items-baseline gap-1.5", toneColor[tone])}>
+        {unit && <span className="text-[13px] text-[#9a9aa3] font-medium">{unit}</span>}
+        {value}
+      </div>
+      {sub && <div className="text-[11.5px] text-[#65656d] mt-1 flex items-center gap-1">{sub}</div>}
+    </div>
+  );
+}
+
+function MoneyRow({
+  cells,
+}: {
+  cells: { label: string; value: string; ccy?: string; final?: boolean; toneClass?: string }[];
+}) {
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-px bg-[#222228] rounded-[10px] overflow-hidden border border-[#222228]">
+      {cells.map((c, i) => (
+        <div
+          key={i}
+          className={cn(
+            "px-3 py-2.5 flex flex-col gap-0.5",
+            c.final ? "bg-[oklch(0.84_0.14_82/0.14)]" : "bg-[#17171b]",
+          )}
+        >
+          <span
+            className={cn(
+              "text-[10.5px] uppercase tracking-[0.06em] font-semibold",
+              c.final ? "text-[oklch(0.92_0.08_82)]" : "text-[#65656d]",
+            )}
+          >
+            {c.label}
+          </span>
+          <span
+            className={cn(
+              "font-mono tabular-nums font-semibold tracking-[-0.01em]",
+              c.final ? "text-[16px] text-[oklch(0.92_0.08_82)]" : "text-[14px]",
+              c.toneClass,
+            )}
+          >
+            {c.ccy && (
+              <span className={cn("font-medium text-[11.5px] mr-1", c.final ? "text-[oklch(0.92_0.08_82)] opacity-75" : "text-[#65656d]")}>
+                {c.ccy}
+              </span>
+            )}
+            {c.value}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ========== group key for review queue ==========
+function reviewGroupKey(localDate: string, today: Date): { key: string; label: string; rangeMeta: string } {
+  const d = parseISO(localDate);
+  const thisWeekStart = startOfWeek(today, { weekStartsOn: 1 });
+  const lastWeekStart = subWeeks(thisWeekStart, 1);
+  const diff = differenceInCalendarDays(thisWeekStart, d);
+  if (diff <= 0 && diff >= -6) {
+    return {
+      key: "this-week",
+      label: "This week",
+      rangeMeta: `${format(thisWeekStart, "MMM d")} – ${format(addDays(thisWeekStart, 6), "MMM d")}`,
+    };
+  }
+  if (d >= lastWeekStart && d < thisWeekStart) {
+    return {
+      key: "last-week",
+      label: "Last week",
+      rangeMeta: `${format(lastWeekStart, "MMM d")} – ${format(addDays(lastWeekStart, 6), "MMM d")}`,
+    };
+  }
+  // Older
+  const monthLabel = format(d, "MMM yyyy");
+  return {
+    key: `m-${format(d, "yyyy-MM")}`,
+    label: "Earlier",
+    rangeMeta: monthLabel,
+  };
+}
+
+// ========== main component ==========
 export default function TeamActivityFeed() {
   const { teamId } = useParams<{ teamId: string }>();
   const { profile } = useAuth();
   const targetId = teamId || profile?.team?.id;
 
-  const [tab, setTab] = useState("review");
+  const [tab, setTab] = useState<"review" | "engagements" | "cycle" | "reports">("review");
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [membersLoading, setMembersLoading] = useState(true);
   const [engagementSearch, setEngagementSearch] = useState("");
   const [memberDrafts, setMemberDrafts] = useState<Record<string, { tier: string; rate: string; paySchedule: string }>>({});
   const [memberSaving, setMemberSaving] = useState<string | null>(null);
 
-  const [reviewScope, setReviewScope] = useState<"needs_review" | "all">("needs_review");
+  const [reviewFilter, setReviewFilter] = useState<ReviewFilter>("all");
   const [reviewOffset, setReviewOffset] = useState(0);
   const [reviewItems, setReviewItems] = useState<ReflectionReviewQueueItem[]>([]);
   const [reviewTotal, setReviewTotal] = useState(0);
   const [reviewLoading, setReviewLoading] = useState(false);
   const [reviewActioning, setReviewActioning] = useState<string | null>(null);
+  const [reviewSearch, setReviewSearch] = useState("");
 
   const [cycleStart, setCycleStart] = useState(getWeekStart(new Date()));
   const [cycleSearch, setCycleSearch] = useState("");
@@ -84,6 +519,9 @@ export default function TeamActivityFeed() {
     () => Boolean(profile?.isSuperAdmin || myRole === "owner" || myRole === "admin"),
     [profile?.isSuperAdmin, myRole],
   );
+
+  // ========== data loaders (unchanged) ==========
+  const reviewScope = reviewFilter === "needs" ? "needs_review" : "all";
 
   const loadMembers = useCallback(async () => {
     if (!targetId) return;
@@ -244,6 +682,7 @@ export default function TeamActivityFeed() {
     void loadReport();
   }, [loadReport]);
 
+  // ========== derived data ==========
   const memberLookup = useMemo(() => {
     const map = new Map<string, TeamMember>();
     members.forEach((member) => map.set(member.userId, member));
@@ -253,11 +692,9 @@ export default function TeamActivityFeed() {
   const filteredMembers = useMemo(() => {
     const query = normalizeSearch(engagementSearch);
     if (!query) return members;
-    return members.filter((member) => {
-      return [member.name, member.email, member.userId].some((value) =>
-        normalizeSearch(value || "").includes(query),
-      );
-    });
+    return members.filter((member) =>
+      [member.name, member.email, member.userId].some((value) => normalizeSearch(value || "").includes(query)),
+    );
   }, [members, engagementSearch]);
 
   const filteredCompMembers = useMemo(() => {
@@ -265,9 +702,7 @@ export default function TeamActivityFeed() {
     const query = normalizeSearch(cycleSearch);
     if (!query) return comp.members || [];
     return (comp.members || []).filter((member) =>
-      [member.name, member.email, member.userId].some((value) =>
-        normalizeSearch(value || "").includes(query),
-      ),
+      [member.name, member.email, member.userId].some((value) => normalizeSearch(value || "").includes(query)),
     );
   }, [comp, cycleSearch]);
 
@@ -278,11 +713,46 @@ export default function TeamActivityFeed() {
       const invoice = item.invoice;
       const member = memberLookup.get(invoice.userId);
       return [invoice.id, invoice.userId, member?.name || "", member?.email || ""]
-        .map((value) => normalizeSearch(value))
-        .some((value) => value.includes(query));
+        .map((v) => normalizeSearch(v))
+        .some((v) => v.includes(query));
     });
   }, [invoices, cycleSearch, memberLookup]);
 
+  // Filter review items locally for status tabs (server still returns based on scope)
+  const visibleReviewItems = useMemo(() => {
+    const q = normalizeSearch(reviewSearch);
+    return reviewItems.filter((it) => {
+      if (q && !`${it.userName || ""} ${it.localDate}`.toLowerCase().includes(q)) return false;
+      if (reviewFilter === "approved") return it.reviewStatus === "approved";
+      if (reviewFilter === "changes") return it.reviewStatus === "changes_requested" || it.reviewStatus === "discussion_required";
+      if (reviewFilter === "needs") return it.reviewStatus === "pending";
+      return true;
+    });
+  }, [reviewItems, reviewFilter, reviewSearch]);
+
+  const reviewCounts = useMemo(() => {
+    const counts = { needs: 0, all: reviewItems.length, approved: 0, changes: 0 };
+    reviewItems.forEach((it) => {
+      if (it.reviewStatus === "pending") counts.needs += 1;
+      else if (it.reviewStatus === "approved") counts.approved += 1;
+      else counts.changes += 1;
+    });
+    return counts;
+  }, [reviewItems]);
+
+  // group review items by week bucket
+  const reviewGroups = useMemo(() => {
+    const today = new Date();
+    const groups = new Map<string, { label: string; rangeMeta: string; items: ReflectionReviewQueueItem[] }>();
+    visibleReviewItems.forEach((it) => {
+      const g = reviewGroupKey(it.localDate, today);
+      if (!groups.has(g.key)) groups.set(g.key, { label: g.label, rangeMeta: g.rangeMeta, items: [] });
+      groups.get(g.key)!.items.push(it);
+    });
+    return Array.from(groups.entries()).map(([key, v]) => ({ key, ...v }));
+  }, [visibleReviewItems]);
+
+  // ========== mutators ==========
   const handleReview = async (sessionId: string, status: SessionReviewStatus) => {
     setReviewActioning(sessionId);
     try {
@@ -338,8 +808,7 @@ export default function TeamActivityFeed() {
       await timeTrackingApi.updateCompensationSettings(targetId, {
         teamTimezone: settingsDraft.teamTimezone || settings.teamTimezone,
         cycleAmountMode:
-          (settingsDraft.cycleAmountMode as TeamCompensationSettings["cycleAmountMode"]) ||
-          settings.cycleAmountMode,
+          (settingsDraft.cycleAmountMode as TeamCompensationSettings["cycleAmountMode"]) || settings.cycleAmountMode,
         cycleAnchorDate: settingsDraft.cycleAnchorDate || settings.cycleAnchorDate,
         currencyCode: (settingsDraft.currencyCode || settings.currencyCode).toUpperCase(),
         videoBonusCapSeconds: parseNonNegative("videoBonusCapSeconds", settings.videoBonusCapSeconds),
@@ -445,430 +914,1129 @@ export default function TeamActivityFeed() {
     }
   };
 
-  if (!targetId) return <div className="p-6">No team selected.</div>;
+  if (!targetId) return <div className="p-6 text-[#ececee]">No team selected.</div>;
 
-  const reviewStart = reviewTotal === 0 ? 0 : reviewOffset + 1;
-  const reviewEnd = Math.min(reviewOffset + REVIEW_PAGE_SIZE, reviewTotal);
+  // ========== render ==========
+  const cycleEnd = format(addDays(parseISO(cycleStart), 13), "yyyy-MM-dd");
 
   return (
-    <div className="mx-auto w-full max-w-7xl p-4 sm:p-6 space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold">Review & Compensation</h1>
-          <p className="text-sm text-muted-foreground">Tiered cycles, manager decisions, invoice acceptance.</p>
+    <div className="bg-[#0a0a0c] text-[#ececee] min-h-full font-[Inter,ui-sans-serif,system-ui,sans-serif] text-[14px]">
+      <main className="mx-auto w-full max-w-[1200px] px-4 sm:px-7 pt-6 pb-20">
+        {/* Page head */}
+        <div className="flex items-end justify-between gap-5 mb-[18px] flex-wrap">
+          <div>
+            <h1 className="text-[22px] font-bold tracking-[-0.01em] m-0">Review &amp; Compensation</h1>
+            <p className="text-[#9a9aa3] mt-1 text-[13.5px]">Tiered cycles, manager decisions, invoice acceptance.</p>
+          </div>
+          <Btn asChild>
+            <Link to="/activity">
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Back to Activity Overview
+            </Link>
+          </Btn>
         </div>
-        <Button variant="outline" asChild>
-          <Link to="/activity">Back to Activity Overview</Link>
-        </Button>
-      </div>
 
-      <Tabs value={tab} onValueChange={setTab} className="space-y-4">
-        <TabsList className="grid w-full grid-cols-4">
-          <TabsTrigger value="review">Review Queue</TabsTrigger>
-          <TabsTrigger value="engagements">Engagements</TabsTrigger>
-          <TabsTrigger value="cycle">Cycle & Invoices</TabsTrigger>
-          <TabsTrigger value="reports">Reports</TabsTrigger>
-        </TabsList>
+        {/* Sub-tabs (chip style) */}
+        <nav className="inline-flex bg-[#111114] border border-[#222228] p-[3px] rounded-[10px] gap-0.5 mb-5" role="tablist">
+          {(
+            [
+              {
+                id: "review",
+                label: "Review Queue",
+                count: reviewCounts.needs > 0 ? reviewCounts.needs : reviewItems.length,
+                dangerDot: reviewCounts.needs > 0,
+              },
+              { id: "engagements", label: "Engagements", count: undefined, dangerDot: false },
+              {
+                id: "cycle",
+                label: "Cycle & Invoices",
+                count: invoices.length || undefined,
+                dangerDot: invoices.some((i) => i.invoice.status === "manager_approved"),
+              },
+              { id: "reports", label: "Reports", count: undefined, dangerDot: false },
+            ] as const
+          ).map((t) => {
+            const active = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                onClick={() => setTab(t.id as typeof tab)}
+                className={cn(
+                  "px-3.5 py-[7px] rounded-[7px] text-[12.5px] font-medium inline-flex items-center gap-1.5 transition-colors",
+                  active ? "bg-[#1f1f25] text-[#ececee] shadow-[inset_0_0_0_1px_#2c2c34]" : "text-[#9a9aa3] hover:text-[#ececee]",
+                )}
+              >
+                {t.label}
+                {typeof t.count === "number" && t.count > 0 && (
+                  <span
+                    className={cn(
+                      "text-[10.5px] px-1.5 py-px rounded-full",
+                      active ? "bg-[oklch(0.84_0.14_82/0.14)] text-[oklch(0.92_0.08_82)]" : "bg-[#1f1f25] text-[#9a9aa3]",
+                    )}
+                  >
+                    {t.count}
+                  </span>
+                )}
+                {t.dangerDot && <span className="w-1.5 h-1.5 rounded-full bg-[oklch(0.82_0.14_80)]" />}
+              </button>
+            );
+          })}
+        </nav>
 
-        <TabsContent value="review" className="space-y-4">
-          {!canManage ? (
-            <Card><CardHeader><CardTitle>Access restricted</CardTitle></CardHeader></Card>
-          ) : (
-            <Card>
-              <CardHeader className="flex-row items-center justify-between">
-                <CardTitle>Reflection Review Queue</CardTitle>
-                <div className="flex gap-2">
-                  <Button size="sm" variant={reviewScope === "needs_review" ? "default" : "outline"} onClick={() => { setReviewOffset(0); setReviewScope("needs_review"); }}>Needs Review</Button>
-                  <Button size="sm" variant={reviewScope === "all" ? "default" : "outline"} onClick={() => { setReviewOffset(0); setReviewScope("all"); }}>All</Button>
-                </div>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                {reviewLoading && <div>Loading queue...</div>}
-                {!reviewLoading && reviewItems.length === 0 && <div className="text-sm text-muted-foreground">No review items.</div>}
-                {reviewItems.map((item) => (
-                  <div key={item.sessionId} className="border rounded p-3 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="font-medium text-sm">{item.userName} · {item.localDate} · Session {item.sessionNumber}</div>
-                      <Badge variant="secondary">{item.reviewStatus.replace(/_/g, " ")}</Badge>
-                    </div>
-                    <div className="text-xs text-muted-foreground">{Math.round(item.totalDurationSeconds / 60)} minutes tracked</div>
-                    <div className="flex gap-2">
-                      <Button size="sm" disabled={reviewActioning === item.sessionId} onClick={() => handleReview(item.sessionId, "approved")}>Approve</Button>
-                      <Button size="sm" variant="outline" disabled={reviewActioning === item.sessionId} onClick={() => handleReview(item.sessionId, "changes_requested")}>Changes</Button>
-                      <Button size="sm" variant="outline" disabled={reviewActioning === item.sessionId} onClick={() => handleReview(item.sessionId, "discussion_required")}>Discussion</Button>
-                    </div>
-                  </div>
-                ))}
-                <div className="flex items-center justify-between text-sm">
-                  <span className="text-muted-foreground">Showing {reviewStart}-{reviewEnd} of {reviewTotal}</span>
-                  <div className="flex gap-2">
-                    <Button size="sm" variant="outline" disabled={reviewOffset === 0} onClick={() => setReviewOffset((v) => Math.max(0, v - REVIEW_PAGE_SIZE))}>Previous</Button>
-                    <Button size="sm" variant="outline" disabled={reviewOffset + REVIEW_PAGE_SIZE >= reviewTotal} onClick={() => setReviewOffset((v) => v + REVIEW_PAGE_SIZE)}>Next</Button>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          )}
-        </TabsContent>
-
-        <TabsContent value="engagements" className="space-y-4">
-          {!canManage ? (
-            <Card><CardHeader><CardTitle>Access restricted</CardTitle></CardHeader></Card>
-          ) : (
-            <>
+        {/* ═══════════════ REVIEW QUEUE ═══════════════ */}
+        {tab === "review" && (
+          <section>
+            {!canManage ? (
               <Card>
-                <CardHeader>
-                  <CardTitle>Compensation Settings</CardTitle>
-                  <CardDescription>Tier rates, timezone, and cycle amount mode.</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  {settingsLoading && <div>Loading settings...</div>}
-                  {!settingsLoading && (
-                    <>
-                      <div className="grid gap-2 md:grid-cols-3">
-                        <div className="space-y-1">
-                          <Label>Timezone</Label>
-                          <Input value={settingsDraft.teamTimezone || ""} onChange={(e) => setSettingsDraft((prev) => ({ ...prev, teamTimezone: e.target.value }))} />
+                <CardHead title="Access restricted" />
+              </Card>
+            ) : (
+              <Card>
+                <CardHead
+                  noBorder
+                  title="Reflection Review Queue"
+                  sub="Approve or request changes on tracked reflection sessions."
+                />
+                <div className="px-4 sm:px-[18px] py-3 border-t border-[#222228]">
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <FilterChip active={reviewFilter === "needs"} onClick={() => { setReviewFilter("needs"); setReviewOffset(0); }} count={reviewCounts.needs}>
+                        Needs review
+                      </FilterChip>
+                      <FilterChip active={reviewFilter === "all"} onClick={() => { setReviewFilter("all"); setReviewOffset(0); }} count={reviewCounts.all}>
+                        All
+                      </FilterChip>
+                      <FilterChip active={reviewFilter === "approved"} onClick={() => setReviewFilter("approved")} count={reviewCounts.approved}>
+                        Approved
+                      </FilterChip>
+                      <FilterChip active={reviewFilter === "changes"} onClick={() => setReviewFilter("changes")} count={reviewCounts.changes}>
+                        Changes requested
+                      </FilterChip>
+                    </div>
+                    <div className="flex-1" />
+                    <SearchInput value={reviewSearch} onChange={setReviewSearch} placeholder="Search by member or date" />
+                  </div>
+                </div>
+
+                {/* Grouped review rows */}
+                <div className="flex flex-col">
+                  {reviewLoading && (
+                    <div className="px-[18px] py-6 text-[13px] text-[#9a9aa3] flex items-center gap-2">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading queue…
+                    </div>
+                  )}
+                  {!reviewLoading && reviewGroups.length === 0 && (
+                    <div className="px-[18px] py-8 text-[13px] text-[#9a9aa3]">No matching review items.</div>
+                  )}
+                  {reviewGroups.map((group) => {
+                    const totalSeconds = group.items.reduce((s, it) => s + (it.totalDurationSeconds || 0), 0);
+                    return (
+                      <div key={group.key}>
+                        <div className="px-4 sm:px-[18px] py-2.5 bg-[#17171b] border-t border-[#222228] flex justify-between items-center text-[11px] uppercase tracking-[0.06em] text-[#65656d] font-semibold">
+                          <span>
+                            {group.label} · {group.rangeMeta}
+                          </span>
+                          <span className="font-mono normal-case tracking-normal text-[#9a9aa3] text-[11.5px] font-medium">
+                            {group.items.length} session{group.items.length === 1 ? "" : "s"} · {fmtMinutes(totalSeconds)} tracked
+                          </span>
                         </div>
-                        <div className="space-y-1">
-                          <Label>Cycle Amount Mode</Label>
-                          <Select value={settingsDraft.cycleAmountMode || "monthly_div_2"} onValueChange={(value) => setSettingsDraft((prev) => ({ ...prev, cycleAmountMode: value }))}>
-                            <SelectTrigger><SelectValue /></SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="monthly_div_2">monthly_div_2</SelectItem>
-                              <SelectItem value="day_prorata">day_prorata</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        <div className="space-y-1">
-                          <Label>Currency</Label>
-                          <Input value={settingsDraft.currencyCode || ""} onChange={(e) => setSettingsDraft((prev) => ({ ...prev, currencyCode: e.target.value.toUpperCase() }))} />
-                        </div>
-                      </div>
-                      <div className="grid gap-2 md:grid-cols-3">
-                        <div className="space-y-1">
-                          <Label>Cycle Anchor Date</Label>
-                          <Input value={settingsDraft.cycleAnchorDate || ""} onChange={(e) => setSettingsDraft((prev) => ({ ...prev, cycleAnchorDate: e.target.value }))} placeholder="YYYY-MM-DD" />
-                        </div>
-                        <div className="space-y-1">
-                          <Label>Part-Time Target Hours</Label>
-                          <Input type="number" value={settingsDraft.partTimeTargetHours || ""} onChange={(e) => setSettingsDraft((prev) => ({ ...prev, partTimeTargetHours: e.target.value }))} />
-                        </div>
-                        <div className="space-y-1">
-                          <Label>Full-Time Target Hours</Label>
-                          <Input type="number" value={settingsDraft.fullTimeTargetHours || ""} onChange={(e) => setSettingsDraft((prev) => ({ ...prev, fullTimeTargetHours: e.target.value }))} />
-                        </div>
-                      </div>
-                      <div className="grid gap-2 md:grid-cols-3">
-                        <div className="space-y-1">
-                          <Label>Part-Time Min Videos</Label>
-                          <Input type="number" value={settingsDraft.partTimeMinApprovedVideos || ""} onChange={(e) => setSettingsDraft((prev) => ({ ...prev, partTimeMinApprovedVideos: e.target.value }))} />
-                        </div>
-                        <div className="space-y-1">
-                          <Label>Full-Time Min Videos</Label>
-                          <Input type="number" value={settingsDraft.fullTimeMinApprovedVideos || ""} onChange={(e) => setSettingsDraft((prev) => ({ ...prev, fullTimeMinApprovedVideos: e.target.value }))} />
-                        </div>
-                        <div className="space-y-1">
-                          <Label>Video Bonus Cap (sec)</Label>
-                          <Input type="number" value={settingsDraft.videoBonusCapSeconds || ""} onChange={(e) => setSettingsDraft((prev) => ({ ...prev, videoBonusCapSeconds: e.target.value }))} />
-                        </div>
-                      </div>
-                      <div className="grid gap-2 md:grid-cols-4">
-                        {tierValues.filter((tier) => tier !== "PROJECT").map((tier) => {
-                          const key = `${tier.toLowerCase()}MonthlyRate`;
+                        {group.items.map((it) => {
+                          const memberRecord = memberLookup.get(it.userId);
+                          const tier = memberRecord?.serviceTier || undefined;
+                          const isApproved = it.reviewStatus === "approved";
+                          const isChanges = it.reviewStatus === "changes_requested";
+                          const isDiscussion = it.reviewStatus === "discussion_required";
+                          const isPending = it.reviewStatus === "pending";
                           return (
-                            <div className="space-y-1" key={tier}>
-                              <Label>{tier} monthly rate</Label>
-                              <Input type="number" value={settingsDraft[key] || ""} onChange={(e) => setSettingsDraft((prev) => ({ ...prev, [key]: e.target.value }))} />
+                            <div
+                              key={it.sessionId}
+                              className="grid items-center gap-3.5 px-4 sm:px-[18px] py-3 border-t border-[#222228] hover:bg-[#17171b] transition-colors"
+                              style={{ gridTemplateColumns: "32px 1fr auto auto auto" }}
+                            >
+                              <Avatar seed={it.userName || it.userId} />
+                              <div className="min-w-0">
+                                <div className="flex items-baseline gap-2 flex-wrap">
+                                  <span className="text-[13.5px] font-medium text-[#ececee]">{it.userName || it.userId}</span>
+                                  {tier && <TierChip tier={tier} />}
+                                </div>
+                                <div className="text-[12px] text-[#65656d] flex items-center gap-2 flex-wrap mt-[3px]">
+                                  <span className="font-mono">{it.localDate}</span>
+                                  <span>·</span>
+                                  <span>
+                                    Session{" "}
+                                    <span className="font-mono text-[oklch(0.92_0.08_82)]">{it.sessionNumber}</span>
+                                  </span>
+                                  <span>·</span>
+                                  <span
+                                    className={cn(
+                                      "font-mono font-medium",
+                                      it.totalDurationSeconds > 0 ? "text-[#9a9aa3]" : "text-[#65656d]",
+                                    )}
+                                  >
+                                    {fmtMinutes(it.totalDurationSeconds)} tracked
+                                  </span>
+                                </div>
+                              </div>
+                              {isApproved && (
+                                <Pill variant="ok">
+                                  <StatusDot />
+                                  Approved
+                                </Pill>
+                              )}
+                              {isChanges && (
+                                <Pill variant="warn">
+                                  <StatusDot />
+                                  Changes requested
+                                </Pill>
+                              )}
+                              {isDiscussion && (
+                                <Pill variant="info">
+                                  <StatusDot />
+                                  Discussion
+                                </Pill>
+                              )}
+                              {isPending && (
+                                <Pill variant="muted">
+                                  <StatusDot />
+                                  Pending
+                                </Pill>
+                              )}
+                              <div className="flex gap-1">
+                                {isPending ? (
+                                  <>
+                                    <Btn
+                                      size="sm"
+                                      variant="success"
+                                      disabled={reviewActioning === it.sessionId}
+                                      onClick={() => handleReview(it.sessionId, "approved")}
+                                    >
+                                      <Check className="w-3 h-3" /> Approve
+                                    </Btn>
+                                    <Btn
+                                      size="sm"
+                                      variant="ghost"
+                                      disabled={reviewActioning === it.sessionId}
+                                      onClick={() => handleReview(it.sessionId, "changes_requested")}
+                                      title="Request changes"
+                                    >
+                                      <Pencil className="w-3 h-3" />
+                                    </Btn>
+                                    <Btn
+                                      size="sm"
+                                      variant="ghost"
+                                      disabled={reviewActioning === it.sessionId}
+                                      onClick={() => handleReview(it.sessionId, "discussion_required")}
+                                      title="Open discussion"
+                                    >
+                                      <MessageSquare className="w-3 h-3" />
+                                    </Btn>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Btn
+                                      size="sm"
+                                      variant="ghost"
+                                      disabled={reviewActioning === it.sessionId}
+                                      onClick={() => handleReview(it.sessionId, "discussion_required")}
+                                      title="Open discussion"
+                                    >
+                                      <MessageSquare className="w-3 h-3" /> Discuss
+                                    </Btn>
+                                    <Btn
+                                      size="sm"
+                                      variant="ghost"
+                                      disabled={reviewActioning === it.sessionId}
+                                      onClick={() => handleReview(it.sessionId, "changes_requested")}
+                                      title="Request changes"
+                                    >
+                                      <Pencil className="w-3 h-3" />
+                                    </Btn>
+                                  </>
+                                )}
+                              </div>
+                              <Btn variant="ghost" size="icon" title="Open">
+                                <ChevronRight className="w-3.5 h-3.5" />
+                              </Btn>
                             </div>
                           );
                         })}
                       </div>
-                      <Button onClick={saveSettings} disabled={settingsSaving}>{settingsSaving ? "Saving..." : "Save Settings"}</Button>
-                    </>
-                  )}
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <CardTitle>Team Engagement Tiers</CardTitle>
-                  <CardDescription>Assign service tier, pay schedule, and monthly rate per member.</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-2">
-                  <div className="grid gap-2 md:grid-cols-2">
-                    <div className="space-y-1">
-                      <Label>Search Members</Label>
-                      <Input
-                        value={engagementSearch}
-                        onChange={(e) => setEngagementSearch(e.target.value)}
-                        placeholder="Search by name, email, or user ID"
-                      />
-                    </div>
-                  </div>
-                  {membersLoading && <div>Loading members...</div>}
-                  {!membersLoading && filteredMembers.map((m) => {
-                    const draft = memberDrafts[m.userId] || { tier: "", rate: "", paySchedule: "biweekly" };
-                    return (
-                      <div key={m.userId} className="border rounded p-3 space-y-2">
-                        <div className="font-medium">{m.name} <span className="text-xs text-muted-foreground">({m.email})</span></div>
-                        <div className="grid gap-2 md:grid-cols-4">
-                          <div className="space-y-1">
-                            <Label>Tier</Label>
-                            <Select value={draft.tier || "unset"} onValueChange={(value) => setMemberDrafts((prev) => ({ ...prev, [m.userId]: { ...draft, tier: value === "unset" ? "" : value } }))}>
-                              <SelectTrigger><SelectValue /></SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="unset">unset</SelectItem>
-                                {tierValues.map((tier) => <SelectItem key={tier} value={tier}>{tier}</SelectItem>)}
-                              </SelectContent>
-                            </Select>
-                          </div>
-                          <div className="space-y-1">
-                            <Label>Monthly rate</Label>
-                            <Input type="number" value={draft.rate} onChange={(e) => setMemberDrafts((prev) => ({ ...prev, [m.userId]: { ...draft, rate: e.target.value } }))} />
-                          </div>
-                          <div className="space-y-1">
-                            <Label>Pay schedule</Label>
-                            <Select value={draft.paySchedule || "biweekly"} onValueChange={(value) => setMemberDrafts((prev) => ({ ...prev, [m.userId]: { ...draft, paySchedule: value } }))}>
-                              <SelectTrigger><SelectValue /></SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="biweekly">biweekly</SelectItem>
-                                <SelectItem value="monthly">monthly (2 cycles)</SelectItem>
-                              </SelectContent>
-                            </Select>
-                          </div>
-                          <div className="flex items-end">
-                            <Button onClick={() => saveMember(m)} disabled={memberSaving === m.userId}>{memberSaving === m.userId ? "Saving..." : "Save"}</Button>
-                          </div>
-                        </div>
-                      </div>
                     );
                   })}
-                  {!membersLoading && filteredMembers.length === 0 && (
-                    <div className="text-sm text-muted-foreground">No matching members.</div>
-                  )}
-                </CardContent>
-              </Card>
-            </>
-          )}
-        </TabsContent>
-
-        <TabsContent value="cycle" className="space-y-4">
-          <Card>
-            <CardHeader className="flex-row items-center justify-between">
-              <div>
-                <CardTitle>Cycle Compensation</CardTitle>
-                <CardDescription>Managers can override suggested proration and approve invoices.</CardDescription>
-              </div>
-              <div className="flex gap-2">
-                <Button size="sm" variant="outline" onClick={() => setCycleStart(getWeekStart(subWeeks(new Date(`${cycleStart}T00:00:00`), 1)))}>Previous</Button>
-                <Button size="sm" variant="outline" onClick={() => setCycleStart(getWeekStart(addWeeks(new Date(`${cycleStart}T00:00:00`), 1)))}>Next</Button>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <div className="text-sm text-muted-foreground">Cycle {cycleStart} to {format(addDays(new Date(`${cycleStart}T00:00:00`), 13), "yyyy-MM-dd")}</div>
-              <div className="flex flex-wrap gap-2">
-                <Input
-                  className="max-w-sm"
-                  value={cycleSearch}
-                  onChange={(e) => setCycleSearch(e.target.value)}
-                  placeholder="Search members or invoices by name, email, or user ID"
-                />
-                <Button size="sm" variant="outline" asChild>
-                  <a href={timeTrackingApi.cycleFinancialReportExportUrl(targetId, cycleStart, "pdf", cycleSearch)} target="_blank" rel="noreferrer">Cycle PDF</a>
-                </Button>
-                <Button size="sm" variant="outline" asChild>
-                  <a href={timeTrackingApi.cycleFinancialReportExportUrl(targetId, cycleStart, "csv", cycleSearch)} target="_blank" rel="noreferrer">Cycle CSV</a>
-                </Button>
-              </div>
-              {compLoading && <div>Loading cycle...</div>}
-              {!canManage && <div className="text-sm text-muted-foreground">Manager cycle controls are hidden for member view. Use Cycle PDF/CSV for your own cycle section.</div>}
-              {!compLoading && canManage && !comp && <div>No cycle data.</div>}
-              {comp && (
-                <>
-                  <div className="grid gap-2 md:grid-cols-4">
-                    <Card><CardContent className="pt-4"><div className="text-xs text-muted-foreground">Assigned</div><div className="text-xl font-semibold">{comp.summary.assignedUsers}</div></CardContent></Card>
-                    <Card><CardContent className="pt-4"><div className="text-xs text-muted-foreground">Full Total</div><div className="text-xl font-semibold">{comp.summary.currencyCode} {comp.summary.totalFullTierAmount.toFixed(2)}</div></CardContent></Card>
-                    <Card><CardContent className="pt-4"><div className="text-xs text-muted-foreground">Suggested Total</div><div className="text-xl font-semibold">{comp.summary.currencyCode} {comp.summary.totalSuggestedProratedAmount.toFixed(2)}</div></CardContent></Card>
-                    <Card><CardContent className="pt-4"><div className="text-xs text-muted-foreground">Variance</div><div className="text-xl font-semibold">{comp.summary.currencyCode} {comp.summary.totalVarianceAmount.toFixed(2)}</div></CardContent></Card>
-                  </div>
-                  <div className="space-y-2">
-                    {filteredCompMembers.map((m) => {
-                      const draft = decisionDrafts[m.userId] || { amount: "", reason: "" };
-                      const finalAmount = typeof m.managerFinalAmount === "number" ? m.managerFinalAmount : m.managerDefaultAmount;
-                      return (
-                        <div key={m.userId} className="border rounded p-3 space-y-2">
-                          <div className="flex items-center justify-between gap-2">
-                            <div>
-                              <div className="font-medium">{m.name}</div>
-                              <div className="text-xs text-muted-foreground">
-                                {m.email} · tier {m.serviceTier || "unset"} · schedule {m.paySchedule || "biweekly"} · output {m.outputAchieved}/{m.outputTarget || 0}
-                              </div>
-                            </div>
-                            <div className="text-sm flex flex-wrap gap-2">
-                              <span>Full {m.currencyCode} {m.fullTierAmount.toFixed(2)}</span>
-                              <span title="Suggested only; manager makes final decision.">Suggested {m.currencyCode} {m.suggestedProratedAmount.toFixed(2)}</span>
-                              <span>Default {m.currencyCode} {m.managerDefaultAmount.toFixed(2)}</span>
-                              <span>Final {m.currencyCode} {finalAmount.toFixed(2)}</span>
-                            </div>
-                          </div>
-                          <div className="grid gap-2 md:grid-cols-2 text-xs text-muted-foreground">
-                            <div>
-                              Hours: {(m.approvedSessionSeconds / 3600).toFixed(2)}h session + {(m.approvedVideoBonusSeconds / 3600).toFixed(2)}h video = {(m.compensatedHours || 0).toFixed(2)}h
-                              {typeof m.targetHours === "number" ? ` / target ${m.targetHours.toFixed(2)}h` : ""} (ratio {(m.hoursRatio || 0).toFixed(2)})
-                            </div>
-                            <div>
-                              Videos: {m.approvedVideoSummaries}/{m.minimumVideos || 0} (ratio {(m.videoRatio || 0).toFixed(2)}) → suggested ratio {(m.suggestedRatio || 0).toFixed(2)}
-                            </div>
-                          </div>
-                          {m.paySchedule === "monthly" && !m.invoiceGenerationEligible && (
-                            <div className="text-xs text-amber-600">Monthly schedule accrual cycle: invoice will be generated on the second cycle of the pair.</div>
-                          )}
-                          {canManage && (
-                            <div className="grid gap-2 md:grid-cols-3">
-                              <div className="space-y-1">
-                                <Label>Manager Final Amount</Label>
-                                <Input type="number" value={draft.amount} onChange={(e) => setDecisionDrafts((prev) => ({ ...prev, [m.userId]: { ...draft, amount: e.target.value } }))} />
-                              </div>
-                              <div className="space-y-1 md:col-span-2">
-                                <Label>Decision Reason</Label>
-                                <Textarea value={draft.reason} onChange={(e) => setDecisionDrafts((prev) => ({ ...prev, [m.userId]: { ...draft, reason: e.target.value } }))} />
-                              </div>
-                              <div className="md:col-span-3">
-                                <Button size="sm" onClick={() => saveDecision(m.userId)} disabled={decisionSaving === m.userId}>{decisionSaving === m.userId ? "Saving..." : "Save Decision"}</Button>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                  {filteredCompMembers.length === 0 && <div className="text-sm text-muted-foreground">No matching cycle members.</div>}
-                  {canManage && <div className="flex justify-end"><Button onClick={approveCycle} disabled={approvingCycle}>{approvingCycle ? "Approving..." : "Approve Cycle & Generate Invoices"}</Button></div>}
-                </>
-              )}
-            </CardContent>
-          </Card>
-
-          {canManage && (
-            <Card>
-              <CardHeader><CardTitle>Project Tier Deliverables</CardTitle></CardHeader>
-              <CardContent className="space-y-3">
-                <div className="grid gap-2 md:grid-cols-4">
-                  <div className="space-y-1">
-                    <Label>User</Label>
-                    <Select value={newDeliverable.userId} onValueChange={(value) => setNewDeliverable((prev) => ({ ...prev, userId: value }))}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>{members.map((m) => <SelectItem key={m.userId} value={m.userId}>{m.name}</SelectItem>)}</SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-1"><Label>Title</Label><Input value={newDeliverable.title} onChange={(e) => setNewDeliverable((prev) => ({ ...prev, title: e.target.value }))} /></div>
-                  <div className="space-y-1"><Label>Fixed Fee</Label><Input type="number" value={newDeliverable.fixedFee} onChange={(e) => setNewDeliverable((prev) => ({ ...prev, fixedFee: e.target.value }))} /></div>
-                  <div className="space-y-1">
-                    <Label>Status</Label>
-                    <Select value={newDeliverable.status} onValueChange={(value) => setNewDeliverable((prev) => ({ ...prev, status: value }))}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="pending">pending</SelectItem>
-                        <SelectItem value="accepted">accepted</SelectItem>
-                        <SelectItem value="rejected">rejected</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
                 </div>
-                <Button onClick={addDeliverable} disabled={deliverableSaving}>{deliverableSaving ? "Saving..." : "Add Deliverable"}</Button>
-                <div className="space-y-1">
-                  {deliverablesLoading && <div>Loading deliverables...</div>}
-                  {!deliverablesLoading && deliverables.length === 0 && <div className="text-sm text-muted-foreground">No deliverables for this cycle.</div>}
-                  {deliverables.map((d) => <div key={d.id} className="text-sm border rounded p-2">{d.title} · {d.userId} · {d.currencyCode} {d.fixedFee.toFixed(2)} · {d.status}</div>)}
-                </div>
-              </CardContent>
-            </Card>
-          )}
 
-          <Card>
-            <CardHeader><CardTitle>Invoice Drafts</CardTitle></CardHeader>
-            <CardContent className="space-y-2">
-              {invoicesLoading && <div>Loading invoices...</div>}
-              {!invoicesLoading && filteredInvoices.length === 0 && <div className="text-sm text-muted-foreground">No invoices for this cycle yet.</div>}
-              {filteredInvoices.map((item) => {
-                const inv = item.invoice;
-                const canAccept = inv.userId === profile?.id && inv.status === "manager_approved";
-                const canExport = canManage || inv.userId === profile?.id;
-                const member = memberLookup.get(inv.userId);
-                return (
-                  <div key={inv.id} className="border rounded p-3 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <div className="font-medium">{member?.name || inv.userId} · {inv.currencyCode} {inv.totalAmount.toFixed(2)}</div>
-                        <div className="text-xs text-muted-foreground">{inv.cycleStart} → {inv.cycleEnd} · {inv.status} · {inv.paySchedule}</div>
-                      </div>
-                      <div className="flex gap-2">
-                        {canExport && (
-                          <>
-                            <Button size="sm" variant="outline" asChild>
-                              <a href={timeTrackingApi.compensationInvoiceExportUrl(targetId, inv.id, "pdf")} target="_blank" rel="noreferrer">PDF</a>
-                            </Button>
-                            <Button size="sm" variant="outline" asChild>
-                              <a href={timeTrackingApi.compensationInvoiceExportUrl(targetId, inv.id, "csv")} target="_blank" rel="noreferrer">CSV</a>
-                            </Button>
-                          </>
-                        )}
-                        {canAccept && <Button size="sm" onClick={() => acceptInvoice(inv.id)} disabled={acceptingInvoiceId === inv.id}>{acceptingInvoiceId === inv.id ? "Accepting..." : "Accept Invoice"}</Button>}
-                      </div>
+                {/* Pagination footer */}
+                {reviewTotal > REVIEW_PAGE_SIZE && (
+                  <div className="px-4 sm:px-[18px] py-3 border-t border-[#222228] flex items-center justify-between text-[12.5px]">
+                    <span className="text-[#65656d]">
+                      Showing {reviewTotal === 0 ? 0 : reviewOffset + 1}–{Math.min(reviewOffset + REVIEW_PAGE_SIZE, reviewTotal)} of {reviewTotal}
+                    </span>
+                    <div className="flex gap-2">
+                      <Btn size="sm" disabled={reviewOffset === 0} onClick={() => setReviewOffset((v) => Math.max(0, v - REVIEW_PAGE_SIZE))}>
+                        <ChevronLeft className="w-3 h-3" /> Previous
+                      </Btn>
+                      <Btn
+                        size="sm"
+                        disabled={reviewOffset + REVIEW_PAGE_SIZE >= reviewTotal}
+                        onClick={() => setReviewOffset((v) => v + REVIEW_PAGE_SIZE)}
+                      >
+                        Next <ChevronRight className="w-3 h-3" />
+                      </Btn>
                     </div>
-                    <div className="text-xs space-y-1">
-                      {item.lines.map((line) => (
-                        <div key={line.id}>
-                          {line.description} · tier {line.serviceTier || "-"} · hours {line.compensatedHours.toFixed(2)} / target {line.targetHours.toFixed(2)} · videos {line.minimumVideos} · total {inv.currencyCode} {line.totalAmount.toFixed(2)}
+                  </div>
+                )}
+              </Card>
+            )}
+          </section>
+        )}
+
+        {/* ═══════════════ ENGAGEMENTS ═══════════════ */}
+        {tab === "engagements" && (
+          <section className="space-y-3.5">
+            {!canManage ? (
+              <Card>
+                <CardHead title="Access restricted" />
+              </Card>
+            ) : (
+              <>
+                <Card>
+                  <CardHead
+                    title="Cycle defaults"
+                    sub="Timezone, anchor date, targets, and amount-mode applied org-wide."
+                    right={
+                      <Btn variant="primary" onClick={saveSettings} disabled={settingsSaving}>
+                        {settingsSaving ? <Loader2 className="w-3 h-3 animate-spin" /> : null}
+                        {settingsSaving ? "Saving…" : "Save settings"}
+                      </Btn>
+                    }
+                  />
+
+                  {settingsLoading && (
+                    <Subsection>
+                      <div className="text-[13px] text-[#9a9aa3] flex items-center gap-2">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading settings…
+                      </div>
+                    </Subsection>
+                  )}
+
+                  {!settingsLoading && (
+                    <>
+                      <Subsection title="Scheduling" meta="Controls when cycles start and how amounts are computed.">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                          <div className="flex flex-col gap-1.5">
+                            <FieldLabel>Timezone</FieldLabel>
+                            <TextInput
+                              value={settingsDraft.teamTimezone || ""}
+                              onChange={(e) => setSettingsDraft((p) => ({ ...p, teamTimezone: e.target.value }))}
+                              placeholder="Europe/Paris"
+                            />
+                          </div>
+                          <div className="flex flex-col gap-1.5">
+                            <FieldLabel>Cycle amount mode</FieldLabel>
+                            <NativeSelect
+                              value={settingsDraft.cycleAmountMode || "monthly_div_2"}
+                              onChange={(e) => setSettingsDraft((p) => ({ ...p, cycleAmountMode: e.target.value }))}
+                            >
+                              <option value="monthly_div_2">monthly_div_2</option>
+                              <option value="day_prorata">day_prorata</option>
+                            </NativeSelect>
+                            <span className="text-[11.5px] text-[#65656d]">How a monthly rate is split per cycle.</span>
+                          </div>
+                          <div className="flex flex-col gap-1.5">
+                            <FieldLabel>Currency</FieldLabel>
+                            <TextInput
+                              value={settingsDraft.currencyCode || ""}
+                              onChange={(e) => setSettingsDraft((p) => ({ ...p, currencyCode: e.target.value.toUpperCase() }))}
+                              placeholder="USD"
+                            />
+                          </div>
+                          <div className="flex flex-col gap-1.5">
+                            <FieldLabel>Cycle anchor date</FieldLabel>
+                            <TextInput
+                              mono
+                              value={settingsDraft.cycleAnchorDate || ""}
+                              onChange={(e) => setSettingsDraft((p) => ({ ...p, cycleAnchorDate: e.target.value }))}
+                              placeholder="YYYY-MM-DD"
+                            />
+                          </div>
+                          <div className="flex flex-col gap-1.5">
+                            <FieldLabel>Video bonus cap (sec)</FieldLabel>
+                            <TextInput
+                              mono
+                              value={settingsDraft.videoBonusCapSeconds || ""}
+                              onChange={(e) => setSettingsDraft((p) => ({ ...p, videoBonusCapSeconds: e.target.value }))}
+                            />
+                          </div>
+                          <div />
+                        </div>
+                      </Subsection>
+
+                      <Subsection title="Targets" meta="Hour and video thresholds used by proration.">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                          <div className="flex flex-col gap-1.5">
+                            <FieldLabel>Part-time target hours</FieldLabel>
+                            <TextInput mono value={settingsDraft.partTimeTargetHours || ""} onChange={(e) => setSettingsDraft((p) => ({ ...p, partTimeTargetHours: e.target.value }))} />
+                          </div>
+                          <div className="flex flex-col gap-1.5">
+                            <FieldLabel>Full-time target hours</FieldLabel>
+                            <TextInput mono value={settingsDraft.fullTimeTargetHours || ""} onChange={(e) => setSettingsDraft((p) => ({ ...p, fullTimeTargetHours: e.target.value }))} />
+                          </div>
+                          <div className="flex flex-col gap-1.5">
+                            <FieldLabel>Part-time min videos</FieldLabel>
+                            <TextInput mono value={settingsDraft.partTimeMinApprovedVideos || ""} onChange={(e) => setSettingsDraft((p) => ({ ...p, partTimeMinApprovedVideos: e.target.value }))} />
+                          </div>
+                          <div className="flex flex-col gap-1.5">
+                            <FieldLabel>Full-time min videos</FieldLabel>
+                            <TextInput mono value={settingsDraft.fullTimeMinApprovedVideos || ""} onChange={(e) => setSettingsDraft((p) => ({ ...p, fullTimeMinApprovedVideos: e.target.value }))} />
+                          </div>
+                        </div>
+                      </Subsection>
+
+                      <Subsection
+                        title={
+                          <>
+                            Tier rates <Pill variant="muted" className="ml-1.5 font-mono">{(settingsDraft.currencyCode || "USD")} / month</Pill>
+                          </>
+                        }
+                        meta="Monthly rates per service tier T1 – T8."
+                      >
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                          {(["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8"] as const).map((tier) => {
+                            const key = `${tier.toLowerCase()}MonthlyRate`;
+                            return (
+                              <div className="flex flex-col gap-1.5" key={tier}>
+                                <FieldLabel>
+                                  <TierChip tier={tier} />
+                                </FieldLabel>
+                                <CurrencyInput
+                                  value={settingsDraft[key] || ""}
+                                  onChange={(e) => setSettingsDraft((p) => ({ ...p, [key]: e.target.value }))}
+                                />
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </Subsection>
+                    </>
+                  )}
+                </Card>
+
+                {/* Team engagement table */}
+                <Card>
+                  <CardHead
+                    title="Team engagement tiers"
+                    sub="Assign service tier, pay schedule, and monthly rate per member."
+                    right={
+                      <SearchInput
+                        value={engagementSearch}
+                        onChange={setEngagementSearch}
+                        placeholder="Search by name, email, or user ID"
+                        className="max-w-[280px]"
+                      />
+                    }
+                  />
+                  <div className="flex flex-col">
+                    {/* Header row */}
+                    <div
+                      className="grid items-center gap-3 px-4 sm:px-[18px] py-2.5 bg-[#17171b]"
+                      style={{ gridTemplateColumns: "minmax(220px,1.3fr) 130px 160px 160px auto" }}
+                    >
+                      {["Member", "Tier", "Monthly rate", "Pay schedule", ""].map((h, i) => (
+                        <div key={i} className="text-[11px] uppercase tracking-[0.06em] text-[#65656d] font-semibold">
+                          {h}
                         </div>
                       ))}
+                    </div>
+
+                    {membersLoading && (
+                      <div className="px-[18px] py-6 text-[13px] text-[#9a9aa3] flex items-center gap-2">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading members…
+                      </div>
+                    )}
+
+                    {!membersLoading &&
+                      filteredMembers.map((m) => {
+                        const draft = memberDrafts[m.userId] || { tier: "", rate: "", paySchedule: "biweekly" };
+                        const isSaving = memberSaving === m.userId;
+                        return (
+                          <div
+                            key={m.userId}
+                            className="grid items-center gap-3 px-4 sm:px-[18px] py-3 border-t border-[#222228]"
+                            style={{ gridTemplateColumns: "minmax(220px,1.3fr) 130px 160px 160px auto" }}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <Avatar seed={m.name || m.email || m.userId} />
+                              <div className="min-w-0">
+                                <div className="text-[13.5px] font-medium">{m.name}</div>
+                                <div className="text-[11.5px] text-[#65656d] truncate">{m.email}</div>
+                              </div>
+                            </div>
+                            <div>
+                              <NativeSelect
+                                value={draft.tier || "unset"}
+                                onChange={(e) =>
+                                  setMemberDrafts((prev) => ({
+                                    ...prev,
+                                    [m.userId]: { ...draft, tier: e.target.value === "unset" ? "" : e.target.value },
+                                  }))
+                                }
+                              >
+                                <option value="unset">unset</option>
+                                {tierValues.map((t) => (
+                                  <option key={t} value={t}>
+                                    {t}
+                                  </option>
+                                ))}
+                              </NativeSelect>
+                            </div>
+                            <div>
+                              <CurrencyInput
+                                value={draft.rate}
+                                onChange={(e) =>
+                                  setMemberDrafts((prev) => ({ ...prev, [m.userId]: { ...draft, rate: e.target.value } }))
+                                }
+                                placeholder="—"
+                              />
+                            </div>
+                            <div>
+                              <NativeSelect
+                                value={draft.paySchedule || "biweekly"}
+                                onChange={(e) =>
+                                  setMemberDrafts((prev) => ({
+                                    ...prev,
+                                    [m.userId]: { ...draft, paySchedule: e.target.value },
+                                  }))
+                                }
+                              >
+                                <option value="biweekly">biweekly</option>
+                                <option value="monthly">monthly (2 cycles)</option>
+                              </NativeSelect>
+                            </div>
+                            <div>
+                              <Btn variant="primary" size="sm" disabled={isSaving} onClick={() => saveMember(m)}>
+                                {isSaving ? <Loader2 className="w-3 h-3 animate-spin" /> : null}
+                                {isSaving ? "Saving…" : "Save"}
+                              </Btn>
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                    {!membersLoading && filteredMembers.length === 0 && (
+                      <div className="px-[18px] py-6 text-[13px] text-[#9a9aa3]">No matching members.</div>
+                    )}
+                  </div>
+                </Card>
+              </>
+            )}
+          </section>
+        )}
+
+        {/* ═══════════════ CYCLE & INVOICES ═══════════════ */}
+        {tab === "cycle" && (
+          <section className="space-y-3.5">
+            <Card>
+              <CardHead
+                noBorder
+                title="Cycle compensation"
+                sub="Managers can override suggested proration and approve invoices."
+                right={
+                  canManage && (
+                    <>
+                      <Btn size="sm" asChild>
+                        <a
+                          href={timeTrackingApi.cycleFinancialReportExportUrl(targetId, cycleStart, "pdf", cycleSearch)}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          Cycle PDF
+                        </a>
+                      </Btn>
+                      <Btn size="sm" asChild>
+                        <a
+                          href={timeTrackingApi.cycleFinancialReportExportUrl(targetId, cycleStart, "csv", cycleSearch)}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          Cycle CSV
+                        </a>
+                      </Btn>
+                    </>
+                  )
+                }
+              />
+
+              {/* Cycle navigator */}
+              <div className="flex items-center gap-2.5 px-4 sm:px-[18px] py-3 bg-[#17171b] border-b border-[#222228] flex-wrap">
+                <Btn
+                  variant="default"
+                  size="icon"
+                  onClick={() => setCycleStart(getWeekStart(subWeeks(parseISO(cycleStart), 1)))}
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </Btn>
+                <div>
+                  <div className="text-[13px] font-semibold font-mono">
+                    {cycleStart} → {cycleEnd}
+                  </div>
+                  <div className="text-[12px] text-[#9a9aa3]">
+                    Bi-weekly cycle{comp ? ` · ${comp.summary.assignedUsers} member${comp.summary.assignedUsers === 1 ? "" : "s"} assigned` : ""}
+                  </div>
+                </div>
+                <Btn
+                  variant="default"
+                  size="icon"
+                  onClick={() => setCycleStart(getWeekStart(addWeeks(parseISO(cycleStart), 1)))}
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </Btn>
+                <div className="flex-1" />
+                <SearchInput value={cycleSearch} onChange={setCycleSearch} placeholder="Search members or invoices" className="max-w-[300px]" />
+              </div>
+
+              {/* Cycle totals strip */}
+              {comp && (
+                <div className="px-4 sm:px-[18px] pt-4 pb-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <StatCard label="Assigned" value={comp.summary.assignedUsers} sub="members in cycle" />
+                    <StatCard
+                      label="Full total"
+                      value={fmtMoney(comp.summary.totalFullTierAmount)}
+                      unit={comp.summary.currencyCode}
+                      sub="if targets met"
+                    />
+                    <StatCard
+                      label="Suggested total"
+                      value={fmtMoney(comp.summary.totalSuggestedProratedAmount)}
+                      unit={comp.summary.currencyCode}
+                      tone="warn"
+                      sub="proration applied"
+                    />
+                    <StatCard
+                      label="Variance"
+                      value={fmtMoney(comp.summary.totalVarianceAmount)}
+                      unit={comp.summary.currencyCode}
+                      tone={comp.summary.totalVarianceAmount < 0 ? "err" : "ok"}
+                      sub={
+                        <>
+                          <span
+                            className={cn(
+                              "font-mono",
+                              comp.summary.totalVarianceAmount < 0 ? "text-[oklch(0.82_0.14_25)]" : "text-[oklch(0.82_0.12_150)]",
+                            )}
+                          >
+                            {comp.summary.totalFullTierAmount > 0
+                              ? `${comp.summary.totalVarianceAmount < 0 ? "−" : "+"}${Math.abs(
+                                  (comp.summary.totalVarianceAmount / comp.summary.totalFullTierAmount) * 100,
+                                ).toFixed(1)}%`
+                              : "—"}
+                          </span>{" "}
+                          vs full
+                        </>
+                      }
+                    />
+                  </div>
+                </div>
+              )}
+
+              {compLoading && (
+                <div className="px-[18px] py-6 text-[13px] text-[#9a9aa3] flex items-center gap-2">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading cycle…
+                </div>
+              )}
+
+              {!canManage && (
+                <div className="px-[18px] py-4 text-[12.5px] text-[#9a9aa3]">
+                  Manager cycle controls are hidden for member view. Use Cycle PDF/CSV for your own cycle section.
+                </div>
+              )}
+
+              {!compLoading && canManage && comp && filteredCompMembers.length === 0 && (
+                <div className="px-[18px] py-6 text-[13px] text-[#9a9aa3]">No matching cycle members.</div>
+              )}
+
+              {!compLoading &&
+                comp &&
+                filteredCompMembers.map((m) => {
+                  const draft = decisionDrafts[m.userId] || { amount: "", reason: "" };
+                  const finalAmount =
+                    typeof m.managerFinalAmount === "number" ? m.managerFinalAmount : m.managerDefaultAmount;
+                  const ratio = m.hoursRatio || 0;
+                  const ratioColor =
+                    ratio >= 1
+                      ? "text-[oklch(0.82_0.12_150)]"
+                      : ratio >= 0.6
+                      ? "text-[oklch(0.88_0.12_80)]"
+                      : "text-[oklch(0.88_0.12_80)]";
+                  const ratioBarColor = ratio >= 1 ? "bg-[oklch(0.74_0.14_150)]" : "bg-[oklch(0.84_0.14_82)]";
+                  return (
+                    <div key={m.userId} className="px-4 sm:px-[18px] py-4 border-t border-[#222228]">
+                      <div className="grid grid-cols-1 gap-3.5">
+                        <div className="flex items-start gap-3 min-w-0">
+                          <Avatar seed={m.name || m.email} />
+                          <div className="flex-1 min-w-0">
+                            <div className="text-[14px] font-semibold flex items-center gap-2 flex-wrap">
+                              {m.name}
+                              <TierChip tier={m.serviceTier} />
+                              <Pill variant="muted">{m.paySchedule || "biweekly"}</Pill>
+                            </div>
+                            <div className="text-[12px] text-[#65656d] font-mono">{m.email}</div>
+                            <div className="flex gap-2.5 text-[11.5px] text-[#9a9aa3] mt-1.5 flex-wrap">
+                              <span>
+                                Output:{" "}
+                                <span className="font-mono text-[#9a9aa3]">
+                                  {m.outputAchieved} / {m.outputTarget || 0} videos
+                                </span>
+                              </span>
+                              <span className="text-[#65656d]">·</span>
+                              <span>
+                                Hours:{" "}
+                                <span className="font-mono text-[#9a9aa3]">
+                                  {(m.approvedSessionSeconds / 3600).toFixed(2)} session +{" "}
+                                  {(m.approvedVideoBonusSeconds / 3600).toFixed(2)} video ={" "}
+                                  {(m.compensatedHours || 0).toFixed(2)}h
+                                </span>
+                              </span>
+                              <span className="text-[#65656d]">·</span>
+                              <span>
+                                Target:{" "}
+                                <span className="font-mono text-[#9a9aa3]">
+                                  {typeof m.targetHours === "number" ? m.targetHours.toFixed(2) : "0.00"}h
+                                </span>
+                              </span>
+                              <span className="text-[#65656d]">·</span>
+                              <span>
+                                Ratio: <span className={cn("font-mono", ratioColor)}>{(m.hoursRatio || 0).toFixed(2)}</span>
+                              </span>
+                            </div>
+                            <div className="w-full h-1 bg-[#1b1b20] rounded-full overflow-hidden mt-2">
+                              <span
+                                className={cn("block h-full", ratioBarColor)}
+                                style={{ width: `${Math.min(100, Math.max(0, ratio * 100))}%` }}
+                              />
+                            </div>
+                            {m.paySchedule === "monthly" && !m.invoiceGenerationEligible && (
+                              <div className="text-[11.5px] text-[oklch(0.88_0.12_80)] mt-2">
+                                Monthly schedule accrual cycle: invoice will be generated on the second cycle of the pair.
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Money row */}
+                        <MoneyRow
+                          cells={[
+                            { label: "Full", value: fmtMoney(m.fullTierAmount), ccy: m.currencyCode },
+                            { label: "Suggested", value: fmtMoney(m.suggestedProratedAmount), ccy: m.currencyCode },
+                            { label: "Default", value: fmtMoney(m.managerDefaultAmount), ccy: m.currencyCode },
+                            { label: "Final", value: fmtMoney(finalAmount), ccy: m.currencyCode, final: true },
+                          ]}
+                        />
+
+                        {/* Decision form */}
+                        {canManage && (
+                          <div className="grid gap-3.5 items-end" style={{ gridTemplateColumns: "minmax(180px,220px) 1fr auto" }}>
+                            <div className="flex flex-col gap-1.5">
+                              <FieldLabel>Manager final amount</FieldLabel>
+                              <CurrencyInput
+                                value={draft.amount}
+                                onChange={(e) =>
+                                  setDecisionDrafts((prev) => ({ ...prev, [m.userId]: { ...draft, amount: e.target.value } }))
+                                }
+                              />
+                            </div>
+                            <div className="flex flex-col gap-1.5">
+                              <FieldLabel>Decision reason</FieldLabel>
+                              <TextArea
+                                rows={2}
+                                value={draft.reason}
+                                onChange={(e) =>
+                                  setDecisionDrafts((prev) => ({ ...prev, [m.userId]: { ...draft, reason: e.target.value } }))
+                                }
+                                placeholder="Note any override rationale (visible to the member)…"
+                              />
+                            </div>
+                            <div>
+                              <Btn variant="primary" disabled={decisionSaving === m.userId} onClick={() => saveDecision(m.userId)}>
+                                {decisionSaving === m.userId ? <Loader2 className="w-3 h-3 animate-spin" /> : null}
+                                {decisionSaving === m.userId ? "Saving…" : "Save decision"}
+                              </Btn>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+
+              {canManage && comp && filteredCompMembers.length > 0 && (
+                <div className="px-4 sm:px-[18px] py-3.5 flex justify-end gap-2 border-t border-[#222228]">
+                  <Btn>Save all drafts</Btn>
+                  <Btn variant="accent" onClick={approveCycle} disabled={approvingCycle}>
+                    {approvingCycle ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                    {approvingCycle ? "Approving…" : "Approve cycle & generate invoices"}
+                  </Btn>
+                </div>
+              )}
+            </Card>
+
+            {/* Project tier deliverables */}
+            {canManage && (
+              <Card>
+                <CardHead
+                  title="Project tier deliverables"
+                  sub="Fixed-fee deliverables attached to a user, outside regular cycles."
+                />
+                <Subsection>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <div className="flex flex-col gap-1.5">
+                      <FieldLabel>User</FieldLabel>
+                      <NativeSelect
+                        value={newDeliverable.userId}
+                        onChange={(e) => setNewDeliverable((prev) => ({ ...prev, userId: e.target.value }))}
+                      >
+                        {members.map((m) => (
+                          <option key={m.userId} value={m.userId}>
+                            {m.name}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    </div>
+                    <div className="flex flex-col gap-1.5">
+                      <FieldLabel>Title</FieldLabel>
+                      <TextInput
+                        value={newDeliverable.title}
+                        onChange={(e) => setNewDeliverable((prev) => ({ ...prev, title: e.target.value }))}
+                        placeholder="e.g. Video edit — April"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1.5">
+                      <FieldLabel>Fixed fee</FieldLabel>
+                      <CurrencyInput
+                        value={newDeliverable.fixedFee}
+                        onChange={(e) => setNewDeliverable((prev) => ({ ...prev, fixedFee: e.target.value }))}
+                        placeholder="0.00"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1.5">
+                      <FieldLabel>Status</FieldLabel>
+                      <NativeSelect
+                        value={newDeliverable.status}
+                        onChange={(e) => setNewDeliverable((prev) => ({ ...prev, status: e.target.value }))}
+                      >
+                        <option value="pending">pending</option>
+                        <option value="accepted">accepted</option>
+                        <option value="rejected">rejected</option>
+                      </NativeSelect>
+                    </div>
+                  </div>
+                  <div className="flex items-center mt-3">
+                    <Btn variant="primary" onClick={addDeliverable} disabled={deliverableSaving}>
+                      {deliverableSaving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+                      {deliverableSaving ? "Saving…" : "Add deliverable"}
+                    </Btn>
+                  </div>
+
+                  {deliverablesLoading && (
+                    <div className="text-[13px] text-[#9a9aa3] mt-3 flex items-center gap-2">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading deliverables…
+                    </div>
+                  )}
+                  {!deliverablesLoading && deliverables.length === 0 && (
+                    <div className="text-[13px] text-[#9a9aa3] mt-3">No deliverables for this cycle.</div>
+                  )}
+                  {deliverables.map((d) => (
+                    <div
+                      key={d.id}
+                      className="grid grid-cols-[1fr_auto] gap-3 items-center px-3.5 py-2.5 bg-[#17171b] border border-[#222228] rounded-lg mt-2"
+                    >
+                      <div className="flex items-center gap-2.5 text-[13px] flex-wrap">
+                        <span className="font-medium">{d.title}</span>
+                        <span className="font-mono text-[11px] text-[#65656d]">{d.userId}</span>
+                        <span className="text-[#65656d]">·</span>
+                        <span className="font-mono text-[#9a9aa3]">
+                          {d.currencyCode} {d.fixedFee.toFixed(2)}
+                        </span>
+                        <Pill variant={d.status === "accepted" ? "ok" : d.status === "rejected" ? "err" : "warn"} className="ml-1">
+                          <StatusDot />
+                          {d.status}
+                        </Pill>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <Btn variant="ghost" size="sm" title="Edit">
+                          <Pencil className="w-3.5 h-3.5" />
+                        </Btn>
+                        <Btn variant="ghost" size="sm" title="Delete" className="text-[oklch(0.82_0.14_25)]">
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Btn>
+                      </div>
+                    </div>
+                  ))}
+                </Subsection>
+              </Card>
+            )}
+
+            {/* Invoice drafts */}
+            <Card>
+              <CardHead
+                title="Invoice drafts"
+                sub="Generated invoices for this cycle. Share PDF/CSV or accept on behalf of member."
+                right={
+                  filteredInvoices.length > 0 ? (
+                    <Pill variant="accent" className="font-mono">
+                      {filteredInvoices.length} draft{filteredInvoices.length === 1 ? "" : "s"}
+                    </Pill>
+                  ) : undefined
+                }
+              />
+
+              {invoicesLoading && (
+                <div className="px-[18px] py-6 text-[13px] text-[#9a9aa3] flex items-center gap-2">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading invoices…
+                </div>
+              )}
+              {!invoicesLoading && filteredInvoices.length === 0 && (
+                <div className="px-[18px] py-6 text-[13px] text-[#9a9aa3]">No invoices for this cycle yet.</div>
+              )}
+              {filteredInvoices.map((item) => {
+                const inv = item.invoice;
+                const member = memberLookup.get(inv.userId);
+                const canAccept = inv.userId === profile?.id && inv.status === "manager_approved";
+                const canExport = canManage || inv.userId === profile?.id;
+                const statusVariant: "warn" | "ok" | "muted" =
+                  inv.status === "manager_approved" ? "warn" : inv.status === "contractor_accepted" ? "ok" : "muted";
+                const firstLine = item.lines[0];
+                return (
+                  <div
+                    key={inv.id}
+                    className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-3.5 items-center px-4 sm:px-[18px] py-3.5 border-t border-[#222228] first:border-t-0"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2.5 flex-wrap">
+                        <Avatar seed={member?.name || inv.userId} size={24} />
+                        <span className="text-[14px] font-semibold">{member?.name || inv.userId}</span>
+                        <span className="text-[#65656d]">·</span>
+                        <span className="font-mono text-[14px] font-semibold">
+                          {inv.currencyCode} {inv.totalAmount.toFixed(2)}
+                        </span>
+                        <Pill variant={statusVariant}>
+                          <StatusDot />
+                          {inv.status.replace(/_/g, " ")}
+                        </Pill>
+                      </div>
+                      <div className="text-[12px] text-[#65656d] mt-1 flex gap-2.5 flex-wrap">
+                        <span className="font-mono">
+                          {inv.cycleStart} → {inv.cycleEnd}
+                        </span>
+                        <span>·</span>
+                        <span>{inv.paySchedule}</span>
+                        {firstLine && (
+                          <>
+                            <span>·</span>
+                            <span>
+                              {firstLine.description} · tier {firstLine.serviceTier || "—"}
+                            </span>
+                            <span>·</span>
+                            <span className="font-mono text-[#9a9aa3]">
+                              hours {firstLine.compensatedHours.toFixed(2)} / target {firstLine.targetHours.toFixed(2)} · videos{" "}
+                              {firstLine.minimumVideos} · total {inv.currencyCode} {firstLine.totalAmount.toFixed(2)}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {canExport && (
+                        <>
+                          <Btn size="sm" asChild>
+                            <a
+                              href={timeTrackingApi.compensationInvoiceExportUrl(targetId, inv.id, "pdf")}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              <FileText className="w-3.5 h-3.5" />
+                              PDF
+                            </a>
+                          </Btn>
+                          <Btn size="sm" asChild>
+                            <a
+                              href={timeTrackingApi.compensationInvoiceExportUrl(targetId, inv.id, "csv")}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              CSV
+                            </a>
+                          </Btn>
+                        </>
+                      )}
+                      {canAccept && (
+                        <Btn size="sm" variant="accent" disabled={acceptingInvoiceId === inv.id} onClick={() => acceptInvoice(inv.id)}>
+                          {acceptingInvoiceId === inv.id ? "Accepting…" : "Accept invoice"}
+                        </Btn>
+                      )}
+                      <Btn variant="ghost" size="icon" title="More">
+                        <MoreVertical className="w-3.5 h-3.5" />
+                      </Btn>
                     </div>
                   </div>
                 );
               })}
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="reports" className="space-y-4">
-          {!canManage ? (
-            <Card><CardHeader><CardTitle>Access restricted</CardTitle></CardHeader></Card>
-          ) : (
-            <Card>
-              <CardHeader className="flex-row items-center justify-between">
-                <div>
-                  <CardTitle>Weekly Reports</CardTitle>
-                  <CardDescription>Existing export endpoints remain available.</CardDescription>
-                </div>
-                <div className="flex gap-2">
-                  <Button size="sm" variant="outline" onClick={() => setReportWeek(getWeekStart(subWeeks(new Date(`${reportWeek}T00:00:00`), 1)))}>Previous</Button>
-                  <Button size="sm" variant="outline" onClick={() => setReportWeek(getWeekStart(addWeeks(new Date(`${reportWeek}T00:00:00`), 1)))}>Next</Button>
-                </div>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <div className="text-sm text-muted-foreground">Week {reportWeek}</div>
-                {reportLoading && <div>Loading report...</div>}
-                {!reportLoading && !report && <div>No report data.</div>}
-                {report && (
-                  <>
-                    <div className="grid gap-2 md:grid-cols-4">
-                      <Card><CardContent className="pt-4"><div className="text-xs text-muted-foreground">Members</div><div className="text-xl font-semibold">{report.summary.memberCount}</div></CardContent></Card>
-                      <Card><CardContent className="pt-4"><div className="text-xs text-muted-foreground">Compensated Hours</div><div className="text-xl font-semibold">{report.summary.totalCompensatedHours.toFixed(2)}h</div></CardContent></Card>
-                      <Card><CardContent className="pt-4"><div className="text-xs text-muted-foreground">Suggested Total</div><div className="text-xl font-semibold">{report.summary.currencyCode} {report.summary.totalProbablePayout.toFixed(2)}</div></CardContent></Card>
-                      <Card><CardContent className="pt-4"><div className="text-xs text-muted-foreground">External Meetings</div><div className="text-xl font-semibold">{report.summary.externalMeetings}</div></CardContent></Card>
-                    </div>
-                    <div className="flex gap-2">
-                      <Button size="sm" variant="outline" asChild><a href={timeTrackingApi.weeklyReportExportUrl(targetId, reportWeek, "csv")} target="_blank" rel="noreferrer">Export CSV</a></Button>
-                      <Button size="sm" variant="outline" asChild><a href={timeTrackingApi.weeklyReportExportUrl(targetId, reportWeek, "pdf")} target="_blank" rel="noreferrer">Export PDF</a></Button>
-                    </div>
-                  </>
-                )}
-              </CardContent>
             </Card>
-          )}
-        </TabsContent>
-      </Tabs>
+          </section>
+        )}
+
+        {/* ═══════════════ REPORTS ═══════════════ */}
+        {tab === "reports" && (
+          <section className="space-y-3.5">
+            {!canManage ? (
+              <Card>
+                <CardHead title="Access restricted" />
+              </Card>
+            ) : (
+              <>
+                <Card>
+                  <CardHead
+                    title="Weekly reports"
+                    sub="Snapshot of compensation activity, members, and tracked hours."
+                    right={
+                      <div className="flex items-center gap-2">
+                        <Btn variant="default" size="icon" onClick={() => setReportWeek(getWeekStart(subWeeks(parseISO(reportWeek), 1)))}>
+                          <ChevronLeft className="w-3.5 h-3.5" />
+                        </Btn>
+                        <span className="text-[13px] font-semibold font-mono px-2.5">Week {reportWeek}</span>
+                        <Btn variant="default" size="icon" onClick={() => setReportWeek(getWeekStart(addWeeks(parseISO(reportWeek), 1)))}>
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </Btn>
+                      </div>
+                    }
+                  />
+
+                  <Subsection>
+                    {reportLoading && (
+                      <div className="text-[13px] text-[#9a9aa3] flex items-center gap-2">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading report…
+                      </div>
+                    )}
+                    {!reportLoading && !report && <div className="text-[13px] text-[#9a9aa3]">No report data.</div>}
+                    {report && (
+                      <>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                          <StatCard label="Members" value={report.summary.memberCount} sub="active this week" />
+                          <StatCard
+                            label="Compensated hours"
+                            value={report.summary.totalCompensatedHours.toFixed(2)}
+                            unit="h"
+                            sub="approved sessions + video bonus"
+                          />
+                          <StatCard
+                            label="Suggested total"
+                            value={fmtMoney(report.summary.totalProbablePayout)}
+                            unit={report.summary.currencyCode}
+                            sub="proration applied"
+                          />
+                          <StatCard
+                            label="External meetings"
+                            value={report.summary.externalMeetings}
+                            sub={report.summary.externalMeetings === 0 ? "no off-platform time" : "off-platform calls"}
+                          />
+                        </div>
+
+                        <div className="mt-4">
+                          <div className="flex items-center justify-between mb-2">
+                            <div className="text-[13px] font-semibold">Trend · 8 weeks</div>
+                            <div className="text-[12px] text-[#9a9aa3]">Suggested total per week</div>
+                          </div>
+                          {/* sparkline placeholder driven from this week's value */}
+                          <div className="flex items-end gap-[2px] h-9">
+                            {[22, 35, 44, 52, 60, 74, 82].map((h, i) => (
+                              <div key={i} className="w-1.5 rounded-sm bg-[#1f1f25]" style={{ height: `${h}%` }} />
+                            ))}
+                            <div className="w-1.5 rounded-sm bg-[oklch(0.84_0.14_82)]" style={{ height: `48%` }} />
+                          </div>
+                          <div className="flex justify-between mt-1.5 text-[11px] text-[#65656d] font-mono">
+                            <span>8 wks ago</span>
+                            <span>This week</span>
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </Subsection>
+
+                  <div className="px-4 sm:px-[18px] py-3 border-t border-[#222228] flex justify-end gap-2">
+                    <Btn asChild>
+                      <a href={timeTrackingApi.weeklyReportExportUrl(targetId, reportWeek, "csv")} target="_blank" rel="noreferrer">
+                        <Download className="w-3.5 h-3.5" />
+                        Export CSV
+                      </a>
+                    </Btn>
+                    <Btn variant="primary" asChild>
+                      <a href={timeTrackingApi.weeklyReportExportUrl(targetId, reportWeek, "pdf")} target="_blank" rel="noreferrer">
+                        <FileText className="w-3.5 h-3.5" />
+                        Export PDF
+                      </a>
+                    </Btn>
+                  </div>
+                </Card>
+
+                {/* Per-member breakdown */}
+                {report && report.members.length > 0 && (
+                  <Card>
+                    <CardHead title="Per-member breakdown" sub="Hours, videos, and computed amount for this week." />
+                    <div className="flex flex-col">
+                      <div
+                        className="grid items-center gap-3 px-4 sm:px-[18px] py-2.5 bg-[#17171b]"
+                        style={{ gridTemplateColumns: "minmax(220px,1.3fr) 110px 110px 110px auto" }}
+                      >
+                        {["Member", "Hours", "Sessions", "Ratio", "Suggested"].map((h, i) => (
+                          <div
+                            key={i}
+                            className={cn(
+                              "text-[11px] uppercase tracking-[0.06em] text-[#65656d] font-semibold",
+                              i === 4 && "text-right",
+                            )}
+                          >
+                            {h}
+                          </div>
+                        ))}
+                      </div>
+                      {report.members.map((m) => {
+                        const ratio = m.payoutRatio || 0;
+                        const ratioColor =
+                          ratio >= 1
+                            ? "text-[oklch(0.82_0.12_150)]"
+                            : "text-[oklch(0.88_0.12_80)]";
+                        return (
+                          <div
+                            key={m.userId}
+                            className="grid items-center gap-3 px-4 sm:px-[18px] py-3 border-t border-[#222228]"
+                            style={{ gridTemplateColumns: "minmax(220px,1.3fr) 110px 110px 110px auto" }}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <Avatar seed={m.name || m.email || m.userId} />
+                              <div className="min-w-0">
+                                <div className="text-[13.5px] font-medium">{m.name}</div>
+                                <div className="text-[11.5px] text-[#65656d] truncate">{m.email}</div>
+                              </div>
+                            </div>
+                            <div className="font-mono tabular-nums">{m.compensatedHours.toFixed(2)}</div>
+                            <div className="font-mono tabular-nums">{m.sessionsApproved}</div>
+                            <div className={cn("font-mono tabular-nums", ratioColor)}>{ratio.toFixed(2)}</div>
+                            <div className="font-mono tabular-nums text-right font-semibold">
+                              {m.currencyCode} {(m.probablePayout || 0).toFixed(2)}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </Card>
+                )}
+              </>
+            )}
+          </section>
+        )}
+      </main>
     </div>
   );
 }
