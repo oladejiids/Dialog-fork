@@ -13,9 +13,9 @@ import (
 	"time"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/config"
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/handlers/pdfstyle"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
-	"github.com/go-pdf/fpdf"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -888,53 +888,92 @@ func renderInvoiceCSV(invoice models.TeamInvoiceDraft, memberName, memberEmail s
 	return buf.Bytes(), writer.Error()
 }
 
-func renderInvoicePDF(invoice models.TeamInvoiceDraft, memberName, memberEmail string, lines []models.TeamInvoiceLine) ([]byte, error) {
-	pdf := fpdf.New("P", "mm", "A4", "")
-	pdf.SetMargins(10, 10, 10)
-	pdf.SetAutoPageBreak(true, 12)
-	pdf.SetTitle("Compensation Invoice", false)
-	pdf.SetAuthor("Ascents Dialog", false)
-	pdf.AddPage()
+// renderInvoicePDF produces a branded compensation invoice. teamName is shown
+// on the cover and running header; logoBytes may be nil.
+func renderInvoicePDF(invoice models.TeamInvoiceDraft, memberName, memberEmail, teamName string, lines []models.TeamInvoiceLine, logoBytes []byte, logoContentType string) ([]byte, error) {
+	brand := strings.TrimSpace(teamName)
+	if brand == "" {
+		brand = invoice.TeamID
+	}
+	doc := pdfstyle.New("Compensation Invoice", brand)
+	doc.SetLogo(logoBytes, logoContentType)
 
-	pdf.SetFont("Helvetica", "B", 16)
-	pdf.CellFormat(0, 8, "Compensation Invoice", "", 1, "L", false, 0, "")
-	pdf.SetFont("Helvetica", "", 10)
-	pdf.CellFormat(0, 6, fmt.Sprintf("Invoice ID: %s", invoice.ID), "", 1, "L", false, 0, "")
-	pdf.CellFormat(0, 6, fmt.Sprintf("Member: %s (%s)", memberName, memberEmail), "", 1, "L", false, 0, "")
-	pdf.CellFormat(0, 6, fmt.Sprintf("Cycle: %s to %s", invoice.CycleStart, invoice.CycleEnd), "", 1, "L", false, 0, "")
-	pdf.CellFormat(0, 6, fmt.Sprintf("Pay schedule: %s | Status: %s", invoice.PaySchedule, invoice.Status), "", 1, "L", false, 0, "")
-	pdf.CellFormat(0, 6, fmt.Sprintf("Total: %s %.2f", invoice.CurrencyCode, invoice.TotalAmount), "", 1, "L", false, 0, "")
-	pdf.Ln(2)
+	doc.AddPage()
+	subtitle := memberName
+	if strings.TrimSpace(memberEmail) != "" {
+		subtitle = fmt.Sprintf("%s · %s", memberName, memberEmail)
+	}
+	doc.Cover(
+		"Compensation Invoice",
+		subtitle,
+		[]pdfstyle.KV{
+			{Label: "Invoice", Value: invoice.ID},
+			{Label: "Cycle", Value: fmt.Sprintf("%s → %s", invoice.CycleStart, invoice.CycleEnd)},
+			{Label: "Pay schedule", Value: invoice.PaySchedule},
+			{Label: "Status", Value: strings.ToUpper(string(invoice.Status))},
+			{Label: "Currency", Value: invoice.CurrencyCode},
+			{Label: "Total", Value: pdfstyle.FormatCurrency(invoice.CurrencyCode, invoice.TotalAmount)},
+		},
+	)
+
+	doc.SectionTitle("Line items")
 
 	rows := make([][]string, 0, len(lines))
+	var totalSessionH, totalVideoH, totalCompH, totalAmount float64
 	for _, line := range lines {
-		hoursText := fmt.Sprintf("S %.2fh + V %.2fh = %.2fh", formatHours(line.ApprovedSessionSeconds), formatHours(line.ApprovedVideoBonusSeconds), line.CompensatedHours)
-		ratiosText := fmt.Sprintf("h %.2f | v %.2f | s %.2f", line.HoursRatio, line.VideoRatio, line.SuggestedRatio)
-		amountText := fmt.Sprintf("full %.2f | sugg %.2f | proj %.2f | final %.2f", line.FullTierAmount, line.SuggestedProratedAmount, line.ProjectDeliverableAmount, line.ManagerFinalAmount)
+		sessionH := formatHours(line.ApprovedSessionSeconds)
+		videoH := formatHours(line.ApprovedVideoBonusSeconds)
+		totalSessionH += sessionH
+		totalVideoH += videoH
+		totalCompH += line.CompensatedHours
+		totalAmount += line.TotalAmount
 		rows = append(rows, []string{
-			trimForPDF(line.Description, 38),
-			trimForPDF(line.ServiceTier, 10),
-			trimForPDF(hoursText, 40),
-			trimForPDF(ratiosText, 28),
-			trimForPDF(amountText, 55),
-			fmt.Sprintf("%.2f", line.TotalAmount),
+			line.Description,
+			line.ServiceTier,
+			pdfstyle.FormatHours(sessionH),
+			pdfstyle.FormatHours(videoH),
+			pdfstyle.FormatHours(line.CompensatedHours),
+			pdfstyle.FormatPercent(line.SuggestedRatio),
+			pdfstyle.FormatCurrency(invoice.CurrencyCode, line.ManagerFinalAmount),
+			pdfstyle.FormatCurrency(invoice.CurrencyCode, line.TotalAmount),
 		})
 	}
 	if len(rows) == 0 {
-		rows = append(rows, []string{"No line items", "-", "-", "-", "-", "0.00"})
+		rows = append(rows, []string{"No line items", "—", "—", "—", "—", "—", "—", pdfstyle.FormatCurrency(invoice.CurrencyCode, 0)})
 	}
-	tableRows(
-		pdf,
-		[]string{"Description", "Tier", "Hours", "Ratios", "Amounts", "Total"},
-		[]float64{38, 12, 40, 28, 54, 18},
-		rows,
-	)
 
-	var out bytes.Buffer
-	if err := pdf.Output(&out); err != nil {
-		return nil, err
+	doc.Table(pdfstyle.TableConfig{
+		Columns: []pdfstyle.Column{
+			{Header: "Description", Width: 48, MaxChars: 28},
+			{Header: "Tier", Width: 14, MaxChars: 8, Align: pdfstyle.AlignCenter},
+			{Header: "Session h", Width: 20, Align: pdfstyle.AlignRight},
+			{Header: "Video h", Width: 18, Align: pdfstyle.AlignRight},
+			{Header: "Comp h", Width: 18, Align: pdfstyle.AlignRight},
+			{Header: "Ratio", Width: 14, Align: pdfstyle.AlignRight},
+			{Header: "Amount", Width: 22, Align: pdfstyle.AlignRight},
+			{Header: "Total", Width: 20, Align: pdfstyle.AlignRight},
+		},
+		Rows: rows,
+		Footer: []string{
+			fmt.Sprintf("%d line%s", len(lines), plural(len(lines))),
+			"",
+			pdfstyle.FormatHours(totalSessionH),
+			pdfstyle.FormatHours(totalVideoH),
+			pdfstyle.FormatHours(totalCompH),
+			"",
+			"",
+			pdfstyle.FormatCurrency(invoice.CurrencyCode, totalAmount),
+		},
+	})
+
+	return doc.Bytes()
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
 	}
-	return out.Bytes(), nil
+	return "s"
 }
 
 func renderCycleFinancialCSV(teamID, cycleStart, cycleEnd string, members []weeklyCompensationMember) ([]byte, error) {
@@ -1044,50 +1083,104 @@ func renderCycleFinancialCSV(teamID, cycleStart, cycleEnd string, members []week
 	return buf.Bytes(), writer.Error()
 }
 
-func renderCycleFinancialPDF(teamID, cycleStart, cycleEnd, currencyCode string, managerView bool, members []weeklyCompensationMember) ([]byte, error) {
-	pdf := fpdf.New("P", "mm", "A4", "")
-	pdf.SetMargins(10, 10, 10)
-	pdf.SetAutoPageBreak(true, 12)
-	pdf.SetTitle("Cycle Financial Report", false)
-	pdf.SetAuthor("Ascents Dialog", false)
-	pdf.AddPage()
+// renderCycleFinancialPDF produces a branded cycle-wide financial report.
+// teamName is shown on the cover; logoBytes may be nil.
+func renderCycleFinancialPDF(teamID, teamName, cycleStart, cycleEnd, currencyCode string, managerView bool, members []weeklyCompensationMember, logoBytes []byte, logoContentType string) ([]byte, error) {
+	brand := strings.TrimSpace(teamName)
+	if brand == "" {
+		brand = teamID
+	}
+	doc := pdfstyle.New("Cycle Financial Report", brand)
+	doc.SetLogo(logoBytes, logoContentType)
 
-	scope := "member"
+	scope := "Member view"
 	if managerView {
-		scope = "manager"
+		scope = "Manager view"
 	}
 	summary := summarizeCycleMembers(members)
 
-	pdf.SetFont("Helvetica", "B", 16)
-	pdf.CellFormat(0, 8, "Cycle Financial Report", "", 1, "L", false, 0, "")
-	pdf.SetFont("Helvetica", "", 10)
-	pdf.CellFormat(0, 6, fmt.Sprintf("Team: %s", teamID), "", 1, "L", false, 0, "")
-	pdf.CellFormat(0, 6, fmt.Sprintf("Cycle: %s to %s", cycleStart, cycleEnd), "", 1, "L", false, 0, "")
-	pdf.CellFormat(0, 6, fmt.Sprintf("Scope: %s view", scope), "", 1, "L", false, 0, "")
-	pdf.CellFormat(0, 6, fmt.Sprintf("Currency: %s", currencyCode), "", 1, "L", false, 0, "")
-	pdf.Ln(3)
+	doc.AddPage()
+	doc.Cover(
+		"Cycle Financial Report",
+		brand,
+		[]pdfstyle.KV{
+			{Label: "Cycle", Value: fmt.Sprintf("%s → %s", cycleStart, cycleEnd)},
+			{Label: "Scope", Value: scope},
+			{Label: "Currency", Value: currencyCode},
+		},
+	)
 
-	summaryRows := [][]string{
-		{"Members", fmt.Sprintf("%v", summary["memberCount"])},
-		{"Approved Session Hours", fmt.Sprintf("%.2f", summary["totalApprovedSessionHours"])},
-		{"Approved Video Hours", fmt.Sprintf("%.2f", summary["totalApprovedVideoHours"])},
-		{"Compensated Hours", fmt.Sprintf("%.2f", summary["totalCompensatedHours"])},
-		{"Full Tier Total", fmt.Sprintf("%s %.2f", currencyCode, summary["totalFullTierAmount"])},
-		{"Suggested Total", fmt.Sprintf("%s %.2f", currencyCode, summary["totalSuggestedAmount"])},
-		{"Manager Default Total", fmt.Sprintf("%s %.2f", currencyCode, summary["totalManagerDefaultAmount"])},
-		{"Manager Final Total", fmt.Sprintf("%s %.2f", currencyCode, summary["totalManagerFinalAmount"])},
-		{"Variance Total", fmt.Sprintf("%s %.2f", currencyCode, summary["totalVarianceAmount"])},
-		{"Approved Videos", fmt.Sprintf("%v", summary["totalApprovedVideos"])},
-		{"Accepted Deliverables (inferred)", fmt.Sprintf("%v", summary["totalAcceptedDeliverables"])},
-		{"Invoice Eligible Members", fmt.Sprintf("%v", summary["invoiceEligibleMemberCount"])},
-	}
-	tableRows(pdf, []string{"Metric", "Value"}, []float64{95, 95}, summaryRows)
+	// KPI grid
+	doc.SectionTitle("Summary")
+	doc.KeyValueGrid([]pdfstyle.KV{
+		{Label: "Members", Value: fmt.Sprintf("%v", summary["memberCount"])},
+		{Label: "Invoice eligible", Value: fmt.Sprintf("%v", summary["invoiceEligibleMemberCount"])},
+		{Label: "Approved videos", Value: fmt.Sprintf("%v", summary["totalApprovedVideos"])},
+		{Label: "Session hours", Value: pdfstyle.FormatHours(asFloat(summary["totalApprovedSessionHours"]))},
+		{Label: "Video hours", Value: pdfstyle.FormatHours(asFloat(summary["totalApprovedVideoHours"]))},
+		{Label: "Compensated hours", Value: pdfstyle.FormatHours(asFloat(summary["totalCompensatedHours"]))},
+		{Label: "Full tier total", Value: pdfstyle.FormatCurrency(currencyCode, asFloat(summary["totalFullTierAmount"]))},
+		{Label: "Suggested total", Value: pdfstyle.FormatCurrency(currencyCode, asFloat(summary["totalSuggestedAmount"]))},
+		{Label: "Manager final total", Value: pdfstyle.FormatCurrency(currencyCode, asFloat(summary["totalManagerFinalAmount"]))},
+		{Label: "Manager default total", Value: pdfstyle.FormatCurrency(currencyCode, asFloat(summary["totalManagerDefaultAmount"]))},
+		{Label: "Variance total", Value: pdfstyle.FormatCurrency(currencyCode, asFloat(summary["totalVarianceAmount"]))},
+		{Label: "Accepted deliverables", Value: fmt.Sprintf("%v", summary["totalAcceptedDeliverables"])},
+	}, 3)
 
+	// Per-member payout breakdown table
+	doc.SectionTitle("Per-member payouts")
+	memberRows := make([][]string, 0, len(members))
+	var totalFinal float64
 	for _, member := range members {
-		pdf.AddPage()
-		pdf.SetFont("Helvetica", "B", 13)
-		pdf.CellFormat(0, 7, fmt.Sprintf("%s (%s)", member.Name, member.Email), "", 1, "L", false, 0, "")
-		pdf.SetFont("Helvetica", "", 10)
+		tier := "—"
+		if member.ServiceTier != nil && strings.TrimSpace(*member.ServiceTier) != "" {
+			tier = strings.TrimSpace(*member.ServiceTier)
+		}
+		ratioStr := "—"
+		if member.SuggestedRatio != nil {
+			ratioStr = pdfstyle.FormatPercent(*member.SuggestedRatio)
+		}
+		compHours := 0.0
+		if member.CompensatedHours != nil {
+			compHours = *member.CompensatedHours
+		}
+		final := finalAmountOrDefault(member)
+		totalFinal += final
+		memberRows = append(memberRows, []string{
+			member.Name,
+			tier,
+			member.Status,
+			pdfstyle.FormatHours(compHours),
+			ratioStr,
+			pdfstyle.FormatCurrency(member.CurrencyCode, member.SuggestedProratedAmount),
+			pdfstyle.FormatCurrency(member.CurrencyCode, final),
+		})
+	}
+	if len(memberRows) == 0 {
+		memberRows = append(memberRows, []string{"—", "—", "No members", "—", "—", "—", "—"})
+	}
+	doc.Table(pdfstyle.TableConfig{
+		Columns: []pdfstyle.Column{
+			{Header: "Member", Width: 44, MaxChars: 26},
+			{Header: "Tier", Width: 14, Align: pdfstyle.AlignCenter},
+			{Header: "Status", Width: 24, MaxChars: 14},
+			{Header: "Comp h", Width: 20, Align: pdfstyle.AlignRight},
+			{Header: "Ratio", Width: 16, Align: pdfstyle.AlignRight},
+			{Header: "Suggested", Width: 26, Align: pdfstyle.AlignRight},
+			{Header: "Final", Width: 30, Align: pdfstyle.AlignRight},
+		},
+		Rows: memberRows,
+		Footer: []string{
+			fmt.Sprintf("%d member%s", len(members), plural(len(members))),
+			"", "", "", "", "Total",
+			pdfstyle.FormatCurrency(currencyCode, totalFinal),
+		},
+	})
+
+	// Per-member detail pages
+	for _, member := range members {
+		doc.AddPage()
+
 		tier := "unset"
 		if member.ServiceTier != nil && strings.TrimSpace(*member.ServiceTier) != "" {
 			tier = strings.TrimSpace(*member.ServiceTier)
@@ -1096,8 +1189,21 @@ func renderCycleFinancialPDF(teamID, cycleStart, cycleEnd, currencyCode string, 
 		if member.PaySchedule != nil && strings.TrimSpace(*member.PaySchedule) != "" {
 			paySchedule = strings.TrimSpace(*member.PaySchedule)
 		}
-		pdf.CellFormat(0, 6, fmt.Sprintf("Tier: %s | Pay schedule: %s | Status: %s", tier, paySchedule, member.Status), "", 1, "L", false, 0, "")
-		pdf.CellFormat(0, 6, fmt.Sprintf("Invoice generation eligible this cycle: %t", member.InvoiceGenerationEligible), "", 1, "L", false, 0, "")
+		eligible := "No"
+		if member.InvoiceGenerationEligible {
+			eligible = "Yes"
+		}
+		doc.Cover(
+			member.Name,
+			member.Email,
+			[]pdfstyle.KV{
+				{Label: "Tier", Value: tier},
+				{Label: "Pay schedule", Value: paySchedule},
+				{Label: "Status", Value: member.Status},
+				{Label: "Invoice eligible", Value: eligible},
+				{Label: "Currency", Value: member.CurrencyCode},
+			},
+		)
 
 		targetHours := 0.0
 		if member.TargetHours != nil {
@@ -1116,48 +1222,42 @@ func renderCycleFinancialPDF(teamID, cycleStart, cycleEnd, currencyCode string, 
 			suggestedRatio = *member.SuggestedRatio
 		}
 
-		hoursFormula := fmt.Sprintf("%.2fh session + %.2fh video = %.2fh compensated, target %.2fh => hours ratio %.2f",
-			formatHours(member.ApprovedSessionSeconds),
-			formatHours(member.ApprovedVideoBonusSeconds),
-			compensatedHours,
-			targetHours,
-			hoursRatio,
-		)
-		videoFormula := fmt.Sprintf("%d approved videos tracked (legacy target %d; not used for payout ratio)",
-			member.ApprovedVideoSummaries,
-			member.MinimumVideos,
-		)
-		suggestedFormula := fmt.Sprintf("suggested ratio = hours ratio %.2f", suggestedRatio)
-		pdf.MultiCell(0, 6, hoursFormula, "", "L", false)
-		pdf.MultiCell(0, 6, videoFormula, "", "L", false)
-		pdf.MultiCell(0, 6, suggestedFormula, "", "L", false)
-		pdf.Ln(1)
+		doc.SectionTitle("Allocation & ratios")
+		doc.KeyValueGrid([]pdfstyle.KV{
+			{Label: "Session hours", Value: pdfstyle.FormatHours(formatHours(member.ApprovedSessionSeconds))},
+			{Label: "Video hours", Value: pdfstyle.FormatHours(formatHours(member.ApprovedVideoBonusSeconds))},
+			{Label: "Compensated", Value: pdfstyle.FormatHours(compensatedHours)},
+			{Label: "Target", Value: pdfstyle.FormatHours(targetHours)},
+			{Label: "Hours ratio", Value: pdfstyle.FormatPercent(hoursRatio)},
+			{Label: "Suggested ratio", Value: pdfstyle.FormatPercent(suggestedRatio)},
+			{Label: "Approved videos", Value: fmt.Sprintf("%d", member.ApprovedVideoSummaries)},
+			{Label: "Legacy video target", Value: fmt.Sprintf("%d", member.MinimumVideos)},
+			{Label: "Accepted deliverables", Value: fmt.Sprintf("%d", member.InferredAcceptedDeliverables)},
+		}, 3)
 
+		doc.SectionTitle("Payout components")
 		managerFinal := finalAmountOrDefault(member)
-		amountRows := [][]string{
-			{"Full tier amount", fmt.Sprintf("%s %.2f", member.CurrencyCode, member.FullTierAmount)},
-			{"Suggested prorated amount", fmt.Sprintf("%s %.2f", member.CurrencyCode, member.SuggestedProratedAmount)},
-			{"Manager default amount", fmt.Sprintf("%s %.2f", member.CurrencyCode, member.ManagerDefaultAmount)},
-			{"Manager final amount", fmt.Sprintf("%s %.2f", member.CurrencyCode, managerFinal)},
-			{"Variance amount", fmt.Sprintf("%s %.2f", member.CurrencyCode, member.VarianceAmount)},
-			{"Project deliverable amount", fmt.Sprintf("%s %.2f", member.CurrencyCode, member.ProjectDeliverableAmount)},
-			{"Inferred accepted deliverables", fmt.Sprintf("%d", member.InferredAcceptedDeliverables)},
-		}
-		tableRows(pdf, []string{"Component", "Value"}, []float64{95, 95}, amountRows)
+		doc.Table(pdfstyle.TableConfig{
+			Columns: []pdfstyle.Column{
+				{Header: "Component", Width: 100, MaxChars: 60},
+				{Header: "Amount", Width: 64, Align: pdfstyle.AlignRight},
+			},
+			Rows: [][]string{
+				{"Full tier amount", pdfstyle.FormatCurrency(member.CurrencyCode, member.FullTierAmount)},
+				{"Suggested prorated amount", pdfstyle.FormatCurrency(member.CurrencyCode, member.SuggestedProratedAmount)},
+				{"Manager default amount", pdfstyle.FormatCurrency(member.CurrencyCode, member.ManagerDefaultAmount)},
+				{"Manager final amount", pdfstyle.FormatCurrency(member.CurrencyCode, managerFinal)},
+				{"Variance amount", pdfstyle.FormatCurrency(member.CurrencyCode, member.VarianceAmount)},
+				{"Project deliverable amount", pdfstyle.FormatCurrency(member.CurrencyCode, member.ProjectDeliverableAmount)},
+			},
+		})
+
 		if member.DecisionReason != nil && strings.TrimSpace(*member.DecisionReason) != "" {
-			pdf.Ln(1)
-			pdf.SetFont("Helvetica", "B", 10)
-			pdf.CellFormat(0, 6, "Decision reason", "", 1, "L", false, 0, "")
-			pdf.SetFont("Helvetica", "", 10)
-			pdf.MultiCell(0, 6, strings.TrimSpace(*member.DecisionReason), "", "L", false)
+			doc.Callout("Decision reason", strings.TrimSpace(*member.DecisionReason), pdfstyle.ToneInfo)
 		}
 	}
 
-	var out bytes.Buffer
-	if err := pdf.Output(&out); err != nil {
-		return nil, err
-	}
-	return out.Bytes(), nil
+	return doc.Bytes()
 }
 
 // ExportCompensationInvoice exports invoice detail as PDF or CSV.
@@ -1222,7 +1322,8 @@ func (h *Handler) ExportCompensationInvoice(c *gin.Context) {
 		c.Data(http.StatusOK, "text/csv; charset=utf-8", content)
 		return
 	case "pdf":
-		content, err := renderInvoicePDF(invoice, memberName, memberEmail, lines)
+		teamName, logoBytes, logoCT := h.loadTeamBrand(c, teamID)
+		content, err := renderInvoicePDF(invoice, memberName, memberEmail, teamName, lines, logoBytes, logoCT)
 		if err != nil {
 			respondError(c, http.StatusInternalServerError, "could not render invoice pdf")
 			return
@@ -1327,7 +1428,8 @@ func (h *Handler) ExportCycleFinancialReport(c *gin.Context) {
 		c.Data(http.StatusOK, "text/csv; charset=utf-8", content)
 		return
 	case "pdf":
-		content, err := renderCycleFinancialPDF(teamID, weekStart, cycleEnd, settings.CurrencyCode, isManager, members)
+		teamName, logoBytes, logoCT := h.loadTeamBrand(c, teamID)
+		content, err := renderCycleFinancialPDF(teamID, teamName, weekStart, cycleEnd, settings.CurrencyCode, isManager, members, logoBytes, logoCT)
 		if err != nil {
 			respondError(c, http.StatusInternalServerError, "could not render cycle report pdf")
 			return

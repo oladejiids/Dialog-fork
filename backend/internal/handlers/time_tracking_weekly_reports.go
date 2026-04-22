@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/handlers/pdfstyle"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
-	"github.com/go-pdf/fpdf"
 	"gorm.io/gorm/clause"
 )
 
@@ -820,172 +820,221 @@ func weeklyReportText(report *weeklyReportResponse) string {
 	return b.String()
 }
 
-func trimForPDF(value string, max int) string {
-	v := strings.TrimSpace(value)
-	if len(v) <= max {
-		return v
+// renderWeeklyReportPDF produces a branded weekly team report. teamName is
+// shown on the cover and in the running header; logoBytes/logoContentType are
+// optional — pass nil to render without a logo.
+func renderWeeklyReportPDF(report *weeklyReportResponse, teamName string, logoBytes []byte, logoContentType string) ([]byte, error) {
+	brand := strings.TrimSpace(teamName)
+	if brand == "" {
+		brand = report.TeamID
 	}
-	if max <= 3 {
-		return v[:max]
-	}
-	return v[:max-3] + "..."
-}
+	doc := pdfstyle.New("Weekly Team Report", brand)
+	doc.SetLogo(logoBytes, logoContentType)
 
-func tableHeader(pdf *fpdf.Fpdf, headers []string, widths []float64) {
-	pdf.SetFont("Helvetica", "B", 9)
-	pdf.SetFillColor(242, 244, 247)
-	for i, header := range headers {
-		pdf.CellFormat(widths[i], 7, header, "1", 0, "L", true, 0, "")
-	}
-	pdf.Ln(-1)
-}
+	doc.AddPage()
+	doc.Cover(
+		"Weekly Team Report",
+		brand,
+		[]pdfstyle.KV{
+			{Label: "Week", Value: fmt.Sprintf("%s → %s", report.WeekStart, report.WeekEnd)},
+			{Label: "Timezone", Value: report.Timezone},
+			{Label: "Generated", Value: pdfstyle.FormatDateTime(report.GeneratedAt)},
+		},
+	)
 
-func tableRows(pdf *fpdf.Fpdf, headers []string, widths []float64, rows [][]string) {
-	tableHeader(pdf, headers, widths)
-	pdf.SetFont("Helvetica", "", 8)
-	for _, row := range rows {
-		if pdf.GetY() > 270 {
-			pdf.AddPage()
-			tableHeader(pdf, headers, widths)
-			pdf.SetFont("Helvetica", "", 8)
-		}
-		for i, value := range row {
-			pdf.CellFormat(widths[i], 6, trimForPDF(value, 70), "1", 0, "L", false, 0, "")
-		}
-		pdf.Ln(-1)
-	}
-}
-
-func renderWeeklyReportPDF(report *weeklyReportResponse) ([]byte, error) {
-	pdf := fpdf.New("P", "mm", "A4", "")
-	pdf.SetMargins(10, 10, 10)
-	pdf.SetAutoPageBreak(true, 12)
-	pdf.SetTitle("Weekly Team Report", false)
-	pdf.SetAuthor("Ascents Dialog", false)
-
-	pdf.AddPage()
-	pdf.SetFont("Helvetica", "B", 16)
-	pdf.CellFormat(0, 9, "Weekly Team Report", "", 1, "L", false, 0, "")
-	pdf.SetFont("Helvetica", "", 10)
-	pdf.CellFormat(0, 6, fmt.Sprintf("Team: %s", report.TeamID), "", 1, "L", false, 0, "")
-	pdf.CellFormat(0, 6, fmt.Sprintf("Week: %s to %s", report.WeekStart, report.WeekEnd), "", 1, "L", false, 0, "")
-	pdf.CellFormat(0, 6, fmt.Sprintf("Timezone: %s", report.Timezone), "", 1, "L", false, 0, "")
-	pdf.CellFormat(0, 6, fmt.Sprintf("Generated: %s", report.GeneratedAt.Format("2006-01-02 15:04:05")), "", 1, "L", false, 0, "")
-	pdf.Ln(4)
-
-	summaryRows := [][]string{
-		{"Members", fmt.Sprintf("%v", report.Summary["memberCount"])},
-		{"Eligible Users", fmt.Sprintf("%v", report.Summary["eligibleUsers"])},
-		{"Excluded Users", fmt.Sprintf("%v", report.Summary["excludedUsers"])},
-		{"Compensated Hours", fmt.Sprintf("%.2f", report.Summary["totalCompensatedHours"])},
-		{"Probable Payout", fmt.Sprintf("%s %.2f", report.CurrencyCode, report.Summary["totalProbablePayout"])},
-		{"Approved Sessions", fmt.Sprintf("%v", report.Summary["totalApprovedSessions"])},
-		{"Not Approved Sessions", fmt.Sprintf("%v", report.Summary["totalNotApprovedSessions"])},
-		{"Internal Meeting Seconds", fmt.Sprintf("%v", report.Summary["internalMeetingSeconds"])},
-		{"External Meetings", fmt.Sprintf("%v", report.Summary["externalMeetings"])},
-	}
-	tableRows(pdf, []string{"Metric", "Value"}, []float64{80, 110}, summaryRows)
+	// Summary KPI grid
+	internalSeconds := asInt64(report.Summary["internalMeetingSeconds"])
+	probablePayout := asFloat(report.Summary["totalProbablePayout"])
+	doc.SectionTitle("Summary")
+	doc.KeyValueGrid([]pdfstyle.KV{
+		{Label: "Members", Value: fmt.Sprintf("%v", report.Summary["memberCount"])},
+		{Label: "Eligible", Value: fmt.Sprintf("%v", report.Summary["eligibleUsers"])},
+		{Label: "Excluded", Value: fmt.Sprintf("%v", report.Summary["excludedUsers"])},
+		{Label: "Compensated hours", Value: pdfstyle.FormatHours(asFloat(report.Summary["totalCompensatedHours"]))},
+		{Label: "Probable payout", Value: pdfstyle.FormatCurrency(report.CurrencyCode, probablePayout)},
+		{Label: "Approved sessions", Value: fmt.Sprintf("%v", report.Summary["totalApprovedSessions"])},
+		{Label: "Not approved", Value: fmt.Sprintf("%v", report.Summary["totalNotApprovedSessions"])},
+		{Label: "Internal meetings", Value: pdfstyle.FormatDuration(internalSeconds)},
+		{Label: "External meetings", Value: fmt.Sprintf("%v", report.Summary["externalMeetings"])},
+	}, 3)
 
 	for _, member := range report.Members {
-		pdf.AddPage()
-		pdf.SetFont("Helvetica", "B", 14)
-		pdf.CellFormat(0, 8, fmt.Sprintf("%s (%s)", member.Name, member.Email), "", 1, "L", false, 0, "")
-		pdf.SetFont("Helvetica", "", 10)
-		workMode := "unset"
-		if member.WorkMode != nil {
+		doc.AddPage()
+
+		// Member heading
+		workMode := "—"
+		if member.WorkMode != nil && strings.TrimSpace(*member.WorkMode) != "" {
 			workMode = *member.WorkMode
 		}
-		pdf.CellFormat(0, 6, fmt.Sprintf("Role: %s  |  Work mode: %s  |  Status: %s", member.Role, workMode, member.Status), "", 1, "L", false, 0, "")
-		pdf.CellFormat(0, 6, fmt.Sprintf("Sessions: %d total (%d approved, %d not approved)", member.SessionsTotal, member.SessionsApproved, member.SessionsNotApproved), "", 1, "L", false, 0, "")
-		pdf.CellFormat(0, 6, fmt.Sprintf("Hours: session %.2f  |  video bonus %.2f  |  compensated %.2f", member.ApprovedSessionHours, member.ApprovedVideoBonusHours, member.CompensatedHours), "", 1, "L", false, 0, "")
-		if member.ProbablePayout != nil {
-			pdf.CellFormat(0, 6, fmt.Sprintf("Probable payout: %s %.2f", member.CurrencyCode, *member.ProbablePayout), "", 1, "L", false, 0, "")
-		}
-		pdf.Ln(3)
+		doc.Cover(
+			member.Name,
+			member.Email,
+			[]pdfstyle.KV{
+				{Label: "Role", Value: member.Role},
+				{Label: "Work mode", Value: workMode},
+				{Label: "Status", Value: member.Status},
+				{Label: "Sessions", Value: fmt.Sprintf("%d total · %d approved · %d not approved", member.SessionsTotal, member.SessionsApproved, member.SessionsNotApproved)},
+				{Label: "Session hours", Value: pdfstyle.FormatHours(member.ApprovedSessionHours)},
+				{Label: "Video bonus", Value: pdfstyle.FormatHours(member.ApprovedVideoBonusHours)},
+				{Label: "Compensated", Value: pdfstyle.FormatHours(member.CompensatedHours)},
+				{Label: "Probable payout", Value: probablePayoutLabel(member.CurrencyCode, member.ProbablePayout)},
+			},
+		)
 
-		internalMeetingRows := make([][]string, 0, len(member.Meetings.InternalItems))
+		// Internal meetings
+		doc.SectionTitle("Internal meetings")
+		meetingRows := make([][]string, 0, len(member.Meetings.InternalItems))
+		var totalMeetingSecs int64
 		for _, item := range member.Meetings.InternalItems {
 			code := ""
 			if item.MeetingCode != nil {
 				code = *item.MeetingCode
 			}
-			started := ""
+			started := "—"
 			if item.StartedAt != nil {
-				started = item.StartedAt.Format("2006-01-02 15:04")
+				started = pdfstyle.FormatDateTime(*item.StartedAt)
 			}
-			internalMeetingRows = append(internalMeetingRows, []string{
-				trimForPDF(code, 20),
-				trimForPDF(item.ProjectSlug, 24),
-				trimForPDF(item.Title, 40),
-				trimForPDF(started, 20),
-				fmt.Sprintf("%ds", item.DurationSeconds),
+			totalMeetingSecs += item.DurationSeconds
+			meetingRows = append(meetingRows, []string{
+				code, item.ProjectSlug, item.Title, started, pdfstyle.FormatDuration(item.DurationSeconds),
 			})
 		}
-		if len(internalMeetingRows) == 0 {
-			internalMeetingRows = append(internalMeetingRows, []string{"-", "-", "No internal meetings", "-", "0s"})
+		if len(meetingRows) == 0 {
+			meetingRows = append(meetingRows, []string{"—", "—", "No internal meetings", "—", "0s"})
 		}
-		tableRows(
-			pdf,
-			[]string{"Meeting Code", "Project", "Title", "Started", "Duration"},
-			[]float64{30, 30, 70, 35, 25},
-			internalMeetingRows,
-		)
-		pdf.Ln(2)
+		doc.Table(pdfstyle.TableConfig{
+			Columns: []pdfstyle.Column{
+				{Header: "Code", Width: 24, MaxChars: 14},
+				{Header: "Project", Width: 28, MaxChars: 18},
+				{Header: "Title", Width: 64, MaxChars: 42},
+				{Header: "Started", Width: 32, MaxChars: 20},
+				{Header: "Duration", Width: 26, Align: pdfstyle.AlignRight},
+			},
+			Rows: meetingRows,
+			Footer: []string{
+				"", "", fmt.Sprintf("%d meetings", len(member.Meetings.InternalItems)), "Total",
+				pdfstyle.FormatDuration(totalMeetingSecs),
+			},
+		})
 
+		// Tasks
+		doc.SectionTitle("Tasks worked on")
 		taskRows := make([][]string, 0, len(member.TasksWorkedOn))
 		for _, task := range member.TasksWorkedOn {
+			done := "No"
+			if task.Completed {
+				done = "Yes"
+			}
 			taskRows = append(taskRows, []string{
-				trimForPDF(task.ProjectSlug, 20),
-				fmt.Sprintf("#%d", task.TaskNumber),
-				trimForPDF(task.TaskTitle, 40),
-				trimForPDF(task.State, 18),
-				fmt.Sprintf("%d%%", task.Progress),
-				fmt.Sprintf("%t", task.Completed),
+				task.ProjectSlug, fmt.Sprintf("#%d", task.TaskNumber), task.TaskTitle, task.State,
+				fmt.Sprintf("%d%%", task.Progress), done,
 			})
 		}
 		if len(taskRows) == 0 {
-			taskRows = append(taskRows, []string{"-", "-", "No tasks worked", "-", "-", "-"})
+			taskRows = append(taskRows, []string{"—", "—", "No tasks worked", "—", "—", "—"})
 		}
-		tableRows(
-			pdf,
-			[]string{"Project", "Task", "Title", "State", "Progress", "Done"},
-			[]float64{28, 18, 74, 25, 20, 15},
-			taskRows,
-		)
-		pdf.Ln(2)
+		doc.Table(pdfstyle.TableConfig{
+			Columns: []pdfstyle.Column{
+				{Header: "Project", Width: 28, MaxChars: 18},
+				{Header: "Task", Width: 18, Align: pdfstyle.AlignRight},
+				{Header: "Title", Width: 78, MaxChars: 52},
+				{Header: "State", Width: 24, MaxChars: 14},
+				{Header: "Progress", Width: 18, Align: pdfstyle.AlignRight},
+				{Header: "Done", Width: 14, Align: pdfstyle.AlignCenter},
+			},
+			Rows: taskRows,
+		})
 
+		// Sessions
+		doc.SectionTitle("Session details")
 		sessionRows := make([][]string, 0, len(member.SessionDetails))
+		var trackedTotal, approvedTotal, videoBonusTotal int64
 		for _, session := range member.SessionDetails {
-			video := "-"
+			video := "—"
 			if session.VideoID != nil && session.VideoProjectSlug != nil {
-				video = trimForPDF(*session.VideoProjectSlug+"/"+*session.VideoID, 30)
+				video = *session.VideoProjectSlug + "/" + *session.VideoID
 			}
+			trackedTotal += session.DurationSeconds
+			approvedTotal += session.ApprovedCappedSeconds
+			videoBonusTotal += session.VideoBonusSeconds
 			sessionRows = append(sessionRows, []string{
 				session.LocalDate,
 				fmt.Sprintf("%d", session.SessionNumber),
-				trimForPDF(session.ReviewStatus, 20),
-				fmt.Sprintf("%ds", session.DurationSeconds),
-				fmt.Sprintf("%ds", session.ApprovedCappedSeconds),
-				fmt.Sprintf("%ds", session.VideoBonusSeconds),
+				session.ReviewStatus,
+				pdfstyle.FormatDuration(session.DurationSeconds),
+				pdfstyle.FormatDuration(session.ApprovedCappedSeconds),
+				pdfstyle.FormatDuration(session.VideoBonusSeconds),
 				video,
 			})
 		}
 		if len(sessionRows) == 0 {
-			sessionRows = append(sessionRows, []string{"-", "-", "No sessions", "-", "-", "-", "-"})
+			sessionRows = append(sessionRows, []string{"—", "—", "No sessions", "—", "—", "—", "—"})
 		}
-		tableRows(
-			pdf,
-			[]string{"Date", "No", "Status", "Tracked", "Approved", "Video Bonus", "Video"},
-			[]float64{25, 12, 34, 24, 24, 28, 43},
-			sessionRows,
-		)
+		doc.Table(pdfstyle.TableConfig{
+			Columns: []pdfstyle.Column{
+				{Header: "Date", Width: 22},
+				{Header: "#", Width: 10, Align: pdfstyle.AlignRight},
+				{Header: "Status", Width: 32, MaxChars: 18},
+				{Header: "Tracked", Width: 22, Align: pdfstyle.AlignRight},
+				{Header: "Approved", Width: 22, Align: pdfstyle.AlignRight},
+				{Header: "Video bonus", Width: 24, Align: pdfstyle.AlignRight},
+				{Header: "Video", Width: 48, MaxChars: 30},
+			},
+			Rows: sessionRows,
+			Footer: []string{
+				"", "", fmt.Sprintf("%d sessions", len(member.SessionDetails)),
+				pdfstyle.FormatDuration(trackedTotal),
+				pdfstyle.FormatDuration(approvedTotal),
+				pdfstyle.FormatDuration(videoBonusTotal),
+				"",
+			},
+		})
 	}
 
-	var out bytes.Buffer
-	if err := pdf.Output(&out); err != nil {
-		return nil, err
+	return doc.Bytes()
+}
+
+func probablePayoutLabel(currency string, amount *float64) string {
+	if amount == nil {
+		return "—"
 	}
-	return out.Bytes(), nil
+	return pdfstyle.FormatCurrency(currency, *amount)
+}
+
+// asFloat coerces gin.H values that may arrive as int / int64 / float64.
+func asFloat(v any) float64 {
+	switch x := v.(type) {
+	case float64:
+		return x
+	case float32:
+		return float64(x)
+	case int:
+		return float64(x)
+	case int32:
+		return float64(x)
+	case int64:
+		return float64(x)
+	default:
+		return 0
+	}
+}
+
+// asInt64 coerces gin.H values that may arrive as int / int64 / float64.
+func asInt64(v any) int64 {
+	switch x := v.(type) {
+	case int64:
+		return x
+	case int:
+		return int64(x)
+	case int32:
+		return int64(x)
+	case float64:
+		return int64(x)
+	case float32:
+		return int64(x)
+	default:
+		return 0
+	}
 }
 
 // ExportWeeklyReport exports weekly report in PDF or CSV.
@@ -1031,7 +1080,8 @@ func (h *Handler) ExportWeeklyReport(c *gin.Context) {
 		return
 	}
 
-	content, err := renderWeeklyReportPDF(report)
+	teamName, logoBytes, logoCT := h.loadTeamBrand(c, teamID)
+	content, err := renderWeeklyReportPDF(report, teamName, logoBytes, logoCT)
 	if err != nil {
 		respondError(c, http.StatusInternalServerError, "failed to render pdf")
 		return

@@ -36,9 +36,14 @@ type Team struct {
 	// Icon is a short text identifier for an emoji or icon name (e.g., "briefcase", ":rocket:")
 	Icon string `gorm:"size:64" json:"icon"`
 	// Type is a short text describing the team category (e.g., "company", "project", "class")
-	Type      string    `gorm:"size:64" json:"type"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	Type string `gorm:"size:64" json:"type"`
+	// LogoStorageKey is the bucket key of an uploaded logo image (PNG or JPEG).
+	// Empty when no logo has been uploaded.
+	LogoStorageKey string `gorm:"size:512" json:"-"`
+	// LogoContentType is the MIME type of the stored logo (e.g., "image/png").
+	LogoContentType string    `gorm:"size:64" json:"-"`
+	CreatedAt       time.Time `json:"createdAt"`
+	UpdatedAt       time.Time `json:"updatedAt"`
 	// Relations
 	Members []TeamMember `gorm:"foreignKey:TeamID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
 	Invites []TeamInvite `gorm:"foreignKey:TeamID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`

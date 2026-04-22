@@ -97,6 +97,7 @@ type BackendTeam = {
   name: string;
   icon: string;
   type: string;
+  logoUrl?: string;
 };
 
 type TeamMember = {
@@ -124,6 +125,9 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
   const [formName, setFormName] = React.useState("");
   const [formType, setFormType] = React.useState("company");
   const [formIcon, setFormIcon] = React.useState("briefcase");
+  const [logoPreview, setLogoPreview] = React.useState<string | null>(null);
+  const [logoUploading, setLogoUploading] = React.useState(false);
+  const logoFileRef = React.useRef<HTMLInputElement>(null);
   const [saving, setSaving] = React.useState(false);
   const [members, setMembers] = React.useState<
     Array<{ userId: string; email: string; name: string; role: string }>
@@ -277,6 +281,7 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
     setFormName(team.name);
     setFormType(team.type || "company");
     setFormIcon((team.icon || "briefcase").toLowerCase());
+    setLogoPreview(team.logoUrl ? `${team.logoUrl}?v=${Date.now()}` : null);
     setCreateMode(false);
     setManageOpen(true);
     // Clear any previous invite data
@@ -309,6 +314,7 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
     setFormName("");
     setFormType("company");
     setFormIcon("briefcase");
+    setLogoPreview(null);
     setCreateMode(true);
     setIsOwner(true); // User will be the owner of the new team
     setManageOpen(true);
@@ -358,6 +364,76 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
       alert(e instanceof Error ? e.message : "Failed to save changes");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function uploadLogoFile(file: File) {
+    if (!manageTeam) return;
+    if (!/^image\/(png|jpe?g)$/i.test(file.type)) {
+      alert("Logo must be a PNG or JPEG image");
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      alert("Logo must be under 2 MB");
+      return;
+    }
+    setLogoUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch(apiUrl(`teams/${manageTeam.id}/logo`), {
+        method: "POST",
+        credentials: "include",
+        body: fd,
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err?.error?.message || "Failed to upload logo");
+      }
+      const data: { logoUrl?: string } = await res.json().catch(() => ({}));
+      const bustedUrl = data.logoUrl
+        ? `${data.logoUrl}?v=${Date.now()}`
+        : null;
+      setLogoPreview(bustedUrl);
+      const updated = { ...manageTeam, logoUrl: data.logoUrl ?? undefined };
+      setManageTeam(updated);
+      setTeams((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+      if (activeTeam?.id === updated.id)
+        setActiveTeam({ ...activeTeam, ...updated });
+    } catch (e: unknown) {
+      alert(e instanceof Error ? e.message : "Failed to upload logo");
+    } finally {
+      setLogoUploading(false);
+      if (logoFileRef.current) logoFileRef.current.value = "";
+    }
+  }
+
+  async function removeLogo() {
+    if (!manageTeam) return;
+    setLogoUploading(true);
+    try {
+      const res = await fetch(apiUrl(`teams/${manageTeam.id}`), {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ logoUrl: "" }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err?.error?.message || "Failed to remove logo");
+      }
+      const updated: BackendTeam = await res.json();
+      setLogoPreview(null);
+      setManageTeam(updated);
+      setTeams((prev) =>
+        prev.map((t) => (t.id === updated.id ? { ...t, ...updated } : t)),
+      );
+      if (activeTeam?.id === updated.id)
+        setActiveTeam({ ...activeTeam, ...updated });
+    } catch (e: unknown) {
+      alert(e instanceof Error ? e.message : "Failed to remove logo");
+    } finally {
+      setLogoUploading(false);
     }
   }
 
@@ -722,6 +798,7 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
             setFormName("");
             setFormType("company");
             setFormIcon("briefcase");
+            setLogoPreview(null);
             setCreateMode(false);
             setIsOwner(false);
             setMembers([]);
@@ -825,6 +902,65 @@ export function TeamSwitcher({ teams: propTeams }: { teams?: PropTeam[] }) {
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
+            {!createMode && (
+              <div className="space-y-2">
+                <Label>Logo</Label>
+                <p className="text-xs text-muted-foreground">
+                  Shown on exported PDFs (invoices, reports). PNG or JPEG, up to
+                  2&nbsp;MB.
+                </p>
+                <div className="flex items-center gap-3">
+                  <div className="flex size-16 items-center justify-center rounded-md border bg-muted/30 overflow-hidden">
+                    {logoPreview ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={logoPreview}
+                        alt="Team logo"
+                        className="size-full object-contain"
+                      />
+                    ) : (
+                      <span className="text-[10px] text-muted-foreground px-1 text-center">
+                        No logo
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <input
+                      ref={logoFileRef}
+                      type="file"
+                      accept="image/png,image/jpeg"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) void uploadLogoFile(file);
+                      }}
+                    />
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={!isOwner || logoUploading}
+                      onClick={() => logoFileRef.current?.click()}
+                    >
+                      {logoUploading
+                        ? "Uploading…"
+                        : logoPreview
+                          ? "Replace logo"
+                          : "Upload logo"}
+                    </Button>
+                    {logoPreview && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={!isOwner || logoUploading}
+                        onClick={() => void removeLogo()}
+                      >
+                        Remove
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
             {!createMode && (
               <div className="space-y-2">
                 <Label>Members</Label>

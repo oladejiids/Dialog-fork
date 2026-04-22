@@ -1,11 +1,17 @@
 package handlers
 
 import (
+	"bytes"
 	"crypto/rand"
 	"fmt"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
+	"io"
 	"log/slog"
 	"math/big"
 	"net/http"
+	"path"
 	"strings"
 	"time"
 
@@ -16,6 +22,46 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
+
+// loadTeamBrand returns the team display name and its uploaded logo bytes
+// (PNG/JPEG) for use in PDF exports. Any failure returns empty values — the
+// caller can proceed without branding.
+func (h *Handler) loadTeamBrand(c *gin.Context, teamID string) (string, []byte, string) {
+	var team models.Team
+	if err := h.DB.First(&team, "id = ?", teamID).Error; err != nil {
+		return "", nil, ""
+	}
+	if team.LogoStorageKey == "" {
+		return team.Name, nil, ""
+	}
+	rc, _, _, err := h.Store.Get(c.Request.Context(), team.LogoStorageKey)
+	if err != nil {
+		return team.Name, nil, ""
+	}
+	defer rc.Close()
+	data, err := io.ReadAll(rc)
+	if err != nil {
+		return team.Name, nil, ""
+	}
+	return team.Name, data, team.LogoContentType
+}
+
+// teamDTO builds the wire-format Team response from a models.Team, computing
+// the logo URL when a logo has been uploaded.
+func (h *Handler) teamDTO(t models.Team) Team {
+	dto := Team{
+		ID:        t.ID,
+		Name:      t.Name,
+		Icon:      t.Icon,
+		Type:      t.Type,
+		CreatedAt: t.CreatedAt.Format(time.RFC3339),
+		UpdatedAt: t.UpdatedAt.Format(time.RFC3339),
+	}
+	if strings.TrimSpace(t.LogoStorageKey) != "" {
+		dto.LogoURL = h.apiURL("/teams/" + t.ID + "/logo")
+	}
+	return dto
+}
 
 // ListTeamMembers godoc
 //
@@ -156,14 +202,7 @@ func (h *Handler) ListMyTeams(c *gin.Context) {
 
 	out := make([]Team, 0, len(teams))
 	for _, t := range teams {
-		out = append(out, Team{
-			ID:        t.ID,
-			Name:      t.Name,
-			Icon:      t.Icon,
-			Type:      t.Type,
-			CreatedAt: t.CreatedAt.Format(time.RFC3339),
-			UpdatedAt: t.UpdatedAt.Format(time.RFC3339),
-		})
+		out = append(out, h.teamDTO(t))
 	}
 	c.JSON(http.StatusOK, out)
 }
@@ -212,9 +251,10 @@ func (h *Handler) UpdateTeam(c *gin.Context) {
 	}
 
 	var body struct {
-		Name *string `json:"name"`
-		Icon *string `json:"icon"`
-		Type *string `json:"type"`
+		Name    *string `json:"name"`
+		Icon    *string `json:"icon"`
+		Type    *string `json:"type"`
+		LogoURL *string `json:"logoUrl"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		respondError(c, http.StatusBadRequest, "invalid request")
@@ -235,6 +275,13 @@ func (h *Handler) UpdateTeam(c *gin.Context) {
 	if body.Type != nil {
 		team.Type = strings.TrimSpace(*body.Type)
 	}
+	// Only an empty string is accepted here — it clears the uploaded logo.
+	// New logos are set via POST /teams/:teamId/logo which writes the storage
+	// key directly. A non-empty logoUrl is ignored (not supported as external).
+	clearLogo := false
+	if body.LogoURL != nil && strings.TrimSpace(*body.LogoURL) == "" && team.LogoStorageKey != "" {
+		clearLogo = true
+	}
 
 	// Track changes for audit log
 	changes := make(map[string]any)
@@ -246,6 +293,16 @@ func (h *Handler) UpdateTeam(c *gin.Context) {
 	}
 	if body.Type != nil {
 		changes["type"] = team.Type
+	}
+	if clearLogo {
+		changes["logo"] = "cleared"
+		oldKey := team.LogoStorageKey
+		team.LogoStorageKey = ""
+		team.LogoContentType = ""
+		// Best-effort removal from object storage — don't block the update.
+		if h.Store != nil && oldKey != "" {
+			_ = h.Store.Delete(c.Request.Context(), oldKey)
+		}
 	}
 
 	if err := h.DB.Save(&team).Error; err != nil {
@@ -267,14 +324,7 @@ func (h *Handler) UpdateTeam(c *gin.Context) {
 		slog.Info("team updated", attrs...)
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"id":        team.ID,
-		"name":      team.Name,
-		"icon":      team.Icon,
-		"type":      team.Type,
-		"createdAt": team.CreatedAt,
-		"updatedAt": team.UpdatedAt,
-	})
+	c.JSON(http.StatusOK, h.teamDTO(team))
 }
 
 // CreateTeam godoc
@@ -350,14 +400,7 @@ func (h *Handler) CreateTeam(c *gin.Context) {
 		"team_name", t.Name,
 	)
 
-	c.JSON(http.StatusCreated, gin.H{
-		"id":        t.ID,
-		"name":      t.Name,
-		"icon":      t.Icon,
-		"type":      t.Type,
-		"createdAt": t.CreatedAt,
-		"updatedAt": t.UpdatedAt,
-	})
+	c.JSON(http.StatusCreated, h.teamDTO(t))
 }
 
 // InviteTeamMembers godoc
@@ -511,14 +554,7 @@ func (h *Handler) SwitchTeam(c *gin.Context) {
 		"to_team_id", body.TeamID,
 	)
 
-	c.JSON(http.StatusOK, gin.H{
-		"id":        team.ID,
-		"name":      team.Name,
-		"icon":      team.Icon,
-		"type":      team.Type,
-		"createdAt": team.CreatedAt,
-		"updatedAt": team.UpdatedAt,
-	})
+	c.JSON(http.StatusOK, h.teamDTO(team))
 }
 
 // JoinTeam godoc
@@ -707,14 +743,7 @@ func (h *Handler) JoinTeam(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, err.Error())
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{
-		"id":        team.ID,
-		"name":      team.Name,
-		"icon":      team.Icon,
-		"type":      team.Type,
-		"createdAt": team.CreatedAt,
-		"updatedAt": team.UpdatedAt,
-	})
+	c.JSON(http.StatusOK, h.teamDTO(team))
 }
 
 // GetTeamInfoByCode godoc
@@ -1117,4 +1146,165 @@ func (h *Handler) DeleteTeam(c *gin.Context) {
 	)
 
 	c.Status(http.StatusNoContent)
+}
+
+// isTeamOwner reports whether the current user is a team owner.
+func (h *Handler) isTeamOwner(c *gin.Context, teamID string) bool {
+	uid := currentUserID(c)
+	emailAny, _ := c.Get("user.email")
+	email, _ := emailAny.(string)
+	var cnt int64
+	q := h.DB.Model(&models.TeamMember{}).Where("team_id = ? AND role = 'owner'", teamID)
+	if email != "" {
+		q = q.Where("(user_id = ? OR email = ?)", uid, email)
+	} else {
+		q = q.Where("user_id = ?", uid)
+	}
+	if err := q.Count(&cnt).Error; err != nil {
+		return false
+	}
+	return cnt > 0
+}
+
+// UploadTeamLogo godoc
+//
+//	@Summary	Upload team logo for branded PDF exports
+//	@Tags		teams
+//	@Accept		multipart/form-data
+//	@Produce	json
+//	@Param		teamId	path		string	true	"Team ID"
+//	@Param		file	formData	file	true	"PNG or JPEG image (max 2MB)"
+//	@Success	200		{object}	map[string]string
+//	@Failure	400		{object}	ErrorEnvelope
+//	@Failure	403		{object}	ErrorEnvelope
+//	@Failure	404		{object}	ErrorEnvelope
+//	@Failure	500		{object}	ErrorEnvelope
+//	@Router		/teams/{teamId}/logo [post]
+func (h *Handler) UploadTeamLogo(c *gin.Context) {
+	teamID := c.Param("teamId")
+	if !h.isTeamOwner(c, teamID) {
+		respondError(c, http.StatusForbidden, "forbidden")
+		return
+	}
+
+	var team models.Team
+	if err := h.DB.First(&team, "id = ?", teamID).Error; err != nil {
+		respondError(c, http.StatusNotFound, "team not found")
+		return
+	}
+
+	file, header, err := c.Request.FormFile("file")
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "no file provided")
+		return
+	}
+	defer file.Close()
+
+	contentType := strings.ToLower(strings.TrimSpace(header.Header.Get("Content-Type")))
+	ext := ""
+	switch contentType {
+	case "image/png":
+		ext = "png"
+	case "image/jpeg", "image/jpg":
+		ext = "jpg"
+	default:
+		respondError(c, http.StatusBadRequest, "logo must be PNG or JPEG")
+		return
+	}
+
+	const maxLogoBytes = 2 * 1024 * 1024 // 2MB
+	if header.Size > maxLogoBytes {
+		respondError(c, http.StatusBadRequest, "logo exceeds 2MB limit")
+		return
+	}
+
+	data, err := io.ReadAll(io.LimitReader(file, maxLogoBytes+1))
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "failed to read upload")
+		return
+	}
+	if int64(len(data)) > maxLogoBytes {
+		respondError(c, http.StatusBadRequest, "logo exceeds 2MB limit")
+		return
+	}
+
+	// Validate the bytes really decode as an image of the claimed format.
+	_, format, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "invalid image")
+		return
+	}
+	if (format == "png" && ext != "png") || (format == "jpeg" && ext != "jpg") {
+		respondError(c, http.StatusBadRequest, "content type does not match image")
+		return
+	}
+
+	key := path.Join("team-logos", teamID+"."+ext)
+	if err := h.Store.Put(c.Request.Context(), key, bytes.NewReader(data), int64(len(data)), contentType); err != nil {
+		slog.Error("failed to store team logo", "error", err, "team_id", teamID)
+		respondError(c, http.StatusInternalServerError, "failed to store logo")
+		return
+	}
+
+	// If a logo with a different extension already existed, delete the old one.
+	if team.LogoStorageKey != "" && team.LogoStorageKey != key {
+		_ = h.Store.Delete(c.Request.Context(), team.LogoStorageKey)
+	}
+
+	team.LogoStorageKey = key
+	team.LogoContentType = contentType
+	if err := h.DB.Save(&team).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+
+	slog.Info("team logo uploaded",
+		"event", "team.logo.uploaded",
+		"user_id", currentUserID(c),
+		"team_id", team.ID,
+		"size_bytes", len(data),
+	)
+
+	c.JSON(http.StatusOK, gin.H{
+		"logoUrl": h.apiURL("/teams/" + team.ID + "/logo"),
+	})
+}
+
+// GetTeamLogo streams the uploaded team logo bytes.
+//
+//	@Summary	Get the team logo image
+//	@Tags		teams
+//	@Produce	octet-stream
+//	@Param		teamId	path		string	true	"Team ID"
+//	@Success	200		{string}	binary	"Image bytes"
+//	@Failure	404		{object}	ErrorEnvelope
+//	@Router		/teams/{teamId}/logo [get]
+func (h *Handler) GetTeamLogo(c *gin.Context) {
+	teamID := c.Param("teamId")
+	var team models.Team
+	if err := h.DB.First(&team, "id = ?", teamID).Error; err != nil {
+		respondError(c, http.StatusNotFound, "team not found")
+		return
+	}
+	if team.LogoStorageKey == "" {
+		respondError(c, http.StatusNotFound, "no logo")
+		return
+	}
+	rc, _, _, err := h.Store.Get(c.Request.Context(), team.LogoStorageKey)
+	if err != nil {
+		respondError(c, http.StatusNotFound, "logo not found")
+		return
+	}
+	defer rc.Close()
+	data, err := io.ReadAll(rc)
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "failed to read logo")
+		return
+	}
+	ct := team.LogoContentType
+	if ct == "" {
+		ct = "application/octet-stream"
+	}
+	c.Header("Cache-Control", "private, max-age=300")
+	c.Data(http.StatusOK, ct, data)
 }

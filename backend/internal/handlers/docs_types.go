@@ -279,6 +279,10 @@ type UpdateTeamRequest struct {
 	Name *string `json:"name"`
 	Icon *string `json:"icon"`
 	Type *string `json:"type"`
+	// LogoURL is accepted for clearing the logo (send "") or replacing it with
+	// an externally hosted image URL. New uploads should go through POST
+	// /teams/{teamId}/logo instead.
+	LogoURL *string `json:"logoUrl"`
 }
 type InviteTeamMembersRequest struct {
 	UserIds []string `json:"userIds" example:"[\"user-1\",\"user-2\"]"`
@@ -297,10 +301,13 @@ type JoinTeamResponse Team
 
 // Team represents a team with thumbnail icon and type
 type Team struct {
-	ID        string `json:"id" example:"team-uuid"`
-	Name      string `json:"name" example:"Marketing"`
-	Icon      string `json:"icon" example:"briefcase"`
-	Type      string `json:"type" example:"company"`
+	ID   string `json:"id" example:"team-uuid"`
+	Name string `json:"name" example:"Marketing"`
+	Icon string `json:"icon" example:"briefcase"`
+	Type string `json:"type" example:"company"`
+	// LogoURL is the URL the frontend loads to display the team logo.
+	// Empty when no logo has been uploaded.
+	LogoURL   string `json:"logoUrl,omitempty" example:"/api/teams/team-uuid/logo"`
 	CreatedAt string `json:"createdAt" example:"2025-01-01T00:00:00Z"`
 	UpdatedAt string `json:"updatedAt" example:"2025-01-01T00:00:00Z"`
 }
