@@ -2,7 +2,7 @@ import { Routes, Route, useParams, useSearchParams } from "react-router-dom";
 import { apiUrl, coerceArrayResponse } from "@/lib/api";
 import { AppSidebar } from "@/components/partials/sidebar/app-sidebar";
 import { useAuth } from "@/context/AuthContext";
-import { useCallback, useEffect, useState, lazy, Suspense } from "react";
+import { useCallback, useEffect, useRef, useState, lazy, Suspense } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import AppHeader from "@/components/partials/app-header";
@@ -89,6 +89,13 @@ type VideoApiResponse = {
   uploadedBy?: string;
   uploadedByAvatar?: string;
   processing?: boolean;
+};
+
+type PaginatedVideosResponse = {
+  items: VideoApiResponse[];
+  total: number;
+  limit: number;
+  offset: number;
 };
 
 function App() {
@@ -419,10 +426,15 @@ function ProjectVideosPage() {
   const { profile } = useAuth();
   const [items, setItems] = useState<VideoItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [projectNotFound, setProjectNotFound] = useState(false);
   const [checkingTeam, setCheckingTeam] = useState(false);
   const [hasAttemptedSwitch, setHasAttemptedSwitch] = useState(false);
+  const offsetRef = useRef(0);
+  const [hasMore, setHasMore] = useState(true);
+  const observerTarget = useRef<HTMLDivElement>(null);
+  const limit = 50;
   const reflectionTaskProjectSlug =
     slug === "reflections"
       ? (searchParams.get("reflectionTaskProjectSlug") || "").trim()
@@ -544,37 +556,48 @@ function ProjectVideosPage() {
   ]);
 
   const fetchProjectAndVideos = useCallback(
-    async ({ silent = false }: { silent?: boolean } = {}) => {
+    async ({
+      silent = false,
+      append = false,
+    }: { silent?: boolean; append?: boolean } = {}) => {
       if (!slug) return;
 
       if (!silent) {
-        setLoading(true);
+        if (append) {
+          setLoadingMore(true);
+        } else {
+          setLoading(true);
+          setProjectNotFound(false);
+        }
         setError(null);
-        setProjectNotFound(false);
       }
 
       try {
-        const projectResponse = await fetch(apiUrl(`/projects/${slug}`), {
-          credentials: "include",
-          cache: "no-store",
-        });
-        if (projectResponse.status === 404) {
-          setProjectNotFound(true);
-          if (!silent) {
-            setLoading(false);
+        if (!append) {
+          const projectResponse = await fetch(apiUrl(`/projects/${slug}`), {
+            credentials: "include",
+            cache: "no-store",
+          });
+          if (projectResponse.status === 404) {
+            setProjectNotFound(true);
+            if (!silent) {
+              setLoading(false);
+            }
+            return;
           }
-          return;
+          if (!projectResponse.ok) {
+            throw new Error("Failed to fetch project");
+          }
         }
-        if (!projectResponse.ok) {
-          throw new Error("Failed to fetch project");
-        }
+
+        const currentOffset = append ? offsetRef.current : 0;
         const videoQuery = new URLSearchParams();
         if (reflectionTaskProjectSlug) {
           videoQuery.set("reflectionTaskProjectSlug", reflectionTaskProjectSlug);
         }
-        const videosPath = videoQuery.toString()
-          ? `/projects/${slug}/videos?${videoQuery.toString()}`
-          : `/projects/${slug}/videos`;
+        videoQuery.set("limit", String(limit));
+        videoQuery.set("offset", String(currentOffset));
+        const videosPath = `/projects/${slug}/videos?${videoQuery.toString()}`;
 
         const videosResponse = await fetch(apiUrl(videosPath), {
           credentials: "include",
@@ -583,9 +606,8 @@ function ProjectVideosPage() {
         if (!videosResponse.ok) {
           throw new Error("Failed to fetch videos");
         }
-        const payload = await videosResponse.json();
-        const data = coerceArrayResponse<VideoApiResponse>(payload);
-        const transformedItems = data.map((v: VideoApiResponse) => ({
+        const data: PaginatedVideosResponse = await videosResponse.json();
+        const transformedItems = data.items.map((v: VideoApiResponse) => ({
           id: v.id,
           title: v.title,
           duration: v.duration,
@@ -605,7 +627,19 @@ function ProjectVideosPage() {
           uploadedBy: v.uploadedBy,
           uploadedByAvatar: v.uploadedByAvatar,
         }));
-        setItems(transformedItems);
+
+        const nextOffset = append
+          ? currentOffset + transformedItems.length
+          : transformedItems.length;
+
+        if (append) {
+          setItems((prev) => [...prev, ...transformedItems]);
+        } else {
+          setItems(transformedItems);
+        }
+
+        offsetRef.current = nextOffset;
+        setHasMore(nextOffset < data.total);
       } catch (err: unknown) {
         if (!silent) {
           setError(
@@ -614,16 +648,42 @@ function ProjectVideosPage() {
         }
       } finally {
         if (!silent) {
-          setLoading(false);
+          if (append) {
+            setLoadingMore(false);
+          } else {
+            setLoading(false);
+          }
         }
       }
     },
     [slug, reflectionTaskProjectSlug],
   );
 
+  const handleLoadMore = useCallback(() => {
+    if (!hasMore || loading || loadingMore) return;
+    fetchProjectAndVideos({ append: true });
+  }, [hasMore, loading, loadingMore, fetchProjectAndVideos]);
+
   useEffect(() => {
     fetchProjectAndVideos();
   }, [fetchProjectAndVideos]);
+
+  useEffect(() => {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting && hasMore && !loading && !loadingMore) {
+          handleLoadMore();
+        }
+      },
+      { threshold: 0.5 },
+    );
+
+    if (observerTarget.current) {
+      observer.observe(observerTarget.current);
+    }
+
+    return () => observer.disconnect();
+  }, [hasMore, loading, loadingMore, handleLoadMore]);
 
   useEffect(() => {
     if (projectNotFound || !slug) {
@@ -675,12 +735,24 @@ function ProjectVideosPage() {
       "Short standups and daily progress snapshots across teams.",
   };
   return (
-    <VideoGalleryPage
-      title={projectName}
-      items={items}
-      description={descriptions[slug || ""] || ""}
-      currentProjectSlug={slug || ""}
-      loading={loading}
-    />
+    <>
+      <VideoGalleryPage
+        title={projectName}
+        items={items}
+        description={descriptions[slug || ""] || ""}
+        currentProjectSlug={slug || ""}
+        loading={loading}
+      />
+      {hasMore && !loading && (
+        <div
+          ref={observerTarget}
+          className="flex items-center justify-center py-4"
+        >
+          {loadingMore && (
+            <div className="text-muted-foreground">Loading more...</div>
+          )}
+        </div>
+      )}
+    </>
   );
 }
