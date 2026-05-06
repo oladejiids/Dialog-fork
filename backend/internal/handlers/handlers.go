@@ -46,6 +46,8 @@ type Handler struct {
 	LiveKitStartRecordingFn func(roomName string, recordingType string, callID string, teamID string, videoID string) (string, error)
 	LiveKitStopRecordingFn  func(egressID string) error
 	LiveKitPublishDataFn    func(room string, data []byte) error
+
+	DiscordGateway *discordGatewayRuntime
 }
 
 func New(db *gorm.DB) *Handler {
@@ -113,6 +115,7 @@ func New(db *gorm.DB) *Handler {
 	h.DurationWorker.Start()
 
 	h.PendingDispatches = make(map[string]time.Time)
+	h.startDiscordGatewayRuntime()
 
 	return h
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
   Tabs,
@@ -10,7 +10,17 @@ import { useAuth } from '@/context/AuthContext'
 import { useRequireAuth } from '@/hooks/use-require-auth'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { toast } from 'sonner'
 import { AlertCircle, CheckCircle2, Users } from 'lucide-react'
+import {
+  getDiscordIntegrationStatus,
+  getDiscordInstallUrl,
+  getDiscordLinkStatus,
+  getDiscordLinkUrl,
+  unlinkDiscordLink,
+} from '@/lib/comms-api'
 
 export default function SettingsPage() {
   const location = useLocation()
@@ -36,9 +46,74 @@ export default function SettingsPage() {
   }, [])
 
   const currentTab = useMemo(() => {
-    const match = location.pathname.match(/\/settings\/(account|security|billing)/)
+    const match = location.pathname.match(/\/settings\/(account|security|integrations|billing)/)
     return match?.[1] ?? 'account'
   }, [location.pathname])
+
+  const [discordLinked, setDiscordLinked] = useState<boolean | null>(null)
+  const [discordUsername, setDiscordUsername] = useState<string | null>(null)
+  const [discordTeamConnected, setDiscordTeamConnected] = useState<boolean | null>(null)
+  const [discordBlockingReason, setDiscordBlockingReason] = useState<string>('')
+  const [discordBusy, setDiscordBusy] = useState(false)
+
+  const refreshDiscord = useCallback(async () => {
+    try {
+      const [linkStatus, integrationStatus] = await Promise.all([
+        getDiscordLinkStatus(),
+        getDiscordIntegrationStatus().catch(() => null),
+      ])
+      setDiscordLinked(Boolean(linkStatus?.linked))
+      setDiscordUsername(linkStatus?.link?.discordUsername ?? null)
+      setDiscordTeamConnected(integrationStatus ? Boolean(integrationStatus.teamConnected) : null)
+      setDiscordBlockingReason(integrationStatus?.blockingReason ?? '')
+    } catch {
+      setDiscordLinked(false)
+      setDiscordTeamConnected(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (currentTab === 'integrations') {
+      void refreshDiscord()
+    }
+  }, [currentTab, refreshDiscord])
+
+  const handleDiscordLink = useCallback(async () => {
+    setDiscordBusy(true)
+    try {
+      const { url } = await getDiscordLinkUrl()
+      if (url) window.location.href = url
+    } catch {
+      toast.error('Failed to start Discord link')
+    } finally {
+      setDiscordBusy(false)
+    }
+  }, [])
+
+  const handleDiscordUnlink = useCallback(async () => {
+    setDiscordBusy(true)
+    try {
+      await unlinkDiscordLink()
+      toast.success('Discord account unlinked')
+      await refreshDiscord()
+    } catch {
+      toast.error('Failed to unlink Discord account')
+    } finally {
+      setDiscordBusy(false)
+    }
+  }, [refreshDiscord])
+
+  const handleDiscordInstall = useCallback(async () => {
+    setDiscordBusy(true)
+    try {
+      const { url } = await getDiscordInstallUrl()
+      if (url) window.location.href = url
+    } catch {
+      toast.error('Failed to start Discord install')
+    } finally {
+      setDiscordBusy(false)
+    }
+  }, [])
 
   const displayName = profile?.displayName ?? profile?.name ?? 'Your account'
   const email = profile?.email ?? ''
@@ -57,9 +132,10 @@ export default function SettingsPage() {
         <p className="text-sm text-muted-foreground">Configure your account and workspace preferences.</p>
       </div>
       <Tabs value={currentTab} onValueChange={(v) => navigate(`/settings/${v}`, { replace: true })} className="w-full">
-        <TabsList className="w-full grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <TabsList className="w-full grid grid-cols-1 gap-2 sm:grid-cols-4">
           <TabsTrigger value="account">Account</TabsTrigger>
           <TabsTrigger value="security">Login & Security</TabsTrigger>
+          <TabsTrigger value="integrations">Integrations</TabsTrigger>
           <TabsTrigger value="billing">Billing</TabsTrigger>
         </TabsList>
 
@@ -133,6 +209,77 @@ export default function SettingsPage() {
             <p className="text-sm text-muted-foreground mb-4">Manage your email addresses and credentials.</p>
             <div className="w-full">
               <hanko-profile />
+            </div>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="integrations" className="mt-4 space-y-4">
+          <div className="rounded-lg border p-4 sm:p-6">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-medium">Discord</h2>
+                <p className="text-sm text-muted-foreground">
+                  Link your Discord account so Dialog can identify you on connected Discord servers.
+                </p>
+              </div>
+              {discordLinked === null ? (
+                <Skeleton className="h-6 w-24" />
+              ) : discordLinked ? (
+                <Badge variant="default" className="gap-1">
+                  <CheckCircle2 className="size-3" /> Linked
+                </Badge>
+              ) : (
+                <Badge variant="outline">Not linked</Badge>
+              )}
+            </div>
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              {discordLinked ? (
+                <>
+                  {discordUsername && (
+                    <span className="text-sm text-muted-foreground">
+                      Connected as <span className="font-medium">{discordUsername}</span>
+                    </span>
+                  )}
+                  <Button variant="outline" size="sm" disabled={discordBusy} onClick={handleDiscordUnlink}>
+                    Unlink
+                  </Button>
+                </>
+              ) : (
+                <Button size="sm" disabled={discordBusy} onClick={handleDiscordLink}>
+                  Link Discord account
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <div className="rounded-lg border p-4 sm:p-6">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-medium">Discord server</h2>
+                <p className="text-sm text-muted-foreground">
+                  Install the Dialog bot in your Discord server to enable bot features for this team.
+                </p>
+              </div>
+              {discordTeamConnected === null ? (
+                <Skeleton className="h-6 w-28" />
+              ) : discordTeamConnected ? (
+                <Badge variant="default" className="gap-1">
+                  <CheckCircle2 className="size-3" /> Connected
+                </Badge>
+              ) : (
+                <Badge variant="outline">Not connected</Badge>
+              )}
+            </div>
+            {discordBlockingReason && !discordTeamConnected && (
+              <p className="mt-3 text-xs text-muted-foreground flex items-start gap-2">
+                <AlertCircle className="size-4 mt-0.5 shrink-0 text-amber-500" />
+                <span>{discordBlockingReason}</span>
+              </p>
+            )}
+            <div className="mt-4">
+              <Button size="sm" variant={discordTeamConnected ? 'outline' : 'default'} disabled={discordBusy} onClick={handleDiscordInstall}>
+                {discordTeamConnected ? 'Reinstall bot' : 'Install bot in Discord server'}
+              </Button>
             </div>
           </div>
         </TabsContent>

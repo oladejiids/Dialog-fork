@@ -66,6 +66,8 @@ func New(db *gorm.DB) *gin.Engine {
 
 	// Health check endpoint (no auth required)
 	api.GET("/health", HealthCheck)
+	api.GET("/integrations/discord/install/callback", h.DiscordInstallCallback)
+	api.GET("/integrations/discord/link/callback", h.DiscordLinkCallback)
 
 	// Swagger docs under /api/v1
 	api.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
@@ -292,6 +294,15 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.GET("/broadcasts/:id", h.GetBroadcast)
 	protected.POST("/broadcasts/:id/replies", h.AddBroadcastReply)
 	protected.PATCH("/broadcasts/:id/close", h.CloseBroadcast)
+
+	// Discord integration (account linking + server install)
+	protected.GET("/integrations/discord/install/url", h.DiscordInstallURL)
+	protected.GET("/integrations/discord/link/url", h.DiscordLinkURL)
+	protected.POST("/integrations/discord/link/start", h.DiscordLinkStart)
+	protected.GET("/integrations/discord/link/status", h.DiscordLinkStatus)
+	protected.GET("/integrations/discord/status", h.DiscordIntegrationStatus)
+	protected.DELETE("/integrations/discord/link", h.DiscordLinkDelete)
+	protected.POST("/integrations/discord/connect", h.DiscordConnectTeam)
 
 	// API Keys management
 	protected.POST("/api-keys", h.CreateAPIKey)

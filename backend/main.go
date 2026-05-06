@@ -185,6 +185,11 @@ func main() {
 		&models.URLPreviewCache{},
 		&models.APIKey{},
 		&models.APICallLog{},
+		&models.DiscordUserLink{},
+		&models.DiscordTeamIntegration{},
+		&models.DiscordOAuthState{},
+		&models.DiscordGatewayEventReceipt{},
+		&models.DiscordAuditLog{},
 	); err != nil {
 		slog.Error("auto migrate", "err", err)
 		os.Exit(1)
