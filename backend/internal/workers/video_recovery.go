@@ -266,13 +266,26 @@ func (s *VideoRecoveryService) findStuckRecordings(ctx context.Context) {
 			slog.Info("Recovery: File found for stuck recording, transitioning to processing",
 				"video_id", video.ID,
 				"team_id", video.TeamID,
-				"path", foundPath)
+				"path", foundPath,
+				"recording_status", recording.Status)
 
-			// Update recording storage path if it wasn't set
+			// Update recording storage path if it wasn't set, and clear the sdk_failed
+			// marker if this recording was salvaged after a StartRecording SDK error
+			// (the egress actually ran on LiveKit's side and the file landed in GCS).
+			needsSave := false
 			if recording.StoragePath == "" {
 				recording.StoragePath = foundPath
+				needsSave = true
+			}
+			if recording.Status == "sdk_failed" {
+				recording.Status = "completed"
+				now := time.Now()
+				recording.CompletedAt = &now
+				needsSave = true
+			}
+			if needsSave {
 				if err := s.db.Save(&recording).Error; err != nil {
-					slog.Error("Recovery: Failed to update recording storage path",
+					slog.Error("Recovery: Failed to update recording during salvage",
 						"error", err,
 						"video_id", video.ID)
 				}
