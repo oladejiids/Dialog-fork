@@ -49,6 +49,25 @@ log_error() {
     echo -e "${RED}[ERROR]${NC} $1"
 }
 
+# notify_discord posts a message to a Discord channel via webhook.
+# No-op if DISCORD_DEPLOY_WEBHOOK is unset. Failures are warned but never abort the deploy.
+# Messages must avoid embedded `"` and `\` (we control the call sites).
+notify_discord() {
+    local message="$1"
+    if [ -z "$DISCORD_DEPLOY_WEBHOOK" ]; then
+        return 0
+    fi
+    if ! command -v curl &> /dev/null; then
+        log_warn "curl not found; skipping Discord notification"
+        return 0
+    fi
+    if ! curl -fsS -X POST -H "Content-Type: application/json" \
+        -d "{\"content\":\"${message}\"}" \
+        "$DISCORD_DEPLOY_WEBHOOK" >/dev/null 2>&1; then
+        log_warn "Discord notification failed (non-fatal)"
+    fi
+}
+
 detect_os() {
     if [ -n "$FORCE_OS" ]; then
         echo "$FORCE_OS"
@@ -377,10 +396,17 @@ CRONEOF
 }
 
 cleanup() {
+    local exit_code=$?
+    # If we already announced the update was starting and the deploy did not finish cleanly,
+    # tell the channel — otherwise users see the "going down" message and never hear back.
+    if [ "$DEPLOY_ANNOUNCED" = "true" ] && [ "$DEPLOY_SUCCEEDED" != "true" ]; then
+        notify_discord "⚠️ Dialog deploy failed — service may still be down. Investigating."
+    fi
     if [ -n "$TEMP_DIR" ] && [ -d "$TEMP_DIR" ]; then
         log_info "Cleaning up temporary files..."
         rm -rf "$TEMP_DIR"
     fi
+    return $exit_code
 }
 
 show_usage() {
@@ -407,6 +433,10 @@ Stages:
 
 Environment Variables:
     USE_IAP_TUNNEL         Set to "true" to use IAP tunneling (default: false)
+    DISCORD_DEPLOY_WEBHOOK Discord channel webhook URL. When set, the script
+                           posts "going down" / "back up" / "failed" updates
+                           to the channel during deployment. Leave unset to
+                           disable. Notification failures never abort deploy.
 
 Examples:
     $0                                     # Deploy code only (no env changes)
@@ -517,7 +547,13 @@ if [ "$STOP_AFTER" == "transfer" ]; then
     exit 0
 fi
 
+notify_discord "🚧 Dialog is going through an update — service may be briefly unavailable."
+DEPLOY_ANNOUNCED=true
+
 deploy_on_vm
+
+DEPLOY_SUCCEEDED=true
+notify_discord "✅ Dialog update complete — service is back online."
 
 log_info "=========================================="
 log_info "Deployment completed successfully!"
