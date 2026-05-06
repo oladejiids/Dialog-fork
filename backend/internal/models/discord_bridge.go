@@ -12,6 +12,13 @@ const (
 	DiscordLinkStatusLinked  = "linked"
 )
 
+const (
+	DiscordTimezoneSourceManual         = "manual"
+	DiscordTimezoneSourceDialogInferred = "dialog_inferred"
+	DiscordTimezoneSourceDefault        = "default"
+	DiscordTimezoneSourceFallback       = "fallback"
+)
+
 type DiscordUserLink struct {
 	ID               string     `gorm:"type:char(36);primaryKey" json:"id"`
 	TeamID           string     `gorm:"type:char(36);index:idx_discord_user_link_unique,unique;not null" json:"teamId"`
@@ -115,6 +122,53 @@ type DiscordAuditLog struct {
 func (l *DiscordAuditLog) BeforeCreate(tx *gorm.DB) error {
 	if l.ID == "" {
 		l.ID = uuid.NewString()
+	}
+	return nil
+}
+
+type DiscordTimeConverterSetting struct {
+	ID              string    `gorm:"type:char(36);primaryKey" json:"id"`
+	TeamID          string    `gorm:"type:char(36);index:idx_discord_time_converter_setting_unique,unique;not null" json:"teamId"`
+	DiscordServerID string    `gorm:"size:64;index:idx_discord_time_converter_setting_unique,unique;not null" json:"discordServerId"`
+	Enabled         bool      `gorm:"not null;default:true" json:"enabled"`
+	DefaultTimezone string    `gorm:"size:100;not null;default:'UTC'" json:"defaultTimezone"`
+	MaxMatches      int       `gorm:"not null;default:3" json:"maxMatches"`
+	CreatedBy       string    `gorm:"type:char(36);not null" json:"createdBy"`
+	CreatedAt       time.Time `json:"createdAt"`
+	UpdatedAt       time.Time `json:"updatedAt"`
+}
+
+func (s *DiscordTimeConverterSetting) BeforeCreate(tx *gorm.DB) error {
+	if s.ID == "" {
+		s.ID = uuid.NewString()
+	}
+	if s.DefaultTimezone == "" {
+		s.DefaultTimezone = "UTC"
+	}
+	if s.MaxMatches <= 0 {
+		s.MaxMatches = 3
+	}
+	return nil
+}
+
+type DiscordUserTimezonePreference struct {
+	ID              string    `gorm:"type:char(36);primaryKey" json:"id"`
+	TeamID          string    `gorm:"type:char(36);index:idx_discord_user_timezone_pref_unique,unique;not null" json:"teamId"`
+	DiscordServerID string    `gorm:"size:64;index:idx_discord_user_timezone_pref_unique,unique;not null" json:"discordServerId"`
+	DiscordUserID   string    `gorm:"size:64;index:idx_discord_user_timezone_pref_unique,unique;not null" json:"discordUserId"`
+	Timezone        string    `gorm:"size:100;not null" json:"timezone"`
+	Source          string    `gorm:"size:32;not null;default:'manual'" json:"source"`
+	UpdatedBy       *string   `gorm:"type:char(36)" json:"updatedBy,omitempty"`
+	CreatedAt       time.Time `json:"createdAt"`
+	UpdatedAt       time.Time `json:"updatedAt"`
+}
+
+func (p *DiscordUserTimezonePreference) BeforeCreate(tx *gorm.DB) error {
+	if p.ID == "" {
+		p.ID = uuid.NewString()
+	}
+	if p.Source == "" {
+		p.Source = DiscordTimezoneSourceManual
 	}
 	return nil
 }

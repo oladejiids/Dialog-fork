@@ -1,6 +1,10 @@
 import { apiUrl } from "@/lib/api";
 import { throwApiError } from "@/lib/error-handler";
-import type { DiscordLinkStatus } from "@/types/comms";
+import type {
+  DiscordLinkStatus,
+  DiscordTimeConverterMe,
+  DiscordTimeConverterSettings,
+} from "@/types/comms";
 
 async function readJson<T>(response: Response): Promise<T> {
   const text = await response.text();
@@ -70,4 +74,28 @@ export async function connectDiscordServer(payload: {
   botInstalled?: boolean;
 }) {
   return send("integrations/discord/connect", "POST", payload);
+}
+
+export async function getDiscordTimeConverterSettings(): Promise<DiscordTimeConverterSettings> {
+  return get<DiscordTimeConverterSettings>("integrations/discord/time-converter/settings");
+}
+
+export async function patchDiscordTimeConverterSettings(payload: {
+  enabled?: boolean;
+  defaultTimezone?: string;
+  maxMatches?: number;
+}): Promise<DiscordTimeConverterSettings> {
+  return send<DiscordTimeConverterSettings>("integrations/discord/time-converter/settings", "PATCH", payload);
+}
+
+export async function getDiscordTimeConverterMe(): Promise<DiscordTimeConverterMe> {
+  return get<DiscordTimeConverterMe>("integrations/discord/time-converter/me");
+}
+
+export async function patchDiscordTimeConverterMe(payload: { timezone: string }): Promise<DiscordTimeConverterMe> {
+  return send<DiscordTimeConverterMe>("integrations/discord/time-converter/me", "PATCH", payload);
+}
+
+export async function deleteDiscordTimeConverterMe(): Promise<void> {
+  await send("integrations/discord/time-converter/me", "DELETE");
 }

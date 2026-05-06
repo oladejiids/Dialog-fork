@@ -25,6 +25,7 @@ func newDiscordGatewayRuntime(handler *Handler, botToken string) (*discordGatewa
 	session.Identify.Intents = baseIntents | discordgo.IntentsMessageContent
 	runtime := &discordGatewayRuntime{handler: handler, session: session, baseIntents: baseIntents}
 	session.AddHandler(runtime.onMessageCreate)
+	session.AddHandler(runtime.onInteractionCreate)
 	return runtime, nil
 }
 
@@ -79,16 +80,20 @@ func (h *Handler) startDiscordGatewayRuntime() {
 		slog.Warn("discord gateway start failed", "error", err)
 		return
 	}
+	if err := runtime.registerTimeConverterCommands(); err != nil {
+		slog.Warn("discord command registration failed", "error", err)
+	}
 	h.DiscordGateway = runtime
 	slog.Info("discord gateway started")
 }
 
-// onMessageCreate is a minimal handler kept for time-converter integration.
-// Additional bot features (e.g., time-token conversion) hook into this method.
+// onMessageCreate dispatches incoming Discord messages to bot features.
+// The time-converter feature scans content for time tokens and replies with
+// per-user converted timestamps.
 func (r *discordGatewayRuntime) onMessageCreate(_ *discordgo.Session, evt *discordgo.MessageCreate) {
 	if evt == nil || evt.Author == nil || evt.Author.Bot {
 		return
 	}
 	content := strings.TrimSpace(evt.Content)
-	_ = content
+	r.handleTimeConverterMessage(evt, content)
 }

@@ -303,6 +303,11 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.GET("/integrations/discord/status", h.DiscordIntegrationStatus)
 	protected.DELETE("/integrations/discord/link", h.DiscordLinkDelete)
 	protected.POST("/integrations/discord/connect", h.DiscordConnectTeam)
+	protected.GET("/integrations/discord/time-converter/settings", h.DiscordTimeConverterGetSettings)
+	protected.PATCH("/integrations/discord/time-converter/settings", h.DiscordTimeConverterPatchSettings)
+	protected.GET("/integrations/discord/time-converter/me", h.DiscordTimeConverterGetMe)
+	protected.PATCH("/integrations/discord/time-converter/me", h.DiscordTimeConverterPatchMe)
+	protected.DELETE("/integrations/discord/time-converter/me", h.DiscordTimeConverterDeleteMe)
 
 	// API Keys management
 	protected.POST("/api-keys", h.CreateAPIKey)

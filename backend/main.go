@@ -190,6 +190,8 @@ func main() {
 		&models.DiscordOAuthState{},
 		&models.DiscordGatewayEventReceipt{},
 		&models.DiscordAuditLog{},
+		&models.DiscordTimeConverterSetting{},
+		&models.DiscordUserTimezonePreference{},
 	); err != nil {
 		slog.Error("auto migrate", "err", err)
 		os.Exit(1)
