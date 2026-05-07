@@ -61,7 +61,10 @@ export function ComplianceDistribution({ members }: { members: DashboardWeeklyMe
               borderRadius: 8,
               fontSize: 12,
             }}
-            formatter={(value: number) => [`${value} member${value === 1 ? "" : "s"}`, "Count"]}
+            formatter={(value) => {
+              const n = typeof value === "number" ? value : Number(value ?? 0);
+              return [`${n} member${n === 1 ? "" : "s"}`, "Count"];
+            }}
           />
           <Bar dataKey="count" radius={[4, 4, 0, 0]}>
             {data.map((d, i) => (

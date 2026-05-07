@@ -63,9 +63,10 @@ export function PayrollTrendChart({ points }: { points: DashboardTrendPoint[] })
               borderRadius: 8,
               fontSize: 12,
             }}
-            formatter={(value: number, name) => {
-              if (name === "payroll") return [formatUSD(value), "Payroll"];
-              return [value, name];
+            formatter={(value, name) => {
+              const n = typeof value === "number" ? value : Number(value ?? 0);
+              if (name === "payroll") return [formatUSD(n), "Payroll"];
+              return [String(value ?? ""), String(name ?? "")];
             }}
           />
           <Bar dataKey="payroll" fill="rgb(99 102 241)" radius={[4, 4, 0, 0]} />
