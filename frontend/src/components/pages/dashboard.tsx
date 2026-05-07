@@ -25,6 +25,8 @@ import { ComplianceDistribution } from "@/components/dashboard/compliance-distri
 import { PeopleTable } from "@/components/dashboard/people-table";
 import { ComplianceTable } from "@/components/dashboard/compliance-table";
 import { PaymentTrackerTable } from "@/components/dashboard/payment-tracker-table";
+import { LeaveTracker } from "@/components/dashboard/leave-tracker";
+import { ScorecardsTable } from "@/components/dashboard/scorecards-table";
 
 const cycleStart = (d: Date) => format(startOfWeek(d, { weekStartsOn: 1 }), "yyyy-MM-dd");
 
@@ -210,6 +212,20 @@ export default function DashboardPage() {
       {/* Payment tracker */}
       <section>
         <PaymentTrackerTable teamId={targetTeamId} weekStart={weekStart} />
+      </section>
+
+      {/* Staff scorecards */}
+      <section>
+        <ScorecardsTable teamId={targetTeamId} weekStart={weekStart} />
+      </section>
+
+      {/* Leave tracker — visible to everyone; managers see + can act on team-wide entries */}
+      <section>
+        <LeaveTracker
+          teamId={targetTeamId}
+          myUserId={profile?.id ?? ""}
+          isManager={(profile?.team?.role ?? "").toLowerCase() === "owner" || (profile?.team?.role ?? "").toLowerCase() === "admin"}
+        />
       </section>
     </div>
   );

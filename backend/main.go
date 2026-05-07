@@ -135,6 +135,8 @@ func main() {
 		&models.TeamInvoiceDraft{},
 		&models.TeamInvoiceLine{},
 		&models.TeamInvoiceNumberSequence{},
+		&models.UserLeave{},
+		&models.ComplianceAlertLog{},
 		&models.TeamProjectTierDeliverable{},
 		&models.TeamTierRescopeLog{},
 		&models.UserCurrentTeam{},

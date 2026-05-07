@@ -16,6 +16,10 @@ const (
 	NotificationTypeCompManagerApproved    NotificationType = "comp_manager_approved"
 	NotificationTypeCompContractorAccepted NotificationType = "comp_contractor_accepted"
 	NotificationTypeCompManagerOverride    NotificationType = "comp_manager_override"
+	// Accountability Dashboard (Wave 3)
+	NotificationTypeComplianceBreach NotificationType = "compliance_breach"
+	NotificationTypeLeaveRequested   NotificationType = "leave_requested"
+	NotificationTypeLeaveDecided     NotificationType = "leave_decided"
 )
 
 // Notification represents a user notification

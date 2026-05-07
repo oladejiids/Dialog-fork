@@ -220,6 +220,114 @@ export async function patchProjectLead(slug: string, leadId: string | null): Pro
   return res.json();
 }
 
+// ─── Wave 3: Leave + Scorecards ───────────────────────────────────────
+
+export type LeaveType = "sick" | "vacation" | "personal" | "other";
+export type LeaveStatus = "requested" | "approved" | "denied" | "cancelled";
+
+export type UserLeave = {
+  id: string;
+  teamId: string;
+  userId: string;
+  type: LeaveType;
+  startDate: string;
+  endDate: string;
+  status: LeaveStatus;
+  reason?: string;
+  approvedBy?: string;
+  approvedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export async function listMyLeave(teamId?: string): Promise<UserLeave[]> {
+  const url = teamId ? `me/leave?teamId=${encodeURIComponent(teamId)}` : "me/leave";
+  const res = await fetch(apiUrl(url), { credentials: "include", cache: "no-store" });
+  if (!res.ok) await throwApiError(res, "Failed to load leave");
+  const data = (await res.json()) as { items?: UserLeave[] };
+  return Array.isArray(data.items) ? data.items : [];
+}
+
+export async function listTeamLeave(teamId: string): Promise<UserLeave[]> {
+  const res = await fetch(apiUrl(`teams/${teamId}/leave`), { credentials: "include", cache: "no-store" });
+  if (!res.ok) await throwApiError(res, "Failed to load team leave");
+  const data = (await res.json()) as { items?: UserLeave[] };
+  return Array.isArray(data.items) ? data.items : [];
+}
+
+export async function createMyLeave(payload: {
+  teamId?: string;
+  type: LeaveType;
+  startDate: string;
+  endDate: string;
+  reason?: string;
+}): Promise<UserLeave> {
+  const res = await fetch(apiUrl("me/leave"), {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) await throwApiError(res, "Failed to create leave request");
+  return (await res.json()) as UserLeave;
+}
+
+export async function cancelMyLeave(id: string): Promise<UserLeave> {
+  const res = await fetch(apiUrl(`me/leave/${encodeURIComponent(id)}`), {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status: "cancelled" }),
+  });
+  if (!res.ok) await throwApiError(res, "Failed to cancel leave");
+  return (await res.json()) as UserLeave;
+}
+
+export async function decideLeave(
+  teamId: string,
+  id: string,
+  status: "approved" | "denied",
+): Promise<UserLeave> {
+  const res = await fetch(apiUrl(`teams/${teamId}/leave/${encodeURIComponent(id)}/decision`), {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status }),
+  });
+  if (!res.ok) await throwApiError(res, "Failed to update leave decision");
+  return (await res.json()) as UserLeave;
+}
+
+export type ScorecardRow = {
+  userId: string;
+  name: string;
+  email: string;
+  serviceTier?: string;
+  dialogPct: number;
+  taskPct: number;
+  qualityScore: number;
+  impactScore: number;
+  commScore: number;
+  finalScore: number;
+  interpretation: string;
+  recommendedAction: string;
+  scoredTaskCount: number;
+};
+
+export async function getDashboardScorecards(
+  teamId: string,
+  weekStart: string,
+): Promise<ScorecardRow[]> {
+  const params = new URLSearchParams({ weekStart });
+  const res = await fetch(apiUrl(`teams/${teamId}/dashboard/scorecards?${params.toString()}`), {
+    credentials: "include",
+    cache: "no-store",
+  });
+  if (!res.ok) await throwApiError(res, "Failed to load scorecards");
+  const data = (await res.json()) as { items?: ScorecardRow[] };
+  return Array.isArray(data.items) ? data.items : [];
+}
+
 // complianceStatusForRatio mirrors handlers.dashboardComplianceStatus.
 // Kept in sync manually; see backend/internal/handlers/dashboard_compliance.go.
 export function complianceStatusForRatio(ratio: number | undefined | null): "compliant" | "at_risk" | "breach" {

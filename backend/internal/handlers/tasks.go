@@ -1031,6 +1031,11 @@ func (h *Handler) UpdateTaskByNumber(c *gin.Context) {
 		ParentTaskID     *uint    `json:"parentTaskId"`
 		ParentTaskNumber *int64   `json:"parentTaskNumber"`
 		Dependencies     []int64  `json:"dependencies"`
+		// Accountability Dashboard scoring (manager-only).
+		// Either field can be cleared by sending null. Values must be 1–5
+		// when present.
+		QualityScore *int `json:"qualityScore"`
+		ImpactScore  *int `json:"impactScore"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		respondError(c, http.StatusBadRequest, "invalid request")
@@ -1038,6 +1043,37 @@ func (h *Handler) UpdateTaskByNumber(c *gin.Context) {
 	}
 
 	updates := make(map[string]any)
+
+	// Quality + impact scoring is manager-only. ensureProjectPermission with
+	// requireOwner=false above already established that the caller has
+	// project access; the team-level role check ensures they're a manager
+	// before saving the score fields.
+	if body.QualityScore != nil || body.ImpactScore != nil {
+		if !h.requireTeamOwnerOrAdminNoReply(c, teamID) {
+			respondError(c, http.StatusForbidden, "scoring tasks requires team owner or admin")
+			return
+		}
+		now := time.Now()
+		actor := currentUserID(c)
+		if body.QualityScore != nil {
+			q := *body.QualityScore
+			if q < 1 || q > 5 {
+				respondError(c, http.StatusBadRequest, "qualityScore must be 1–5")
+				return
+			}
+			updates["quality_score"] = q
+		}
+		if body.ImpactScore != nil {
+			impact := *body.ImpactScore
+			if impact < 1 || impact > 5 {
+				respondError(c, http.StatusBadRequest, "impactScore must be 1–5")
+				return
+			}
+			updates["impact_score"] = impact
+		}
+		updates["scored_by_id"] = actor
+		updates["scored_at"] = now
+	}
 
 	if body.Title != nil {
 		task.Title = strings.TrimSpace(*body.Title)

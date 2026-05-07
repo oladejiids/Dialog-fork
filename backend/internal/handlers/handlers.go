@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -116,6 +117,11 @@ func New(db *gorm.DB) *Handler {
 
 	h.PendingDispatches = make(map[string]time.Time)
 	h.startDiscordGatewayRuntime()
+
+	// Accountability Dashboard threshold-alert ticker. Uses
+	// context.Background since handler lifetime matches the process; the
+	// job exits when the goroutine is reaped on shutdown.
+	h.StartComplianceAlertJob(context.Background())
 
 	return h
 }

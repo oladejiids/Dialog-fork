@@ -35,6 +35,15 @@ type Task struct {
 	CreatedByName          string         `gorm:"size:255" json:"createdByName"`
 	CreatedByEmail         string         `gorm:"size:255" json:"createdByEmail"`
 
+	// Manager-assigned scoring used by the Accountability Dashboard.
+	// QualityScore + ImpactScore are 1–5 (nil until reviewed). PVS is
+	// derived per row as (Quality × Impact / hours-spent) on read; the
+	// dashboard aggregates per user per cycle.
+	QualityScore *int       `gorm:"index" json:"qualityScore,omitempty"`
+	ImpactScore  *int       `gorm:"index" json:"impactScore,omitempty"`
+	ScoredByID   *string    `gorm:"size:36" json:"scoredById,omitempty"`
+	ScoredAt     *time.Time `json:"scoredAt,omitempty"`
+
 	Assignees []TaskAssignee `gorm:"foreignKey:TaskID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE" json:"assignees"`
 	Children  []Task         `gorm:"foreignKey:ParentTaskID;constraint:OnUpdate:CASCADE,OnDelete:SET NULL" json:"children,omitempty"`
 
