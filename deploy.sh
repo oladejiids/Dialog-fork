@@ -27,6 +27,16 @@ FORCE_OS=""  # Can be set via --os flag
 STOP_AFTER=""  # Control for step-by-step execution
 WITH_ENV=false  # Whether to deploy .env.prod files
 
+# Discord deploy notifications — defaults are baked in for convenience.
+# If DISCORD_DEPLOY_WEBHOOK is exported in the environment, that value wins
+# (rotation only requires updating the env var, not editing this file).
+# The webhook URL is a credential: anyone who can read this script can
+# post to the configured channel. If that's a problem, unset the default
+# below and set DISCORD_DEPLOY_WEBHOOK only in the deploy environment.
+: "${DISCORD_DEPLOY_WEBHOOK:=https://discord.com/api/webhooks/1501723051958730914/rM3TfWhqj6vlvOp0s-lcel9zWMKUdiD4wkpgu0MdNXM4oyGY-egsJ4QYmrZ0OpuZ0Z5Y}"
+: "${DISCORD_DEPLOY_PING_ROLES:=672134676756037662,672135599414575139}"
+export DISCORD_DEPLOY_WEBHOOK DISCORD_DEPLOY_PING_ROLES
+
 # Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
