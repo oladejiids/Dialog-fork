@@ -142,10 +142,6 @@ func (w *VideoWorker) generateSummaryOpenAI(ctx context.Context, videoID, teamID
 			"Content to summarize:\n%s\n%s",
 		chatInstruction, uploaderDisplay, inputText, chatLog,
 	)
-	if isQwenModel(model) {
-		userPrompt = "/no_think\n" + userPrompt
-	}
-
 	messages := []openai.ChatCompletionMessage{
 		{
 			Role:    openai.ChatMessageRoleSystem,
@@ -157,7 +153,8 @@ func (w *VideoWorker) generateSummaryOpenAI(ctx context.Context, videoID, teamID
 		},
 	}
 
-	apiCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	// Allow longer summary timeout when thinking is enabled (reasoning + content together).
+	apiCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 
 	startTime := time.Now()
@@ -167,11 +164,18 @@ func (w *VideoWorker) generateSummaryOpenAI(ctx context.Context, videoID, teamID
 		Model:       model,
 		Messages:    messages,
 		Temperature: 0.3,
-		MaxTokens:   1000, // Increased for chat
+		// Thinking-enabled Qwen needs headroom for both reasoning AND the final summary.
+		// Reasoning typically uses 500-2500 tokens; the visible summary is ~500-1500.
+		// 4000 leaves comfortable margin; vLLM stops naturally well before this for most calls.
+		MaxTokens: 4000,
 	}
 	if isQwenModel(model) {
-		// Qwen running on vLLM defaults to "thinking" output unless this flag is explicitly disabled.
-		req.ChatTemplateKwargs = map[string]any{"enable_thinking": false}
+		// Qwen 3.x supports hybrid thinking. Leaving thinking ENABLED because vLLM is configured
+		// with --reasoning-parser qwen3, which routes the <think>...</think> block to the
+		// response's separate `reasoning` field instead of leaking into `content`. The backend
+		// reads only `content`, so the visible summary is unaffected by reasoning text — and
+		// the model gets the quality lift from explicit chain-of-thought.
+		req.ChatTemplateKwargs = map[string]any{"enable_thinking": true}
 	}
 
 	resp, err := w.openAIClient.CreateChatCompletion(apiCtx, req)
