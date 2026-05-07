@@ -24,6 +24,7 @@ import { PayrollTrendChart } from "@/components/dashboard/payroll-trend-chart";
 import { ComplianceDistribution } from "@/components/dashboard/compliance-distribution";
 import { PeopleTable } from "@/components/dashboard/people-table";
 import { ComplianceTable } from "@/components/dashboard/compliance-table";
+import { PaymentTrackerTable } from "@/components/dashboard/payment-tracker-table";
 
 const cycleStart = (d: Date) => format(startOfWeek(d, { weekStartsOn: 1 }), "yyyy-MM-dd");
 
@@ -204,6 +205,11 @@ export default function DashboardPage() {
       {/* People cost ledger */}
       <section>
         <PeopleTable members={members} projectLeads={projectLeads} loading={loading} />
+      </section>
+
+      {/* Payment tracker */}
+      <section>
+        <PaymentTrackerTable teamId={targetTeamId} weekStart={weekStart} />
       </section>
     </div>
   );

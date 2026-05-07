@@ -41,9 +41,16 @@ type Team struct {
 	// Empty when no logo has been uploaded.
 	LogoStorageKey string `gorm:"size:512" json:"-"`
 	// LogoContentType is the MIME type of the stored logo (e.g., "image/png").
-	LogoContentType string    `gorm:"size:64" json:"-"`
-	CreatedAt       time.Time `json:"createdAt"`
-	UpdatedAt       time.Time `json:"updatedAt"`
+	LogoContentType string `gorm:"size:64" json:"-"`
+
+	// Billing profile — populates the BILL TO block of invoices generated
+	// by this team. Optional; when missing, the invoice falls back to the
+	// team's display name + a placeholder note.
+	BillingAddress *string `gorm:"type:text" json:"billingAddress,omitempty"`
+	LicenseNumber  *string `gorm:"size:128" json:"licenseNumber,omitempty"` // company registration / trade-license number (printed below the BILL TO address)
+
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 	// Relations
 	Members []TeamMember `gorm:"foreignKey:TeamID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
 	Invites []TeamInvite `gorm:"foreignKey:TeamID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`

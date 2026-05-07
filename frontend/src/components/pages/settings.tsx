@@ -28,6 +28,7 @@ import {
 } from '@/lib/comms-api'
 import { STANDARD_TIMEZONES } from '@/lib/timezones'
 import type { DiscordTimeConverterMe, DiscordTimeConverterSettings } from '@/types/comms'
+import { BillingProfileForm } from '@/components/dashboard/billing-profile-form'
 
 export default function SettingsPage() {
   const location = useLocation()
@@ -53,7 +54,7 @@ export default function SettingsPage() {
   }, [])
 
   const currentTab = useMemo(() => {
-    const match = location.pathname.match(/\/settings\/(account|security|integrations|billing)/)
+    const match = location.pathname.match(/\/settings\/(account|security|integrations|billing|invoicing)/)
     return match?.[1] ?? 'account'
   }, [location.pathname])
 
@@ -217,10 +218,11 @@ export default function SettingsPage() {
         <p className="text-sm text-muted-foreground">Configure your account and workspace preferences.</p>
       </div>
       <Tabs value={currentTab} onValueChange={(v) => navigate(`/settings/${v}`, { replace: true })} className="w-full">
-        <TabsList className="w-full grid grid-cols-1 gap-2 sm:grid-cols-4">
+        <TabsList className="w-full grid grid-cols-1 gap-2 sm:grid-cols-5">
           <TabsTrigger value="account">Account</TabsTrigger>
           <TabsTrigger value="security">Login & Security</TabsTrigger>
           <TabsTrigger value="integrations">Integrations</TabsTrigger>
+          <TabsTrigger value="invoicing">Invoicing</TabsTrigger>
           <TabsTrigger value="billing">Billing</TabsTrigger>
         </TabsList>
 
@@ -453,6 +455,13 @@ export default function SettingsPage() {
               </div>
             </div>
           )}
+        </TabsContent>
+
+        <TabsContent value="invoicing" className="mt-4">
+          <BillingProfileForm
+            teamId={profile?.team?.id ?? null}
+            teamName={profile?.team?.name ?? ''}
+          />
         </TabsContent>
 
         <TabsContent value="billing" className="mt-4">

@@ -106,6 +106,120 @@ export async function getDashboardOverview(
   return (await res.json()) as DashboardOverview;
 }
 
+export type PaymentTrackerStatus =
+  | "pending_review"
+  | "approved"
+  | "accepted"
+  | "not_eligible";
+
+export type PaymentTrackerRow = {
+  userId: string;
+  name: string;
+  email: string;
+  serviceTier?: string;
+  contractActive: boolean;
+  complianceMet: boolean;
+  compliancePct: number;
+  deliverablesComplete: boolean;
+  qualityReviewed: boolean;
+  blockersResolved: boolean;
+  leadApproved: boolean;
+  paymentStatus: PaymentTrackerStatus;
+  suggestedAmount: number;
+  managerFinalAmount?: number;
+  invoiceId?: string;
+  invoiceNumber?: string;
+  invoiceStatus?: string;
+};
+
+export type PaymentTrackerResponse = {
+  teamId: string;
+  cycleStart: string;
+  cycleEnd: string;
+  items: PaymentTrackerRow[];
+};
+
+export async function getDashboardPayments(
+  teamId: string,
+  weekStart: string,
+): Promise<PaymentTrackerResponse> {
+  const params = new URLSearchParams({ weekStart });
+  const res = await fetch(apiUrl(`teams/${teamId}/dashboard/payments?${params.toString()}`), {
+    credentials: "include",
+    cache: "no-store",
+  });
+  if (!res.ok) await throwApiError(res, "Failed to load payment tracker");
+  return (await res.json()) as PaymentTrackerResponse;
+}
+
+export type UserBillingProfile = {
+  phone?: string;
+  billingAddress?: string;
+  billingIdentifier?: string;
+  billingSocial?: string;
+  signatureUrl?: string;
+  paymentMethod?: string;
+  walletAsset?: string;
+  walletNetwork?: string;
+  walletAddress?: string;
+};
+
+export async function getMyBillingProfile(): Promise<UserBillingProfile> {
+  const res = await fetch(apiUrl("me/billing-profile"), { credentials: "include", cache: "no-store" });
+  if (!res.ok) await throwApiError(res, "Failed to load billing profile");
+  return (await res.json()) as UserBillingProfile;
+}
+
+export async function patchMyBillingProfile(payload: UserBillingProfile): Promise<UserBillingProfile> {
+  const res = await fetch(apiUrl("me/billing-profile"), {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) await throwApiError(res, "Failed to save billing profile");
+  if (res.status === 204) return {} as UserBillingProfile;
+  return (await res.json()) as UserBillingProfile;
+}
+
+export type TeamBillingProfile = {
+  name: string;
+  billingAddress?: string;
+  licenseNumber?: string;
+};
+
+export async function getTeamBillingProfile(teamId: string): Promise<TeamBillingProfile> {
+  const res = await fetch(apiUrl(`teams/${teamId}/billing-profile`), { credentials: "include", cache: "no-store" });
+  if (!res.ok) await throwApiError(res, "Failed to load team billing profile");
+  return (await res.json()) as TeamBillingProfile;
+}
+
+export async function patchTeamBillingProfile(
+  teamId: string,
+  payload: { billingAddress?: string; licenseNumber?: string },
+): Promise<TeamBillingProfile> {
+  const res = await fetch(apiUrl(`teams/${teamId}/billing-profile`), {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) await throwApiError(res, "Failed to save team billing profile");
+  if (res.status === 204) return { name: "" };
+  return (await res.json()) as TeamBillingProfile;
+}
+
+export async function patchProjectLead(slug: string, leadId: string | null): Promise<unknown> {
+  const res = await fetch(apiUrl(`projects/${encodeURIComponent(slug)}/lead`), {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ leadId }),
+  });
+  if (!res.ok) await throwApiError(res, "Failed to update project lead");
+  return res.json();
+}
+
 // complianceStatusForRatio mirrors handlers.dashboardComplianceStatus.
 // Kept in sync manually; see backend/internal/handlers/dashboard_compliance.go.
 export function complianceStatusForRatio(ratio: number | undefined | null): "compliant" | "at_risk" | "breach" {

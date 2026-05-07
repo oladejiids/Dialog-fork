@@ -20,6 +20,26 @@ import (
 	"gorm.io/gorm"
 )
 
+// invoiceDueDays controls the gap between invoice issue and payment due
+// date. Aligns with Section 3.2 of the framework agreement (payment within
+// 14 days of a correct invoice).
+const invoiceDueDays = 14
+
+// formatInvoicePeriodLabel renders a human-readable period for the invoice
+// services-rendered table — collapses to a single month when the cycle
+// stays inside one month, otherwise shows the date range.
+func formatInvoicePeriodLabel(coverageStart, coverageEnd string) string {
+	startT, err1 := time.Parse("2006-01-02", strings.TrimSpace(coverageStart))
+	endT, err2 := time.Parse("2006-01-02", strings.TrimSpace(coverageEnd))
+	if err1 != nil || err2 != nil {
+		return coverageStart + " – " + coverageEnd
+	}
+	if startT.Year() == endT.Year() && startT.Month() == endT.Month() {
+		return startT.Format("Jan 2006")
+	}
+	return startT.Format("Jan 2") + " – " + endT.Format("Jan 2, 2006")
+}
+
 func (h *Handler) notifyTeamManagers(teamID string, nType models.NotificationType, title, message, link, actorID string) {
 	var managerIDs []string
 	if err := h.DB.Model(&models.TeamMember{}).
@@ -293,22 +313,38 @@ func (h *Handler) ApproveCompensationCycle(c *gin.Context) {
 			lineDescription = "Monthly (2-cycle) compensation"
 		}
 
+		// Generate the invoice number + issue/due dates the first time this
+		// draft is approved. Idempotent on retry: a draft that already has
+		// an InvoiceNumber keeps it.
+		issueDate := now
+		dueDate := issueDate.AddDate(0, 0, invoiceDueDays)
+		periodLabel := formatInvoicePeriodLabel(coverageStart, coverageEnd)
+
 		var invoice models.TeamInvoiceDraft
 		err := h.DB.Where("team_id = ? AND cycle_id = ? AND user_id = ?", teamID, cycle.ID, cm.UserID).First(&invoice).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
+			number, allocErr := h.allocateInvoiceNumber(teamID, issueDate)
+			if allocErr != nil {
+				respondError(c, http.StatusInternalServerError, "could not allocate invoice number")
+				return
+			}
 			invoice = models.TeamInvoiceDraft{
-				ID:           uuid.NewString(),
-				TeamID:       teamID,
-				UserID:       cm.UserID,
-				CycleID:      cycle.ID,
-				CycleStart:   coverageStart,
-				CycleEnd:     coverageEnd,
-				PaySchedule:  string(paySchedule),
-				Status:       models.TeamInvoiceStatusManagerApproved,
-				CurrencyCode: settings.CurrencyCode,
-				TotalAmount:  total,
-				ApprovedByID: &actorID,
-				ApprovedAt:   &now,
+				ID:            uuid.NewString(),
+				TeamID:        teamID,
+				UserID:        cm.UserID,
+				CycleID:       cycle.ID,
+				CycleStart:    coverageStart,
+				CycleEnd:      coverageEnd,
+				PaySchedule:   string(paySchedule),
+				Status:        models.TeamInvoiceStatusManagerApproved,
+				CurrencyCode:  settings.CurrencyCode,
+				TotalAmount:   total,
+				InvoiceNumber: &number,
+				IssueDate:     &issueDate,
+				DueDate:       &dueDate,
+				PeriodLabel:   &periodLabel,
+				ApprovedByID:  &actorID,
+				ApprovedAt:    &now,
 			}
 			if err := h.DB.Create(&invoice).Error; err != nil {
 				respondError(c, http.StatusInternalServerError, "could not create invoice")
@@ -318,7 +354,7 @@ func (h *Handler) ApproveCompensationCycle(c *gin.Context) {
 			respondError(c, http.StatusInternalServerError, "db error")
 			return
 		} else {
-			if err := h.DB.Model(&models.TeamInvoiceDraft{}).Where("id = ?", invoice.ID).Updates(map[string]any{
+			updates := map[string]any{
 				"status":         models.TeamInvoiceStatusManagerApproved,
 				"cycle_start":    coverageStart,
 				"cycle_end":      coverageEnd,
@@ -327,8 +363,32 @@ func (h *Handler) ApproveCompensationCycle(c *gin.Context) {
 				"total_amount":   total,
 				"approved_by_id": actorID,
 				"approved_at":    now,
-			}).Error; err != nil {
+			}
+			if invoice.InvoiceNumber == nil || strings.TrimSpace(*invoice.InvoiceNumber) == "" {
+				number, allocErr := h.allocateInvoiceNumber(teamID, issueDate)
+				if allocErr != nil {
+					respondError(c, http.StatusInternalServerError, "could not allocate invoice number")
+					return
+				}
+				updates["invoice_number"] = number
+			}
+			if invoice.IssueDate == nil {
+				updates["issue_date"] = issueDate
+			}
+			if invoice.DueDate == nil {
+				updates["due_date"] = dueDate
+			}
+			if invoice.PeriodLabel == nil || strings.TrimSpace(*invoice.PeriodLabel) == "" {
+				updates["period_label"] = periodLabel
+			}
+			if err := h.DB.Model(&models.TeamInvoiceDraft{}).Where("id = ?", invoice.ID).Updates(updates).Error; err != nil {
 				respondError(c, http.StatusInternalServerError, "could not update invoice")
+				return
+			}
+			// Reload the draft so renderInvoicePDF + downstream logic see the
+			// freshly allocated numbering / dates.
+			if err := h.DB.Where("id = ?", invoice.ID).First(&invoice).Error; err != nil {
+				respondError(c, http.StatusInternalServerError, "db error")
 				return
 			}
 		}
@@ -890,83 +950,289 @@ func renderInvoiceCSV(invoice models.TeamInvoiceDraft, memberName, memberEmail s
 
 // renderInvoicePDF produces a branded compensation invoice. teamName is shown
 // on the cover and running header; logoBytes may be nil.
-func renderInvoicePDF(invoice models.TeamInvoiceDraft, memberName, memberEmail, teamName string, lines []models.TeamInvoiceLine, logoBytes []byte, logoContentType string) ([]byte, error) {
-	brand := strings.TrimSpace(teamName)
+// renderInvoicePDF produces the contractor-facing invoice PDF in the layout
+// matching the manual template (Invoice #1.pdf): big "INVOICE" heading,
+// side-by-side FROM (contractor) / BILL TO (team) blocks, invoice metadata
+// row, services-rendered table with subtotal/VAT/total, payment
+// instructions, and a signature block.
+//
+// Contractor + team data come from the User and Team rows; the invoice draft
+// supplies the InvoiceNumber, IssueDate, DueDate, PeriodLabel, VAT, and total
+// fields populated when the cycle was approved. Falls back to safe
+// placeholders when optional fields are nil so the rendered PDF still
+// communicates what's missing.
+func renderInvoicePDF(invoice models.TeamInvoiceDraft, contractor models.User, team models.Team, lines []models.TeamInvoiceLine, logoBytes []byte, logoContentType string) ([]byte, error) {
+	brand := strings.TrimSpace(team.Name)
 	if brand == "" {
 		brand = invoice.TeamID
 	}
-	doc := pdfstyle.New("Compensation Invoice", brand)
-	doc.SetLogo(logoBytes, logoContentType)
 
-	doc.AddPage()
-	subtitle := memberName
-	if strings.TrimSpace(memberEmail) != "" {
-		subtitle = fmt.Sprintf("%s · %s", memberName, memberEmail)
+	invoiceNumber := "—"
+	if invoice.InvoiceNumber != nil && strings.TrimSpace(*invoice.InvoiceNumber) != "" {
+		invoiceNumber = *invoice.InvoiceNumber
 	}
-	doc.Cover(
-		"Compensation Invoice",
-		subtitle,
-		[]pdfstyle.KV{
-			{Label: "Invoice", Value: invoice.ID},
-			{Label: "Cycle", Value: fmt.Sprintf("%s → %s", invoice.CycleStart, invoice.CycleEnd)},
-			{Label: "Pay schedule", Value: invoice.PaySchedule},
-			{Label: "Status", Value: strings.ToUpper(string(invoice.Status))},
-			{Label: "Currency", Value: invoice.CurrencyCode},
-			{Label: "Total", Value: pdfstyle.FormatCurrency(invoice.CurrencyCode, invoice.TotalAmount)},
+
+	doc := pdfstyle.New(fmt.Sprintf("Invoice %s", invoiceNumber), brand)
+	doc.SetLogo(logoBytes, logoContentType)
+	doc.AddPage()
+
+	pdf := doc.PDF
+	pageW, _ := pdf.GetPageSize()
+	leftMargin, _, rightMargin, _ := pdf.GetMargins()
+	usableW := pageW - leftMargin - rightMargin
+
+	// Heading
+	pdf.SetFont("Helvetica", "B", 22)
+	pdf.SetTextColor(15, 23, 42)
+	pdf.SetXY(leftMargin, pdf.GetY())
+	pdf.CellFormat(usableW, 12, "INVOICE", "", 1, "L", false, 0, "")
+	pdf.Ln(4)
+
+	// Side-by-side FROM / BILL TO. Each column is half of the usable width.
+	colW := usableW / 2
+	startY := pdf.GetY()
+	from := buildInvoiceFromBlock(contractor)
+	to := buildInvoiceToBlock(team)
+	endLeftY := drawInvoiceContactBlock(pdf, "FROM", from, leftMargin, startY, colW-4)
+	endRightY := drawInvoiceContactBlock(pdf, "BILL TO", to, leftMargin+colW+4, startY, colW-4)
+	if endLeftY > endRightY {
+		pdf.SetY(endLeftY)
+	} else {
+		pdf.SetY(endRightY)
+	}
+	pdf.Ln(6)
+
+	// Invoice metadata row
+	doc.Table(pdfstyle.TableConfig{
+		Columns: []pdfstyle.Column{
+			{Header: "Invoice number", Width: 33, Align: pdfstyle.AlignLeft},
+			{Header: "Invoice date", Width: 33, Align: pdfstyle.AlignLeft},
+			{Header: "Payment due", Width: 34, Align: pdfstyle.AlignLeft},
 		},
-	)
+		Rows: [][]string{{
+			invoiceNumber,
+			invoiceFormatDate(invoice.IssueDate),
+			invoiceFormatDate(invoice.DueDate),
+		}},
+	})
+	pdf.Ln(2)
 
-	doc.SectionTitle("Line items")
-
-	rows := make([][]string, 0, len(lines))
-	var totalSessionH, totalVideoH, totalCompH, totalAmount float64
+	// Services rendered table
+	doc.SectionTitle("Services Rendered")
+	period := "—"
+	if invoice.PeriodLabel != nil && strings.TrimSpace(*invoice.PeriodLabel) != "" {
+		period = *invoice.PeriodLabel
+	}
+	servicesRows := make([][]string, 0, len(lines))
+	subtotal := 0.0
 	for _, line := range lines {
-		sessionH := formatHours(line.ApprovedSessionSeconds)
-		videoH := formatHours(line.ApprovedVideoBonusSeconds)
-		totalSessionH += sessionH
-		totalVideoH += videoH
-		totalCompH += line.CompensatedHours
-		totalAmount += line.TotalAmount
-		rows = append(rows, []string{
-			line.Description,
-			line.ServiceTier,
-			pdfstyle.FormatHours(sessionH),
-			pdfstyle.FormatHours(videoH),
-			pdfstyle.FormatHours(line.CompensatedHours),
-			pdfstyle.FormatPercent(line.SuggestedRatio),
-			pdfstyle.FormatCurrency(invoice.CurrencyCode, line.ManagerFinalAmount),
-			pdfstyle.FormatCurrency(invoice.CurrencyCode, line.TotalAmount),
+		desc := line.Description
+		if strings.TrimSpace(desc) == "" {
+			desc = "Compensation"
+		}
+		hours := pdfstyle.FormatHours(line.CompensatedHours)
+		amount := line.TotalAmount
+		subtotal += amount
+		servicesRows = append(servicesRows, []string{
+			desc,
+			period,
+			fmt.Sprintf("%s hrs", hours),
+			pdfstyle.FormatCurrency(invoice.CurrencyCode, amount),
 		})
 	}
-	if len(rows) == 0 {
-		rows = append(rows, []string{"No line items", "—", "—", "—", "—", "—", "—", pdfstyle.FormatCurrency(invoice.CurrencyCode, 0)})
+	if len(servicesRows) == 0 {
+		servicesRows = append(servicesRows, []string{
+			"No line items recorded for this cycle.",
+			period,
+			"—",
+			pdfstyle.FormatCurrency(invoice.CurrencyCode, 0),
+		})
 	}
+
+	totalDue := subtotal + invoice.VatAmount
+	if invoice.TotalAmount > 0 {
+		totalDue = invoice.TotalAmount
+	}
+
+	servicesRows = append(servicesRows,
+		[]string{"", "", "Subtotal", pdfstyle.FormatCurrency(invoice.CurrencyCode, subtotal)},
+		[]string{"", "", "VAT (if applicable)", pdfstyle.FormatCurrency(invoice.CurrencyCode, invoice.VatAmount)},
+		[]string{"", "", "Total Due", pdfstyle.FormatCurrency(invoice.CurrencyCode, totalDue)},
+	)
 
 	doc.Table(pdfstyle.TableConfig{
 		Columns: []pdfstyle.Column{
-			{Header: "Description", Width: 48, MaxChars: 28},
-			{Header: "Tier", Width: 14, MaxChars: 8, Align: pdfstyle.AlignCenter},
-			{Header: "Session h", Width: 20, Align: pdfstyle.AlignRight},
-			{Header: "Video h", Width: 18, Align: pdfstyle.AlignRight},
-			{Header: "Comp h", Width: 18, Align: pdfstyle.AlignRight},
-			{Header: "Ratio", Width: 14, Align: pdfstyle.AlignRight},
-			{Header: "Amount", Width: 22, Align: pdfstyle.AlignRight},
-			{Header: "Total", Width: 20, Align: pdfstyle.AlignRight},
+			{Header: "Description", Width: 48, MaxChars: 36},
+			{Header: "Period", Width: 18, Align: pdfstyle.AlignLeft},
+			{Header: "Qty / Hrs", Width: 16, Align: pdfstyle.AlignRight},
+			{Header: "Amount", Width: 18, Align: pdfstyle.AlignRight},
 		},
-		Rows: rows,
-		Footer: []string{
-			fmt.Sprintf("%d line%s", len(lines), plural(len(lines))),
-			"",
-			pdfstyle.FormatHours(totalSessionH),
-			pdfstyle.FormatHours(totalVideoH),
-			pdfstyle.FormatHours(totalCompH),
-			"",
-			"",
-			pdfstyle.FormatCurrency(invoice.CurrencyCode, totalAmount),
+		Rows: servicesRows,
+	})
+	pdf.Ln(4)
+
+	// Payment instructions
+	doc.SectionTitle("Payment Instructions")
+	paymentMethod := defaultStringPtr(contractor.PaymentMethod, "Cryptocurrency (stablecoin)")
+	walletAsset := defaultStringPtr(contractor.WalletAsset, "—")
+	walletNetwork := defaultStringPtr(contractor.WalletNetwork, "—")
+	walletAddress := defaultStringPtr(contractor.WalletAddress, "—")
+	doc.Table(pdfstyle.TableConfig{
+		Columns: []pdfstyle.Column{
+			{Header: "Field", Width: 30, Align: pdfstyle.AlignLeft},
+			{Header: "Value", Width: 70, Align: pdfstyle.AlignLeft, MaxChars: 64},
+		},
+		Rows: [][]string{
+			{"Payment Method", paymentMethod},
+			{"Asset", walletAsset},
+			{"Network", walletNetwork},
+			{"Wallet Address", walletAddress},
+			{"Amount Payable", fmt.Sprintf(
+				"%s — payable in equivalent value of the stablecoin selected above at a 1:1 USD ratio.",
+				pdfstyle.FormatCurrency(invoice.CurrencyCode, totalDue),
+			)},
 		},
 	})
+	pdf.Ln(8)
+
+	// Signature block — left: signature line + label, right: name + date.
+	sigY := pdf.GetY()
+	sigW := colW - 4
+	sigLineY := sigY + 14
+	pdf.SetDrawColor(100, 116, 139)
+	pdf.Line(leftMargin, sigLineY, leftMargin+sigW*0.85, sigLineY)
+	pdf.SetFont("Helvetica", "", 9)
+	pdf.SetTextColor(71, 85, 105)
+	pdf.SetXY(leftMargin, sigLineY+1)
+	pdf.CellFormat(sigW, 5, "Contractor Signature", "", 0, "L", false, 0, "")
+
+	pdf.SetXY(leftMargin+colW+4, sigY+4)
+	pdf.SetFont("Helvetica", "B", 10)
+	pdf.SetTextColor(15, 23, 42)
+	pdf.CellFormat(colW-4, 5, fmt.Sprintf("Name: %s", strings.TrimSpace(contractor.Name)), "", 1, "L", false, 0, "")
+	pdf.SetX(leftMargin + colW + 4)
+	pdf.SetFont("Helvetica", "", 10)
+	pdf.CellFormat(colW-4, 5, fmt.Sprintf("Date: %s", invoiceFormatDate(invoice.IssueDate)), "", 1, "L", false, 0, "")
 
 	return doc.Bytes()
+}
+
+// buildInvoiceFromBlock builds the lines printed under "FROM" — name in
+// bold (rendered separately), then address, then contact identifiers.
+type invoiceContactBlock struct {
+	Bold  string
+	Lines []string
+}
+
+func buildInvoiceFromBlock(u models.User) invoiceContactBlock {
+	out := invoiceContactBlock{Bold: strings.TrimSpace(u.Name)}
+	if out.Bold == "" {
+		out.Bold = "Contractor"
+	}
+	if u.BillingAddress != nil {
+		out.Lines = append(out.Lines, splitAddressLines(*u.BillingAddress)...)
+	}
+	if email := strings.TrimSpace(u.Email); email != "" {
+		out.Lines = append(out.Lines, email)
+	}
+	if u.Phone != nil {
+		if p := strings.TrimSpace(*u.Phone); p != "" {
+			out.Lines = append(out.Lines, p)
+		}
+	}
+	if u.BillingIdentifier != nil {
+		if id := strings.TrimSpace(*u.BillingIdentifier); id != "" {
+			out.Lines = append(out.Lines, id)
+		}
+	}
+	if u.BillingSocial != nil {
+		if h := strings.TrimSpace(*u.BillingSocial); h != "" {
+			out.Lines = append(out.Lines, h)
+		}
+	}
+	return out
+}
+
+func buildInvoiceToBlock(t models.Team) invoiceContactBlock {
+	out := invoiceContactBlock{Bold: strings.TrimSpace(t.Name)}
+	if out.Bold == "" {
+		out.Bold = "Client"
+	}
+	if t.BillingAddress != nil {
+		out.Lines = append(out.Lines, splitAddressLines(*t.BillingAddress)...)
+	}
+	if t.LicenseNumber != nil {
+		if n := strings.TrimSpace(*t.LicenseNumber); n != "" {
+			out.Lines = append(out.Lines, "License No.: "+n)
+		}
+	}
+	return out
+}
+
+// splitAddressLines turns a multi-line address string into individual lines
+// for the PDF. Treats CR/LF and ";" as separators so users can enter a
+// comma- or newline-separated address from the settings UI.
+func splitAddressLines(raw string) []string {
+	cleaned := strings.ReplaceAll(raw, "\r\n", "\n")
+	cleaned = strings.ReplaceAll(cleaned, "\r", "\n")
+	cleaned = strings.ReplaceAll(cleaned, ";", "\n")
+	parts := strings.Split(cleaned, "\n")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if t := strings.TrimSpace(p); t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// drawInvoiceContactBlock renders an "FROM" / "BILL TO" column at (x, y)
+// and returns the bottom Y after the last line so the caller can advance
+// past the taller of the two columns.
+func drawInvoiceContactBlock(pdf invoicePDFWriter, label string, block invoiceContactBlock, x, y, width float64) float64 {
+	pdf.SetXY(x, y)
+	pdf.SetFont("Helvetica", "B", 8)
+	pdf.SetTextColor(100, 116, 139)
+	pdf.CellFormat(width, 4, strings.ToUpper(label), "", 2, "L", false, 0, "")
+
+	pdf.SetFont("Helvetica", "B", 11)
+	pdf.SetTextColor(15, 23, 42)
+	pdf.CellFormat(width, 5, block.Bold, "", 2, "L", false, 0, "")
+
+	pdf.SetFont("Helvetica", "", 9)
+	pdf.SetTextColor(71, 85, 105)
+	for _, line := range block.Lines {
+		pdf.CellFormat(width, 4.5, line, "", 2, "L", false, 0, "")
+	}
+	return pdf.GetY()
+}
+
+// invoicePDFWriter is the subset of the gofpdf API we use for the contact
+// blocks; declared as a tiny interface so the helpers stay testable and
+// don't pull in the full gofpdf surface.
+type invoicePDFWriter interface {
+	SetXY(x, y float64)
+	SetFont(family, style string, size float64)
+	SetTextColor(r, g, b int)
+	CellFormat(w, h float64, text, border string, ln int, align string, fill bool, link int, linkStr string)
+	GetY() float64
+}
+
+func invoiceFormatDate(t *time.Time) string {
+	if t == nil || t.IsZero() {
+		return "—"
+	}
+	return t.Format("02 Jan 2006")
+}
+
+func defaultStringPtr(p *string, fallback string) string {
+	if p == nil {
+		return fallback
+	}
+	if v := strings.TrimSpace(*p); v != "" {
+		return v
+	}
+	return fallback
 }
 
 func plural(n int) string {
@@ -1308,6 +1574,27 @@ func (h *Handler) ExportCompensationInvoice(c *gin.Context) {
 		memberEmail = strings.TrimSpace(member.Email)
 	}
 
+	// Pull the contractor user (FROM block) + team (BILL TO block) for the
+	// rebuilt invoice template. Both fall back to safe defaults when fields
+	// are missing so the PDF still renders something useful.
+	var contractor models.User
+	if err := h.DB.Where("id = ?", invoice.UserID).First(&contractor).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		respondError(c, http.StatusInternalServerError, "db error loading contractor")
+		return
+	}
+	if strings.TrimSpace(contractor.Name) == "" {
+		contractor.Name = memberName
+	}
+	if strings.TrimSpace(contractor.Email) == "" {
+		contractor.Email = memberEmail
+	}
+
+	var team models.Team
+	if err := h.DB.Where("id = ?", teamID).First(&team).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		respondError(c, http.StatusInternalServerError, "db error loading team")
+		return
+	}
+
 	format := strings.ToLower(strings.TrimSpace(c.DefaultQuery("format", "pdf")))
 	switch format {
 	case "csv":
@@ -1322,13 +1609,16 @@ func (h *Handler) ExportCompensationInvoice(c *gin.Context) {
 		c.Data(http.StatusOK, "text/csv; charset=utf-8", content)
 		return
 	case "pdf":
-		teamName, logoBytes, logoCT := h.loadTeamBrand(c, teamID)
-		content, err := renderInvoicePDF(invoice, memberName, memberEmail, teamName, lines, logoBytes, logoCT)
+		_, logoBytes, logoCT := h.loadTeamBrand(c, teamID)
+		content, err := renderInvoicePDF(invoice, contractor, team, lines, logoBytes, logoCT)
 		if err != nil {
 			respondError(c, http.StatusInternalServerError, "could not render invoice pdf")
 			return
 		}
 		filename := fmt.Sprintf("invoice_%s.pdf", invoice.ID)
+		if invoice.InvoiceNumber != nil && strings.TrimSpace(*invoice.InvoiceNumber) != "" {
+			filename = fmt.Sprintf("invoice_%s.pdf", strings.TrimSpace(*invoice.InvoiceNumber))
+		}
 		c.Header("Content-Type", "application/pdf")
 		c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
 		c.Data(http.StatusOK, "application/pdf", content)

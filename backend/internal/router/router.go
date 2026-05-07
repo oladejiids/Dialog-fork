@@ -183,6 +183,12 @@ func New(db *gorm.DB) *gin.Engine {
 
 	// Accountability Dashboard
 	protected.GET("/teams/:teamId/dashboard", h.GetDashboardOverview)
+	protected.GET("/teams/:teamId/dashboard/payments", h.GetDashboardPayments)
+	protected.PATCH("/projects/:slug/lead", h.PatchProjectLead)
+	protected.PATCH("/me/billing-profile", h.PatchUserBillingProfile)
+	protected.GET("/me/billing-profile", h.GetUserBillingProfile)
+	protected.PATCH("/teams/:teamId/billing-profile", h.PatchTeamBillingProfile)
+	protected.GET("/teams/:teamId/billing-profile", h.GetTeamBillingProfile)
 
 	protected.GET("/teams/:teamId/reports/weekly", h.GetWeeklyReport)
 	protected.GET("/teams/:teamId/reports/weekly/history", h.GetWeeklyReportHistory)

@@ -119,12 +119,38 @@ type TeamInvoiceDraft struct {
 	Status       TeamInvoiceStatus `gorm:"size:32;not null;default:'draft'" json:"status"`
 	CurrencyCode string            `gorm:"size:8;not null;default:'USD'" json:"currencyCode"`
 	TotalAmount  float64           `gorm:"not null;default:0" json:"totalAmount"`
-	ApprovedByID *string           `gorm:"size:36" json:"approvedById,omitempty"`
-	ApprovedAt   *time.Time        `json:"approvedAt,omitempty"`
-	AcceptedByID *string           `gorm:"size:36" json:"acceptedById,omitempty"`
-	AcceptedAt   *time.Time        `json:"acceptedAt,omitempty"`
-	CreatedAt    time.Time         `json:"createdAt"`
-	UpdatedAt    time.Time         `json:"updatedAt"`
+
+	// Invoice numbering & dates — match the contractor invoice template
+	// (e.g. "2026-001"). Allocated at draft creation by allocateInvoiceNumber
+	// using a per-team sequence. Immutable after assignment.
+	InvoiceNumber *string    `gorm:"size:32;index:idx_team_invoice_number,unique" json:"invoiceNumber,omitempty"`
+	IssueDate     *time.Time `json:"issueDate,omitempty"`
+	DueDate       *time.Time `json:"dueDate,omitempty"`
+	PeriodLabel   *string    `gorm:"size:64" json:"periodLabel,omitempty"` // human-readable "Apr 2026" or "Apr 16 – Apr 30, 2026"
+
+	// VAT — populated when the contractor's locale requires it; defaults to 0.
+	VatPercent float64 `gorm:"not null;default:0" json:"vatPercent"`
+	VatAmount  float64 `gorm:"not null;default:0" json:"vatAmount"`
+
+	ApprovedByID *string    `gorm:"size:36" json:"approvedById,omitempty"`
+	ApprovedAt   *time.Time `json:"approvedAt,omitempty"`
+	AcceptedByID *string    `gorm:"size:36" json:"acceptedById,omitempty"`
+	AcceptedAt   *time.Time `json:"acceptedAt,omitempty"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	UpdatedAt    time.Time  `json:"updatedAt"`
+}
+
+// TeamInvoiceNumberSequence tracks the next available invoice ordinal per
+// (team, year). The pair (team_id, year) is the primary key so the unique
+// constraint on TeamInvoiceDraft.InvoiceNumber is naturally enforced —
+// allocateInvoiceNumber bumps NextOrdinal under a row lock and formats the
+// result as "YYYY-NNN".
+type TeamInvoiceNumberSequence struct {
+	TeamID      string    `gorm:"size:36;primaryKey" json:"teamId"`
+	Year        int       `gorm:"primaryKey" json:"year"`
+	NextOrdinal int       `gorm:"not null;default:1" json:"nextOrdinal"`
+	CreatedAt   time.Time `json:"createdAt"`
+	UpdatedAt   time.Time `json:"updatedAt"`
 }
 
 type TeamInvoiceLine struct {
