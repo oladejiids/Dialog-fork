@@ -11,7 +11,7 @@ import { useParams, useSearchParams } from "react-router-dom";
 import { addDays, format, startOfWeek } from "date-fns";
 import { ChevronLeft, ChevronRight, Download, RefreshCw } from "lucide-react";
 import { apiUrl } from "@/lib/api";
-import { useAuth } from "@/context/AuthContext";
+import { useAuth, isTeamManager } from "@/context/AuthContext";
 import { useRequireAuth } from "@/hooks/use-require-auth";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -141,6 +141,23 @@ export default function DashboardPage() {
       <div className="mx-auto w-full max-w-7xl p-6">
         <div className="rounded-lg border p-6 text-sm text-muted-foreground">
           You need to be on a team to view the Accountability Dashboard.
+        </div>
+      </div>
+    );
+  }
+
+  // Manager-only surface. Backend endpoints already 403 for non-managers; the
+  // empty state is shown for URL-hackers so they don't see a broken page full
+  // of "Failed to load…" toasts. Sidebar already hides the link.
+  if (!isTeamManager(profile)) {
+    return (
+      <div className="mx-auto w-full max-w-3xl p-6">
+        <div className="rounded-lg border p-8 text-center">
+          <h1 className="mb-2 text-lg font-semibold">Manager-only page</h1>
+          <p className="text-sm text-muted-foreground">
+            The Accountability Dashboard is available to team owners and admins.
+            Ask your team owner if you need access.
+          </p>
         </div>
       </div>
     );
