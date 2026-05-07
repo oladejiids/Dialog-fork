@@ -5,6 +5,7 @@ import {
     ChevronsUpDown,
     CreditCard,
     LogOut,
+    Plug,
     Sparkles,
     ShieldCheck
 } from "lucide-react"
@@ -143,6 +144,12 @@ export function NavUser({
                                     Security
                                 </Link>
                             </DropdownMenuItem>
+                               <DropdownMenuItem asChild>
+                                   <Link to="/settings/integrations">
+                                       <Plug />
+                                       Integrations
+                                   </Link>
+                               </DropdownMenuItem>
                                <DropdownMenuItem asChild>
                                    <Link to="/settings/billing">
                                        <CreditCard />

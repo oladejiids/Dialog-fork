@@ -51,6 +51,7 @@ export function NavMain({
     i.title === 'Users' || i.url === '/users' ||
     i.title === 'Video Calls' || i.url === '/calls' ||
     i.title === 'Files' || i.url === '/files' ||
+    i.title === 'Dashboard' || i.url === '/dashboard' ||
     i.title === 'Time Converter' || i.url === '/time-converter'
   )
   const insightItems = items.filter((i) => !(
@@ -61,6 +62,7 @@ export function NavMain({
     i.title === 'Tasks' || i.url === '/tasks' ||
     i.title === 'Users' || i.url === '/users' || i.title === 'Video Calls' || i.url === '/calls'
     || i.title === 'Files' || i.url === '/files' ||
+    i.title === 'Dashboard' || i.url === '/dashboard' ||
     i.title === 'Time Converter' || i.url === '/time-converter'
   ))
 

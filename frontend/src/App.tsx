@@ -54,9 +54,7 @@ const UserActivityPage = lazy(() => import("./components/pages/user-activity"));
 const UserActivityTimeline = lazy(
   () => import("@/components/pages/activity-timeline"),
 );
-const TeamActivityFeed = lazy(
-  () => import("@/components/pages/team-activity-feed"),
-);
+const DashboardPage = lazy(() => import("@/components/pages/dashboard"));
 const CallsHome = lazy(() => import("@/components/pages/calls-home"));
 const ActiveCallsPage = lazy(
   () => import("@/components/pages/active-calls-page"),
@@ -266,7 +264,9 @@ function App() {
               {/* Insights routes -> Coming Soon */}
               <Route path="/activity" element={<ActivityPage />} />
               <Route path="/activity/:userId" element={<UserActivityPage />} />
-              <Route path="/activity/feed" element={<TeamActivityFeed />} />
+              <Route path="/dashboard" element={<DashboardPage />} />
+              {/* Legacy alias — accountability dashboard replaced the old comp page. */}
+              <Route path="/activity/feed" element={<DashboardPage />} />
               <Route path="/summaries" element={<ComingSoon />} />
               <Route path="/summaries/*" element={<ComingSoon />} />
               <Route path="/goals" element={<ComingSoon />} />

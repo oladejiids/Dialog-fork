@@ -57,6 +57,13 @@ export type ApiTask = {
   createdByName: string;
   permalink: string;
   source?: TaskSource | null;
+  // Accountability Dashboard scoring (1–5 each, populated when a manager
+  // has reviewed the task). Drives the Quality + Impact components of the
+  // Staff Scorecards.
+  qualityScore?: number | null;
+  impactScore?: number | null;
+  scoredById?: string | null;
+  scoredAt?: string | null;
   createdAt: string;
   updatedAt: string;
   children?: ApiTask[];

@@ -55,7 +55,7 @@ type Video struct {
 	Source      VideoSource `gorm:"size:16;default:'upload';not null" json:"source"`
 	ProjectSlug string      `gorm:"size:255;index:idx_videos_team_project,priority:2;not null" json:"projectSlug"`
 	// Project relation to enable FK and cascade when a project is deleted
-	Project       Project    `gorm:"foreignKey:ProjectSlug;references:Slug;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
+	Project       Project    `gorm:"foreignKey:TeamID,ProjectSlug;references:TeamID,Slug;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
 	UploadedByID  *string    `gorm:"type:char(36);index:idx_videos_team_uploader,priority:2" json:"uploadedById,omitempty"`
 	UploadedBy    *User      `gorm:"foreignKey:UploadedByID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:SET NULL;" json:"-"`
 	State         VideoState `gorm:"size:16;index:idx_videos_team_state,priority:2;not null" json:"state"`

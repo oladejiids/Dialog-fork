@@ -386,6 +386,20 @@ export default function ProjectsIndexPage() {
       fetchTeamMembers();
     }
   }, [profile?.team?.id, fetchTeamMembers]);
+
+  useEffect(() => {
+    const handleTeamScopeRefresh = () => {
+      offsetRef.current = 0;
+      setHasMore(true);
+      setProjectList([]);
+      void fetchTeamMembers();
+      void fetchProjects();
+    };
+
+    window.addEventListener("team:switched", handleTeamScopeRefresh);
+    return () =>
+      window.removeEventListener("team:switched", handleTeamScopeRefresh);
+  }, [fetchProjects, fetchTeamMembers]);
   const iconOptions = projectIconOptions;
   const [newIcon, setNewIcon] = useState<ProjectIconKey>("folder");
   const [iconQuery, setIconQuery] = useState("");

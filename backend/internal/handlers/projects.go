@@ -70,7 +70,7 @@ func (h *Handler) ListProjects(c *gin.Context) {
 	}
 
 	var members []models.ProjectMember
-	if err := h.DB.Where("project_slug IN ?", projectSlugs).Find(&members).Error; err != nil {
+	if err := h.DB.Where("team_id = ? AND project_slug IN ?", teamID, projectSlugs).Find(&members).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
@@ -173,6 +173,7 @@ func (h *Handler) CreateProject(c *gin.Context) {
 	userID := c.GetString("user.subject")
 	if userID != "" {
 		pm := models.ProjectMember{
+			TeamID:      p.TeamID,
 			ProjectSlug: p.Slug,
 			UserID:      userID,
 			Email:       c.GetString("user.email"),
@@ -228,7 +229,8 @@ func (h *Handler) GetProject(c *gin.Context) {
 //	@Router		/projects/{slug}/info [get]
 func (h *Handler) GetProjectInfo(c *gin.Context) {
 	slug := c.Param("slug")
-	userID := c.GetString("user.id")
+	userID := c.GetString("user.subject")
+	activeTeamID := c.GetString("team.id")
 
 	slog.Info("[GetProjectInfo] Request", "slug", slug, "userID", userID)
 
@@ -260,6 +262,23 @@ func (h *Handler) GetProjectInfo(c *gin.Context) {
 	}
 
 	slog.Info("[GetProjectInfo] User team memberships", "teamCount", len(userTeams), "teamIDs", userTeamIDs)
+
+	// Prefer the currently selected team when possible.
+	if activeTeamID != "" {
+		for _, p := range projects {
+			if p.TeamID == activeTeamID {
+				_, isMember := userTeamIDs[p.TeamID]
+				slog.Info("[GetProjectInfo] Matched active team", "teamID", p.TeamID, "projectSlug", p.Slug, "isMember", isMember)
+				c.JSON(http.StatusOK, ProjectInfoResponse{
+					TeamID:      p.TeamID,
+					ProjectSlug: p.Slug,
+					ProjectName: p.Name,
+					IsMember:    isMember,
+				})
+				return
+			}
+		}
+	}
 
 	// Find the first project where user is a team member
 	for _, p := range projects {
@@ -408,7 +427,7 @@ func (h *Handler) UpdateProject(c *gin.Context) {
 				}
 
 				if err := tx.Model(&models.ProjectMember{}).
-					Where("project_slug = ?", oldSlug).
+					Where("team_id = ? AND project_slug = ?", p.TeamID, oldSlug).
 					Update("project_slug", newProject.Slug).Error; err != nil {
 					return err
 				}
@@ -544,7 +563,7 @@ func (h *Handler) ListMembers(c *gin.Context) {
 	}
 
 	var ms []models.ProjectMember
-	if err := h.DB.Where("project_slug = ?", slug).Find(&ms).Error; err != nil {
+	if err := h.DB.Where("team_id = ? AND project_slug = ?", teamID, slug).Find(&ms).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "db error")
 		return
 	}
@@ -641,7 +660,7 @@ func (h *Handler) AddMembers(c *gin.Context) {
 	}
 
 	var requesterProjectMember models.ProjectMember
-	pmErr := h.DB.Select("role").Where("project_slug = ? AND user_id = ?", slug, userID).First(&requesterProjectMember).Error
+	pmErr := h.DB.Select("role").Where("team_id = ? AND project_slug = ? AND user_id = ?", teamID, slug, userID).First(&requesterProjectMember).Error
 	isProjectOwner := pmErr == nil && strings.EqualFold(requesterProjectMember.Role, "owner")
 
 	selfEmails := map[string]struct{}{}
@@ -681,7 +700,7 @@ func (h *Handler) AddMembers(c *gin.Context) {
 
 		// Check if already a member (by user ID)
 		var existing models.ProjectMember
-		if err := h.DB.Where("project_slug = ? AND user_id = ?", slug, userID).First(&existing).Error; err == nil {
+		if err := h.DB.Where("team_id = ? AND project_slug = ? AND user_id = ?", teamID, slug, userID).First(&existing).Error; err == nil {
 			skipped = append(skipped, ProjectMemberSkippedItem{UserID: userID, Reason: "already_member"})
 			continue
 		}
@@ -694,6 +713,7 @@ func (h *Handler) AddMembers(c *gin.Context) {
 		}
 
 		pm := models.ProjectMember{
+			TeamID:      teamID,
 			ProjectSlug: slug,
 			UserID:      userID,
 			Email:       tm.Email,
@@ -721,7 +741,7 @@ func (h *Handler) AddMembers(c *gin.Context) {
 	for _, e := range body.Emails {
 		// Check if already invited/member by email
 		var existing models.ProjectMember
-		if err := h.DB.Where("project_slug = ? AND email = ?", slug, e).First(&existing).Error; err == nil {
+		if err := h.DB.Where("team_id = ? AND project_slug = ? AND email = ?", teamID, slug, e).First(&existing).Error; err == nil {
 			skipped = append(skipped, ProjectMemberSkippedItem{Email: e, Reason: "already_invited"})
 			continue
 		}
@@ -734,7 +754,7 @@ func (h *Handler) AddMembers(c *gin.Context) {
 			userID = user.ID
 			name = user.Name
 			// Check if already member by userId
-			if err := h.DB.Where("project_slug = ? AND user_id = ?", slug, userID).First(&existing).Error; err == nil {
+			if err := h.DB.Where("team_id = ? AND project_slug = ? AND user_id = ?", teamID, slug, userID).First(&existing).Error; err == nil {
 				skipped = append(skipped, ProjectMemberSkippedItem{Email: e, Reason: "already_member"})
 				continue
 			}
@@ -747,6 +767,7 @@ func (h *Handler) AddMembers(c *gin.Context) {
 		}
 
 		pm := models.ProjectMember{
+			TeamID:      teamID,
 			ProjectSlug: slug,
 			UserID:      userID,
 			Email:       e,
@@ -808,7 +829,7 @@ func (h *Handler) JoinProject(c *gin.Context) {
 
 	// Check if already a member
 	var existing models.ProjectMember
-	if err := h.DB.Where("project_slug = ? AND user_id = ?", slug, userID).First(&existing).Error; err == nil {
+	if err := h.DB.Where("team_id = ? AND project_slug = ? AND user_id = ?", teamID, slug, userID).First(&existing).Error; err == nil {
 		respondError(c, http.StatusConflict, "already a member")
 		return
 	}
@@ -822,6 +843,7 @@ func (h *Handler) JoinProject(c *gin.Context) {
 
 	// Add as member
 	pm := models.ProjectMember{
+		TeamID:      teamID,
 		ProjectSlug: slug,
 		UserID:      userID,
 		Email:       tm.Email,
@@ -876,7 +898,7 @@ func (h *Handler) LeaveProject(c *gin.Context) {
 	}
 
 	// Remove membership
-	if err := h.DB.Delete(&models.ProjectMember{}, "project_slug = ? AND user_id = ?", slug, userID).Error; err != nil {
+	if err := h.DB.Delete(&models.ProjectMember{}, "team_id = ? AND project_slug = ? AND user_id = ?", teamID, slug, userID).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "failed to leave project")
 		return
 	}
@@ -932,7 +954,7 @@ func (h *Handler) RemoveMember(c *gin.Context) {
 	isSelfRemoval := targetUserID == userID
 
 	var requesterMember models.ProjectMember
-	if err := h.DB.Select("role").Where("project_slug = ? AND user_id = ?", slug, userID).First(&requesterMember).Error; err != nil {
+	if err := h.DB.Select("role").Where("team_id = ? AND project_slug = ? AND user_id = ?", teamID, slug, userID).First(&requesterMember).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			respondError(c, http.StatusForbidden, "not a project member")
 		} else {
@@ -948,7 +970,7 @@ func (h *Handler) RemoveMember(c *gin.Context) {
 
 	// Ensure the target membership exists (helpful for self-removal error messaging)
 	var targetMember models.ProjectMember
-	if err := h.DB.Where("project_slug = ? AND user_id = ?", slug, targetUserID).First(&targetMember).Error; err != nil {
+	if err := h.DB.Where("team_id = ? AND project_slug = ? AND user_id = ?", teamID, slug, targetUserID).First(&targetMember).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			respondError(c, http.StatusNotFound, "member not found")
 		} else {
@@ -957,7 +979,7 @@ func (h *Handler) RemoveMember(c *gin.Context) {
 		return
 	}
 
-	if err := h.DB.Delete(&models.ProjectMember{}, "project_slug = ? AND user_id = ?", slug, targetUserID).Error; err != nil {
+	if err := h.DB.Delete(&models.ProjectMember{}, "team_id = ? AND project_slug = ? AND user_id = ?", teamID, slug, targetUserID).Error; err != nil {
 		respondError(c, http.StatusInternalServerError, "remove failed")
 		return
 	}
@@ -1191,7 +1213,7 @@ func (h *Handler) TransferOwnership(c *gin.Context) {
 
 	// Check if current user is the owner
 	var currentUserMember models.ProjectMember
-	if err := h.DB.Where("project_slug = ? AND user_id = ? AND role = ?", slug, currentUserID, "owner").First(&currentUserMember).Error; err != nil {
+	if err := h.DB.Where("team_id = ? AND project_slug = ? AND user_id = ? AND role = ?", teamID, slug, currentUserID, "owner").First(&currentUserMember).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			respondError(c, http.StatusForbidden, "only project owner can transfer ownership")
 		} else {
@@ -1202,7 +1224,7 @@ func (h *Handler) TransferOwnership(c *gin.Context) {
 
 	// Check if new owner is a member of the project
 	var newOwnerMember models.ProjectMember
-	if err := h.DB.Where("project_slug = ? AND user_id = ?", slug, req.NewOwnerUserID).First(&newOwnerMember).Error; err != nil {
+	if err := h.DB.Where("team_id = ? AND project_slug = ? AND user_id = ?", teamID, slug, req.NewOwnerUserID).First(&newOwnerMember).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			respondError(c, http.StatusBadRequest, "new owner must be a project member")
 		} else {

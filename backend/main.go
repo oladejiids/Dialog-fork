@@ -118,6 +118,11 @@ func main() {
 		os.Exit(1)
 	}
 
+	if err := db.RunProjectTeamScopeMigration(dbase); err != nil {
+		slog.Error("project team-scope migration failed", "err", err)
+		os.Exit(1)
+	}
+
 	// Auto-migrate minimal schema
 	if err := dbase.AutoMigrate(
 		&models.User{},
@@ -125,6 +130,19 @@ func main() {
 		&models.TeamMember{},
 		&models.TeamCompensationSettings{},
 		&models.TeamWeeklyReportRun{},
+		&models.TeamCompensationCycle{},
+		&models.TeamCompensationCycleMember{},
+		&models.TeamInvoiceDraft{},
+		&models.TeamInvoiceLine{},
+		&models.TeamInvoiceNumberSequence{},
+		&models.UserLeave{},
+		&models.ComplianceAlertLog{},
+		&models.CycleCommScore{},
+		&models.RiskLog{},
+		&models.ToolSubscription{},
+		&models.ContractRecord{},
+		&models.TeamProjectTierDeliverable{},
+		&models.TeamTierRescopeLog{},
 		&models.UserCurrentTeam{},
 		&models.TeamInvite{},
 		&models.Project{},
@@ -174,6 +192,13 @@ func main() {
 		&models.URLPreviewCache{},
 		&models.APIKey{},
 		&models.APICallLog{},
+		&models.DiscordUserLink{},
+		&models.DiscordTeamIntegration{},
+		&models.DiscordOAuthState{},
+		&models.DiscordGatewayEventReceipt{},
+		&models.DiscordAuditLog{},
+		&models.DiscordTimeConverterSetting{},
+		&models.DiscordUserTimezonePreference{},
 	); err != nil {
 		slog.Error("auto migrate", "err", err)
 		os.Exit(1)

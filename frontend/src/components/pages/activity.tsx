@@ -145,7 +145,7 @@ export default function ActivityPage() {
         </div>
         <div className="flex flex-wrap items-center justify-start sm:justify-end gap-2 w-full sm:w-auto">
           <Button variant="outline" size="sm" asChild className="bg-card shadow-sm">
-            <Link to="/activity/feed">Review & Compensation</Link>
+            <Link to="/dashboard">Accountability Dashboard</Link>
           </Button>
           <Button
             variant="outline"

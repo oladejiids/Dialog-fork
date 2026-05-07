@@ -57,7 +57,7 @@ func (h *Handler) CreateVideoShare(c *gin.Context) {
 	if !isUploader {
 		// Check if user is project owner
 		var member models.ProjectMember
-		if err := h.DB.Select("role").First(&member, "project_slug = ? AND user_id = ?", video.ProjectSlug, userID).Error; err == nil {
+		if err := h.DB.Select("role").First(&member, "team_id = ? AND project_slug = ? AND user_id = ?", teamID, video.ProjectSlug, userID).Error; err == nil {
 			isOwner = strings.EqualFold(member.Role, "owner")
 		}
 	}
@@ -132,7 +132,7 @@ func (h *Handler) ListVideoShares(c *gin.Context) {
 	if !isUploader {
 		// Check if user is project owner
 		var member models.ProjectMember
-		if err := h.DB.Select("role").First(&member, "project_slug = ? AND user_id = ?", video.ProjectSlug, userID).Error; err == nil {
+		if err := h.DB.Select("role").First(&member, "team_id = ? AND project_slug = ? AND user_id = ?", teamID, video.ProjectSlug, userID).Error; err == nil {
 			isOwner = strings.EqualFold(member.Role, "owner")
 		}
 	}
@@ -201,7 +201,7 @@ func (h *Handler) RevokeShare(c *gin.Context) {
 	var isOwner bool
 	if !isUploader {
 		var member models.ProjectMember
-		if err := h.DB.Select("role").First(&member, "project_slug = ? AND user_id = ?", video.ProjectSlug, userID).Error; err == nil {
+		if err := h.DB.Select("role").First(&member, "team_id = ? AND project_slug = ? AND user_id = ?", teamID, video.ProjectSlug, userID).Error; err == nil {
 			isOwner = strings.EqualFold(member.Role, "owner")
 		}
 	}

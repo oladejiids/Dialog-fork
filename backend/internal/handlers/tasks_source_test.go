@@ -32,7 +32,7 @@ func seedTaskSourceFixture(t *testing.T, db *gorm.DB, teamID, userID, projectSlu
 		t.Fatalf("create project: %v", err)
 	}
 
-	member := models.ProjectMember{ProjectSlug: projectSlug, UserID: userID, Role: "member"}
+	member := models.ProjectMember{TeamID: teamID, ProjectSlug: projectSlug, UserID: userID, Role: "member"}
 	if err := db.Create(&member).Error; err != nil {
 		t.Fatalf("create project member: %v", err)
 	}

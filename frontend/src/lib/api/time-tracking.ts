@@ -66,6 +66,22 @@ export type SessionReviewStatus =
 
 export type TeamWorkMode = "part_time" | "full_time";
 export type TeamManageRole = "member" | "admin";
+export type TeamPaySchedule = "biweekly" | "monthly";
+export type TeamServiceTier =
+  | "T1"
+  | "T2"
+  | "T3"
+  | "T4"
+  | "T5"
+  | "T6"
+  | "T7"
+  | "T8"
+  | "PROJECT";
+export type CycleAmountMode = "monthly_div_2" | "day_prorata";
+export type TeamInvoiceStatus =
+  | "draft"
+  | "manager_approved"
+  | "contractor_accepted";
 
 export interface TeamMember {
   userId: string;
@@ -77,6 +93,8 @@ export interface TeamMember {
   lastSeenAt?: string;
   workMode?: TeamWorkMode;
   basePayoutOverride?: number;
+  serviceTier?: TeamServiceTier;
+  paySchedule?: TeamPaySchedule;
 }
 
 export interface ReflectionReviewQueueItem {
@@ -108,8 +126,15 @@ export interface TeamCompensationMember {
   role: string;
   workMode?: TeamWorkMode;
   basePayoutOverride?: number;
-  status: "eligible" | "excluded_work_mode_unset";
+  serviceTier?: TeamServiceTier;
+  paySchedule?: TeamPaySchedule;
+  status:
+    | "eligible"
+    | "excluded_work_mode_unset"
+    | "assigned"
+    | "unassigned_tier";
   targetHours?: number;
+  minimumVideos: number;
   approvedSessionSeconds: number;
   approvedVideoBonusSeconds: number;
   approvedSessionHours?: number;
@@ -117,8 +142,26 @@ export interface TeamCompensationMember {
   compensatedHours?: number;
   approvedHours?: number;
   payoutRatio?: number;
+  hoursRatio?: number;
+  videoRatio?: number;
+  suggestedRatio?: number;
   effectiveBasePayout?: number;
   probablePayout?: number;
+  fullTierAmount: number;
+  suggestedProratedAmount: number;
+  managerDefaultAmount: number;
+  managerFinalAmount?: number;
+  decisionReason?: string;
+  decisionById?: string;
+  decisionAt?: string;
+  approvedVideoSummaries: number;
+  inferredAcceptedDeliverables: number;
+  outputTarget: number;
+  outputAchieved: number;
+  outputRatio: number;
+  projectDeliverableAmount: number;
+  varianceAmount: number;
+  invoiceGenerationEligible: boolean;
   currencyCode: string;
 }
 
@@ -126,28 +169,141 @@ export interface TeamCompensationSettings {
   teamId: string;
   partTimeTargetHours: number;
   fullTimeTargetHours: number;
+  partTimeMinApprovedVideos: number;
+  fullTimeMinApprovedVideos: number;
   partTimeBasePayout: number;
   fullTimeBasePayout: number;
   currencyCode: string;
   videoBonusCapSeconds: number;
+  t1MonthlyRate: number;
+  t2MonthlyRate: number;
+  t3MonthlyRate: number;
+  t4MonthlyRate: number;
+  t5MonthlyRate: number;
+  t6MonthlyRate: number;
+  t7MonthlyRate: number;
+  t8MonthlyRate: number;
+  teamTimezone: string;
+  cycleAnchorDate: string;
+  cycleAmountMode: CycleAmountMode;
+  showProbableAsTooltip: boolean;
 }
 
 export interface TeamWeeklyCompensation {
   teamId: string;
   weekStart: string;
   weekEnd: string;
+  cycleStart: string;
+  cycleEnd: string;
+  cycleId: number;
+  cycleStatus: "open" | "manager_approved" | "contractor_accepted";
   members: TeamCompensationMember[];
   summary: {
     eligibleUsers: number;
     excludedUsers: number;
+    assignedUsers: number;
+    unassignedUsers: number;
     totalTargetHours: number;
     totalApprovedSessionHours: number;
     totalApprovedVideoBonusHours: number;
     totalCompensatedHours: number;
     totalApprovedHours: number;
     totalProbablePayout: number;
+    totalFullTierAmount: number;
+    totalSuggestedProratedAmount: number;
+    totalManagerDefaultAmount: number;
+    totalManagerFinalAmount: number;
+    totalVarianceAmount: number;
+    totalApprovedVideoSummaries: number;
+    totalInferredAcceptedDeliverables: number;
     currencyCode: string;
   };
+}
+
+export interface TeamInvoiceDraft {
+  id: string;
+  teamId: string;
+  userId: string;
+  cycleId: number;
+  cycleStart: string;
+  cycleEnd: string;
+  paySchedule: TeamPaySchedule;
+  status: TeamInvoiceStatus;
+  currencyCode: string;
+  totalAmount: number;
+  approvedById?: string;
+  approvedAt?: string;
+  acceptedById?: string;
+  acceptedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TeamInvoiceLine {
+  id: number;
+  invoiceId: string;
+  teamId: string;
+  userId: string;
+  serviceTier?: TeamServiceTier;
+  description: string;
+  approvedSessionSeconds: number;
+  approvedVideoBonusSeconds: number;
+  compensatedHours: number;
+  targetHours: number;
+  minimumVideos: number;
+  hoursRatio: number;
+  videoRatio: number;
+  suggestedRatio: number;
+  fullTierAmount: number;
+  suggestedProratedAmount: number;
+  managerFinalAmount: number;
+  projectDeliverableAmount: number;
+  totalAmount: number;
+}
+
+export interface TeamInvoiceItem {
+  invoice: TeamInvoiceDraft;
+  lines: TeamInvoiceLine[];
+}
+
+export interface TeamInvoiceListResponse {
+  items: TeamInvoiceItem[];
+}
+
+export interface TeamProjectDeliverable {
+  id: number;
+  teamId: string;
+  userId: string;
+  cycleStart: string;
+  title: string;
+  description?: string;
+  fixedFee: number;
+  currencyCode: string;
+  status: "pending" | "accepted" | "rejected";
+  acceptedById?: string;
+  acceptedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TeamProjectDeliverableListResponse {
+  items: TeamProjectDeliverable[];
+}
+
+export interface TeamTierRescopeLog {
+  id: number;
+  teamId: string;
+  userId: string;
+  fromTier?: TeamServiceTier;
+  toTier?: TeamServiceTier;
+  action: string;
+  reason?: string;
+  proposedById: string;
+  createdAt: string;
+}
+
+export interface TeamTierRescopeLogListResponse {
+  items: TeamTierRescopeLog[];
 }
 
 export interface TeamWeeklyReportTask {
@@ -461,11 +617,16 @@ export const timeTrackingApi = {
   updateTeamMemberCompensation: (
     teamId: string,
     userId: string,
-    basePayoutOverride?: number | null,
+    payload: {
+      basePayoutOverride?: number | null;
+      serviceTier?: TeamServiceTier | null;
+      paySchedule?: TeamPaySchedule | null;
+      rescopeReason?: string;
+    },
   ) =>
     apiRequest<TeamMember>(`/teams/${teamId}/members/${userId}/compensation`, {
       method: "PATCH",
-      body: JSON.stringify({ basePayoutOverride }),
+      body: JSON.stringify(payload),
     }),
 
   updateTeamMemberRole: (
@@ -478,8 +639,10 @@ export const timeTrackingApi = {
       body: JSON.stringify({ role }),
     }),
 
-  getTeamMembers: (teamId: string) =>
-    apiRequest<TeamMember[]>(`/teams/${teamId}/members`),
+  getTeamMembers: (teamId: string, q?: string) =>
+    apiRequest<TeamMember[]>(
+      `/teams/${teamId}/members${q ? `?q=${encodeURIComponent(q)}` : ""}`,
+    ),
 
   getReflectionReviewQueue: (
     teamId: string,
@@ -497,10 +660,107 @@ export const timeTrackingApi = {
     );
   },
 
-  getWeeklyCompensation: (teamId: string, weekStart: string) =>
+  getWeeklyCompensation: (teamId: string, weekStart: string, q?: string) =>
     apiRequest<TeamWeeklyCompensation>(
-      `/teams/${teamId}/compensation/weekly?weekStart=${weekStart}`,
+      `/teams/${teamId}/compensation/weekly?weekStart=${weekStart}${
+        q ? `&q=${encodeURIComponent(q)}` : ""
+      }`,
     ),
+
+  patchCompensationCycleDecision: (
+    teamId: string,
+    payload: {
+      cycleStart: string;
+      userId: string;
+      managerFinalAmount?: number | null;
+      decisionReason?: string;
+    },
+  ) =>
+    apiRequest(`/teams/${teamId}/compensation/weekly/decision`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  approveCompensationCycle: (teamId: string, cycleStart: string) =>
+    apiRequest(`/teams/${teamId}/compensation/weekly/approve`, {
+      method: "POST",
+      body: JSON.stringify({ cycleStart }),
+    }),
+
+  listCompensationInvoices: (teamId: string, cycleStart?: string, q?: string) =>
+    apiRequest<TeamInvoiceListResponse>(
+      `/teams/${teamId}/invoices?${
+        cycleStart ? `cycleStart=${encodeURIComponent(cycleStart)}` : ""
+      }${q ? `${cycleStart ? "&" : ""}q=${encodeURIComponent(q)}` : ""}`,
+    ),
+
+  compensationInvoiceExportUrl: (
+    teamId: string,
+    invoiceId: string,
+    format: "pdf" | "csv" = "pdf",
+  ) =>
+    apiUrl(`/teams/${teamId}/invoices/${invoiceId}/export?format=${format}`),
+
+  cycleFinancialReportExportUrl: (
+    teamId: string,
+    cycleStart: string,
+    format: "pdf" | "csv" = "pdf",
+    q?: string,
+  ) =>
+    apiUrl(
+      `/teams/${teamId}/compensation/weekly/financial-report?weekStart=${encodeURIComponent(
+        cycleStart,
+      )}&format=${format}${q ? `&q=${encodeURIComponent(q)}` : ""}`,
+    ),
+
+  acceptCompensationInvoice: (teamId: string, invoiceId: string) =>
+    apiRequest<void>(`/teams/${teamId}/invoices/${invoiceId}/accept`, {
+      method: "POST",
+    }),
+
+  listProjectTierDeliverables: (teamId: string, cycleStart?: string) =>
+    apiRequest<TeamProjectDeliverableListResponse>(
+      `/teams/${teamId}/compensation/project-deliverables${
+        cycleStart ? `?cycleStart=${cycleStart}` : ""
+      }`,
+    ),
+
+  upsertProjectTierDeliverable: (
+    teamId: string,
+    payload: Partial<TeamProjectDeliverable> & {
+      userId: string;
+      cycleStart: string;
+      title: string;
+      fixedFee: number;
+    },
+  ) =>
+    apiRequest<TeamProjectDeliverable>(
+      `/teams/${teamId}/compensation/project-deliverables`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+    ),
+
+  listTierRescopeLogs: (teamId: string) =>
+    apiRequest<TeamTierRescopeLogListResponse>(
+      `/teams/${teamId}/compensation/rescope-logs`,
+    ),
+
+  createTierRescopeLog: (
+    teamId: string,
+    payload: {
+      userId: string;
+      fromTier?: TeamServiceTier;
+      toTier?: TeamServiceTier;
+      action?: string;
+      reason?: string;
+    },
+  ) =>
+    apiRequest<TeamTierRescopeLog>(`/teams/${teamId}/compensation/rescope-logs`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 
   getCompensationSettings: (teamId: string) =>
     apiRequest<TeamCompensationSettings>(`/teams/${teamId}/compensation/settings`),
