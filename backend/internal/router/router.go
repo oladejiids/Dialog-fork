@@ -180,6 +180,10 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.POST("/teams/:teamId/compensation/project-deliverables", h.UpsertProjectTierDeliverable)
 	protected.GET("/teams/:teamId/compensation/rescope-logs", h.ListTierRescopeLogs)
 	protected.POST("/teams/:teamId/compensation/rescope-logs", h.CreateTierRescopeLog)
+
+	// Accountability Dashboard
+	protected.GET("/teams/:teamId/dashboard", h.GetDashboardOverview)
+
 	protected.GET("/teams/:teamId/reports/weekly", h.GetWeeklyReport)
 	protected.GET("/teams/:teamId/reports/weekly/history", h.GetWeeklyReportHistory)
 	protected.GET("/teams/:teamId/reports/weekly/export", h.ExportWeeklyReport)

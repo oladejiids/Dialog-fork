@@ -21,6 +21,7 @@ import {
   Phone,
   FileText,
   Clock3,
+  LayoutDashboard,
 } from "lucide-react"
 
 import { NavMain } from "@/components/partials/sidebar/nav-main"
@@ -99,6 +100,11 @@ const data = {
       title: "Time Converter",
       url: "/time-converter",
       icon: Clock3,
+    },
+    {
+      title: "Dashboard",
+      url: "/dashboard",
+      icon: LayoutDashboard,
     },
     // COMMENTED OUT FOR NOW - TO BE ADDED LATER
     // TODO: Re-enable when features are ready

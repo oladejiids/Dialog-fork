@@ -11,8 +11,11 @@ type Project struct {
 	ThumbnailURL     *string   `gorm:"size:1024" json:"thumbnailUrl,omitempty"`
 	VideosCount      int64     `gorm:"not null;default:0" json:"videosCount"`
 	TotalDurationSec *float64  `gorm:"default:0" json:"totalDurationSec,omitempty"`
-	CreatedAt        time.Time `json:"createdAt"`
-	UpdatedAt        time.Time `json:"updatedAt"`
+	// LeadID points to the project's lead (a User who is also a TeamMember of this team).
+	// Used by the Accountability Dashboard as the user's "reporting manager" for their projects.
+	LeadID    *string   `gorm:"type:char(36);index" json:"leadId,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 	// Team relation for potential cascades when a team is deleted
 	Team    Team            `gorm:"foreignKey:TeamID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
 	Members []ProjectMember `gorm:"foreignKey:TeamID,ProjectSlug;references:TeamID,Slug;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"-"`
