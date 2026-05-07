@@ -52,20 +52,50 @@ function fmt(date: string): string {
 export function LeaveTracker({
   teamId,
   myUserId,
-  isManager,
 }: {
   teamId: string;
   myUserId: string;
-  isManager: boolean;
 }) {
   const [items, setItems] = useState<UserLeave[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  // Manager status is detected on first mount by attempting the team-leave
+  // fetch — the backend responds 403 for non-managers, so a successful
+  // listTeamLeave call doubles as "this user can act on team-wide entries".
+  const [canManageTeam, setCanManageTeam] = useState(false);
+  const [view, setView] = useState<"mine" | "team">("mine");
+
+  // Probe manager permission once on mount; if the team list works, default
+  // to the team view so managers see the actionable entries first.
+  useEffect(() => {
+    let cancelled = false;
+    void listTeamLeave(teamId)
+      .then((data) => {
+        if (cancelled) return;
+        setCanManageTeam(true);
+        setView("team");
+        setItems(data);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setCanManageTeam(false);
+        setView("mine");
+        // Fall through to refresh() below.
+      });
+    return () => {
+      cancelled = true;
+    };
+    // teamId only — myUserId stable for the session, not relevant to probe.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [teamId]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
-      const data = isManager ? await listTeamLeave(teamId) : await listMyLeave(teamId);
+      const data = canManageTeam && view === "team"
+        ? await listTeamLeave(teamId)
+        : await listMyLeave(teamId);
       setItems(data);
     } catch {
       setItems([]);
@@ -73,11 +103,16 @@ export function LeaveTracker({
     } finally {
       setLoading(false);
     }
-  }, [teamId, isManager]);
+  }, [teamId, canManageTeam, view]);
 
   useEffect(() => {
+    // Refresh when the active view changes; the initial probe handles first load.
+    if (loading) return;
     void refresh();
-  }, [refresh]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view]);
+
+  const isManagerView = canManageTeam && view === "team";
 
   async function submit(form: HTMLFormElement) {
     const data = new FormData(form);
@@ -177,19 +212,39 @@ export function LeaveTracker({
         </form>
 
         <div className="min-w-0">
-          <div className="mb-2 text-sm font-medium">
-            {isManager ? "Team leave entries" : "Your leave entries"}
-            {!loading && upcomingRange.length > 0 && (
-              <span className="ml-2 text-xs text-muted-foreground">
-                {upcomingRange.length} upcoming
-              </span>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <div className="text-sm font-medium">
+              {isManagerView ? "Team leave entries" : "Your leave entries"}
+              {!loading && upcomingRange.length > 0 && (
+                <span className="ml-2 text-xs text-muted-foreground">
+                  {upcomingRange.length} upcoming
+                </span>
+              )}
+            </div>
+            {canManageTeam && (
+              <div className="inline-flex rounded-md border bg-muted/30 p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setView("mine")}
+                  className={`px-2 py-1 rounded ${view === "mine" ? "bg-background shadow-sm" : "text-muted-foreground"}`}
+                >
+                  Mine
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setView("team")}
+                  className={`px-2 py-1 rounded ${view === "team" ? "bg-background shadow-sm" : "text-muted-foreground"}`}
+                >
+                  Team
+                </button>
+              </div>
             )}
           </div>
           <div className="overflow-x-auto rounded-md border">
             <table className="w-full text-sm">
               <thead className="bg-muted/30">
                 <tr>
-                  {isManager && <th className="px-2 py-1.5 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">User</th>}
+                  {isManagerView && <th className="px-2 py-1.5 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">User</th>}
                   <th className="px-2 py-1.5 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">Type</th>
                   <th className="px-2 py-1.5 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">Dates</th>
                   <th className="px-2 py-1.5 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">Status</th>
@@ -200,12 +255,12 @@ export function LeaveTracker({
                 {loading ? (
                   Array.from({ length: 3 }).map((_, i) => (
                     <tr key={`lvskel-${i}`}>
-                      <td colSpan={isManager ? 5 : 4} className="px-2 py-2"><Skeleton className="h-5 w-full" /></td>
+                      <td colSpan={isManagerView ? 5 : 4} className="px-2 py-2"><Skeleton className="h-5 w-full" /></td>
                     </tr>
                   ))
                 ) : items.length === 0 ? (
                   <tr>
-                    <td colSpan={isManager ? 5 : 4} className="px-2 py-4 text-center text-sm text-muted-foreground">
+                    <td colSpan={isManagerView ? 5 : 4} className="px-2 py-4 text-center text-sm text-muted-foreground">
                       No leave entries yet.
                     </td>
                   </tr>
@@ -214,7 +269,7 @@ export function LeaveTracker({
                     const isMine = it.userId === myUserId;
                     return (
                       <tr key={it.id}>
-                        {isManager && <td className="px-2 py-1.5 text-xs text-muted-foreground tabular-nums">{it.userId.slice(0, 8)}…</td>}
+                        {isManagerView && <td className="px-2 py-1.5 text-xs text-muted-foreground tabular-nums">{it.userId.slice(0, 8)}…</td>}
                         <td className="px-2 py-1.5">{typeLabels[it.type] ?? it.type}</td>
                         <td className="px-2 py-1.5 tabular-nums text-xs">
                           {fmt(it.startDate)} → {fmt(it.endDate)}
@@ -224,7 +279,7 @@ export function LeaveTracker({
                         </td>
                         <td className="px-2 py-1.5">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            {isManager && it.status === "requested" && (
+                            {isManagerView && it.status === "requested" && (
                               <>
                                 <Button size="sm" variant="outline" onClick={() => void decide(it.id, "approved")}>Approve</Button>
                                 <Button size="sm" variant="outline" onClick={() => void decide(it.id, "denied")}>Deny</Button>

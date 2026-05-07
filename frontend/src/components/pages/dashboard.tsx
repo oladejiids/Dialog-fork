@@ -28,6 +28,9 @@ import { ComplianceTable } from "@/components/dashboard/compliance-table";
 import { PaymentTrackerTable } from "@/components/dashboard/payment-tracker-table";
 import { LeaveTracker } from "@/components/dashboard/leave-tracker";
 import { ScorecardsTable } from "@/components/dashboard/scorecards-table";
+import { RiskLogPanel } from "@/components/dashboard/risk-log-panel";
+import { ToolsOverheadPanel } from "@/components/dashboard/tools-overhead-panel";
+import { ContractTrackerPanel } from "@/components/dashboard/contract-tracker-panel";
 
 const cycleStart = (d: Date) => format(startOfWeek(d, { weekStartsOn: 1 }), "yyyy-MM-dd");
 
@@ -250,13 +253,23 @@ export default function DashboardPage() {
         <ScorecardsTable teamId={targetTeamId} weekStart={weekStart} />
       </section>
 
-      {/* Leave tracker — visible to everyone; managers see + can act on team-wide entries */}
+      {/* Leave tracker — visible to everyone; managers see + can act on team-wide entries via the in-component toggle. */}
       <section>
         <LeaveTracker
           teamId={targetTeamId}
           myUserId={profile?.id ?? ""}
-          isManager={(profile?.team?.role ?? "").toLowerCase() === "owner" || (profile?.team?.role ?? "").toLowerCase() === "admin"}
         />
+      </section>
+
+      {/* Risk + Tools + Contracts (manager-only registers; backend already gates) */}
+      <section>
+        <RiskLogPanel teamId={targetTeamId} />
+      </section>
+      <section>
+        <ToolsOverheadPanel teamId={targetTeamId} />
+      </section>
+      <section>
+        <ContractTrackerPanel teamId={targetTeamId} />
       </section>
     </div>
   );

@@ -328,6 +328,204 @@ export async function getDashboardScorecards(
   return Array.isArray(data.items) ? data.items : [];
 }
 
+// ─── Wave 4: Risk + Tools + Contracts ─────────────────────────────────
+
+export type RiskCategory =
+  | "performance"
+  | "budget"
+  | "compliance"
+  | "contract"
+  | "legal"
+  | "other";
+
+export type RiskSeverity = "low" | "medium" | "high" | "critical";
+export type RiskStatus = "open" | "monitoring" | "resolved" | "escalated";
+
+export type RiskLog = {
+  id: string;
+  teamId: string;
+  entityType: string;
+  entityId: string;
+  entityLabel?: string;
+  category: RiskCategory;
+  severity: RiskSeverity;
+  issue: string;
+  evidence?: string;
+  actionRequired?: string;
+  ownerUserId?: string;
+  dueDate?: string;
+  status: RiskStatus;
+  resolutionNotes?: string;
+  raisedById: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export async function listRiskLogs(teamId: string): Promise<RiskLog[]> {
+  const res = await fetch(apiUrl(`teams/${teamId}/risks`), { credentials: "include", cache: "no-store" });
+  if (!res.ok) await throwApiError(res, "Failed to load risks");
+  const data = (await res.json()) as { items?: RiskLog[] };
+  return Array.isArray(data.items) ? data.items : [];
+}
+
+export async function createRiskLog(teamId: string, payload: Partial<RiskLog>): Promise<RiskLog> {
+  const res = await fetch(apiUrl(`teams/${teamId}/risks`), {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) await throwApiError(res, "Failed to create risk");
+  return (await res.json()) as RiskLog;
+}
+
+export async function patchRiskLog(teamId: string, id: string, payload: Partial<RiskLog>): Promise<RiskLog> {
+  const res = await fetch(apiUrl(`teams/${teamId}/risks/${id}`), {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) await throwApiError(res, "Failed to update risk");
+  if (res.status === 204) return {} as RiskLog;
+  return (await res.json()) as RiskLog;
+}
+
+export async function deleteRiskLog(teamId: string, id: string): Promise<void> {
+  const res = await fetch(apiUrl(`teams/${teamId}/risks/${id}`), {
+    method: "DELETE",
+    credentials: "include",
+  });
+  if (!res.ok) await throwApiError(res, "Failed to delete risk");
+}
+
+export type ToolUsageRating = "daily" | "weekly" | "rarely" | "unused";
+export type ToolRecommendedAction = "keep" | "review" | "cancel";
+
+export type ToolSubscription = {
+  id: string;
+  teamId: string;
+  name: string;
+  category?: string;
+  monthlyCost: number;
+  currencyCode: string;
+  seats: number;
+  projects?: string;
+  businessJustification?: string;
+  renewalDate?: string;
+  usageRating?: ToolUsageRating;
+  recommendedAction?: ToolRecommendedAction;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  archivedAt?: string;
+};
+
+export async function listToolSubscriptions(teamId: string): Promise<ToolSubscription[]> {
+  const res = await fetch(apiUrl(`teams/${teamId}/tools`), { credentials: "include", cache: "no-store" });
+  if (!res.ok) await throwApiError(res, "Failed to load tools");
+  const data = (await res.json()) as { items?: ToolSubscription[] };
+  return Array.isArray(data.items) ? data.items : [];
+}
+
+export async function createToolSubscription(
+  teamId: string,
+  payload: Partial<ToolSubscription>,
+): Promise<ToolSubscription> {
+  const res = await fetch(apiUrl(`teams/${teamId}/tools`), {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) await throwApiError(res, "Failed to create tool entry");
+  return (await res.json()) as ToolSubscription;
+}
+
+export async function patchToolSubscription(
+  teamId: string,
+  id: string,
+  payload: Partial<ToolSubscription>,
+): Promise<ToolSubscription> {
+  const res = await fetch(apiUrl(`teams/${teamId}/tools/${id}`), {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) await throwApiError(res, "Failed to update tool");
+  if (res.status === 204) return {} as ToolSubscription;
+  return (await res.json()) as ToolSubscription;
+}
+
+export async function deleteToolSubscription(teamId: string, id: string): Promise<void> {
+  const res = await fetch(apiUrl(`teams/${teamId}/tools/${id}`), {
+    method: "DELETE",
+    credentials: "include",
+  });
+  if (!res.ok) await throwApiError(res, "Failed to archive tool");
+}
+
+export type ContractRecord = {
+  id: string;
+  teamId: string;
+  userId: string;
+  contractType: string;
+  startDate: string;
+  endDate?: string;
+  noticePeriodDays: number;
+  scopeOfWork?: string;
+  paymentTerms?: string;
+  dialogRequirement?: string;
+  complianceNotes?: string;
+  status: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export async function listContracts(teamId: string): Promise<ContractRecord[]> {
+  const res = await fetch(apiUrl(`teams/${teamId}/contracts`), { credentials: "include", cache: "no-store" });
+  if (!res.ok) await throwApiError(res, "Failed to load contracts");
+  const data = (await res.json()) as { items?: ContractRecord[] };
+  return Array.isArray(data.items) ? data.items : [];
+}
+
+export async function createContract(teamId: string, payload: Partial<ContractRecord>): Promise<ContractRecord> {
+  const res = await fetch(apiUrl(`teams/${teamId}/contracts`), {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) await throwApiError(res, "Failed to create contract");
+  return (await res.json()) as ContractRecord;
+}
+
+export async function patchContract(
+  teamId: string,
+  id: string,
+  payload: Partial<ContractRecord>,
+): Promise<ContractRecord> {
+  const res = await fetch(apiUrl(`teams/${teamId}/contracts/${id}`), {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) await throwApiError(res, "Failed to update contract");
+  if (res.status === 204) return {} as ContractRecord;
+  return (await res.json()) as ContractRecord;
+}
+
+export async function deleteContract(teamId: string, id: string): Promise<void> {
+  const res = await fetch(apiUrl(`teams/${teamId}/contracts/${id}`), {
+    method: "DELETE",
+    credentials: "include",
+  });
+  if (!res.ok) await throwApiError(res, "Failed to delete contract");
+}
+
 // complianceStatusForRatio mirrors handlers.dashboardComplianceStatus.
 // Kept in sync manually; see backend/internal/handlers/dashboard_compliance.go.
 export function complianceStatusForRatio(ratio: number | undefined | null): "compliant" | "at_risk" | "breach" {
