@@ -13,6 +13,7 @@ import (
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/config"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/db"
+	"github.com/IDS-Company/Ascents-Dialog/backend/internal/handlers"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/jobs"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/plogger"
@@ -207,6 +208,8 @@ func main() {
 	if _, err := jobs.NormalizeLegacyLinkPreviewSnapshots(dbase); err != nil {
 		slog.Warn("link preview normalization failed", "err", err)
 	}
+
+	handlers.LogDiscordConfigSanityCheck()
 
 	// Create context for graceful shutdown
 	ctx, cancel := context.WithCancel(context.Background())

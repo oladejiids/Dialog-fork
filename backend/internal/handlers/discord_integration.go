@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -75,6 +76,37 @@ func loadDiscordRuntimeConfig() discordRuntimeConfig {
 	}
 	cfg.GatewayEnabled = !strings.EqualFold(strings.TrimSpace(os.Getenv("DISCORD_GATEWAY_ENABLED")), "false")
 	return cfg
+}
+
+// LogDiscordConfigSanityCheck inspects the Discord runtime config at startup and
+// warns about misconfigurations that would break the OAuth callback round-trip
+// in production (e.g. localhost redirect URIs leaking from a copied .env file).
+func LogDiscordConfigSanityCheck() {
+	cfg := loadDiscordRuntimeConfig()
+	if !cfg.oauthConfigured() {
+		slog.Info("discord oauth not configured (DISCORD_CLIENT_ID/SECRET missing); link & install flows disabled")
+		return
+	}
+	if isLocalRedirect(cfg.LinkRedirect) {
+		slog.Warn("DISCORD_LINK_REDIRECT_URI points at localhost; production callbacks will fail",
+			"value", cfg.LinkRedirect)
+	}
+	if isLocalRedirect(cfg.InstallRedirect) {
+		slog.Warn("DISCORD_INSTALL_REDIRECT_URI points at localhost; production callbacks will fail",
+			"value", cfg.InstallRedirect)
+	}
+	if isLocalRedirect(cfg.PostAuthRedirect) {
+		slog.Warn("DISCORD_POST_AUTH_REDIRECT_URL points at localhost; users will be bounced to localhost after auth",
+			"value", cfg.PostAuthRedirect)
+	}
+}
+
+func isLocalRedirect(value string) bool {
+	if value == "" {
+		return false
+	}
+	lower := strings.ToLower(value)
+	return strings.Contains(lower, "localhost") || strings.Contains(lower, "127.0.0.1")
 }
 
 func (cfg discordRuntimeConfig) oauthConfigured() bool {
