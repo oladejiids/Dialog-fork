@@ -9,7 +9,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { addDays, format, startOfWeek } from "date-fns";
-import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, RefreshCw } from "lucide-react";
+import { apiUrl } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { useRequireAuth } from "@/hooks/use-require-auth";
 import { Button } from "@/components/ui/button";
@@ -98,6 +99,32 @@ export default function DashboardPage() {
     setWeekStart(format(addDays(start, direction * CYCLE_DAYS), "yyyy-MM-dd"));
   }
 
+  async function downloadXLSX() {
+    if (!targetTeamId) return;
+    try {
+      const params = new URLSearchParams({ weekStart });
+      const res = await fetch(
+        apiUrl(`teams/${targetTeamId}/dashboard/export.xlsx?${params.toString()}`),
+        { credentials: "include" },
+      );
+      if (!res.ok) {
+        toast.error("Failed to export dashboard");
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `dashboard_${weekStart}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      toast.error("Failed to export dashboard");
+    }
+  }
+
   const kpis = data?.kpis;
   const members = data?.weekly?.members ?? [];
   const trend = data?.trend ?? [];
@@ -137,6 +164,10 @@ export default function DashboardPage() {
           </Button>
           <Button variant="outline" size="icon" onClick={() => void refresh()} aria-label="Refresh">
             <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} />
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => void downloadXLSX()}>
+            <Download className="size-4" />
+            <span className="ml-1">Excel</span>
           </Button>
         </div>
       </header>
