@@ -320,7 +320,12 @@ func (w *VideoWorker) callSummaryChat(ctx context.Context, model, systemPrompt, 
 		return "", fmt.Errorf("OpenAI client not initialized")
 	}
 
-	apiCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	// 15-min per-call budget. Thinking-enabled Qwen3.5-9B AWQ on L4 generates
+	// at ~20-40 tok/s with the awq_marlin kernel and slower (~8 tok/s) on the
+	// stock awq kernel. A worst-case 4000-token completion at 8 tok/s would
+	// be 8 minutes; 15 min gives margin against transient slowness without
+	// holding the worker pool too long.
+	apiCtx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
 
 	req := openai.ChatCompletionRequest{
