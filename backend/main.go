@@ -137,6 +137,7 @@ func main() {
 		&models.TeamInvoiceNumberSequence{},
 		&models.UserLeave{},
 		&models.ComplianceAlertLog{},
+		&models.CycleCommScore{},
 		&models.RiskLog{},
 		&models.ToolSubscription{},
 		&models.ContractRecord{},

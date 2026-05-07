@@ -1,6 +1,6 @@
 package handlers
 
-// Staff Scorecards endpoint — Wave 3.
+// Staff Scorecards endpoint — Wave 3 + 4.
 //
 // Composite per-member score for the active cycle, weighted per the
 // accountability_dashboard_plan.docx:
@@ -9,16 +9,24 @@ package handlers
 //
 // Each component is normalised to 0–100. Quality + Impact roll up from
 // Task.QualityScore / ImpactScore over tasks completed inside the cycle.
-// Comm is hardcoded to 100 in Wave 3 (manager-assessed; the input UI lands
-// in Wave 4). Anything missing (no tier, no scored tasks, no comp data)
-// degrades the component to 0 rather than blocking the endpoint.
+// Comm is manager-assessed and stored in CycleCommScore per (cycle, user);
+// rows missing default to 100 so unscored teams don't get punished. The
+// PATCH /teams/:teamId/dashboard/scorecards/:userId/comm endpoint lets
+// managers set the comm value inline from the dashboard.
+//
+// Anything missing (no tier, no scored tasks, no comp data) degrades the
+// affected component to 0 rather than blocking the endpoint.
 
 import (
+	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/IDS-Company/Ascents-Dialog/backend/internal/models"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 type scorecardRow struct {
@@ -91,6 +99,18 @@ func (h *Handler) GetDashboardScorecards(c *gin.Context) {
 		tmByUser[m.UserID] = m
 	}
 
+	// Bulk-fetch comm scores for the cycle so the row loop doesn't issue
+	// per-member queries.
+	var commRows []models.CycleCommScore
+	if err := h.DB.Where("cycle_id = ?", cycle.ID).Find(&commRows).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "db error loading comm scores")
+		return
+	}
+	commByUser := make(map[string]models.CycleCommScore, len(commRows))
+	for _, r := range commRows {
+		commByUser[r.UserID] = r
+	}
+
 	rows := make([]scorecardRow, 0, len(cycleMembers))
 	for _, cm := range cycleMembers {
 		tm := tmByUser[cm.UserID]
@@ -114,11 +134,16 @@ func (h *Handler) GetDashboardScorecards(c *gin.Context) {
 			return
 		}
 
+		commScore := scorecardDefaultCommScore
+		if cs, ok := commByUser[cm.UserID]; ok {
+			commScore = float64(cs.Score)
+		}
+
 		final := (dialogPct * 0.20) +
 			(taskPct * 0.20) +
 			((quality / 5.0) * 100 * 0.25) +
 			((impact / 5.0) * 100 * 0.25) +
-			(scorecardDefaultCommScore * 0.10)
+			(commScore * 0.10)
 
 		var serviceTierPtr *string
 		if cm.ServiceTier != "" {
@@ -135,7 +160,7 @@ func (h *Handler) GetDashboardScorecards(c *gin.Context) {
 			TaskPct:           taskPct,
 			QualityScore:      quality,
 			ImpactScore:       impact,
-			CommScore:         scorecardDefaultCommScore,
+			CommScore:         commScore,
 			FinalScore:        final,
 			Interpretation:    scoreInterpretation(final),
 			RecommendedAction: scoreRecommendedAction(final),
@@ -223,4 +248,99 @@ func scoreRecommendedAction(final float64) string {
 	default:
 		return "Contract review"
 	}
+}
+
+// PatchScorecardComm sets the manager-assessed Comm score (0–100) for a
+// member's active cycle. Manager-only.
+//
+//	PATCH /teams/:teamId/dashboard/scorecards/:userId/comm
+//	body: { "weekStart": "YYYY-MM-DD", "score": 0..100 }
+func (h *Handler) PatchScorecardComm(c *gin.Context) {
+	teamID := c.Param("teamId")
+	selectedTeamID := c.GetString("team.id")
+	if selectedTeamID != "" && selectedTeamID != teamID {
+		respondError(c, http.StatusForbidden, "forbidden")
+		return
+	}
+	if !h.requireTeamOwnerOrAdmin(c, teamID) {
+		return
+	}
+
+	userID := strings.TrimSpace(c.Param("userId"))
+	if userID == "" {
+		respondError(c, http.StatusBadRequest, "userId is required")
+		return
+	}
+
+	var body struct {
+		WeekStart string `json:"weekStart"`
+		Score     *int   `json:"score"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		respondError(c, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	if body.Score == nil {
+		respondError(c, http.StatusBadRequest, "score is required")
+		return
+	}
+	if *body.Score < 0 || *body.Score > 100 {
+		respondError(c, http.StatusBadRequest, "score must be between 0 and 100")
+		return
+	}
+	if strings.TrimSpace(body.WeekStart) == "" {
+		respondError(c, http.StatusBadRequest, "weekStart is required")
+		return
+	}
+	if _, _, _, err := cycleWindow(body.WeekStart); err != nil {
+		respondError(c, http.StatusBadRequest, "invalid weekStart format")
+		return
+	}
+
+	settings, err := h.getOrCreateCompensationSettings(teamID)
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "db error loading settings")
+		return
+	}
+	cycle, err := h.getOrCreateCompensationCycle(teamID, body.WeekStart, settings)
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "db error loading cycle")
+		return
+	}
+
+	actor := currentUserID(c)
+	now := time.Now()
+
+	var existing models.CycleCommScore
+	err = h.DB.Where("cycle_id = ? AND user_id = ?", cycle.ID, userID).First(&existing).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		row := models.CycleCommScore{
+			ID:         uuid.NewString(),
+			TeamID:     teamID,
+			CycleID:    cycle.ID,
+			UserID:     userID,
+			Score:      *body.Score,
+			ScoredByID: actor,
+			ScoredAt:   now,
+		}
+		if err := h.DB.Create(&row).Error; err != nil {
+			respondError(c, http.StatusInternalServerError, "could not save comm score")
+			return
+		}
+		c.JSON(http.StatusOK, row)
+		return
+	} else if err != nil {
+		respondError(c, http.StatusInternalServerError, "db error")
+		return
+	}
+	if err := h.DB.Model(&existing).Updates(map[string]any{
+		"score":        *body.Score,
+		"scored_by_id": actor,
+		"scored_at":    now,
+	}).Error; err != nil {
+		respondError(c, http.StatusInternalServerError, "could not save comm score")
+		return
+	}
+	_ = h.DB.Where("id = ?", existing.ID).First(&existing).Error
+	c.JSON(http.StatusOK, existing)
 }

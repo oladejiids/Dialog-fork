@@ -314,6 +314,22 @@ export type ScorecardRow = {
   scoredTaskCount: number;
 };
 
+export async function patchScorecardComm(
+  teamId: string,
+  userId: string,
+  weekStart: string,
+  score: number,
+): Promise<{ score: number }> {
+  const res = await fetch(apiUrl(`teams/${teamId}/dashboard/scorecards/${encodeURIComponent(userId)}/comm`), {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ weekStart, score }),
+  });
+  if (!res.ok) await throwApiError(res, "Failed to update comm score");
+  return (await res.json()) as { score: number };
+}
+
 export async function getDashboardScorecards(
   teamId: string,
   weekStart: string,

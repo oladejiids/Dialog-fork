@@ -185,6 +185,7 @@ func New(db *gorm.DB) *gin.Engine {
 	protected.GET("/teams/:teamId/dashboard", h.GetDashboardOverview)
 	protected.GET("/teams/:teamId/dashboard/payments", h.GetDashboardPayments)
 	protected.GET("/teams/:teamId/dashboard/scorecards", h.GetDashboardScorecards)
+	protected.PATCH("/teams/:teamId/dashboard/scorecards/:userId/comm", h.PatchScorecardComm)
 	protected.PATCH("/projects/:slug/lead", h.PatchProjectLead)
 	protected.PATCH("/me/billing-profile", h.PatchUserBillingProfile)
 	protected.GET("/me/billing-profile", h.GetUserBillingProfile)

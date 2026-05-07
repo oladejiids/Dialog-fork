@@ -58,3 +58,20 @@ type ComplianceAlertLog struct {
 	AlertKey  string    `gorm:"size:64;index:idx_compliance_alert_unique,unique;not null" json:"alertKey"`
 	CreatedAt time.Time `json:"createdAt"`
 }
+
+// CycleCommScore is the manager-assessed communication / blocker handling
+// component of the Staff Scorecard. Stored per (cycle, user) so the score
+// can travel with the cycle for historical reporting. Range 0–100; nil
+// rows are treated as "not yet scored" by the dashboard handler and
+// default to 100 (no penalty) so unscored teams don't get punished.
+type CycleCommScore struct {
+	ID         string    `gorm:"size:36;primaryKey" json:"id"`
+	TeamID     string    `gorm:"size:36;index;not null" json:"teamId"`
+	CycleID    uint      `gorm:"index:idx_cycle_comm_score_unique,unique;not null" json:"cycleId"`
+	UserID     string    `gorm:"size:36;index:idx_cycle_comm_score_unique,unique;not null" json:"userId"`
+	Score      int       `gorm:"not null;default:100" json:"score"`
+	ScoredByID string    `gorm:"size:36" json:"scoredById"`
+	ScoredAt   time.Time `json:"scoredAt"`
+	CreatedAt  time.Time `json:"createdAt"`
+	UpdatedAt  time.Time `json:"updatedAt"`
+}
