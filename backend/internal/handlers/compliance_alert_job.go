@@ -3,24 +3,24 @@ package handlers
 // Compliance alert job — Wave 3.
 //
 // Background ticker that scans the active pay cycle for each team and
-// fires an in-app notification (and an optional Discord webhook ping)
-// the first time a member's compliance ratio drops below the configured
-// threshold. The job is idempotent per (user, cycle, alertKey) via a row
-// in compliance_alert_logs so the daily scan never spams the same person
-// twice for the same breach.
+// fires an in-app Dialog notification the first time a member's compliance
+// ratio drops below the configured threshold. The job is idempotent per
+// (user, cycle, alertKey) via a row in compliance_alert_logs so the daily
+// scan never spams the same person twice for the same breach.
+//
+// Notifications are in-app only. The user themselves and any project leads
+// they report to (Project.LeadID via ProjectMember) get a
+// NotificationTypeComplianceBreach. There is intentionally no Discord
+// channel ping here — dashboard-side alerts stay inside Dialog so the
+// accountability surface and the deploy-channel surface remain distinct.
 //
 // Runs as a long-lived goroutine that ticks every hour and acts when the
-// local hour matches DASHBOARD_COMPLIANCE_ALERT_HOUR (default 9). The
-// configured webhook URL + role IDs come from env at fire time so a
-// rotating webhook can be picked up without a redeploy.
+// local hour matches DASHBOARD_COMPLIANCE_ALERT_HOUR (default 9).
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"os"
 	"strconv"
 	"strings"
@@ -164,10 +164,6 @@ func (h *Handler) fireComplianceAlert(teamID string, m models.TeamCompensationCy
 		}
 		h.createCompNotification(leadID, models.NotificationTypeComplianceBreach, title, managerMsg, link, "")
 	}
-
-	// Discord webhook ping. Keeps env lookups inline so the job picks up
-	// rotated webhooks/role lists without a restart.
-	postComplianceWebhook(complianceWebhookMessage(memberName, pct, thresholdPct, cycleLabel))
 }
 
 func (h *Handler) userProjectLeadIDs(teamID, userID string) []string {
@@ -199,83 +195,6 @@ func (h *Handler) userProjectLeadIDs(teamID, userID string) []string {
 		out = append(out, id)
 	}
 	return out
-}
-
-// complianceWebhookMessage formats the Discord message body. Role mentions
-// from DISCORD_COMPLIANCE_PING_ROLES (comma-separated IDs) are prepended
-// so the configured roles get pinged when the post lands.
-func complianceWebhookMessage(memberName string, pct, thresholdPct int, cycleLabel string) string {
-	roleMentions := buildRoleMentions(os.Getenv("DISCORD_COMPLIANCE_PING_ROLES"))
-	body := fmt.Sprintf(
-		"⚠️ Dialog compliance alert — **%s** is at **%d%%** for cycle %s, below the %d%% threshold.",
-		memberName, pct, cycleLabel, thresholdPct,
-	)
-	if roleMentions != "" {
-		return roleMentions + " " + body
-	}
-	return body
-}
-
-func buildRoleMentions(raw string) string {
-	if strings.TrimSpace(raw) == "" {
-		return ""
-	}
-	ids := strings.Split(raw, ",")
-	parts := make([]string, 0, len(ids))
-	for _, id := range ids {
-		id = strings.TrimSpace(id)
-		if id == "" {
-			continue
-		}
-		parts = append(parts, "<@&"+id+">")
-	}
-	return strings.Join(parts, " ")
-}
-
-func roleIDsFromEnv(raw string) []string {
-	out := []string{}
-	for _, id := range strings.Split(raw, ",") {
-		id = strings.TrimSpace(id)
-		if id != "" {
-			out = append(out, id)
-		}
-	}
-	return out
-}
-
-func postComplianceWebhook(content string) {
-	url := strings.TrimSpace(os.Getenv("DISCORD_COMPLIANCE_WEBHOOK"))
-	if url == "" {
-		return
-	}
-	roles := roleIDsFromEnv(os.Getenv("DISCORD_COMPLIANCE_PING_ROLES"))
-	payload := map[string]any{
-		"content": content,
-		// allowed_mentions limits actual pings to exactly the configured role
-		// list and disables @everyone / user mentions parsed from the body.
-		"allowed_mentions": map[string]any{
-			"parse": []string{},
-			"roles": roles,
-		},
-	}
-	body, err := json.Marshal(payload)
-	if err != nil {
-		slog.Warn("compliance webhook: marshal failed", "error", err)
-		return
-	}
-	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
-	if err != nil {
-		slog.Warn("compliance webhook: request build failed", "error", err)
-		return
-	}
-	req.Header.Set("Content-Type", "application/json")
-	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		slog.Warn("compliance webhook: post failed", "error", err)
-		return
-	}
-	_ = resp.Body.Close()
 }
 
 func complianceAlertHour() int {
