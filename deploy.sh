@@ -50,7 +50,17 @@ log_error() {
 }
 
 # notify_discord posts a message to a Discord channel via webhook.
-# No-op if DISCORD_DEPLOY_WEBHOOK is unset. Failures are warned but never abort the deploy.
+#
+# Reads:
+#   DISCORD_DEPLOY_WEBHOOK     — the channel webhook URL (required to fire)
+#   DISCORD_DEPLOY_PING_ROLES  — optional comma-separated Discord role IDs.
+#                                When set, each ID is prepended to the
+#                                message as `<@&ROLE_ID>` and the payload's
+#                                `allowed_mentions.roles` is restricted to
+#                                that exact list — defends against the
+#                                webhook getting abused for @everyone
+#                                pings if a message body ever included one.
+#
 # Messages must avoid embedded `"` and `\` (we control the call sites).
 notify_discord() {
     local message="$1"
@@ -61,8 +71,46 @@ notify_discord() {
         log_warn "curl not found; skipping Discord notification"
         return 0
     fi
+
+    # Build the role-mention prefix and JSON role-id list.
+    local mentions=""
+    local roles_json="[]"
+    if [ -n "$DISCORD_DEPLOY_PING_ROLES" ]; then
+        local IFS_BACKUP="$IFS"
+        IFS=','
+        local role_id
+        local first=1
+        roles_json=""
+        for role_id in $DISCORD_DEPLOY_PING_ROLES; do
+            # Trim whitespace per id.
+            role_id="${role_id#"${role_id%%[![:space:]]*}"}"
+            role_id="${role_id%"${role_id##*[![:space:]]}"}"
+            if [ -z "$role_id" ]; then
+                continue
+            fi
+            mentions+="<@&${role_id}> "
+            if [ "$first" -eq 1 ]; then
+                roles_json="\"${role_id}\""
+                first=0
+            else
+                roles_json+=",\"${role_id}\""
+            fi
+        done
+        IFS="$IFS_BACKUP"
+        roles_json="[${roles_json}]"
+    fi
+
+    local body
+    if [ -n "$mentions" ]; then
+        body="${mentions}${message}"
+    else
+        body="$message"
+    fi
+
+    local payload="{\"content\":\"${body}\",\"allowed_mentions\":{\"parse\":[],\"roles\":${roles_json}}}"
+
     if ! curl -fsS -X POST -H "Content-Type: application/json" \
-        -d "{\"content\":\"${message}\"}" \
+        -d "$payload" \
         "$DISCORD_DEPLOY_WEBHOOK" >/dev/null 2>&1; then
         log_warn "Discord notification failed (non-fatal)"
     fi
@@ -432,11 +480,18 @@ Stages:
     transfer    Run checks, packaging, and file transfer (no deployment)
 
 Environment Variables:
-    USE_IAP_TUNNEL         Set to "true" to use IAP tunneling (default: false)
-    DISCORD_DEPLOY_WEBHOOK Discord channel webhook URL. When set, the script
-                           posts "going down" / "back up" / "failed" updates
-                           to the channel during deployment. Leave unset to
-                           disable. Notification failures never abort deploy.
+    USE_IAP_TUNNEL          Set to "true" to use IAP tunneling (default: false)
+    DISCORD_DEPLOY_WEBHOOK  Discord channel webhook URL. When set, the script
+                            posts "going down" / "back up" / "failed" updates
+                            to the channel during deployment. Leave unset to
+                            disable. Notification failures never abort deploy.
+    DISCORD_DEPLOY_PING_ROLES  Optional comma-separated Discord role IDs to
+                            ping with each post. Each ID is rendered as
+                            <@&ROLE_ID> in the message body, and the
+                            webhook payload's allowed_mentions.roles is
+                            restricted to that exact list (so no @everyone
+                            slips through if a future message ever included
+                            one).
 
 Examples:
     $0                                     # Deploy code only (no env changes)
