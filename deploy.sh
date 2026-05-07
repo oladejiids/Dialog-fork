@@ -119,11 +119,21 @@ notify_discord() {
 
     local payload="{\"content\":\"${body}\",\"allowed_mentions\":{\"parse\":[],\"roles\":${roles_json}}}"
 
-    if ! curl -fsS -X POST -H "Content-Type: application/json" \
-        -d "$payload" \
+    # Write the payload to a temp file and POST with --data-binary @file.
+    # Passing the JSON inline via `-d "$payload"` corrupts non-ASCII bytes
+    # (emoji + em-dash) on some curl builds — notably curl-on-Windows
+    # under Git Bash — so Discord rejects the body as invalid JSON. Going
+    # via a file preserves the raw UTF-8 bytes regardless of host.
+    local tmp_payload
+    tmp_payload="$(mktemp 2>/dev/null || mktemp -t discord-deploy-payload)"
+    printf '%s' "$payload" > "$tmp_payload"
+
+    if ! curl -fsS -X POST -H "Content-Type: application/json; charset=utf-8" \
+        --data-binary "@${tmp_payload}" \
         "$DISCORD_DEPLOY_WEBHOOK" >/dev/null 2>&1; then
         log_warn "Discord notification failed (non-fatal)"
     fi
+    rm -f "$tmp_payload"
 }
 
 detect_os() {
