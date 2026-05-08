@@ -15,6 +15,7 @@ import { useAuth, isTeamManager } from "@/context/AuthContext";
 import { useRequireAuth } from "@/hooks/use-require-auth";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { toast } from "sonner";
 import {
   getDashboardOverview,
@@ -67,16 +68,34 @@ export default function DashboardPage() {
   const [data, setData] = useState<DashboardOverview | null>(null);
   const [loading, setLoading] = useState(true);
 
+  // Sections live behind tabs so the page fits on one screen instead of an
+  // 8-deep scroll. Active tab is persisted in the URL alongside ?weekStart=
+  // so refresh + back-button land the user where they were.
+  const validTabs = ["people", "payments", "scorecards", "leave", "registers"] as const;
+  type DashboardTab = (typeof validTabs)[number];
+  const initialTab = (validTabs as readonly string[]).includes(searchParams.get("tab") || "")
+    ? (searchParams.get("tab") as DashboardTab)
+    : "people";
+  const [tab, setTab] = useState<DashboardTab>(initialTab);
+
   useEffect(() => {
     document.title = "Accountability Dashboard – Dialog";
   }, []);
 
-  // Keep ?weekStart= in sync with state so the page is bookmarkable per cycle.
+  // Keep ?weekStart= and ?tab= in sync with state so the page is bookmarkable.
   useEffect(() => {
-    if (weekStart && searchParams.get("weekStart") !== weekStart) {
-      setSearchParams({ weekStart }, { replace: true });
+    const next = new URLSearchParams(searchParams);
+    let changed = false;
+    if (weekStart && next.get("weekStart") !== weekStart) {
+      next.set("weekStart", weekStart);
+      changed = true;
     }
-  }, [weekStart, searchParams, setSearchParams]);
+    if (next.get("tab") !== tab) {
+      next.set("tab", tab);
+      changed = true;
+    }
+    if (changed) setSearchParams(next, { replace: true });
+  }, [weekStart, tab, searchParams, setSearchParams]);
 
   const refresh = useCallback(async () => {
     if (!targetTeamId) return;
@@ -250,44 +269,41 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      {/* Compliance drill-down */}
-      <section>
-        <ComplianceTable members={members} loading={loading} />
-      </section>
+      {/* Tabbed sections — keeps the page on one screen instead of stacking
+          8 tables vertically. Order matches the typical manager workflow:
+          People → Payments → Scorecards → Leave → Registers. */}
+      <Tabs value={tab} onValueChange={(v) => setTab(v as DashboardTab)}>
+        <TabsList className="grid w-full grid-cols-2 gap-1 sm:grid-cols-5">
+          <TabsTrigger value="people">People</TabsTrigger>
+          <TabsTrigger value="payments">Payments</TabsTrigger>
+          <TabsTrigger value="scorecards">Scorecards</TabsTrigger>
+          <TabsTrigger value="leave">Leave</TabsTrigger>
+          <TabsTrigger value="registers">Registers</TabsTrigger>
+        </TabsList>
 
-      {/* People cost ledger */}
-      <section>
-        <PeopleTable members={members} projectLeads={projectLeads} loading={loading} />
-      </section>
+        <TabsContent value="people" className="space-y-4">
+          <ComplianceTable members={members} loading={loading} />
+          <PeopleTable members={members} projectLeads={projectLeads} loading={loading} />
+        </TabsContent>
 
-      {/* Payment tracker */}
-      <section>
-        <PaymentTrackerTable teamId={targetTeamId} weekStart={weekStart} />
-      </section>
+        <TabsContent value="payments">
+          <PaymentTrackerTable teamId={targetTeamId} weekStart={weekStart} />
+        </TabsContent>
 
-      {/* Staff scorecards */}
-      <section>
-        <ScorecardsTable teamId={targetTeamId} weekStart={weekStart} />
-      </section>
+        <TabsContent value="scorecards">
+          <ScorecardsTable teamId={targetTeamId} weekStart={weekStart} />
+        </TabsContent>
 
-      {/* Leave tracker — visible to everyone; managers see + can act on team-wide entries via the in-component toggle. */}
-      <section>
-        <LeaveTracker
-          teamId={targetTeamId}
-          myUserId={profile?.id ?? ""}
-        />
-      </section>
+        <TabsContent value="leave">
+          <LeaveTracker teamId={targetTeamId} myUserId={profile?.id ?? ""} />
+        </TabsContent>
 
-      {/* Risk + Tools + Contracts (manager-only registers; backend already gates) */}
-      <section>
-        <RiskLogPanel teamId={targetTeamId} />
-      </section>
-      <section>
-        <ToolsOverheadPanel teamId={targetTeamId} />
-      </section>
-      <section>
-        <ContractTrackerPanel teamId={targetTeamId} />
-      </section>
+        <TabsContent value="registers" className="space-y-4">
+          <RiskLogPanel teamId={targetTeamId} />
+          <ToolsOverheadPanel teamId={targetTeamId} />
+          <ContractTrackerPanel teamId={targetTeamId} />
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }
