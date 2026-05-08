@@ -72,14 +72,15 @@ func New(db *gorm.DB) *Handler {
 	}
 	h.ThumbCache = tcache.New(maxBytes, ttl)
 
-	// Quota defaults
-	h.StorageLimit = 10737418240 // 10GB
+	// Quota defaults (per-team). Override with STORAGE_BYTES_LIMIT / VIDEOS_LIMIT.
+	// Tiered per-team quotas are planned; until then these defaults apply to all teams.
+	h.StorageLimit = 107374182400 // 100GB
 	if v := strings.TrimSpace(os.Getenv("STORAGE_BYTES_LIMIT")); v != "" {
 		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
 			h.StorageLimit = n
 		}
 	}
-	h.VideosLimit = 1000
+	h.VideosLimit = 10000
 	if v := strings.TrimSpace(os.Getenv("VIDEOS_LIMIT")); v != "" {
 		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
 			h.VideosLimit = n

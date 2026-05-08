@@ -1009,9 +1009,30 @@ func (h *Handler) StartRecording(c *gin.Context) {
 
 	egressID, err := h.startLiveKitRecording(call.RoomName, "", botCallID, teamID, videoID)
 	if err != nil {
-		slog.Error("Failed to start LiveKit recording", "error", err)
-		// Cleanup video record if recording failed to start
-		h.DB.Delete(&video)
+		// The LiveKit egress SDK call returned an error, but in some cases (gRPC timeout,
+		// transient network blip, response parse failure) LiveKit has actually accepted
+		// the request and is recording. We've seen this manifest as orphan MP4 files in
+		// GCS with no DB linkage — recording done, but never visible in Dialog.
+		//
+		// To make the system self-heal, persist a placeholder CallRecording with status
+		// "sdk_failed" and keep the video row alive. The video_recovery service polls
+		// videos in "recording" state, checks for the expected GCS path, and if the file
+		// exists it transitions the video to "processing" and runs the full pipeline.
+		// If the file never appears in GCS (true failure), recovery cleans up the row
+		// after maxAttempts (~13 min).
+		slog.Error("Failed to start LiveKit recording", "error", err, "video_id", videoID, "call_id", callID)
+		placeholder := models.CallRecording{
+			CallID:   call.ID,
+			EgressID: "PENDING-" + videoID,
+			Status:   "sdk_failed",
+			TeamID:   teamID,
+			VideoID:  &videoID,
+		}
+		if dbErr := h.DB.Create(&placeholder).Error; dbErr != nil {
+			slog.Error("Failed to persist sdk_failed recording placeholder; falling back to video deletion",
+				"err", dbErr, "video_id", videoID)
+			h.DB.Delete(&video)
+		}
 		respondError(c, http.StatusInternalServerError, "Failed to start recording")
 		return
 	}
