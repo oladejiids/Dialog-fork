@@ -212,27 +212,6 @@ export default function TasksPage() {
     });
   }, [location, navigate, filters.project]);
 
-  // Keyboard shortcut for new task
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement;
-      if (
-        target.tagName === "INPUT" ||
-        target.tagName === "TEXTAREA" ||
-        target.isContentEditable
-      ) {
-        return;
-      }
-
-      if (e.altKey && e.key.toLowerCase() === "t") {
-        e.preventDefault();
-        handleOpenCreate();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
-
   // Fetch Projects
   useEffect(() => {
     fetch(apiUrl("projects?limit=200"), { credentials: "include" })
@@ -723,15 +702,51 @@ export default function TasksPage() {
     }
   };
 
-  const handleOpenCreate = (status?: string, projectSlug?: string) => {
+  const handleOpenCreate = useCallback((status?: string, projectSlug?: string) => {
     setCreateTaskSource(null);
-    if (status && projectSlug) {
-      setCreateTaskDefaults({ state: status, projectSlug });
-    } else {
-      setCreateTaskDefaults({});
+    const defaults: Partial<TaskFormState> = {};
+
+    if (filters.project !== "all") {
+      defaults.projectSlug = filters.project;
     }
+    if (filters.status !== "all" && filters.status !== "open") {
+      defaults.state = filters.status;
+    }
+    if (filters.priority !== "all") {
+      defaults.priority = filters.priority;
+    }
+
+    if (projectSlug) {
+      defaults.projectSlug = projectSlug;
+    }
+    if (status) {
+      defaults.state = status;
+    }
+
+    setCreateTaskDefaults(defaults);
     setIsCreateOpen(true);
-  };
+  }, [filters.project, filters.status, filters.priority]);
+
+  // Keyboard shortcut for new task
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      if (
+        target.tagName === "INPUT" ||
+        target.tagName === "TEXTAREA" ||
+        target.isContentEditable
+      ) {
+        return;
+      }
+
+      if (e.altKey && e.key.toLowerCase() === "t") {
+        e.preventDefault();
+        handleOpenCreate();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [handleOpenCreate]);
 
   const handleCreateSubtask = async (title: string, parentTask: TaskView) => {
     try {

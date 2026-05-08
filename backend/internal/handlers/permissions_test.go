@@ -372,7 +372,7 @@ func TestRevokeShare_VideoUploaderAllowed(t *testing.T) {
 	if err := db.Create(&models.Project{TeamID: teamID, Slug: projectSlug, Name: "Alpha"}).Error; err != nil {
 		t.Fatalf("seed project: %v", err)
 	}
-	if err := db.Create(&models.ProjectMember{ProjectSlug: projectSlug, UserID: uploaderID, Role: "member"}).Error; err != nil {
+	if err := db.Create(&models.ProjectMember{TeamID: teamID, ProjectSlug: projectSlug, UserID: uploaderID, Role: "member"}).Error; err != nil {
 		t.Fatalf("seed membership: %v", err)
 	}
 	video := models.Video{TeamID: teamID, ID: "vid-1", Title: "Clip", ProjectSlug: projectSlug, UploadedByID: &uploaderID, State: models.VideoStateReady}
@@ -417,7 +417,7 @@ func TestCreateVideoShare_AllowsProjectOwner(t *testing.T) {
 	if err := db.Create(&models.Project{TeamID: teamID, Slug: projectSlug, Name: "Alpha"}).Error; err != nil {
 		t.Fatalf("seed project: %v", err)
 	}
-	if err := db.Create(&models.ProjectMember{ProjectSlug: projectSlug, UserID: ownerID, Role: "owner"}).Error; err != nil {
+	if err := db.Create(&models.ProjectMember{TeamID: teamID, ProjectSlug: projectSlug, UserID: ownerID, Role: "owner"}).Error; err != nil {
 		t.Fatalf("seed owner: %v", err)
 	}
 	video := models.Video{TeamID: teamID, ID: "vid-1", Title: "Clip", ProjectSlug: projectSlug, UploadedByID: &uploaderID, State: models.VideoStateReady}
@@ -459,10 +459,10 @@ func TestCreateVideoShare_ForbidsNonOwnerNonUploader(t *testing.T) {
 	if err := db.Create(&models.Project{TeamID: teamID, Slug: projectSlug, Name: "Alpha"}).Error; err != nil {
 		t.Fatalf("seed project: %v", err)
 	}
-	if err := db.Create(&models.ProjectMember{ProjectSlug: projectSlug, UserID: ownerID, Role: "owner"}).Error; err != nil {
+	if err := db.Create(&models.ProjectMember{TeamID: teamID, ProjectSlug: projectSlug, UserID: ownerID, Role: "owner"}).Error; err != nil {
 		t.Fatalf("seed owner: %v", err)
 	}
-	if err := db.Create(&models.ProjectMember{ProjectSlug: projectSlug, UserID: memberID, Role: "member"}).Error; err != nil {
+	if err := db.Create(&models.ProjectMember{TeamID: teamID, ProjectSlug: projectSlug, UserID: memberID, Role: "member"}).Error; err != nil {
 		t.Fatalf("seed member: %v", err)
 	}
 	if err := db.Create(&models.TeamMember{TeamID: teamID, UserID: memberID, Role: "member"}).Error; err != nil {

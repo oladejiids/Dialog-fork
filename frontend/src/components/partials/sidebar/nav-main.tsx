@@ -50,7 +50,9 @@ export function NavMain({
     i.title === 'Tasks' || i.url === '/tasks' ||
     i.title === 'Users' || i.url === '/users' ||
     i.title === 'Video Calls' || i.url === '/calls' ||
-    i.title === 'Files' || i.url === '/files'
+    i.title === 'Files' || i.url === '/files' ||
+    i.title === 'Dashboard' || i.url === '/dashboard' ||
+    i.title === 'Time Converter' || i.url === '/time-converter'
   )
   const insightItems = items.filter((i) => !(
     i.title === 'Home' || i.url === '/' ||
@@ -59,7 +61,9 @@ export function NavMain({
     i.title === 'Calendar' || i.url === '/calendar' ||
     i.title === 'Tasks' || i.url === '/tasks' ||
     i.title === 'Users' || i.url === '/users' || i.title === 'Video Calls' || i.url === '/calls'
-    || i.title === 'Files' || i.url === '/files'
+    || i.title === 'Files' || i.url === '/files' ||
+    i.title === 'Dashboard' || i.url === '/dashboard' ||
+    i.title === 'Time Converter' || i.url === '/time-converter'
   ))
 
   const renderItems = (list: typeof items) => (

@@ -7,6 +7,7 @@ import { ChevronDown, X, ListTodo, CalendarDays, Paperclip } from "lucide-react"
 import type { BroadcastMessageType } from "./types";
 import type { FileAsset } from "@/lib/files-api";
 import { AttachmentPicker } from "@/components/attachments/attachment-picker";
+import { TimeInsertPopover } from "@/components/time/time-insert-popover";
 
 const messageTypes: BroadcastMessageType[] = [
   "Decision",
@@ -71,6 +72,26 @@ export function BroadcastComposer({
     setType(null);
     setLinkContext("None");
     setAttachments([]);
+  };
+
+  const handleInsertTimeToken = (token: string) => {
+    const insertion = `${token} `;
+    const textarea = textareaRef.current;
+    if (!textarea) {
+      setContent((prev) => `${prev}${insertion}`);
+      return;
+    }
+
+    const start = textarea.selectionStart ?? content.length;
+    const end = textarea.selectionEnd ?? content.length;
+    const next = `${content.slice(0, start)}${insertion}${content.slice(end)}`;
+    setContent(next);
+
+    requestAnimationFrame(() => {
+      textarea.focus();
+      const cursor = start + insertion.length;
+      textarea.setSelectionRange(cursor, cursor);
+    });
   };
 
   return (
@@ -162,16 +183,23 @@ export function BroadcastComposer({
             disabled={!open}
           />
           <div className="flex items-center justify-between">
-            <button className="p-1.5 rounded hover:bg-[#1a1a1a] transition-colors text-[#666] hover:text-[#aaa]">
-              <Paperclip className="size-4" />
+            <div className="flex items-center gap-1">
+              <button className="p-1.5 rounded hover:bg-[#1a1a1a] transition-colors text-[#666] hover:text-[#aaa]">
+                <Paperclip className="size-4" />
+              </button>
+              <TimeInsertPopover
+                onInsert={handleInsertTimeToken}
+                buttonClassName="text-[#666] hover:text-[#aaa]"
+                contentClassName="bg-[#0f0f0f] border-[#272727]"
+              />
+            </div>
+            <button
+              onClick={handleSubmit}
+              disabled={!content.trim()}
+              className="px-4 py-1.5 rounded-lg bg-white text-[#111] text-xs font-medium hover:bg-[#eee] transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+            >
+              Share as {type?.toLowerCase() ?? "selected type"}
             </button>
-          <button
-            onClick={handleSubmit}
-            disabled={!content.trim()}
-            className="px-4 py-1.5 rounded-lg bg-white text-[#111] text-xs font-medium hover:bg-[#eee] transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
-          >
-            Share as {type?.toLowerCase() ?? "selected type"}
-          </button>
           </div>
         </div>
       </DialogContent>

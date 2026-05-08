@@ -30,9 +30,14 @@ const (
 	// this cap to bound worst-case wall-clock and GPU usage.
 	maxTotalChars = 1_000_000
 
-	// Output token budgets per call.
-	mapMaxTokens    = 2500 // chunk extraction: ~500 content + ~1500 thinking
-	reduceMaxTokens = 4000 // final summary: ~1500 content + ~2500 thinking
+	// Output token budgets per call. Reasoning + visible content share the
+	// same budget when --reasoning-parser qwen3 is active, so these caps must
+	// cover BOTH together. Reasoning is variable but typically 1500-3500
+	// tokens for summary tasks; content is ~1000-2500 tokens. We've been
+	// burned by 4000 → mid-sentence cutoff (a 24-min meeting summary ended
+	// literally on the word "The"), so set generously.
+	mapMaxTokens    = 3500 // chunk extraction: room for both reasoning + structured bullets
+	reduceMaxTokens = 6000 // final summary: room for full reasoning + 4-5 fully-formed sections
 )
 
 var (
@@ -351,6 +356,26 @@ func (w *VideoWorker) callSummaryChat(ctx context.Context, model, systemPrompt, 
 	}
 	if len(resp.Choices) == 0 {
 		return "", fmt.Errorf("openai summary completion returned no choices (%s)", phase)
+	}
+
+	// Log finish_reason and token usage so we can spot truncations and budget
+	// pressure quickly. finish_reason="length" means the model hit MaxTokens
+	// and the content is mid-sentence; bump the corresponding *MaxTokens.
+	finishReason := string(resp.Choices[0].FinishReason)
+	slog.Info("Summary chat completion returned",
+		"phase", phase,
+		"finish_reason", finishReason,
+		"prompt_tokens", resp.Usage.PromptTokens,
+		"completion_tokens", resp.Usage.CompletionTokens,
+		"total_tokens", resp.Usage.TotalTokens,
+		"max_tokens_budget", maxTokens,
+	)
+	if finishReason == "length" {
+		slog.Warn("Summary completion truncated by max_tokens; output will end mid-sentence",
+			"phase", phase,
+			"completion_tokens", resp.Usage.CompletionTokens,
+			"max_tokens_budget", maxTokens,
+		)
 	}
 
 	out := sanitizeSummaryOutput(resp.Choices[0].Message.Content)

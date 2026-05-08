@@ -153,6 +153,10 @@ export type UpdateTaskPayload = {
   dependencies?: number[];
   subproject?: string | null;
   parentTaskNumber?: number | null;
+  // Accountability Dashboard scoring (manager-only on the backend).
+  // Either field can be cleared by sending null. Values must be 1–5.
+  qualityScore?: number | null;
+  impactScore?: number | null;
 };
 
 export async function updateTask(

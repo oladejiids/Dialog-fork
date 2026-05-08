@@ -9,6 +9,7 @@ import remarkGfm from 'remark-gfm'
 import { commentMarkdownComponents } from '@/lib/markdown-components'
 import { RichTextWithPreviews } from '@/components/link-previews/rich-text-with-previews'
 import type { Comment } from '@/hooks/use-video-detail'
+import { TimeInsertPopover } from '@/components/time/time-insert-popover'
 import { AttachmentPicker } from '@/components/attachments/attachment-picker'
 import { AttachmentList } from '@/components/attachments/attachment-list'
 import {
@@ -506,6 +507,26 @@ export function TimestampedCommentsPanel({
     })
   }, [mentionTriggerIndex, mentionQuery, newComment])
 
+  const handleInsertTimeToken = useCallback((token: string) => {
+    const insertion = `${token} `
+    const textarea = textareaRef.current
+    if (!textarea) {
+      setNewComment((prev) => `${prev}${insertion}`)
+      return
+    }
+
+    const start = textarea.selectionStart ?? newComment.length
+    const end = textarea.selectionEnd ?? newComment.length
+    const next = `${newComment.slice(0, start)}${insertion}${newComment.slice(end)}`
+    setNewComment(next)
+
+    requestAnimationFrame(() => {
+      textarea.focus()
+      const cursor = start + insertion.length
+      textarea.setSelectionRange(cursor, cursor)
+    })
+  }, [newComment])
+
   const handleSubmit = useCallback(async () => {
     const text = newComment.trim()
     if (!text || isSubmitting) return
@@ -673,22 +694,24 @@ export function TimestampedCommentsPanel({
             />
           )}
           <div className="mt-2 flex items-center justify-between gap-2">
-            {!replyingToId && (
-              <button
-                type="button"
-                onClick={() => setAddAtTimestamp(!addAtTimestamp)}
-                className={cn(
-                  "flex items-center gap-1.5 px-2 py-1 rounded text-xs transition-colors",
-                  addAtTimestamp
-                    ? "bg-primary/10 text-primary"
-                    : "bg-muted text-muted-foreground hover:bg-muted/80"
-                )}
-              >
-                <Clock className="h-3 w-3" />
-                {addAtTimestamp ? formatTimestamp(currentTime) : 'No time'}
-              </button>
-            )}
-            {replyingToId && <div />}
+            <div className="flex items-center gap-1.5">
+              {!replyingToId && (
+                <button
+                  type="button"
+                  onClick={() => setAddAtTimestamp(!addAtTimestamp)}
+                  className={cn(
+                    "flex items-center gap-1.5 px-2 py-1 rounded text-xs transition-colors",
+                    addAtTimestamp
+                      ? "bg-primary/10 text-primary"
+                      : "bg-muted text-muted-foreground hover:bg-muted/80"
+                  )}
+                >
+                  <Clock className="h-3 w-3" />
+                  {addAtTimestamp ? formatTimestamp(currentTime) : 'No time'}
+                </button>
+              )}
+              <TimeInsertPopover onInsert={handleInsertTimeToken} />
+            </div>
             <div className="flex gap-2">
               {replyingToId && (
                 <Button

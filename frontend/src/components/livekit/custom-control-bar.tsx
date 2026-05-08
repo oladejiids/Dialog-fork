@@ -41,7 +41,7 @@ import {
     SheetTitle,
     SheetTrigger,
 } from "@/components/ui/sheet";
-import { Room, RemoteParticipant, RoomEvent } from 'livekit-client';
+import { Room, RemoteParticipant, RoomEvent, Track } from 'livekit-client';
 import { useState, useEffect } from 'react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -367,8 +367,58 @@ export function CustomControlBar({
 
         try {
             const newState = !isScreenSharing;
-            await localParticipant.setScreenShareEnabled(newState);
-            playSound('share');
+            if (!newState) {
+                await localParticipant.setScreenShareEnabled(false);
+                playSound('share');
+                return;
+            }
+
+            const isUserCancellationError = (err: unknown): boolean => {
+                if (!(err instanceof Error)) return false;
+                return (
+                    err.name === 'AbortError' ||
+                    err.name === 'NotAllowedError' ||
+                    err.name === 'PermissionDeniedError'
+                );
+            };
+
+            try {
+                await localParticipant.setScreenShareEnabled(true, {
+                    audio: true,
+                    video: true,
+                    systemAudio: 'include',
+                });
+                playSound('share');
+
+                // Give LiveKit a brief moment to register the screen-share audio publication.
+                await new Promise(resolve => setTimeout(resolve, 200));
+                const hasScreenShareAudio = Boolean(
+                    localParticipant.getTrackPublication(Track.Source.ScreenShareAudio)
+                );
+
+                if (hasScreenShareAudio) {
+                    toast.success('Screen sharing started with system audio.');
+                } else {
+                    toast.warning('Screen sharing started. If prompted, check "Share system audio".');
+                }
+            } catch (startErr) {
+                if (isUserCancellationError(startErr)) {
+                    return;
+                }
+
+                console.warn('Failed to start screen share with audio; retrying video-only share:', startErr);
+                try {
+                    await localParticipant.setScreenShareEnabled(true, {
+                        audio: false,
+                        video: true,
+                    });
+                    playSound('share');
+                    toast.warning('Screen sharing started without system audio.');
+                } catch (fallbackErr) {
+                    console.error('Failed to start screen share (including fallback):', fallbackErr);
+                    toast.error('Failed to start screen share');
+                }
+            }
         } catch (err) {
             console.error('Failed to toggle screen share:', err);
             toast.error('Failed to toggle screen share');

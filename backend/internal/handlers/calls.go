@@ -44,6 +44,30 @@ func (h *Handler) uniqueMeetingCode() (string, error) {
 	}
 }
 
+func (h *Handler) resolveCallTeamID(call *models.Call) (string, error) {
+	if call == nil {
+		return "", fmt.Errorf("call is nil")
+	}
+	if call.TeamID != nil && *call.TeamID != uuid.Nil {
+		return call.TeamID.String(), nil
+	}
+	if call.ProjectSlug == "" {
+		return "", fmt.Errorf("call missing project slug")
+	}
+
+	// Legacy fallback: older calls may not have team_id populated.
+	var project models.Project
+	if err := h.DB.Select("team_id").Where("slug = ?", call.ProjectSlug).First(&project).Error; err != nil {
+		return "", err
+	}
+	teamUUID, err := uuid.Parse(project.TeamID)
+	if err != nil {
+		return "", err
+	}
+	call.TeamID = &teamUUID
+	return project.TeamID, nil
+}
+
 // CreateCall creates a new video call
 // @Summary Create a new video call
 // @Tags calls
@@ -80,6 +104,11 @@ func (h *Handler) CreateCall(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "Project is required")
 		return
 	}
+	teamID := c.GetString("team.id")
+	if teamID == "" {
+		respondError(c, http.StatusUnauthorized, "team not found")
+		return
+	}
 
 	// Validate scheduled times if provided
 	if req.ScheduledStartTime != nil && req.ScheduledEndTime != nil {
@@ -91,7 +120,7 @@ func (h *Handler) CreateCall(c *gin.Context) {
 
 	// Validate Project Slug existence
 	var project models.Project
-	if err := h.DB.Select("slug, team_id").Where("slug = ?", projectSlug).First(&project).Error; err != nil {
+	if err := h.DB.Select("slug, team_id").Where("team_id = ? AND slug = ?", teamID, projectSlug).First(&project).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
 			respondError(c, http.StatusBadRequest, "Invalid project slug")
 		} else {
@@ -274,9 +303,17 @@ func (h *Handler) UpdateCall(c *gin.Context) {
 			respondError(c, http.StatusBadRequest, "Project is required")
 			return
 		}
+		callTeamID := c.GetString("team.id")
+		if call.TeamID != nil {
+			callTeamID = call.TeamID.String()
+		}
+		if callTeamID == "" {
+			respondError(c, http.StatusUnauthorized, "team not found")
+			return
+		}
 
 		var project models.Project
-		if err := h.DB.Select("slug").Where("slug = ?", trimmedProject).First(&project).Error; err != nil {
+		if err := h.DB.Select("slug").Where("team_id = ? AND slug = ?", callTeamID, trimmedProject).First(&project).Error; err != nil {
 			if err == gorm.ErrRecordNotFound {
 				respondError(c, http.StatusBadRequest, "Invalid project slug")
 			} else {
@@ -588,31 +625,21 @@ func (h *Handler) JoinCall(c *gin.Context) {
 
 	var projectMember models.ProjectMember
 	autoJoinedProject := false
-	err = h.DB.Where("project_slug = ? AND user_id = ?", call.ProjectSlug, userID.String()).
+	callTeamID, err := h.resolveCallTeamID(call)
+	if err != nil {
+		slog.Error("call missing TeamID even before membership lookup", "callID", call.ID, "projectSlug", call.ProjectSlug, "err", err)
+		respondError(c, http.StatusInternalServerError, "Failed to resolve call team")
+		return
+	}
+
+	err = h.DB.Where("team_id = ? AND project_slug = ? AND user_id = ?", callTeamID, call.ProjectSlug, userID.String()).
 		First(&projectMember).Error
 
 	if err != nil {
 		if err == gorm.ErrRecordNotFound {
-			// Ensure we have a TeamID if it's missing (legacy calls)
-			if call.TeamID == nil {
-				var project models.Project
-				if err := h.DB.Select("team_id").Where("slug = ?", call.ProjectSlug).First(&project).Error; err == nil {
-					if teamUUID, err := uuid.Parse(project.TeamID); err == nil {
-						call.TeamID = &teamUUID
-					}
-				}
-			}
-
-			// If still nil, we can't search for team membership or auto-add
-			if call.TeamID == nil {
-				slog.Error("call missing TeamID even after recovery attempt", "callID", call.ID, "projectSlug", call.ProjectSlug)
-				respondError(c, http.StatusInternalServerError, "Failed to resolve call team")
-				return
-			}
-
 			// User is not a project member - check team membership
 			var tm models.TeamMember
-			err := h.DB.Where("team_id = ? AND user_id = ?", call.TeamID, userID.String()).First(&tm).Error
+			err := h.DB.Where("team_id = ? AND user_id = ?", callTeamID, userID.String()).First(&tm).Error
 
 			if err != nil {
 				if err == gorm.ErrRecordNotFound {
@@ -626,7 +653,7 @@ func (h *Handler) JoinCall(c *gin.Context) {
 					// Add to team as guest
 					tm = models.TeamMember{
 						UserID:  userID.String(),
-						TeamID:  call.TeamID.String(),
+						TeamID:  callTeamID,
 						Email:   userEmail,
 						Name:    userName,
 						Role:    "guest",
@@ -634,17 +661,17 @@ func (h *Handler) JoinCall(c *gin.Context) {
 					}
 
 					if err := h.DB.Create(&tm).Error; err != nil {
-						slog.Error("failed to auto-add user to team", "err", err, "teamId", call.TeamID, "userId", userID)
+						slog.Error("failed to auto-add user to team", "err", err, "teamId", callTeamID, "userId", userID)
 						respondError(c, http.StatusInternalServerError, "failed to join team")
 						return
 					}
 
 					slog.Info("auto-added user to team as guest via call",
 						"userId", userID,
-						"teamId", call.TeamID,
+						"teamId", callTeamID,
 						"meetingCode", call.MeetingCode)
 				} else {
-					slog.Error("failed to check team membership", "err", err, "teamId", call.TeamID, "userId", userID)
+					slog.Error("failed to check team membership", "err", err, "teamId", callTeamID, "userId", userID)
 					respondError(c, http.StatusInternalServerError, "Failed to check team membership")
 					return
 				}
@@ -658,6 +685,7 @@ func (h *Handler) JoinCall(c *gin.Context) {
 
 			// Create project membership automatically
 			projectMember = models.ProjectMember{
+				TeamID:      callTeamID,
 				ProjectSlug: call.ProjectSlug,
 				UserID:      userID.String(),
 				Email:       tm.Email,
@@ -799,7 +827,7 @@ func (h *Handler) JoinCall(c *gin.Context) {
 	// Include project info if user was auto-joined
 	if autoJoinedProject {
 		var project models.Project
-		if err := h.DB.Where("slug = ?", call.ProjectSlug).First(&project).Error; err == nil {
+		if err := h.DB.Where("team_id = ? AND slug = ?", callTeamID, call.ProjectSlug).First(&project).Error; err == nil {
 			response["autoJoinedProject"] = true
 			response["projectName"] = project.Name
 		}
@@ -910,8 +938,14 @@ func (h *Handler) StartRecording(c *gin.Context) {
 	}
 
 	// Check user's project role (only members and owners can record, not guests)
+	callTeamID, err := h.resolveCallTeamID(call)
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "Failed to resolve call team")
+		return
+	}
+
 	var projectMember models.ProjectMember
-	if err := h.DB.Where("project_slug = ? AND user_id = ?", call.ProjectSlug, userID.String()).
+	if err := h.DB.Where("team_id = ? AND project_slug = ? AND user_id = ?", callTeamID, call.ProjectSlug, userID.String()).
 		First(&projectMember).Error; err != nil {
 		respondError(c, http.StatusForbidden, "You must be a project member to start recording")
 		return
@@ -1082,8 +1116,14 @@ func (h *Handler) StopRecording(c *gin.Context) {
 	}
 
 	// Check user's project role (only members and owners can stop recording, not guests)
+	callTeamID, err := h.resolveCallTeamID(call)
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "Failed to resolve call team")
+		return
+	}
+
 	var projectMember models.ProjectMember
-	if err := h.DB.Where("project_slug = ? AND user_id = ?", call.ProjectSlug, userID.String()).
+	if err := h.DB.Where("team_id = ? AND project_slug = ? AND user_id = ?", callTeamID, call.ProjectSlug, userID.String()).
 		First(&projectMember).Error; err != nil {
 		respondError(c, http.StatusForbidden, "You must be a project member to stop recording")
 		return
@@ -1220,7 +1260,8 @@ func (h *Handler) ListCalls(c *gin.Context) {
 	}
 
 	var calls []models.Call
-	if err := h.DB.Where("project_slug IN (SELECT slug FROM projects WHERE team_id = ?)", teamID).
+	if err := h.DB.Where("team_id = ?", teamID).
+		Or("team_id IS NULL AND project_slug IN (SELECT slug FROM projects WHERE team_id = ?)", teamID).
 		Order("created_at DESC").
 		Limit(10).
 		Find(&calls).Error; err != nil {
@@ -1259,8 +1300,7 @@ func (h *Handler) GetActiveCalls(c *gin.Context) {
 
 	var calls []models.Call
 	err := h.DB.
-		Joins("JOIN projects ON calls.project_slug = projects.slug").
-		Where("projects.team_id = ?", teamID).
+		Where("calls.team_id = ?", teamID).
 		Where("calls.status = ?", "active").
 		Order("calls.started_at DESC").
 		Find(&calls).Error
@@ -1451,8 +1491,7 @@ func (h *Handler) GetScheduledCalls(c *gin.Context) {
 	// Query calls that are scheduled within the date range OR are currently active
 	// Include calls from projects in the user's team
 	err = h.DB.
-		Joins("JOIN projects ON calls.project_slug = projects.slug").
-		Where("projects.team_id = ?", teamID).
+		Where("calls.team_id = ?", teamID).
 		Where("(calls.scheduled_start_time BETWEEN ? AND ? OR calls.status = ?)", from, to, "active").
 		Order("calls.scheduled_start_time ASC").
 		Find(&calls).Error
@@ -2352,7 +2391,12 @@ func (h *Handler) GetTeamInviteCodeByMeetingCode(c *gin.Context) {
 	}
 
 	var project models.Project
-	if err := h.DB.Where("slug = ?", call.ProjectSlug).First(&project).Error; err != nil {
+	callTeamID, err := h.resolveCallTeamID(&call)
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "Failed to resolve call team")
+		return
+	}
+	if err := h.DB.Where("team_id = ? AND slug = ?", callTeamID, call.ProjectSlug).First(&project).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
 			respondError(c, http.StatusNotFound, "Project not found")
 		} else {
@@ -2369,7 +2413,7 @@ func (h *Handler) GetTeamInviteCodeByMeetingCode(c *gin.Context) {
 	}
 
 	var invite models.TeamInvite
-	err := h.DB.Where("team_id = ? AND expires_at > ? AND role = ?", teamID, time.Now().UTC(), "guest").
+	err = h.DB.Where("team_id = ? AND expires_at > ? AND role = ?", teamID, time.Now().UTC(), "guest").
 		Order("created_at DESC").
 		First(&invite).Error
 

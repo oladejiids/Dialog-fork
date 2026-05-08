@@ -27,6 +27,16 @@ FORCE_OS=""  # Can be set via --os flag
 STOP_AFTER=""  # Control for step-by-step execution
 WITH_ENV=false  # Whether to deploy .env.prod files
 
+# Discord deploy notifications — defaults are baked in for convenience.
+# If DISCORD_DEPLOY_WEBHOOK is exported in the environment, that value wins
+# (rotation only requires updating the env var, not editing this file).
+# The webhook URL is a credential: anyone who can read this script can
+# post to the configured channel. If that's a problem, unset the default
+# below and set DISCORD_DEPLOY_WEBHOOK only in the deploy environment.
+: "${DISCORD_DEPLOY_WEBHOOK:=https://discord.com/api/webhooks/1501723051958730914/rM3TfWhqj6vlvOp0s-lcel9zWMKUdiD4wkpgu0MdNXM4oyGY-egsJ4QYmrZ0OpuZ0Z5Y}"
+: "${DISCORD_DEPLOY_PING_ROLES:=672134676756037662,672135599414575139}"
+export DISCORD_DEPLOY_WEBHOOK DISCORD_DEPLOY_PING_ROLES
+
 # Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -47,6 +57,83 @@ log_warn() {
 
 log_error() {
     echo -e "${RED}[ERROR]${NC} $1"
+}
+
+# notify_discord posts a message to a Discord channel via webhook.
+#
+# Reads:
+#   DISCORD_DEPLOY_WEBHOOK     — the channel webhook URL (required to fire)
+#   DISCORD_DEPLOY_PING_ROLES  — optional comma-separated Discord role IDs.
+#                                When set, each ID is prepended to the
+#                                message as `<@&ROLE_ID>` and the payload's
+#                                `allowed_mentions.roles` is restricted to
+#                                that exact list — defends against the
+#                                webhook getting abused for @everyone
+#                                pings if a message body ever included one.
+#
+# Messages must avoid embedded `"` and `\` (we control the call sites).
+notify_discord() {
+    local message="$1"
+    if [ -z "$DISCORD_DEPLOY_WEBHOOK" ]; then
+        return 0
+    fi
+    if ! command -v curl &> /dev/null; then
+        log_warn "curl not found; skipping Discord notification"
+        return 0
+    fi
+
+    # Build the role-mention prefix and JSON role-id list.
+    local mentions=""
+    local roles_json="[]"
+    if [ -n "$DISCORD_DEPLOY_PING_ROLES" ]; then
+        local IFS_BACKUP="$IFS"
+        IFS=','
+        local role_id
+        local first=1
+        roles_json=""
+        for role_id in $DISCORD_DEPLOY_PING_ROLES; do
+            # Trim whitespace per id.
+            role_id="${role_id#"${role_id%%[![:space:]]*}"}"
+            role_id="${role_id%"${role_id##*[![:space:]]}"}"
+            if [ -z "$role_id" ]; then
+                continue
+            fi
+            mentions+="<@&${role_id}> "
+            if [ "$first" -eq 1 ]; then
+                roles_json="\"${role_id}\""
+                first=0
+            else
+                roles_json+=",\"${role_id}\""
+            fi
+        done
+        IFS="$IFS_BACKUP"
+        roles_json="[${roles_json}]"
+    fi
+
+    local body
+    if [ -n "$mentions" ]; then
+        body="${mentions}${message}"
+    else
+        body="$message"
+    fi
+
+    local payload="{\"content\":\"${body}\",\"allowed_mentions\":{\"parse\":[],\"roles\":${roles_json}}}"
+
+    # Write the payload to a temp file and POST with --data-binary @file.
+    # Passing the JSON inline via `-d "$payload"` corrupts non-ASCII bytes
+    # (emoji + em-dash) on some curl builds — notably curl-on-Windows
+    # under Git Bash — so Discord rejects the body as invalid JSON. Going
+    # via a file preserves the raw UTF-8 bytes regardless of host.
+    local tmp_payload
+    tmp_payload="$(mktemp 2>/dev/null || mktemp -t discord-deploy-payload)"
+    printf '%s' "$payload" > "$tmp_payload"
+
+    if ! curl -fsS -X POST -H "Content-Type: application/json; charset=utf-8" \
+        --data-binary "@${tmp_payload}" \
+        "$DISCORD_DEPLOY_WEBHOOK" >/dev/null 2>&1; then
+        log_warn "Discord notification failed (non-fatal)"
+    fi
+    rm -f "$tmp_payload"
 }
 
 detect_os() {
@@ -377,10 +464,17 @@ CRONEOF
 }
 
 cleanup() {
+    local exit_code=$?
+    # If we already announced the update was starting and the deploy did not finish cleanly,
+    # tell the channel — otherwise users see the "going down" message and never hear back.
+    if [ "$DEPLOY_ANNOUNCED" = "true" ] && [ "$DEPLOY_SUCCEEDED" != "true" ]; then
+        notify_discord "⚠️ Dialog deploy failed — service may still be down. Investigating."
+    fi
     if [ -n "$TEMP_DIR" ] && [ -d "$TEMP_DIR" ]; then
         log_info "Cleaning up temporary files..."
         rm -rf "$TEMP_DIR"
     fi
+    return $exit_code
 }
 
 show_usage() {
@@ -406,7 +500,18 @@ Stages:
     transfer    Run checks, packaging, and file transfer (no deployment)
 
 Environment Variables:
-    USE_IAP_TUNNEL         Set to "true" to use IAP tunneling (default: false)
+    USE_IAP_TUNNEL          Set to "true" to use IAP tunneling (default: false)
+    DISCORD_DEPLOY_WEBHOOK  Discord channel webhook URL. When set, the script
+                            posts "going down" / "back up" / "failed" updates
+                            to the channel during deployment. Leave unset to
+                            disable. Notification failures never abort deploy.
+    DISCORD_DEPLOY_PING_ROLES  Optional comma-separated Discord role IDs to
+                            ping with each post. Each ID is rendered as
+                            <@&ROLE_ID> in the message body, and the
+                            webhook payload's allowed_mentions.roles is
+                            restricted to that exact list (so no @everyone
+                            slips through if a future message ever included
+                            one).
 
 Examples:
     $0                                     # Deploy code only (no env changes)
@@ -517,7 +622,13 @@ if [ "$STOP_AFTER" == "transfer" ]; then
     exit 0
 fi
 
+notify_discord "🚧 Dialog is going through an update — service may be briefly unavailable."
+DEPLOY_ANNOUNCED=true
+
 deploy_on_vm
+
+DEPLOY_SUCCEEDED=true
+notify_discord "✅ Dialog update complete — service is back online."
 
 log_info "=========================================="
 log_info "Deployment completed successfully!"

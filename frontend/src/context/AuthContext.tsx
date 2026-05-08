@@ -9,6 +9,20 @@ type TeamInfo = {
     name: string;
     icon?: string;
     type?: string;
+    // Calling user's role within this team (e.g. "owner", "admin", "member").
+    // Absent for non-members. Used to gate manager-only UI like the
+    // Accountability Dashboard.
+    role?: string;
+};
+
+// isTeamManager returns true when the calling user can act on team-wide
+// management surfaces (Accountability Dashboard, scorecards, registers).
+// Mirrors the backend's requireTeamOwnerOrAdmin gate plus superadmin bypass.
+export const isTeamManager = (profile: UserProfile): boolean => {
+    if (!profile) return false;
+    if (profile.isSuperAdmin) return true;
+    const role = profile.team?.role?.toLowerCase().trim();
+    return role === "owner" || role === "admin";
 };
 
 type UserProfile = {

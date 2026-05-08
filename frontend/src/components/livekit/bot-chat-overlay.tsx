@@ -1,9 +1,11 @@
 import { RemoteParticipant, Room, RoomEvent } from 'livekit-client';
 import { useState, useEffect, useRef } from 'react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Button } from '@/components/ui/button';
 import { apiUrl } from '@/lib/api';
 import { RichTextWithPreviews } from '@/components/link-previews/rich-text-with-previews';
 import type { LinkPreview } from '@/types/link-previews';
+import { DiscordTimeText } from '@/components/time/discord-time-text';
 
 interface BotChatOverlayProps {
     room: Room | null;
@@ -59,13 +61,49 @@ const normalizeLinkPreviews = (value: unknown): LinkPreview[] | undefined => {
 
 export function BotChatOverlay({ room, meetingCode, onMessageReceived }: BotChatOverlayProps) {
     const [messages, setMessages] = useState<ChatMessage[]>([]);
+    const [isPinnedToBottom, setIsPinnedToBottom] = useState(true);
+    const [unseenMessages, setUnseenMessages] = useState(0);
+    const scrollContainerRef = useRef<HTMLDivElement>(null);
     const scrollRef = useRef<HTMLDivElement>(null);
+    const previousMessageCountRef = useRef(0);
+
+    const isNearBottom = () => {
+        const el = scrollContainerRef.current;
+        if (!el) return true;
+        const threshold = 64;
+        return el.scrollHeight - el.scrollTop - el.clientHeight <= threshold;
+    };
+
+    const scrollToLatest = (behavior: ScrollBehavior = 'smooth') => {
+        scrollRef.current?.scrollIntoView({ behavior, block: 'end' });
+        setIsPinnedToBottom(true);
+        setUnseenMessages(0);
+    };
 
     useEffect(() => {
-        if (scrollRef.current) {
-            scrollRef.current.scrollIntoView({ behavior: 'smooth' });
+        const previousCount = previousMessageCountRef.current;
+        const addedCount = Math.max(messages.length - previousCount, 0);
+        previousMessageCountRef.current = messages.length;
+
+        if (addedCount === 0) {
+            return;
         }
-    }, [messages]);
+
+        if (isPinnedToBottom) {
+            setTimeout(() => scrollToLatest('smooth'), 50);
+            return;
+        }
+
+        setUnseenMessages((current) => current + addedCount);
+    }, [messages.length, isPinnedToBottom]);
+
+    const handleScroll = () => {
+        const nearBottom = isNearBottom();
+        setIsPinnedToBottom(nearBottom);
+        if (nearBottom) {
+            setUnseenMessages(0);
+        }
+    };
 
     useEffect(() => {
         if (!meetingCode) return;
@@ -273,19 +311,24 @@ export function BotChatOverlay({ room, meetingCode, onMessageReceived }: BotChat
                 <h3 className="font-semibold text-lg">Chat</h3>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-4">
-                <div className="space-y-4">
-                    {messages.length === 0 && (
-                        <div className="flex flex-col items-center justify-center h-48 text-muted-foreground text-center">
-                            <p className="text-sm">No messages yet</p>
-                        </div>
-                    )}
-                    {messages.map((msg) => {
-                        return (
-                            <div
-                                key={msg.id}
-                                className="group flex gap-3"
-                            >
+            <div className="relative flex-1">
+                <div
+                    ref={scrollContainerRef}
+                    onScroll={handleScroll}
+                    className="h-full overflow-y-auto p-4"
+                >
+                    <div className="space-y-4">
+                        {messages.length === 0 && (
+                            <div className="flex flex-col items-center justify-center h-48 text-muted-foreground text-center">
+                                <p className="text-sm">No messages yet</p>
+                            </div>
+                        )}
+                        {messages.map((msg) => {
+                            return (
+                                <div
+                                    key={msg.id}
+                                    className="group flex gap-3"
+                                >
                                 <Avatar className="size-8 mt-1 shrink-0">
                                     <AvatarFallback>{msg.senderName?.[0]?.toUpperCase()}</AvatarFallback>
                                 </Avatar>
@@ -314,17 +357,29 @@ export function BotChatOverlay({ room, meetingCode, onMessageReceived }: BotChat
                                             <div
                                                 className="px-3 py-2 rounded-lg text-sm bg-muted"
                                             >
-                                                {msg.text}
+                                                <DiscordTimeText text={msg.text} />
                                             </div>
                                         )}
                                     />
                                 </div>
-                            </div>
-                        );
-                    })}
-                    <div ref={scrollRef} />
+                                </div>
+                            );
+                        })}
+                        <div ref={scrollRef} />
+                    </div>
                 </div>
-            </div>
+                {!isPinnedToBottom && (
+                    <div className="pointer-events-none absolute bottom-3 left-0 right-0 flex justify-center">
+                        <Button
+                            size="sm"
+                            className="pointer-events-auto shadow-md"
+                            onClick={() => scrollToLatest('smooth')}
+                        >
+                            {unseenMessages > 0 ? `Jump to latest (${unseenMessages})` : 'Jump to latest'}
+                        </Button>
+                    </div>
+                )}
+                </div>
         </div>
     );
 }

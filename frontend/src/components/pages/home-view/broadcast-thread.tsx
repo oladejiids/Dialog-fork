@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -14,9 +14,10 @@ import type { FileAsset } from "@/lib/files-api";
 import { listContextFiles } from "@/lib/files-api";
 import { AttachmentList } from "@/components/attachments/attachment-list";
 import { AttachmentPicker } from "@/components/attachments/attachment-picker";
-import { useEffect } from "react";
 import type { ChatTaskSource } from "@/types/tasks";
 import { CreateTaskFromChatDialog } from "@/components/tasks/create-task-from-chat-dialog";
+import { TimeInsertPopover } from "@/components/time/time-insert-popover";
+import { DiscordTimeText } from "@/components/time/discord-time-text";
 
 function getInitials(name: string): string {
   return name
@@ -74,12 +75,33 @@ export function BroadcastThread({
   const [createTaskSource, setCreateTaskSource] = useState<ChatTaskSource | null>(null);
   const [createTaskTitle, setCreateTaskTitle] = useState("");
   const [createTaskDescription, setCreateTaskDescription] = useState("");
+  const replyInputRef = useRef<HTMLInputElement>(null);
 
   const handleSubmit = () => {
     if (!replyText.trim()) return;
     onReply?.(replyText.trim(), replyFiles);
     setReplyText("");
     setReplyFiles([]);
+  };
+
+  const handleInsertTimeToken = (token: string) => {
+    const insertion = `${token} `;
+    const input = replyInputRef.current;
+    if (!input) {
+      setReplyText((prev) => `${prev}${insertion}`);
+      return;
+    }
+
+    const start = input.selectionStart ?? replyText.length;
+    const end = input.selectionEnd ?? replyText.length;
+    const next = `${replyText.slice(0, start)}${insertion}${replyText.slice(end)}`;
+    setReplyText(next);
+
+    requestAnimationFrame(() => {
+      input.focus();
+      const cursor = start + insertion.length;
+      input.setSelectionRange(cursor, cursor);
+    });
   };
 
   const replies = message.replies ?? [];
@@ -247,7 +269,7 @@ export function BroadcastThread({
               className="text-sm text-muted-foreground"
               linkPreviews={message.linkPreviews}
               previewClassName="mt-2 space-y-2"
-              renderText={() => <p>{message.content}</p>}
+              renderText={() => <DiscordTimeText text={message.content} />}
             />
             <div className="mt-2">
               <AttachmentList items={messageFiles} compact showEmptyState={false} />
@@ -291,7 +313,7 @@ export function BroadcastThread({
                   className="text-sm text-muted-foreground"
                   linkPreviews={reply.linkPreviews}
                   previewClassName="mt-2 space-y-2"
-                  renderText={() => <p>{reply.content}</p>}
+                  renderText={() => <DiscordTimeText text={reply.content} />}
                 />
                 <div className="mt-2">
                   <AttachmentList
@@ -311,6 +333,7 @@ export function BroadcastThread({
             <div className="flex items-center gap-2 rounded-lg border bg-muted/20 px-3 py-2">
               <div className="flex-1 space-y-2">
                 <input
+                  ref={replyInputRef}
                   type="text"
                   value={replyText}
                   onChange={(e) => setReplyText(e.target.value)}
@@ -320,6 +343,7 @@ export function BroadcastThread({
                 />
                 <AttachmentPicker value={replyFiles} onChange={setReplyFiles} />
               </div>
+              <TimeInsertPopover onInsert={handleInsertTimeToken} />
               <Button
                 size="icon"
                 variant="ghost"

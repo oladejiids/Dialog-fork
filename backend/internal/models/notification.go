@@ -5,12 +5,21 @@ import "time"
 type NotificationType string
 
 const (
-	NotificationTypeComment         NotificationType = "comment"
-	NotificationTypeMention         NotificationType = "mention"
-	NotificationTypeTaskAssigned    NotificationType = "task_assigned"
-	NotificationTypeTaskComment     NotificationType = "task_comment"
-	NotificationTypeTaskMention     NotificationType = "task_mention"
-	NotificationTypeSessionReminder NotificationType = "session_reminder"
+	NotificationTypeComment                NotificationType = "comment"
+	NotificationTypeMention                NotificationType = "mention"
+	NotificationTypeTaskAssigned           NotificationType = "task_assigned"
+	NotificationTypeTaskComment            NotificationType = "task_comment"
+	NotificationTypeTaskMention            NotificationType = "task_mention"
+	NotificationTypeSessionReminder        NotificationType = "session_reminder"
+	NotificationTypeCompTierUpdated        NotificationType = "comp_tier_updated"
+	NotificationTypeCompCycleReady         NotificationType = "comp_cycle_ready"
+	NotificationTypeCompManagerApproved    NotificationType = "comp_manager_approved"
+	NotificationTypeCompContractorAccepted NotificationType = "comp_contractor_accepted"
+	NotificationTypeCompManagerOverride    NotificationType = "comp_manager_override"
+	// Accountability Dashboard (Wave 3)
+	NotificationTypeComplianceBreach NotificationType = "compliance_breach"
+	NotificationTypeLeaveRequested   NotificationType = "leave_requested"
+	NotificationTypeLeaveDecided     NotificationType = "leave_decided"
 )
 
 // Notification represents a user notification

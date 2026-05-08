@@ -53,7 +53,8 @@ func setupRouter(t *testing.T) (*gin.Engine, *gorm.DB) {
 
 	// Note: Using SQLite in-memory for fast unit test isolation only.
 	// Production only supports PostgreSQL.
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	dbName := strings.ReplaceAll(t.Name(), "/", "_")
+	db, err := gorm.Open(sqlite.Open("file:"+dbName+"?mode=memory&cache=shared"), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("db: %v", err)
 	}
@@ -246,10 +247,10 @@ func TestProjectOwnerPermissions(t *testing.T) {
 	_ = json.Unmarshal(w.Body.Bytes(), &proj)
 	slug := proj["slug"].(string)
 
-	if err := db.Model(&models.ProjectMember{}).Where("project_slug = ? AND user_id = ?", slug, "u-1").Update("role", "member").Error; err != nil {
+	if err := db.Model(&models.ProjectMember{}).Where("team_id = ? AND project_slug = ? AND user_id = ?", "team-1", slug, "u-1").Update("role", "member").Error; err != nil {
 		t.Fatalf("demote member: %v", err)
 	}
-	if err := db.Create(&models.ProjectMember{ProjectSlug: slug, UserID: "owner-2", Email: "owner2@example.com", Name: "Owner Two", Role: "owner"}).Error; err != nil {
+	if err := db.Create(&models.ProjectMember{TeamID: "team-1", ProjectSlug: slug, UserID: "owner-2", Email: "owner2@example.com", Name: "Owner Two", Role: "owner"}).Error; err != nil {
 		t.Fatalf("seed backup owner: %v", err)
 	}
 
@@ -279,10 +280,10 @@ func TestVideoPermissions(t *testing.T) {
 	_ = json.Unmarshal(w.Body.Bytes(), &proj)
 	slug := proj["slug"].(string)
 
-	if err := db.Create(&models.ProjectMember{ProjectSlug: slug, UserID: "owner-2", Email: "owner2@example.com", Name: "Owner Two", Role: "owner"}).Error; err != nil {
+	if err := db.Create(&models.ProjectMember{TeamID: "team-1", ProjectSlug: slug, UserID: "owner-2", Email: "owner2@example.com", Name: "Owner Two", Role: "owner"}).Error; err != nil {
 		t.Fatalf("seed backup owner: %v", err)
 	}
-	if err := db.Model(&models.ProjectMember{}).Where("project_slug = ? AND user_id = ?", slug, "u-1").Update("role", "member").Error; err != nil {
+	if err := db.Model(&models.ProjectMember{}).Where("team_id = ? AND project_slug = ? AND user_id = ?", "team-1", slug, "u-1").Update("role", "member").Error; err != nil {
 		t.Fatalf("demote member: %v", err)
 	}
 
@@ -313,7 +314,7 @@ func TestVideoPermissions(t *testing.T) {
 	_ = json.Unmarshal(w.Body.Bytes(), &video)
 	videoID2 := video["id"].(string)
 
-	if err := db.Where("project_slug = ? AND user_id = ?", slug, "u-1").Delete(&models.ProjectMember{}).Error; err != nil {
+	if err := db.Where("team_id = ? AND project_slug = ? AND user_id = ?", "team-1", slug, "u-1").Delete(&models.ProjectMember{}).Error; err != nil {
 		t.Fatalf("remove membership: %v", err)
 	}
 

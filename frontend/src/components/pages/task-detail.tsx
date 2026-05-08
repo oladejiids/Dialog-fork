@@ -17,6 +17,7 @@ import {
 } from "@/lib/tasks-api";
 import { buildTaskView } from "../tasks/util";
 import { TaskActivity } from "../tasks/tabs/task-activity";
+import { TaskScoreWidget } from "@/components/dashboard/task-score-widget";
 
 export default function TaskDetail() {
   const { projectSlug, taskNumber } = useParams();
@@ -210,7 +211,15 @@ export default function TaskDetail() {
           </div>
 
           {/* Right Column: Meta & Sidebar */}
-          <div className="w-full xl:w-[400px] min-w-0 px-0 xl:px-2 py-2">
+          <div className="w-full xl:w-[400px] min-w-0 px-0 xl:px-2 py-2 space-y-3">
+            <TaskScoreWidget
+              projectSlug={task.projectSlug}
+              taskNumber={task.number}
+              qualityScore={task.raw.qualityScore ?? null}
+              impactScore={task.raw.impactScore ?? null}
+              scoredAt={task.raw.scoredAt ?? null}
+              onSaved={() => refreshTask(true)}
+            />
             <div className="min-w-0 bg-[#171717] p-4 sm:p-6 rounded-xl border border-[#262626]">
               <TaskActivity task={task} nonce={activityRefreshNonce} />
             </div>

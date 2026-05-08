@@ -35,7 +35,7 @@ func (h *Handler) Me(c *gin.Context) {
 			"name":  "",
 		}
 		if teamID != "" {
-			attachTeam(c, h.DB, teamID, resp)
+			attachTeam(c, h.DB, teamID, resp, "", "")
 		}
 		c.JSON(http.StatusOK, resp)
 		return
@@ -65,7 +65,7 @@ func (h *Handler) Me(c *gin.Context) {
 		resp["avatarUrl"] = *user.AvatarURL
 	}
 	if teamID != "" {
-		attachTeam(c, h.DB, teamID, resp)
+		attachTeam(c, h.DB, teamID, resp, user.ID, user.Email)
 	}
 	c.JSON(http.StatusOK, resp)
 }
@@ -104,16 +104,48 @@ func (h *Handler) upsertUserProfile(id, email, name string, avatar *string) (*mo
 	return &user, nil
 }
 
-func attachTeam(_ *gin.Context, db *gorm.DB, teamID string, resp gin.H) {
+func attachTeam(_ *gin.Context, db *gorm.DB, teamID string, resp gin.H, userID, email string) {
 	var team models.Team
-	if err := db.First(&team, "id = ?", teamID).Error; err == nil {
-		resp["team"] = gin.H{
-			"id":   team.ID,
-			"name": team.Name,
-			"icon": team.Icon,
-			"type": team.Type,
-		}
+	if err := db.First(&team, "id = ?", teamID).Error; err != nil {
+		return
 	}
+	payload := gin.H{
+		"id":   team.ID,
+		"name": team.Name,
+		"icon": team.Icon,
+		"type": team.Type,
+	}
+	if role := lookupTeamMemberRole(db, teamID, userID, email); role != "" {
+		payload["role"] = role
+	}
+	resp["team"] = payload
+}
+
+// lookupTeamMemberRole returns the caller's role in the team (e.g. "owner",
+// "admin", "member"). Returns "" when no membership row matches — the
+// frontend treats absence as "non-manager".
+func lookupTeamMemberRole(db *gorm.DB, teamID, userID, email string) string {
+	if teamID == "" {
+		return ""
+	}
+	q := db.Model(&models.TeamMember{}).
+		Select("role").
+		Where("team_id = ?", teamID)
+	switch {
+	case userID != "" && email != "":
+		q = q.Where("user_id = ? OR email = ?", userID, email)
+	case userID != "":
+		q = q.Where("user_id = ?", userID)
+	case email != "":
+		q = q.Where("email = ?", email)
+	default:
+		return ""
+	}
+	var role string
+	if err := q.Limit(1).Scan(&role).Error; err != nil {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(role))
 }
 
 func canonicalEmail(raw, fallbackID string) string {
@@ -330,12 +362,13 @@ func (h *Handler) CompleteSignup(c *gin.Context) {
 		// Add User to Project with "guest" role (for existing users too)
 		if call.ProjectSlug != "" {
 			var existingProjectMember models.ProjectMember
-			err = h.DB.Where("project_slug = ? AND user_id = ?", call.ProjectSlug, hankoUserID.String()).
+			err = h.DB.Where("team_id = ? AND project_slug = ? AND user_id = ?", teamID, call.ProjectSlug, hankoUserID.String()).
 				First(&existingProjectMember).Error
 
 			if err != nil {
 				if err == gorm.ErrRecordNotFound {
 					projectMember := models.ProjectMember{
+						TeamID:      teamID,
 						ProjectSlug: call.ProjectSlug,
 						UserID:      hankoUserID.String(),
 						Email:       email,
@@ -427,12 +460,13 @@ func (h *Handler) CompleteSignup(c *gin.Context) {
 	// Add User to Project with "guest" role
 	if call.ProjectSlug != "" {
 		var existingProjectMember models.ProjectMember
-		err = h.DB.Where("project_slug = ? AND user_id = ?", call.ProjectSlug, hankoUserID.String()).
+		err = h.DB.Where("team_id = ? AND project_slug = ? AND user_id = ?", teamID, call.ProjectSlug, hankoUserID.String()).
 			First(&existingProjectMember).Error
 
 		if err != nil {
 			if err == gorm.ErrRecordNotFound {
 				projectMember := models.ProjectMember{
+					TeamID:      teamID,
 					ProjectSlug: call.ProjectSlug,
 					UserID:      hankoUserID.String(),
 					Email:       email,

@@ -9,6 +9,7 @@ import { GlobalMessagesModal } from "./global-messages-modal";
 import { BroadcastThread } from "./broadcast-thread";
 import { BroadcastComposer } from "./broadcast-composer";
 import { RichTextWithPreviews } from "@/components/link-previews/rich-text-with-previews";
+import { DiscordTimeText } from "@/components/time/discord-time-text";
 
 function getInitials(name: string): string {
   return name
@@ -69,7 +70,7 @@ function MessagePreview({
         linkPreviews={message.linkPreviews}
         previewClassName="mt-2 space-y-2"
         renderText={() => (
-          <p className="line-clamp-2">{message.content}</p>
+          <DiscordTimeText text={message.content} className="block line-clamp-2" />
         )}
       />
       {message.relatedItem && (

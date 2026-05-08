@@ -214,7 +214,11 @@ export function NavProjects() {
     }
 
     window.addEventListener('projects:changed', handleProjectsChanged)
-    return () => window.removeEventListener('projects:changed', handleProjectsChanged)
+    window.addEventListener('team:switched', handleProjectsChanged)
+    return () => {
+      window.removeEventListener('projects:changed', handleProjectsChanged)
+      window.removeEventListener('team:switched', handleProjectsChanged)
+    }
   }, [profile?.team, profile?.id])
 
   if (loading) {

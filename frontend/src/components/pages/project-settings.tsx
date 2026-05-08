@@ -12,6 +12,7 @@ import { Check, ArrowLeft, ExternalLink, Users } from 'lucide-react'
 import { projectIconOptions, type ProjectIconKey } from '@/components/partials/project-icon-options'
 import { slugify } from '@/lib/utils'
 import { Skeleton } from '@/components/ui/skeleton'
+import { toast } from 'sonner'
 import { useAuth } from '@/context/AuthContext'
 import { useRequireAuth } from '@/hooks/use-require-auth'
 import NotFound from '@/components/pages/not-found'
@@ -60,6 +61,9 @@ type ProjectDetail = {
   updatedAt?: string
   ownerId?: string
   ownerName?: string
+  // Accountability Dashboard: project lead = the user other members report
+  // to for this project. Optional; nil leaves no reporting manager set.
+  leadId?: string | null
 }
 
 type ProjectListItem = {
@@ -147,6 +151,10 @@ export default function ProjectSettingsPage() {
   const [saving, setSaving] = useState(false)
   const [membersCount, setMembersCount] = useState<number | null>(null)
   const [membersLoading, setMembersLoading] = useState(false)
+  // Project members list cached for the Project Lead picker; same fetch as
+  // the count loader so we don't double-call the endpoint.
+  const [projectMembers, setProjectMembers] = useState<ProjectSettingsMember[]>([])
+  const [leadSaving, setLeadSaving] = useState(false)
   const [specLoading, setSpecLoading] = useState(false)
   const [specSaving, setSpecSaving] = useState(false)
   const [specSummary, setSpecSummary] = useState('')
@@ -269,6 +277,7 @@ export default function ProjectSettingsPage() {
         const data: ProjectSettingsMember[] = await response.json()
         if (!cancelled) {
           setMembersCount(data.length)
+          setProjectMembers(data)
           const owner = data.find((member) => String(member.role || '').toLowerCase() === 'owner')
           const ownerNameFromMember = (owner?.name || '').trim()
           const ownerEmail = (owner?.email || '').trim()
@@ -1217,6 +1226,60 @@ export default function ProjectSettingsPage() {
                   Manage members
                 </Button>
               </CardFooter>
+            </Card>
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Users className="size-4" /> Project lead
+                </CardTitle>
+                <CardDescription>
+                  Other members report to this person on the Accountability Dashboard. They also receive a notification when someone on the project drops below the compliance threshold.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2 text-sm">
+                {membersLoading ? (
+                  <p className="text-xs text-muted-foreground">Loading members…</p>
+                ) : projectMembers.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">Add project members first to assign a lead.</p>
+                ) : (
+                  <select
+                    value={project?.leadId ?? ''}
+                    disabled={isReadOnly || leadSaving}
+                    onChange={async (e) => {
+                      if (!project) return
+                      const next = e.target.value || null
+                      setLeadSaving(true)
+                      try {
+                        const res = await fetch(apiUrl(`projects/${project.slug}/lead`), {
+                          method: 'PATCH',
+                          credentials: 'include',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ leadId: next }),
+                        })
+                        if (!res.ok) throw new Error('failed')
+                        const updated = await res.json()
+                        setProject((prev) => (prev ? { ...prev, leadId: updated.leadId ?? null } : prev))
+                        toast.success('Project lead updated')
+                      } catch {
+                        toast.error('Failed to update project lead')
+                      } finally {
+                        setLeadSaving(false)
+                      }
+                    }}
+                    className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                  >
+                    <option value="">No lead assigned</option>
+                    {projectMembers.map((m) => (
+                      <option key={m.userId} value={m.userId}>
+                        {m.name || m.email || m.userId}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {isReadOnly ? (
+                  <p className="text-xs text-muted-foreground">Only the project owner can change the lead.</p>
+                ) : null}
+              </CardContent>
             </Card>
           </div>
         </div>

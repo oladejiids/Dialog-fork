@@ -58,6 +58,67 @@ function resolveConcurrency(optionValue?: number): number {
   return Math.max(1, Math.floor(candidate));
 }
 
+function asRecord(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  return value as Record<string, unknown>;
+}
+
+function readTeamID(payload: unknown): string | undefined {
+  const record = asRecord(payload);
+  if (!record) return undefined;
+  const teamID =
+    record.teamId ?? record.teamID ?? record.team_id ?? record.team;
+  return typeof teamID === "string" && teamID.trim() ? teamID.trim() : undefined;
+}
+
+async function ensureReflectionsScopeForActiveTeam(
+  projectSlug: string,
+): Promise<string | undefined> {
+  if (projectSlug !== "reflections") {
+    return undefined;
+  }
+
+  const [meRes, infoRes] = await Promise.all([
+    fetch(apiUrl("auth/me"), { credentials: "include", cache: "no-store" }),
+    fetch(apiUrl("projects/reflections/info"), {
+      credentials: "include",
+      cache: "no-store",
+    }),
+  ]);
+
+  if (infoRes.status === 404) {
+    throw new Error(
+      "Reflections project is not ready for this team yet. Refresh team context and retry.",
+    );
+  }
+  if (!infoRes.ok) {
+    throw new Error(
+      "Unable to verify the reflections project for this team. Please retry.",
+    );
+  }
+
+  const projectInfo = await infoRes.json().catch(() => ({}));
+  const projectTeamID = readTeamID(projectInfo);
+
+  if (!meRes.ok) {
+    return undefined;
+  }
+
+  const mePayload = await meRes.json().catch(() => ({}));
+  const meRecord = asRecord(mePayload);
+  const activeTeamID = readTeamID(meRecord?.team);
+
+  if (activeTeamID && projectTeamID && activeTeamID !== projectTeamID) {
+    throw new Error(
+      "Reflections project mismatch detected for the active team. Switch to the correct team and retry.",
+    );
+  }
+
+  return activeTeamID;
+}
+
 export function useMultipartUpload() {
   const [isUploading, setIsUploading] = useState(false);
 
@@ -87,6 +148,9 @@ export function useMultipartUpload() {
       setIsUploading(true);
 
       try {
+        const expectedTeamID =
+          await ensureReflectionsScopeForActiveTeam(projectSlug);
+
         // Stage 1: Create video
         onProgress?.({
           stage: "creating",
@@ -117,6 +181,31 @@ export function useMultipartUpload() {
         const createData = await createResponse.json();
         const videoId = createData.id;
         const initiateUrl = createData.upload?.initiateUrl;
+        const createdTeamID = readTeamID(createData);
+        const createdProjectSlug =
+          typeof createData?.projectSlug === "string"
+            ? createData.projectSlug
+            : undefined;
+
+        if (
+          projectSlug === "reflections" &&
+          expectedTeamID &&
+          createdTeamID &&
+          expectedTeamID !== createdTeamID
+        ) {
+          throw new Error(
+            "Reflection upload was created under a different team. Refresh and retry from the correct team.",
+          );
+        }
+        if (
+          projectSlug === "reflections" &&
+          createdProjectSlug &&
+          createdProjectSlug !== "reflections"
+        ) {
+          throw new Error(
+            "Reflection upload resolved to an unexpected project. Refresh team context and retry.",
+          );
+        }
 
         if (!initiateUrl) {
           throw new Error("No upload URL provided");
